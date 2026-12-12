@@ -6,9 +6,10 @@ import { PhoneSheetHandle } from '../PhoneSheetHandle'
 import { Check } from '@/lib/icons'
 import { messageForUser } from '@/lib/userFacingError'
 import { rendererLogger } from '@/lib/log'
+import { PhoneAgentInstallUnconfirmed } from './phoneAgentInstall'
 
 const log = rendererLogger('phone-market/install')
-type InstallResult = { state: 'installed' } | { state: 'failed'; reason?: string }
+type InstallResult = { state: 'installed' | 'unconfirmed' } | { state: 'failed'; reason?: string }
 
 export type PhoneMarketInstallRow = {
   id: string
@@ -37,11 +38,10 @@ export function PhoneMarketInstallSheet({ rows, onClose }: {
   const titleId = useId()
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   const [running, setRunning] = useState<string | null>(null)
-  const [results, setResults] = useState<Record<string, InstallResult>>({})
+  const [results, setResults] = useState<Partial<Record<string, InstallResult>>>({})
   const busy = useRef(false)
   const ordered = [...rows].sort((a, b) => Number(!!b.install) - Number(!!a.install) || Number(b.status === 'installed') - Number(a.status === 'installed'))
   const chosen = rows.filter(row => row.install && selected.has(row.id))
-  const retry = chosen.some(row => results[row.id]?.state === 'failed')
   const close = () => { if (!busy.current) onClose() }
   const toggle = (id: string) => setSelected(previous => {
     const next = new Set(previous)
@@ -62,7 +62,7 @@ export function PhoneMarketInstallSheet({ rows, onClose }: {
         } catch (error) {
           const reason = messageForUser(error)
           log.warn({ deviceId: row.id, error: reason }, 'Device installation did not complete')
-          result = { state: 'failed', reason }
+          result = error instanceof PhoneAgentInstallUnconfirmed ? { state: 'unconfirmed' } : { state: 'failed', reason }
         }
         setResults(current => ({ ...current, [row.id]: result }))
         if (result.state === 'installed') setSelected(current => new Set([...current].filter(id => id !== row.id)))
@@ -102,7 +102,7 @@ export function PhoneMarketInstallSheet({ rows, onClose }: {
       </div>
       <Button variant="primary" className="phone-market-install-submit" onClick={() => void install()}
         disabled={!chosen.length || !!running} data-testid="phone-market-install-confirm">
-        {t(retry ? 'phoneMarket.retry' : 'phoneMarket.install')}
+        {t(chosen.some(row => results[row.id]?.state === 'failed') ? 'phoneMarket.retry' : 'phoneMarket.install')}
       </Button>
     </div>
   </Sheet>

@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../store/auth'
@@ -32,12 +33,8 @@ import {
   type FeedbackDraftImage,
 } from '../lib/feedbackDraft'
 
-// @@@2062 问题反馈弹窗:截图改「提交才上传」——草稿期图只以 dataURL 留本地(粘贴 Ctrl/Cmd+V 或选文件),
-// 关窗(X / 取消 / Esc / 背景点击)保留草稿到 IndexedDB、重开续填,提交时才上传进私有桶(未提交绝不上传,
-// 隐私红线天然满足)。单张删走缩略图右上角 ×(与关弹窗的 × 正交)。成功/失败/边界都有明确 toast,禁静默。
-// 附件由 FeedbackHost 在开窗前收好:窗口截图是「截图」里的第一张(同一套缩略图,点开看、× 删,删了不传,
-// 不进草稿);会话记录、agent 记录、日志、设备与窗口信息只列出每一项和大小,一个「不附带诊断信息」总开关,
-// ❌ 逐项勾选或预览(v3)。开关关掉的各行就地划掉、写「不发送」——列表即实际负载。
+// 草稿文字和附件仅存本地，提交才上传。自动截取的窗口图可移除，也不进入草稿。
+// @@@2062 Do not upload a feedback draft. Keep pasted or selected images in local draft storage; upload to the private bucket only on submit.
 const WINDOW_SHOT = 'window'
 export function FeedbackModal({ context, attachments, onClose }: {
   context: FeedbackContext
@@ -55,7 +52,6 @@ export function FeedbackModal({ context, attachments, onClose }: {
     gathered?.screenshot ? [{ id: WINDOW_SHOT, dataUrl: gathered.screenshot, name: 'window.jpg' }] : [])
   const [submitting, setSubmitting] = useState(false)
   const [withoutDiagnostics, setWithoutDiagnostics] = useState(false)
-  // 提交成功后停在致谢态(而不是立刻关窗):感谢发生在用户已经付出之后,这一刻本来是空的。
   const [submitted, setSubmitted] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const validationMessage = (code: FeedbackValidationCode): string => ({
@@ -74,10 +70,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
   const draftRef = useRef({ content, shots })
   draftRef.current = { content, shots }
 
-  // 开窗:载入上次未提交的草稿(文字 + 图),续填。仅在表单仍是初始空态时回填——新挂载(重开)
-  // 是空态 → 续填;若 user 引用变化(owner token resync)重跑时用户可能正在编辑(非空)→ 不覆盖。
-  // ❌ 不用 loadedRef「只载一次」守卫:它与 React StrictMode 双调用 + alive 清理相冲——run1 置 ref 后被
-  // 自身 cleanup 设 alive=false 吞掉回填,run2 又被 ref 挡掉 → 重开草稿彻底丢(e2e 实测)。
+  // StrictMode 可能重跑读取。只让仍有效的请求回填尚未编辑的表单。
   useEffect(() => {
     if (!user) return
     let alive = true
@@ -91,9 +84,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
     return () => { alive = false }
   }, [user])
 
-  // 校验 + 追加图(粘贴 / 选文件共用)。fail loud:非图 / 超大 / 超 4 张 明确提示。
   const addImages = async (files: File[]) => {
-    if (files.length === 0) return
     let count = draftRef.current.shots.length
     for (const file of files) {
       const invalid = validateFeedbackScreenshot(file, count)
@@ -106,7 +97,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
         count += 1
         setShots((prev) => [...prev, { id: crypto.randomUUID(), dataUrl, name: file.name || 'screenshot.png' }])
       } catch (err) {
-        toast(t('feedback.screenshotReadFailed', { error: (err as Error).message }), 'error')
+        toast(messageForUser(err, { fallback: t('feedback.screenshotReadFailed'), scope: 'feedback/screenshot' }), 'error')
       }
     }
   }
@@ -123,14 +114,11 @@ export function FeedbackModal({ context, attachments, onClose }: {
     }
   }
 
-  const removeShot = (id: string) => {
-    // 草稿图从没进桶,删除只是移出本地状态——无孤儿可清(隐私红线)。
-    setShots((prev) => prev.filter((s) => s.id !== id))
-  }
+  // 草稿截图从没上传。删除只改本地状态，云端没有孤儿要清。
+  const removeShot = (id: string) => setShots((prev) => prev.filter((shot) => shot.id !== id))
 
-  // 关窗 = 保留草稿(X 图标 / Esc / 背景点击):未提交且非空 → 存草稿续填;空草稿 → 清残留。
-  // (语义假设,issue「点 X(非取消)保留」:X/Esc/背景=「暂离,回头补」保留;取消按钮=「弃稿」→ handleCancel。
-  //  owner 评论区若要取消也保留,把 handleCancel 换成 handleClose 即可。)
+  // 关闭暂存草稿，取消明确弃稿。
+  // X, Escape and backdrop mean leave and return to the draft. Cancel means discard; keep these outcomes distinct.
   const handleClose = () => {
     if (user && !submittedRef.current) {
       const d = draftRef.current
@@ -141,8 +129,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
     onClose()
   }
 
-  // 取消 = 弃稿:清掉本地草稿(从没进桶,无孤儿)并关闭。取消按钮直接调本函数(不经 Sheet.onClose),
-  // 故不会再触发 handleClose 把状态写回草稿。
+  // Cancel bypasses Sheet.onClose so the close handler cannot put a deliberately discarded draft back.
   const handleCancel = () => {
     if (user) void clearFeedbackDraft(user.id)
     onClose()
@@ -160,7 +147,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
       await submitFeedbackWithScreenshots({
         userId: user.id,
         content,
-        // 不再让人选「问题模块」:从哪一轮打开的已经说明了是哪一块。
+        // 打开反馈的轮次已标明问题模块，无须再请用户选择。
         module: context.turn ? 'turn' : 'app',
         screenshots: [
           ...shots.map((shot) => dataUrlToFile(shot.dataUrl, shot.name)),
@@ -173,17 +160,88 @@ export function FeedbackModal({ context, attachments, onClose }: {
       submittedRef.current = true
       await clearFeedbackDraft(user.id)
       toast(t('feedback.submitted'), 'success')
+      // 提交成功后停在致谢态：感谢发生在用户已经付出之后，不应立刻关窗。
       setSubmitted(true)
     } catch (err) {
       // 落库/上传失败:清掉本次刚传上去的孤儿(它们已无引用),草稿仍在本地可重试(不清)。fail loud。
-      toast(t('feedback.submitFailed', { error: (err as Error).message }), 'error')
+      toast(messageForUser(err, { fallback: t('feedback.submitFailed'), scope: 'feedback/submit' }), 'error')
     } finally {
       setSubmitting(false)
     }
   }
 
-  const fieldLabel: React.CSSProperties = { fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }
-  const required = <span style={{ color: 'var(--badge-red)' }}> *</span>
+  const fieldLabel: React.CSSProperties = { fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--fg)', marginBottom: 6 }
+  const required = <span style={{ color: 'var(--danger)' }}> *</span>
+
+  const screenshots = () => <>
+    {/* 截图(可选,多张;粘贴或选文件;提交才上传) */}
+    <div style={fieldLabel}>
+      {t('feedback.screenshots')}
+      <span style={{ fontWeight: 400, color: 'var(--muted-fg)' }}>
+        {shots.length > 0
+          ? t('feedback.screenshotsAdded', { count: shots.length })
+          : t('feedback.screenshotsOptional')}
+      </span>
+    </div>
+    <div data-image-gallery="" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+      {shots.map((s) => (
+        <div key={s.id} style={{ position: 'relative', width: 64, height: 64 }}>
+          <img src={s.dataUrl} alt={s.name} data-image-viewer-src={s.dataUrl} onClick={(e) => openImageFromThumb(e.currentTarget)} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', cursor: 'zoom-in' }} />
+          <button
+            type="button"
+            onClick={() => removeShot(s.id)}
+            title={t('feedback.removeScreenshot')}
+            aria-label={t('feedback.removeScreenshotLabel', { name: s.name })}
+            style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: 'var(--radius-capsule)', border: 'none', background: 'var(--fg)', color: 'var(--bg)', fontSize: 'var(--font-caption)', lineHeight: 1, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      {shots.length < FEEDBACK_SCREENSHOT_MAX_COUNT && (
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          title={t('feedback.addScreenshot')}
+          aria-label={t('feedback.addScreenshot')}
+          style={{ width: 64, height: 64, borderRadius: 'var(--radius-control)', border: '1.5px dashed var(--border-strong)', background: 'transparent', color: 'var(--faint-fg)', fontSize: 22, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+        >
+          +
+        </button>
+      )}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); if (fileInputRef.current) fileInputRef.current.value = '' }}
+        style={{ display: 'none' }}
+      />
+    </div>
+  </>
+
+  const diagnostics = () => (
+    <div data-testid="feedback-attachments" className="mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
+      <div className="mb-1 font-semibold text-[var(--fg)]">{t('feedback.attachments.title')}</div>
+      {attachments === 'failed' && <div className="text-[var(--danger)]">{t('feedback.attachments.failed')}</div>}
+      {/* 开关关掉的就是这几行(诊断包里的各项 + 设备与窗口信息);关掉时划掉并写「不发送」,版本照发。 */}
+      {[...(gathered?.items ?? []), { kind: 'device' as const, bytes: null }].map((item) => (
+        <div key={item.kind} data-sent={!withoutDiagnostics} className="flex justify-between gap-2">
+          <span className={withoutDiagnostics ? 'line-through' : undefined}>{t(`feedback.attachments.${item.kind}`)}</span>
+          <span className="shrink-0">{withoutDiagnostics ? t('feedback.attachments.notSent') : item.bytes === null ? null : formatBytes(item.bytes)}</span>
+        </div>
+      ))}
+      <div className="flex justify-between gap-2">
+        {versionReading.state === 'value'
+          ? <span>{t('feedback.attachments.environment', { version: versionReading.value })}</span>
+          : <Unknown className="w-48" />}
+      </div>
+      <label className="mt-2 flex items-center gap-2">
+        <Switch checked={withoutDiagnostics} onCheckedChange={setWithoutDiagnostics} aria-label={t('feedback.attachments.off')} />
+        <span className="text-[var(--fg)]">{t('feedback.attachments.off')}</span>
+      </label>
+    </div>
+  )
 
   return (
     <Sheet onClose={handleClose} desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
@@ -207,12 +265,12 @@ export function FeedbackModal({ context, attachments, onClose }: {
             style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '18px 6px 4px', gap: 0 }}
           >
             <Illustration name="feedback-thanks" className="w-[112px]" />
-            <div style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--text-primary)', marginTop: 16 }}>{t('feedback.thanks.title')}</div>
+            <div style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginTop: 16 }}>{t('feedback.thanks.title')}</div>
           </div>
         ) : (
         <>
-        <h3 style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--text-primary)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
-        {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--faint-fg)]">{context.summary}</div>}
+        <h3 style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
+        {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--muted-fg)]">{context.summary}</div>}
 
         <div style={{ overflowY: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {/* 问题描述(必填,限长计数) */}
@@ -224,79 +282,15 @@ export function FeedbackModal({ context, attachments, onClose }: {
               maxLength={FEEDBACK_CONTENT_MAX}
               rows={4}
               placeholder={t('feedback.descriptionPlaceholder')}
-              style={{ width: '100%', resize: 'vertical', minHeight: 88, padding: '9px 11px 22px', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
+              style={{ width: '100%', resize: 'vertical', minHeight: 88, padding: '9px 11px 22px', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
             />
-            <span style={{ position: 'absolute', right: 10, bottom: 8, fontSize: 'var(--font-caption)', color: 'var(--faint-fg)' }}>
+            <span style={{ position: 'absolute', right: 10, bottom: 8, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)' }}>
               {content.length}/{FEEDBACK_CONTENT_MAX}
             </span>
           </div>
 
-          {/* 截图(可选,多张;粘贴或选文件;提交才上传) */}
-          <div style={fieldLabel}>
-            {t('feedback.screenshots')}
-            <span style={{ fontWeight: 400, color: 'var(--faint-fg)' }}>
-              {shots.length > 0
-                ? t('feedback.screenshotsAdded', { count: shots.length })
-                : t('feedback.screenshotsOptional')}
-            </span>
-          </div>
-          <div data-image-gallery="" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-            {shots.map((s) => (
-              <div key={s.id} style={{ position: 'relative', width: 64, height: 64 }}>
-                <img src={s.dataUrl} alt={s.name} data-image-viewer-src={s.dataUrl} onClick={(e) => openImageFromThumb(e.currentTarget)} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', cursor: 'zoom-in' }} />
-                <button
-                  type="button"
-                  onClick={() => removeShot(s.id)}
-                  title={t('feedback.removeScreenshot')}
-                  aria-label={t('feedback.removeScreenshotLabel', { name: s.name })}
-                  style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: 'var(--radius-capsule)', border: 'none', background: 'var(--text-primary)', color: 'var(--bg)', fontSize: 'var(--font-caption)', lineHeight: 1, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-            {shots.length < FEEDBACK_SCREENSHOT_MAX_COUNT && (
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                title={t('feedback.addScreenshot')}
-                aria-label={t('feedback.addScreenshot')}
-                style={{ width: 64, height: 64, borderRadius: 'var(--radius-control)', border: '1.5px dashed var(--border-strong)', background: 'transparent', color: 'var(--faint-fg)', fontSize: 22, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
-              >
-                +
-              </button>
-            )}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); if (fileInputRef.current) fileInputRef.current.value = '' }}
-              style={{ display: 'none' }}
-            />
-          </div>
-
-          {/* 会一起发送的东西:每一项和大小,一个总开关。只在点「提交」时上传。 */}
-          <div data-testid="feedback-attachments" className="mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
-            <div className="mb-1 font-semibold text-[var(--text-primary)]">{t('feedback.attachments.title')}</div>
-            {attachments === 'failed' && <div className="text-[var(--badge-red)]">{t('feedback.attachments.failed')}</div>}
-            {/* 开关关掉的就是这几行(诊断包里的各项 + 设备与窗口信息);关掉时划掉并写「不发送」,版本照发。 */}
-            {[...(gathered?.items ?? []), { kind: 'device' as const, bytes: null }].map((item) => (
-              <div key={item.kind} data-sent={!withoutDiagnostics} className="flex justify-between gap-2">
-                <span className={withoutDiagnostics ? 'line-through' : undefined}>{t(`feedback.attachments.${item.kind}`)}</span>
-                <span className="shrink-0">{withoutDiagnostics ? t('feedback.attachments.notSent') : item.bytes === null ? null : formatBytes(item.bytes)}</span>
-              </div>
-            ))}
-            <div className="flex justify-between gap-2">
-              {versionReading.state === 'value'
-                ? <span>{t('feedback.attachments.environment', { version: versionReading.value })}</span>
-                : <Unknown className="w-48" />}
-            </div>
-            <label className="mt-2 flex items-center gap-2">
-              <Switch checked={withoutDiagnostics} onCheckedChange={setWithoutDiagnostics} aria-label={t('feedback.attachments.off')} />
-              <span className="text-[var(--text-primary)]">{t('feedback.attachments.off')}</span>
-            </label>
-          </div>
+          {screenshots()}
+          {diagnostics()}
         </div>
 
         {/* 底部:取消 / 提交 */}

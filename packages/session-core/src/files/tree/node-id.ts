@@ -55,19 +55,13 @@ export class NodeIdAssigner {
     const inodeId = entry.devIno ? this.devInoToId.get(entry.devIno) : undefined;
     const id = existingId ?? tombstone?.id ?? inodeId ?? this.nextId++;
     const previous = this.records.get(id)?.node;
-    const childrenLoadedValue =
-      entry.type === 'directory' ||
-      (entry.type === 'symlink' &&
-        !entry.symlink.broken &&
-        entry.symlink.targetType === 'directory')
-        ? (childrenLoaded ?? previous?.childrenLoaded ?? tombstone?.node.childrenLoaded ?? false)
-        : false;
+    const loaded = isExpandableFileNode(entry) && (childrenLoaded ?? previous?.childrenLoaded ?? tombstone?.node.childrenLoaded ?? false);
     const base = {
       id,
       path: entry.path,
       name: entry.name,
       parentId,
-      childrenLoaded: childrenLoadedValue,
+      childrenLoaded: loaded,
     };
     const node: FileNode =
       entry.type === 'symlink'

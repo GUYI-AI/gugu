@@ -6,7 +6,7 @@
  * Does NOT own: width, height, padding, font-size — those belong to each consumer.
  *
  * Composed by:
- *   - inputVariants (Input, Textarea, InputGroup)
+ *   - inputVariants (Input, Textarea)
  *   - TriggerButton appearance="input" (Select, ComboboxPopover form fields)
  */
 

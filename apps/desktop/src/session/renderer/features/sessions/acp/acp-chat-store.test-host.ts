@@ -9,6 +9,7 @@
 // the whole renderer graph and can outrun a hook budget under load, which turns every case into "skipped".
 import { vi } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp/client';
+import type { TimelineRuntime } from '@gugu/session-core/session-record/contract';
 
 type Invoke = (channel: string, ...args: never[]) => Promise<unknown>;
 type EventOn = (channel: string, callback: (data: unknown) => void) => () => void;
@@ -23,20 +24,17 @@ export function installAcpChatStoreHost(
   testInvoke: Invoke = () => Promise.resolve([]),
   testEventOn: EventOn = () => () => {},
 ): void {
-  const invoke = ((channel: string, ...args: never[]) => host.invoke(channel, ...args) ?? testInvoke(channel, ...args)) as Invoke;
+  const invoke = ((channel: string, ...args: never[]) => host.invoke(channel) ?? testInvoke(channel, ...args)) as Invoke;
   const eventOn: EventOn = (channel, callback) => host.eventOn(channel, callback) ?? testEventOn(channel, callback);
   Object.defineProperty(document, 'fonts', {
     configurable: true,
     value: { load: vi.fn().mockResolvedValue([]) },
   });
-  Object.defineProperty(window, 'electronAPI', {
-    configurable: true,
-    value: {
-      invoke,
-      eventSend: () => {},
-      eventOn,
-      getPathForFile: () => '',
-    },
+  vi.stubGlobal('electronAPI', {
+    invoke,
+    eventSend: () => {},
+    eventOn,
+    getPathForFile: () => '',
   });
 }
 
@@ -77,15 +75,16 @@ export function replica<T>(initial: T) {
  */
 export function hostTimeline(initial: TranscriptTurn[] = []) {
   let turns = initial;
+  let runtime: TimelineRuntime | undefined;
   let seq = 0;
   const subscribers = new Map<string, (data: unknown) => void>();
-  const snapshot = () => ({ cursor: { epoch: 'host', seq }, turns, settlements: [], hasOlder: false });
+  const snapshot = () => ({ cursor: { epoch: 'host', seq }, turns, settlements: [], hasOlder: false, ...(runtime ? { runtime } : {}) });
   const answer = (value: unknown) => Promise.resolve({ ok: true, value });
   return {
     reads: [] as string[],
     /** When set, a snapshot read takes its turns from here (a test that holds, fails or pages the read). */
     read: null as null | (() => Promise<TranscriptTurn[]>),
-    invoke(channel: string, ...args: unknown[]): Promise<unknown> | undefined {
+    invoke(channel: string): Promise<unknown> | undefined {
       if (!channel.startsWith('sessionTimeline.')) return undefined;
       this.reads.push(channel);
       if (channel === 'sessionTimeline.sessionSnapshot') {
@@ -93,15 +92,6 @@ export function hostTimeline(initial: TranscriptTurn[] = []) {
         return this.read().then((next) => { turns = next; seq += 1; return { ok: true, value: snapshot() }; });
       }
       if (channel === 'sessionTimeline.sessionAfter') return answer({ ok: false, reset: 'epoch_changed', snapshot: snapshot() });
-      const input = args[0] as { recordEvents?: boolean; subscriptionId: string } | undefined;
-      if (channel === 'sessionTimeline.sessionSubscribe' && input?.recordEvents) {
-        void (this.read ? this.read() : Promise.resolve(turns)).then(next => {
-          turns = next; seq++;
-          subscribers.get(`session-timeline:push.${input.subscriptionId}`)?.({ subscriptionId: input.subscriptionId,
-            result: { ok: false, reset: 'epoch_changed', snapshot: snapshot() } });
-        }).catch(error => subscribers.get(`session-record:status.${input.subscriptionId}`)?.({ subscriptionId: input.subscriptionId,
-          error: { code: 'record_unreadable', message: String(error) } }));
-      }
       if (channel === 'sessionTimeline.sessionUnsubscribe') return Promise.resolve(null);
       return answer(null);
     },
@@ -110,8 +100,10 @@ export function hostTimeline(initial: TranscriptTurn[] = []) {
       subscribers.set(channel, callback);
       return () => subscribers.delete(channel);
     },
-    show(next: TranscriptTurn[]) {
+    /** `told`: what the runtime says now (`TimelineRuntime`), carried with the turns; absent = no runtime reports. */
+    show(next: TranscriptTurn[], told?: TimelineRuntime) {
       turns = next;
+      runtime = told;
       seq += 1;
       for (const [channel, callback] of [...subscribers]) {
         if (!channel.startsWith('session-timeline:push.')) continue;

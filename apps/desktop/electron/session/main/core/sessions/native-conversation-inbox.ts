@@ -70,7 +70,7 @@ export function startNativeConversationInboxHost(deps: {
     })().finally(() => {
       running = null;
       if (!stopped && pendingNativeConversationInbox().length) {
-        retry = setTimeout(kick, 15_000); retry.unref?.();
+        retry = setTimeout(kick, 15_000); retry.unref();
       }
     });
     return running;
@@ -78,5 +78,5 @@ export function startNativeConversationInboxHost(deps: {
   const kick = () => { requested = true; void flush().catch(deps.failed); };
   listeners.add(kick);
   kick();
-  return { flush: async () => { await flush(); await publication?.flush(); }, dispose: () => { stopped = true; publication?.dispose(); clearTimeout(retry); listeners.delete(kick); if (activeHost === token) activeHost = null; } };
+  return { identityChanged: () => publication?.identityChanged(), flush: async () => { await flush(); await publication?.flush(); }, dispose: () => { stopped = true; publication?.dispose(); clearTimeout(retry); listeners.delete(kick); if (activeHost === token) activeHost = null; } };
 }

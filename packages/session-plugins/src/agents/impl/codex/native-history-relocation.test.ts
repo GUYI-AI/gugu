@@ -1,4 +1,4 @@
-import { chmod, stat, mkdtemp, mkdir, readFile, rm, writeFile, access } from 'node:fs/promises';
+import { stat, mkdtemp, mkdir, readFile, rm, writeFile, access } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6,6 +6,7 @@ import { zstdCompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import { streamImportFile, writeAgentHomeRecord } from '@gugu/session-core/agents/plugins/helpers';
+import { cachedFixtureExecutable } from '../../../../../../tests/support/cachedFixtureExecutable';
 import { NATIVE_HISTORY_RECORD, nativeHistoryClosure, nativeHistoryCounts, readNativeHistoryLedger, readNativeRolloutMeta, relocateNativeCodexHistory, verifyNativeHistoryPrefix, type NativeHistoryOptions } from './native-history-relocation';
 import { codexPlatformProviderConfigArgs } from './platform-provider-args';
 
@@ -80,8 +81,9 @@ const roots: string[] = [];
 afterEach(async () => { vi.mocked(streamImportFile).mockClear(); vi.mocked(streamImportFile).mockReset(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 async function rig() {
   const root = await mkdtemp(join(tmpdir(), 'gugu-native-history-test-')); roots.push(root);
-  const native = join(root, 'native'), managed = join(root, 'managed', '.codex'), cli = join(root, 'codex.cjs'), calls = join(root, 'calls.jsonl');
-  await mkdir(native); await mkdir(managed, { recursive: true }); await writeFile(cli, FAKE); await chmod(cli, 0o700); await writeFile(calls, '');
+  const native = join(root, 'native'), managed = join(root, 'managed', '.codex'), calls = join(root, 'calls.jsonl');
+  const cli = cachedFixtureExecutable('codex.cjs', FAKE);
+  await mkdir(native); await mkdir(managed, { recursive: true }); await writeFile(calls, '');
   const original = await vi.importActual<typeof import('@gugu/session-core/agents/plugins/helpers')>('@gugu/session-core/agents/plugins/helpers');
   vi.mocked(streamImportFile).mockImplementation(original.streamImportFile);
   const home: ResolvedAgentHome = { providerId: 'codex', osHomeDir: root, userConfigRoot: native, configRoot: managed, shadowHome: dirname(managed), envVar: 'CODEX_HOME', importGroups: [], credentialPaths: [], carryExclusions: [], seedFiles: [] };

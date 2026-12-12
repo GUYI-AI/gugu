@@ -1,6 +1,7 @@
 import type { AgentAuthContext, AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import { authenticatedFromEnv } from '../../helpers/auth';
 import { objectAt, readJsonObject } from '../../helpers/subscription';
+import { planFromAuthStatus, readClaudeTier } from './subscription';
 
 const AUTH_STATUS_TIMEOUT_MS = 5_000;
 const LOGGED_OUT_PATTERN = /not (authenticated|logged in|signed in)|login required|logged out/i;
@@ -76,6 +77,8 @@ export async function claudeAuthStatus(ctx: AgentAuthContext): Promise<AgentAuth
       kind: 'authenticated',
       account: accountFromAuthStatus(stdout),
       ...(credentialKind ? { credentialKind } : {}),
+      // 套餐就在同一份输出里:随读数带走,订阅页 ❌ 再起一次 `auth status`(gugu-dev#1874)。
+      ...(status ? { plan: planFromAuthStatus(status, await readClaudeTier(ctx)) } : {}),
     };
   } catch (error) {
     const output = outputFromExecError(error);
@@ -154,7 +157,7 @@ function accountFromAuthStatus(output: string): string | undefined {
 
 function parseAuthStatus(output: string): Record<string, unknown> | null {
   try {
-    const parsed = JSON.parse(output);
+    const parsed: unknown = JSON.parse(output);
     return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : null;

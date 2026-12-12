@@ -461,6 +461,98 @@ const RESOURCE_LINK_NAMES = [
   'resource://internal/plan',
 ];
 
+function mockThinking(rng: ReturnType<typeof makeRng>, i: number): ChatItem {
+  // ── thinking done ────────────────────────────────────────────────────
+  const hasDuration = rng() > 0.2;
+  return {
+    kind: 'thinking',
+    id: `think-${i}`,
+    status: 'done',
+    text: thinkingText(rng),
+    startedAt: 0,
+    ...(hasDuration ? { durationMs: 1000 + Math.floor(rng() * 9000) } : {}),
+  };
+}
+
+function mockExecution(rng: ReturnType<typeof makeRng>, i: number): ChatItem {
+  // ── execute done (occasional error, ~20% no duration) ─────────────────
+  const isError = rng() < 0.1;
+  const hasDuration = rng() > 0.2;
+  return {
+    kind: 'execute',
+    id: `exec-${i}`,
+    command: pick(rng, COMMANDS),
+    status: isError ? 'error' : 'done',
+    startedAt: 0,
+    ...(hasDuration ? { durationMs: 500 + Math.floor(rng() * 4500) } : {}),
+  };
+}
+
+function mockFileOperation(rng: ReturnType<typeof makeRng>, i: number, op: FileOpKind, count = 1, status: ToolStatus = 'done'): ChatItem {
+  const ops = Array.from({ length: count }, () => ({ path: pick(rng, FILE_PATHS) }));
+  return { kind: 'file-op', id: `fo-${i}`, op, status, ops };
+}
+
+function mockDiff(rng: ReturnType<typeof makeRng>, i: number, added = false): ChatItem {
+  const path = pick(rng, FILE_PATHS);
+  const sample = added ? DIFF_SAMPLES.find(entry => entry.oldText === null)!
+    : pick(rng, DIFF_SAMPLES.filter(entry => entry.oldText !== null));
+  return { kind: 'diff', id: `diff-${i}:${path}`, patches: [textFilePatch(path, sample.oldText, sample.newText)], status: 'done' };
+}
+
+function mockMessage(i: number, role: ChatRole, text: string): ChatItem {
+  return { kind: 'message', id: `msg-${i}`, role, text };
+}
+
+function mockResourceLink(rng: ReturnType<typeof makeRng>, i: number): ChatItem {
+  // slot === 15: resource-link row (workspace-file / external / opaque)
+  const targetIdx = Math.floor(rng() * RESOURCE_LINK_TARGETS.length);
+  const target = RESOURCE_LINK_TARGETS[targetIdx];
+  const name = RESOURCE_LINK_NAMES[targetIdx];
+  return {
+    kind: 'resource-link',
+    id: `rl-${i}`,
+    uri:
+      target.kind === 'workspace-file'
+        ? `file:///${target.path}`
+        : target.kind === 'external'
+          ? target.url
+          : `resource://internal/${i}`,
+    name,
+    title: target.kind === 'workspace-file' ? name : undefined,
+    description: target.kind === 'external' ? 'External documentation reference' : undefined,
+    mimeType: name.endsWith('.ts') ? 'text/typescript' : undefined,
+    target,
+    status: 'done',
+  } satisfies ChatResourceLink;
+}
+
+function mockItem(
+  rng: ReturnType<typeof makeRng>, i: number, slot: number,
+  assistantBody: (idx: number, phase: number, fallback: () => string) => string,
+): ChatItem {
+  switch (slot) {
+    case 0: return mockMessage(i, 'user', words(rng, 4, 16) + '?');
+    case 1: return mockThinking(rng, i);
+    case 2: return mockFileOperation(rng, i, 'read');
+    case 3: return mockMessage(i, 'assistant', assistantBody(i, 0, () => bodyFor(rng, i)));
+    case 4: return mockExecution(rng, i);
+    case 5: return mockFileOperation(rng, i, 'edit', 2 + Math.floor(rng() * 7));
+    case 6:
+      return { kind: 'tool', id: `tool-${i}`, name: pick(rng, GENERIC_TOOL_NAMES), status: 'done',
+        inputSummary: pick(rng, GENERIC_TOOL_SUMMARIES) };
+    case 7: return mockDiff(rng, i);
+    case 8: return mockDiff(rng, i, true);
+    case 9: return mockMessage(i, 'assistant', assistantBody(i, 7, () => bodyFor(rng, i + 3)));
+    case 10: return mockFileOperation(rng, i, rng() < 0.5 ? 'delete' : 'move');
+    case 11: return mockMessage(i, 'thought', words(rng, 10, 35) + '.');
+    case 12: return mockFileOperation(rng, i, 'edit', 1 + Math.floor(rng() * 3), 'error');
+    case 13: return mockMessage(i, 'assistant', assistantBody(i, 13, () => heavyBodyFor(rng, i)));
+    case 14: return { kind: 'plan', id: `plan-${i}`, entries: PLAN_ENTRIES };
+    default: return mockResourceLink(rng, i);
+  }
+}
+
 /**
  * Generate a deterministic mix of ChatItems covering every current renderer:
  * user messages, thinking (done), file-op (single + multi), execute
@@ -513,174 +605,7 @@ export function generateMockTranscript(
   for (let i = 0; i < count; i++) {
     const slot = i % CYCLE;
 
-    if (slot === 0) {
-      // ── user message ─────────────────────────────────────────────────────
-      items.push({
-        kind: 'message',
-        id: `msg-${i}`,
-        role: 'user' as ChatRole,
-        text: words(rng, 4, 16) + '?',
-      });
-    } else if (slot === 1) {
-      // ── thinking done ────────────────────────────────────────────────────
-      const hasDuration = rng() > 0.2;
-      items.push({
-        kind: 'thinking',
-        id: `think-${i}`,
-        status: 'done',
-        text: thinkingText(rng),
-        startedAt: 0,
-        ...(hasDuration ? { durationMs: 1000 + Math.floor(rng() * 9000) } : {}),
-      });
-    } else if (slot === 2) {
-      // ── file-op single read ───────────────────────────────────────────────
-      items.push({
-        kind: 'file-op',
-        id: `fo-${i}`,
-        op: 'read' as FileOpKind,
-        status: 'done' as ToolStatus,
-        ops: [{ path: pick(rng, FILE_PATHS) }],
-      });
-    } else if (slot === 3) {
-      // ── assistant message (all 8 bodyFor variants) ────────────────────────
-      items.push({
-        kind: 'message',
-        id: `msg-${i}`,
-        role: 'assistant' as ChatRole,
-        text: assistantBody(i, 0, () => bodyFor(rng, i)),
-      });
-    } else if (slot === 4) {
-      // ── execute done (occasional error, ~20% no duration) ─────────────────
-      const isError = rng() < 0.1;
-      const hasDuration = rng() > 0.2;
-      items.push({
-        kind: 'execute',
-        id: `exec-${i}`,
-        command: pick(rng, COMMANDS),
-        status: isError ? 'error' : ('done' as ToolStatus),
-        startedAt: 0,
-        ...(hasDuration ? { durationMs: 500 + Math.floor(rng() * 4500) } : {}),
-      });
-    } else if (slot === 5) {
-      // ── file-op multi edit (2-8 paths) ───────────────────────────────────
-      const opCount = 2 + Math.floor(rng() * 7); // 2-8 paths
-      const ops = Array.from({ length: opCount }, () => ({ path: pick(rng, FILE_PATHS) }));
-      items.push({
-        kind: 'file-op',
-        id: `fo-${i}`,
-        op: 'edit' as FileOpKind,
-        status: 'done' as ToolStatus,
-        ops,
-      });
-    } else if (slot === 6) {
-      // ── generic tool ─────────────────────────────────────────────────────
-      items.push({
-        kind: 'tool',
-        id: `tool-${i}`,
-        name: pick(rng, GENERIC_TOOL_NAMES),
-        status: 'done' as ToolStatus,
-        inputSummary: pick(rng, GENERIC_TOOL_SUMMARIES),
-      });
-    } else if (slot === 7) {
-      // ── diff modify (existing file) ───────────────────────────────────────
-      const path = pick(rng, FILE_PATHS);
-      const sample = pick(
-        rng,
-        DIFF_SAMPLES.filter((s) => s.oldText !== null)
-      ) as {
-        oldText: string;
-        newText: string;
-      };
-      items.push({
-        kind: 'diff',
-        id: `diff-${i}:${path}`,
-        patches: [textFilePatch(path, sample.oldText, sample.newText)],
-        status: 'done' as ToolStatus,
-      });
-    } else if (slot === 8) {
-      // ── diff new file (oldText null) ──────────────────────────────────────
-      const path = pick(rng, FILE_PATHS);
-      const sample = DIFF_SAMPLES.find((s) => s.oldText === null)!;
-      items.push({
-        kind: 'diff',
-        id: `diff-${i}:${path}`,
-        patches: [textFilePatch(path, null, sample.newText)],
-        status: 'done' as ToolStatus,
-      });
-    } else if (slot === 9) {
-      // ── assistant message (varied markdown, offset phase from slot 3) ─────
-      items.push({
-        kind: 'message',
-        id: `msg-${i}`,
-        role: 'assistant' as ChatRole,
-        text: assistantBody(i, 7, () => bodyFor(rng, i + 3)),
-      });
-    } else if (slot === 10) {
-      // ── file-op delete or move ────────────────────────────────────────────
-      const op: FileOpKind = rng() < 0.5 ? 'delete' : 'move';
-      items.push({
-        kind: 'file-op',
-        id: `fo-${i}`,
-        op,
-        status: 'done' as ToolStatus,
-        ops: [{ path: pick(rng, FILE_PATHS) }],
-      });
-    } else if (slot === 11) {
-      // ── thought-role message (short reasoning aside) ───────────────────────
-      items.push({
-        kind: 'message',
-        id: `msg-${i}`,
-        role: 'thought' as ChatRole,
-        text: words(rng, 10, 35) + '.',
-      });
-    } else if (slot === 12) {
-      // ── file-op multi edit with error status (terminal) ───────────────────
-      const opCount = 1 + Math.floor(rng() * 3); // 1-3 paths
-      const ops = Array.from({ length: opCount }, () => ({ path: pick(rng, FILE_PATHS) }));
-      items.push({
-        kind: 'file-op',
-        id: `fo-${i}`,
-        op: 'edit' as FileOpKind,
-        status: 'error' as ToolStatus,
-        ops,
-      });
-    } else if (slot === 13) {
-      // ── assistant message (heavy — large table or large code) ──────────────
-      items.push({
-        kind: 'message',
-        id: `msg-${i}`,
-        role: 'assistant' as ChatRole,
-        text: assistantBody(i, 13, () => heavyBodyFor(rng, i)),
-      });
-    } else if (slot === 14) {
-      // ── plan (task list with mixed statuses and priorities) ───────────────
-      items.push({
-        kind: 'plan',
-        id: `plan-${i}`,
-        entries: PLAN_ENTRIES,
-      });
-    } else {
-      // slot === 15: resource-link row (workspace-file / external / opaque)
-      const targetIdx = Math.floor(rng() * RESOURCE_LINK_TARGETS.length);
-      const target = RESOURCE_LINK_TARGETS[targetIdx];
-      const name = RESOURCE_LINK_NAMES[targetIdx];
-      items.push({
-        kind: 'resource-link',
-        id: `rl-${i}`,
-        uri:
-          target.kind === 'workspace-file'
-            ? `file:///${target.path}`
-            : target.kind === 'external'
-              ? target.url
-              : `resource://internal/${i}`,
-        name,
-        title: target.kind === 'workspace-file' ? name : undefined,
-        description: target.kind === 'external' ? 'External documentation reference' : undefined,
-        mimeType: name.endsWith('.ts') ? 'text/typescript' : undefined,
-        target,
-        status: 'done',
-      } satisfies ChatResourceLink);
-    }
+    items.push(mockItem(rng, i, slot, assistantBody));
   }
 
   return items.map((item, index) => ({

@@ -4,7 +4,7 @@ import type { BrowserDiagnosticsEntry, BrowserDiagnosticsLevel } from '@shared/b
 const MAX_DIAGNOSTICS_PER_BROWSER = 200;
 const MAX_MESSAGE_LENGTH = 2_000;
 
-export type BrowserDiagnosticsInput = {
+type BrowserDiagnosticsInput = {
   browserId: string;
   level: BrowserDiagnosticsLevel;
   source: BrowserDiagnosticsEntry['source'];
@@ -15,7 +15,7 @@ export type BrowserDiagnosticsInput = {
   timestamp?: number;
 };
 
-export class BrowserDiagnosticsStore {
+class BrowserDiagnosticsStore {
   readonly entries = observable.map<string, BrowserDiagnosticsEntry[]>();
 
   constructor() {

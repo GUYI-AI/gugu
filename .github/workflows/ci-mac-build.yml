@@ -7,6 +7,10 @@ on:
         description: Original changes decision; never grants runner access.
         required: true
         type: string
+      native-required:
+        description: Original changes decision for native code; never grants runner access.
+        required: true
+        type: string
 permissions:
   contents: read
 env:
@@ -20,7 +24,9 @@ env:
   LC_ALL: en_US.UTF-8
   TZ: UTC
 jobs:
+  # Route only when the child job is due, so a pull request that does not need it holds no runner here.
   route:
+    if: ${{ inputs.build-required == 'true' }}
     name: Route
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -57,7 +63,12 @@ jobs:
             && ['dev', 'main'].includes(pr?.base?.ref)
             && process.env.CALLER_REF === mergeRef
             && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + mergeRef;
-          const runner = trusted ? ['self-hosted', 'macOS', 'gugu-public-ci'] : ['macos-15'];
+          // Starting a run by hand or pushing needs write access to this repository, as a same-repository PR does.
+          const written = ['workflow_dispatch', 'push'].includes(process.env.CALLER_EVENT_NAME)
+            && process.env.CALLER_REPOSITORY === canonical
+            && process.env.CALLER_REPOSITORY_ID === String(canonicalId)
+            && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + process.env.CALLER_REF;
+          const runner = trusted || written ? ['self-hosted', 'macOS', 'ARM64', 'gugu-ci'] : ['macos-15'];
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'runner=' + JSON.stringify(runner) + '\n');
           NODE
   build:
@@ -84,4 +95,8 @@ jobs:
       # The renderer and Electron bundles are platform-independent and built by the Linux desktop job.
       - run: pnpm build:vendor
       - run: pnpm rebuild:native
+      # No other job compiles the Swift mac helper; compile it once, for the runner's architecture.
+      - name: Compile the Swift mac helper
+        if: ${{ inputs.native-required == 'true' }}
+        run: node scripts/build/build-mac-native.mjs
     if: ${{ inputs.build-required == 'true' }}

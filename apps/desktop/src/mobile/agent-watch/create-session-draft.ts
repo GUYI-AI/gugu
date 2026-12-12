@@ -41,10 +41,10 @@ export function bindCreationDraft(composer: Composer, key: string) {
     if (!files.length) return
     hydrating = true
     const adding = files.map((file) => {
-      const task = composer.addAttachment!(file)
-      additions.add(task)
-      void task.finally(() => additions.delete(task)).catch(() => {})
-      return task
+      const session = composer.addAttachment!(file)
+      additions.add(session)
+      void session.finally(() => additions.delete(session)).catch(() => {})
+      return session
     })
     try { await Promise.all(adding) }
     finally { hydrating = false; if (active) remember() }

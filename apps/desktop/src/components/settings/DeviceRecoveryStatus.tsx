@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { SshLinkFailure } from '@/lib/sshLink'
+import type { SshLinkFailure } from '../../../shared/ssh-link'
 import { showSshStatusInPlace, sshLinkNoticeReason } from '@/lib/sshLinkNotice'
 import { useConversationVisibility } from '../chat/useConversationVisibility'
 import './device-recovery.css'

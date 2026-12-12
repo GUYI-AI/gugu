@@ -1,7 +1,7 @@
-import { lstat, mkdir, rename, unlink } from 'node:fs/promises';
+import { mkdir, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import lockfile from '../../lib/proper-lockfile';
+import { lockLocalFile } from '../../lib/proper-lockfile';
 import { managedMiseBinDir } from './managed-agent-home';
 
 /** Preparation and ordinary installs share the final launchers, even when their
@@ -10,11 +10,7 @@ export async function withManagedLauncherPublication<T>(work: (assertOwned: () =
   const directory = managedMiseBinDir();
   await mkdir(directory, { recursive: true });
   let compromised: Error | undefined;
-  const release = await lockfile.lock(path.join(directory, '.publication'), {
-    realpath: false, stale: 30_000, update: 10_000,
-    retries: { retries: 80, factor: 1, minTimeout: 500, maxTimeout: 500 },
-    onCompromised: error => { compromised = error; },
-  });
+  const release = await lockLocalFile(path.join(directory, '.publication'), 'launcherPublication', error => { compromised = error; });
   const assertOwned = () => { if (compromised) throw compromised; };
   let result: T;
   try { result = await work(assertOwned); }
@@ -40,16 +36,4 @@ export async function replaceManagedLauncher(temporary: string, destination: str
       await setTimeout(50 * 2 ** attempt);
     }
   }
-}
-
-/** Call under the publication lock. BigInt preserves Windows' 64-bit file IDs. */
-export async function rollbackManagedLauncher(source: string, destination: string): Promise<void> {
-  const [prepared, current] = await Promise.all([
-    lstat(source, { bigint: true }),
-    lstat(destination, { bigint: true }).catch(error => {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw error;
-    }),
-  ]);
-  if (current?.isFile() && prepared.dev === current.dev && prepared.ino === current.ino) await unlink(destination);
 }

@@ -180,6 +180,12 @@ export class AcpTranscriptParser {
       : { ...item, revertAnchor: anchor, ...(files ? { revertFiles: true as const } : {}) });
   }
 
+  /** The agent's own id for this submitted message (`guguNativeMessageId`): its record keeps the same id for it. */
+  setNativeMessageId(messageId: string, nativeId: string): void {
+    this.updateUserMessage(messageId, (item) => item._meta?.guguNativeMessageId === nativeId ? item
+      : { ...item, _meta: { ...item._meta, guguNativeMessageId: nativeId } });
+  }
+
   /** The agent keeps no record of this input (`UNRECORDED_PROMPT`); the host journals it when its turn commits. */
   markUnrecorded(messageId: string): void {
     this.updateUserMessage(messageId, (item) => item._meta?.[UNRECORDED_PROMPT] === true ? item

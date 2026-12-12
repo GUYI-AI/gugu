@@ -4,7 +4,6 @@ import type { AccountImRepository } from '../lib/imRepository'
 import { trimToMessageWindow } from './chatMessageWindow'
 import { messageWindow, publishMessageWindows } from '../lib/messageWindows'
 import type { ChatWindowCache } from './chatWindowCache'
-import { recordNativeConversationHistoryClear } from '../lib/nativeConversationHistoryClear'
 
 /** One account commit feeds every viewport, including conversations not open yet. */
 export function bindRepositoryMessageCache(repository: AccountImRepository, cache: ChatWindowCache): () => void {
@@ -16,10 +15,6 @@ export function bindRepositoryMessageCache(repository: AccountImRepository, cach
   })
   let previous: ReturnType<AccountImRepository['snapshot']> | undefined
   return repository.subscribe(snapshot => snapshot, snapshot => {
-    for (const row of snapshot.chat) {
-      cache.clearHistoryBefore(row.id, row.value.conversation_cleared_at)
-      recordNativeConversationHistoryClear(repository.accountId, row.id, row.value.conversation_cleared_at)
-    }
     if (previous && previous.chat !== snapshot.chat) {
       for (const row of previous.chat) if (!snapshot.chat.some(chat => chat.id === row.id)) cache.delete(row.id)
     }
@@ -35,7 +30,7 @@ export function bindRepositoryMessageCache(repository: AccountImRepository, cach
  * - 内存里只有未落定的乐观行(outbox)不算已缓存:与盘上的窗合并。
  * - L1 已有落定行时不回灌迟到的盘窗;账号新消息由上面的提交订阅推入同一 L1。
  */
-export function paintableDiskWindow(repository: AccountImRepository, chatId: string, live: MessageItem[] | undefined): { rows: MessageItem[]; hasMoreOlder: boolean } | null {
+function paintableDiskWindow(repository: AccountImRepository, chatId: string, live: MessageItem[] | undefined): { rows: MessageItem[]; hasMoreOlder: boolean } | null {
   if (live?.some(message => message.seq >= 0)) return null
   const local = messageWindow(repository.accountId, chatId) ?? []
   const rows = trimToMessageWindow(local.filter((message) => message.chat_id === chatId))

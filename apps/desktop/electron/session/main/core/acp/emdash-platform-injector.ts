@@ -73,7 +73,7 @@ export type EmdashPlatformRelease = (
 ) => Promise<void>;
 export type EmdashPlatformCheckpoint = (sessionId: string) => Promise<void>;
 export interface EmdashPlatformClosureAck { status: 'settled'; sessionId: string; generation: string }
-export type EmdashPlatformClosureRelease = (sessionId: string, generation: string) => Promise<EmdashPlatformClosureAck>;
+type EmdashPlatformClosureRelease = (sessionId: string, generation: string) => Promise<EmdashPlatformClosureAck>;
 
 let injector: EmdashPlatformInjector | null = null;
 let prepare: ((info: EmdashSessionStartInfo) => Promise<string | null>) | null = null;

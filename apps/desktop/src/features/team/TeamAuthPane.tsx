@@ -2,17 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
-import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
+import { AuthAccountLink } from '@/pages/login/AuthAccountLink'
+import { AuthEmailField } from '@/pages/login/AuthEmailField'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { GoogleMark } from '@/pages/login/GoogleMark'
+import { AuthDivider } from '@/pages/login/AuthDivider'
 import { useTeamApi } from './context'
-import { TeamApiError } from './errors'
-import { teamErrorCopy, teamRoleLabel } from './copy'
+import { TeamApiError } from '../../session/shared/team/errors'
+import { teamErrorCopy } from './copy'
+import { TeamChoiceList } from './TeamChoiceList'
 import { createTeamGoogleProof } from './googleProof'
 import { useTeamCommandKey } from './operations'
-import type { TeamChallenge, TeamChoice, TeamInvitationInfo, TeamSignInResult } from './types'
+import type { TeamChallenge, TeamChoice, TeamInvitationInfo, TeamSignInResult } from '../../session/shared/team/types'
 import type { TeamInvitationLink } from '../../../shared/team-invitation-link'
 import { readRegionalInvitation } from './invitation-region'
 import { teamInvitation } from './invitation'
@@ -20,6 +23,7 @@ import '@/pages/login/login.css'
 
 export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink }: { onPersonal: () => void; googleEnabled: boolean; invitationLink?: TeamInvitationLink | null }) {
   const { t } = useTranslation('team'), api = useTeamApi(), key = useTeamCommandKey()
+  const { t: tMain } = useTranslation('main')
   const invitationToken = invitationLink?.token
   const verifiedLink = useRef<TeamInvitationLink | null>(null)
   const [mode, setMode] = useState<'sign_in' | 'create'>('sign_in'), [step, setStep] = useState<'email' | 'otp' | 'choice'>('email')
@@ -48,7 +52,7 @@ export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink }: { on
     setInvitationLoading(true)
     let current = true
     void readRegionalInvitation(api, invitationLink).then(info => { if (current) { verifiedLink.current = invitationLink; setInvitation(info) } })
-      .catch(cause => { if (current) setError(teamErrorCopy(cause, t)) })
+      .catch((cause: unknown) => { if (current) setError(teamErrorCopy(cause, t)) })
       .finally(() => { if (current) setInvitationLoading(false) })
     return () => { current = false }
   }, [api, invitationLink, t])
@@ -122,34 +126,41 @@ export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink }: { on
   }
   function reset() { challenge.current = null; receipt.current = null; setCode(''); setChoices([]); setStep('email'); setError('') }
   const submitLabel = invitationToken ? t('acceptInvitation') : mode === 'create' ? t('verifyAndCreate') : t('verifySignIn')
-  return <div className="gugu-auth-login gg-team-auth"><header className="gugu-auth-heading">
+  return <div className={`gugu-auth-login gg-team-auth${step === 'choice' ? ' gg-team-auth-choosing' : ''}`}><header className="gugu-auth-heading">
     <img className="gugu-auth-logo" src={publicAssetPath('/assets/app/gugu-icon-512.png')} alt="" draggable={false} />
-    <h1 id="gugu-auth-title">{t('loginTitle')}</h1>
-    <p>{invitation ? t('invitationHint', { team: invitation.team_name }) : t(mode === 'create' ? 'createHint' : 'emailHint')}</p></header>
-    {!invitationToken && step === 'email' && <SegmentedTabs ariaLabel={t('loginTitle')} value={mode} onChange={value => { setMode(value); reset() }}
-      items={[{ value: 'sign_in', label: t('signIn') }, { value: 'create', label: t('create') }]} />}
+    <h1 id="gugu-auth-title">{t(step === 'choice' ? 'chooseTeam' : 'loginTitle')}</h1>
+    <p>{step === 'choice' ? email && !googleChoice.current ? <><strong>{email}</strong> {t('choiceTeamCount', { count: choices.length })}</> : t('chooseTeamHint') : invitation ? t('invitationHint', { team: invitation.team_name }) : t(mode === 'create' ? 'createHint' : 'emailHint')}</p></header>
     {invitationLoading ? <LoadingIndicator size="inline" ariaLabel={t('loading')} /> : <form className="gugu-auth-form" onSubmit={event => { event.preventDefault(); if (!busy) void (step === 'email' ? send() : verify()) }}>
       {step === 'email' && <>
-        {!invitationToken && mode === 'sign_in' && googleEnabled && <Button type="button" size="xl" className="gugu-auth-google" disabled={busy || retrySeconds > 0} onClick={() => { void signInGoogle() }}><GoogleMark />{t('google')}</Button>}
+        {!invitationToken && mode === 'sign_in' && googleEnabled && <>
+          <Button type="button" size="xl" className="gugu-auth-google" disabled={busy || retrySeconds > 0} onClick={() => { void signInGoogle() }}><GoogleMark />{tMain('auth.google.signIn')}</Button>
+          <AuthDivider />
+        </>}
         {!invitationToken && mode === 'create' && <Field.Root><Field.Label>{t('teamName')}</Field.Label><Field.Input value={name} disabled={busy} maxLength={80} onChange={event => setName(event.target.value)} /></Field.Root>}
         {invitation && <p className="gg-team-muted">{invitation.email_hint}</p>}
-        <Field.Root><Field.Label>{t(mode === 'create' && !invitationToken ? 'adminEmail' : 'email')}</Field.Label><Field.Input type="email" autoComplete="email" value={email} disabled={busy}
-          onChange={event => setEmail(event.target.value)} /></Field.Root>
-        <Button type="submit" variant="primary" size="xl" disabled={busy || (Boolean(invitationToken) && !invitation) || seconds > 0 || retrySeconds > 0}>{retrySeconds ? t('retryAfter', { seconds: retrySeconds }) : seconds ? t('resendAfter', { seconds }) : t(mode === 'create' && !invitationToken ? 'verifyCreate' : 'continue')}</Button>
+        <div className="flex min-w-0 flex-col"><AuthEmailField value={email} disabled={busy} onChange={setEmail}
+          label={t(mode === 'create' && !invitationToken ? 'adminEmail' : 'email')} /></div>
+        <Button type="submit" variant="primary" size="xl" disabled={!email.trim() || busy || (Boolean(invitationToken) && !invitation) || seconds > 0 || retrySeconds > 0}>{retrySeconds ? t('retryAfter', { seconds: retrySeconds }) : seconds ? t('resendAfter', { seconds }) : t(mode === 'create' && !invitationToken ? 'verifyCreate' : 'continue')}</Button>
       </>}
       {step === 'otp' && <><p role="status">{t('sentTo', { email })}</p><Field.Root><Field.Label>{t('code')}</Field.Label><Field.Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} disabled={busy}
         onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} /></Field.Root>
         <Button type="submit" variant="primary" size="xl" disabled={busy || code.length !== 6 || retrySeconds > 0}>{retrySeconds ? t('retryAfter', { seconds: retrySeconds }) : submitLabel}</Button>
         <div className="gugu-auth-actions"><Button type="button" variant="ghost" disabled={busy} onClick={reset}>{t('changeEmail')}</Button>
           <Button type="button" variant="ghost" disabled={busy || seconds > 0 || retrySeconds > 0} onClick={() => { void send() }}>{seconds ? t('resendAfter', { seconds }) : t('resend')}</Button></div></>}
-      {step === 'choice' && <><p>{t('chooseTeamHint')}</p>{retrySeconds > 0 && <p role="status">{t('retryAfter', { seconds: retrySeconds })}</p>}{choices.map(team => <Button key={team.team_id} type="button" disabled={busy || retrySeconds > 0 || team.member_state !== 'active'}
-        onClick={() => { void choose(team.team_id) }} className="gg-team-choice"><span>{team.team_name}</span><span>{teamRoleLabel(team.role, t)}</span></Button>)}</>}
+      {step === 'choice' && <>{retrySeconds > 0 && <p role="status">{t('retryAfter', { seconds: retrySeconds })}</p>}
+        <TeamChoiceList choices={choices} busy={busy || retrySeconds > 0} onChoose={choose} onChangeEmail={reset} /></>}
       {error && <p role="alert" className="gugu-auth-error">{error}</p>}
-      {busy && <LoadingIndicator size="inline" ariaLabel={t('loading')} />}
+      {busy && step !== 'choice' && <LoadingIndicator size="inline" ariaLabel={t('loading')} />}
       {googlePending && <Button type="button" variant="ghost" onClick={() => {
         attempt.current = sessionCoordinator.beginInteractiveLogin(); void google.current?.cancel()
       }}>{t('cancel')}</Button>}
     </form>}
-    <Button variant="ghost" disabled={busy} onClick={onPersonal}>{t('personalLogin')}</Button>
+    {!invitationToken && step === 'email' && <div className="gg-team-auth-mode">
+      {mode === 'sign_in' && <span>{t('noTeam')}</span>}
+      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setMode(mode === 'sign_in' ? 'create' : 'sign_in'); reset() }}>
+        {t(mode === 'sign_in' ? 'create' : 'signIn')}
+      </Button>
+    </div>}
+    <AuthAccountLink label={t('personalLogin')} disabled={busy} onClick={onPersonal} />
   </div>
 }

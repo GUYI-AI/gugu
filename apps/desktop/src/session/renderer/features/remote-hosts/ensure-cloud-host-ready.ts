@@ -13,7 +13,7 @@ export async function ensureProjectHostReady(projectId: string): Promise<void> {
   if (!deviceId) return;
   const bridge = findRemoteHostsBridge();
   const device = bridge?.listDevices().find(row => row.id === deviceId);
-  if (!bridge || !device || (!device.cloudComputer && !device.assistantHome)) return;
+  if (!bridge || !device || (!device.cloudComputer && !device.cloudComputerHost)) return;
   if (!bridge.wakeCloudComputer) throw new CloudComputerWakeFailed('failed', 'unavailable', 'Cloud wake is unavailable');
   const deadline = Date.now() + CLOUD_COMPUTER_WAKE_TIMEOUT_MS;
   await bridge.wakeCloudComputer(deviceId);

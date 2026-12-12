@@ -28,7 +28,7 @@ function proxiesOf(writable: Writable): WeakMap<object, object> {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object') return false;
-  const proto = Object.getPrototypeOf(value);
+  const proto: object | null = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }
 
@@ -106,7 +106,7 @@ export function mergeValue(map: Y.Map<unknown>, key: string, value: unknown): vo
 
 
 /** A value about to be stored, turned into what the file service expects. */
-export function toY(value: unknown, path = 'value'): unknown {
+function toY(value: unknown, path = 'value'): unknown {
   // A live proxy handed back in (`f.data.b = f.data.a`): a Y type cannot sit in two places,
   // so it is copied by value — which is also what the App meant.
   const source = unwrap(value);
@@ -119,7 +119,7 @@ export function toY(value: unknown, path = 'value'): unknown {
   }
   if (Array.isArray(source)) {
     const array = new Y.Array<unknown>();
-    array.push(source.map((item, i) => toY(item === undefined ? null : item, `${path}[${i}]`)));
+    array.push(source.map((item: unknown, i) => toY(item === undefined ? null : item, `${path}[${i}]`)));
     return array;
   }
   if (isPlainObject(source)) {
@@ -142,7 +142,7 @@ function unwrap(value: unknown): unknown {
   return value;
 }
 
-export function fromY(value: unknown, writable: Writable): unknown {
+function fromY(value: unknown, writable: Writable): unknown {
   if (value instanceof Y.Map) return mapProxy(value, writable);
   if (value instanceof Y.Array) return arrayProxy(value, writable);
   if (value instanceof Y.Text) return value.toString();
@@ -169,7 +169,7 @@ export function mapProxy(map: Y.Map<unknown>, writable: Writable): Record<string
       if (typeof key === 'symbol') return undefined;
       return fromY(map.get(key), writable);
     },
-    set(_target, key, value) {
+    set(_target, key, value: unknown) {
       if (typeof key === 'symbol') return false;
       ensureWritable(writable);
       transact(map, () => {
@@ -207,7 +207,7 @@ function index(key: string | symbol): number | null {
   return Number(key);
 }
 
-export function arrayProxy(array: Y.Array<unknown>, writable: Writable): unknown[] {
+function arrayProxy(array: Y.Array<unknown>, writable: Writable): unknown[] {
   const cached = proxiesOf(writable).get(array);
   if (cached) return cached as unknown[];
   const items = () => array.toArray().map((item) => fromY(item, writable));
@@ -229,14 +229,14 @@ export function arrayProxy(array: Y.Array<unknown>, writable: Writable): unknown
     pop: () => {
       if (array.length === 0) return undefined;
       const last = array.get(array.length - 1);
-      const value = last instanceof Y.AbstractType ? last.toJSON() : last;
+      const value: unknown = last instanceof Y.AbstractType ? last.toJSON() : last;
       write(() => array.delete(array.length - 1, 1));
       return value;
     },
     shift: () => {
       if (array.length === 0) return undefined;
       const first = array.get(0);
-      const value = first instanceof Y.AbstractType ? first.toJSON() : first;
+      const value: unknown = first instanceof Y.AbstractType ? first.toJSON() : first;
       write(() => array.delete(0, 1));
       return value;
     },
@@ -267,7 +267,7 @@ export function arrayProxy(array: Y.Array<unknown>, writable: Writable): unknown
       }
       return Reflect.get(target, key);
     },
-    set(_target, key, value) {
+    set(_target, key, value: unknown) {
       if (key === 'length') {
         const next = Number(value);
         if (!Number.isInteger(next) || next < 0) throw guguError('invalid', 'length must be a whole number');

@@ -15,16 +15,18 @@ import path from 'node:path';
  * 一条停在 87% 不动的假进度条，比没有进度条更糟。
  */
 
-export type InstallProgressSample = {
+type InstallProgressSample = {
   /** 落点目录到目前为止长了多少字节。 */
   bytesDone: number;
+  /** 被算进 `bytesDone` 的文件有几个。字节不变、文件数变了(建空文件、删掉一个、换一个)也是活动。 */
+  files: number;
   /** 最近一段时间的平均速度（字节/秒）；样本不足时缺席。 */
   bytesPerSecond?: number;
   /** 按当前速度还要多久；只有分母已知且速度非零时才有。 */
   etaSeconds?: number;
 };
 
-export type InstallProgressMeterOptions = {
+type InstallProgressMeterOptions = {
   /** 要盯的目录。不存在没关系 —— 安装过程中它才会被建出来。 */
   dirs: string[];
   intervalMs?: number;
@@ -48,14 +50,16 @@ const SPEED_WINDOW_MS = 5_000;
 const MAX_PLAUSIBLE_ETA_SECONDS = 6 * 60 * 60;
 
 /**
- * 目录里 `sinceMs` 之后**改动过**的文件一共多少字节。不存在、读不动都算 0 —— 量不到不是失败，是「还没开始长」。
+ * 目录里 `sinceMs` 之后**改动过**的文件一共多少字节、几个文件。不存在、读不动都算 0 —— 量不到不是失败，是「还没开始长」。
  *
  * 认 ctime，不认 mtime：解压归档（node、平台归档）时 tar 会把 mtime 设回发行时刻，按 mtime 这些字节整片看不见；
- * ctime 由文件系统在写入、改名、建硬链接时自己更新，谁也设不回去。于是只要没有新写入，读数就一个字节都不变，
- * 而且只增不减 —— 共用目录（aube 的 store）里本来就有的东西不算在这次安装头上。
+ * ctime 由文件系统在写入、改名、建硬链接时自己更新，谁也设不回去。于是只要没有新写入，读数就一个字节都不变 ——
+ * 共用目录（aube 的 store）里本来就有的东西不算在这次安装头上。
+ * ❌ 读数**不是**单调的：mise 解完 node 会删掉下载包，读数随之下降（Windows 实测，gugu-dev#1838）。
  */
-export async function measureDirBytes(dir: string, sinceMs: number): Promise<number> {
+async function measureDirBytes(dir: string, sinceMs: number): Promise<{ bytes: number; files: number }> {
   let bytes = 0;
+  let files = 0;
   let entries = 0;
   const walk = async (current: string): Promise<void> => {
     if (entries >= MAX_ENTRIES_PER_WALK) return;
@@ -77,17 +81,20 @@ export async function measureDirBytes(dir: string, sinceMs: number): Promise<num
       }
       try {
         const info = await stat(full);
-        if (info.ctimeMs >= sinceMs) bytes += info.size;
+        if (info.ctimeMs >= sinceMs) {
+          bytes += info.size;
+          files += 1;
+        }
       } catch {
         // 文件正在被写/被换名,下一轮再算。
       }
     }
   };
   await walk(dir);
-  return bytes;
+  return { bytes, files };
 }
 
-export type InstallProgressMeter = { stop: () => void };
+type InstallProgressMeter = { stop: () => void };
 
 /**
  * 起一个采样器，直到 `stop()`。
@@ -95,7 +102,7 @@ export type InstallProgressMeter = { stop: () => void };
  * 两条保证：
  * - **一次只跑一轮遍历**。上一轮还没回来就跳过这一拍，❌ 不让慢盘把采样堆成雪球。
  * - **只报这次装进来的**：只数开工之后改动过的文件（`measureDirBytes` 的 ctime），
- *   「已装 12.4 MB」不含目录里原本就有的。
+ *   「已装 12.4 MB」不含目录里原本就有的。读数会降（删包、挪走），调用方把「有变化」当作活动，❌ 当作新高。
  */
 export function startInstallProgressMeter(
   options: InstallProgressMeterOptions
@@ -108,16 +115,16 @@ export function startInstallProgressMeter(
   let walking = false;
   let stopped = false;
 
-  const total = async (): Promise<number> => {
-    const sizes = await Promise.all(options.dirs.map((dir) => measureDirBytes(dir, since)));
-    return sizes.reduce((sum, size) => sum + size, 0);
+  const total = async (): Promise<{ bytes: number; files: number }> => {
+    const readings = await Promise.all(options.dirs.map((dir) => measureDirBytes(dir, since)));
+    return readings.reduce((sum, reading) => ({ bytes: sum.bytes + reading.bytes, files: sum.files + reading.files }), { bytes: 0, files: 0 });
   };
 
   const tick = async (): Promise<void> => {
     if (stopped || walking) return;
     walking = true;
     try {
-      const done = await total();
+      const { bytes: done, files } = await total();
       if (stopped) return;
       const at = now();
       history.push({ at, bytes: done });
@@ -125,7 +132,7 @@ export function startInstallProgressMeter(
 
       const oldest = history[0]!;
       const spanMs = at - oldest.at;
-      const sample: InstallProgressSample = { bytesDone: done };
+      const sample: InstallProgressSample = { bytesDone: done, files };
       // `done > 0` 是门槛:一个字节都还没落地时,任何「速度」都是噪声。
       if (spanMs >= intervalMs && done > 0) {
         const perSecond = ((done - oldest.bytes) * 1000) / spanMs;

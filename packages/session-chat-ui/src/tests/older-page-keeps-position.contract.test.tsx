@@ -26,26 +26,31 @@ const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(n
 const MODES = ['loadOlder', 'prepend', 'seed'] as const;
 const PAGE = 20;
 
-/** A transcript of turns 1020..1039 at its tail; each reach-start hands over the next older page after `delay` frames. */
-async function mount(mode: (typeof MODES)[number], delay: number) {
+/** Each request delivers the older page after `delay` frames, or on demand when `delay` is null. */
+async function mount(mode: (typeof MODES)[number], delay: number | null) {
   const context = createChatContext({ locale: () => 'en-US' });
   const state = createChatState(context);
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0;width:800px;height:600px';
   document.body.append(host);
   let armed = false, inFlight = false, first = 1020, requested = 0;
+  let deliverPage: (() => void) | undefined;
   const view = createChatView({ context, state, parent: host, onReachStart: () => {
     if (!armed || inFlight) return;
     inFlight = true;
     requested++;
     const page = range(first - PAGE, first);
     first -= PAGE;
-    void (async () => {
-      for (let i = 0; i < delay; i++) await frame();
+    const deliver = () => {
       if (mode === 'loadOlder') view.loadOlder(page);
       else if (mode === 'prepend') state.transcript.history.prepend(page);
       else state.transcript.history.seed([...page, ...state.transcript.history.get()]);
       inFlight = false;
+    };
+    if (delay === null) deliverPage = deliver;
+    else void (async () => {
+      for (let i = 0; i < delay; i++) await frame();
+      deliver();
     })();
   } });
   cleanups.push(() => { view.dispose(); state.dispose(); context.dispose(); host.remove(); });
@@ -80,7 +85,12 @@ async function mount(mode: (typeof MODES)[number], delay: number) {
     await until('the older page is in history', () => state.transcript.history.get().length >= turns);
     await untilStable('layout settled', () => [scroller.scrollHeight, scroller.scrollTop, state.transcript.history.get().length]);
   };
-  return { scroller, top, reading, scrollBy, scrollUpToNextRequest, settled, requested: () => requested, turns: () => state.transcript.history.get().length };
+  return {
+    scroller, top, reading, scrollBy, scrollUpToNextRequest, settled,
+    requested: () => requested, turns: () => state.transcript.history.get().length,
+    deliverPage: () => deliverPage!(), scrollMode: () => state.scroll.get(),
+    reconcile: () => view.reconcileNow!(),
+  };
 }
 
 for (const mode of MODES) {
@@ -101,6 +111,31 @@ for (const mode of MODES) {
     for (let i = 0; i < 20; i++) await view.scrollBy(-10);
     await view.settled(40);
     expect(view.top(before.id)).toBeCloseTo(before.top + 200, 0);
+  });
+
+  it(`keeps a scroll step announced just before the older page lands (${mode})`, async () => {
+    const view = await mount(mode, null);
+    await view.scrollUpToNextRequest(150);
+    await view.settled(20);
+    await view.scrollBy(view.reading().top + 40);
+    await view.settled(20);
+    const before = view.reading();
+    const intent = view.scrollMode();
+    if (intent.kind !== 'anchor') throw new Error('Expected the reader to be anchored');
+    expect(intent.itemId).toBe(before.id);
+    const previousTop = view.scroller.scrollTop;
+    expect(previousTop).toBeGreaterThan(10);
+
+    // The host can reconcile in the same task as a page arrival. The engine already heard the reader's scroll,
+    // but the browser has not yet announced the compensated position written by the rebuild.
+    view.scroller.scrollTop -= 10;
+    expect(view.scroller.scrollTop).toBe(previousTop - 10);
+    view.scroller.dispatchEvent(new Event('scroll'));
+    view.deliverPage();
+    view.reconcile();
+    await view.settled(40);
+    expect(view.scrollMode()).toEqual({ ...intent, offset: intent.offset - 10 });
+    expect(view.top(before.id)).toBeCloseTo(before.top + 10, 0);
   });
 
   it(`keeps the reading row and adds scroll room above when the reader is already at the very top (${mode})`, async () => {

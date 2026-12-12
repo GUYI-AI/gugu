@@ -1,14 +1,28 @@
 import { nativeClaudeReviewEnv } from '@gugu/session-core/models/auto-review-source';
-import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
-import { composeAgentSpawnEnv } from '@gugu/session-core/agents/agent-run-context';
-import { harnessPinnedEnv } from '@gugu/session-core/agents/plugins';
-import type { AgentProgramRole } from '@gugu/session-core/deps/runtime';
-import { agentProgramFor } from '@gugu/session-core/deps/runtime';
+import type { AgentRunContext, AgentRunRole } from '@gugu/session-core/agents/agent-run-context';
+import { pinnedEnv, readProviderSettings } from './agent-spawn-env';
 import type { BridgeWait } from '@main/core/agents/acp-bridge';
-import { getPlugin } from '@main/core/agents/plugin-registry';
 import { resolveAgentHomeEnv } from '@main/core/agents/agent-home';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
+
+type ResolveLocalAgentRunOptions = {
+  startRuntime?: { signal?: AbortSignal; preflightOnly?: boolean };
+  /** 给哪条腿用 —— **必填**:只有聊天腿配 ACP 桥接(见 `AgentRunRole`)。 */
+  role: AgentRunRole;
+  shellProfile?: ResolvedShellProfile;
+  connectionId?: string;
+  sessionId?: string;
+  sourceSessionId?: string;
+  /** The session's folder (a session start passes it): a Claude connection session's reviewer reads the project and local settings there. */
+  cwd?: string;
+  forLogin?: boolean;
+  /**
+   * 只有真会话启动传(#6394):经回调把「等配对的 ACP 桥接下载」这一步报进启动进度。
+   * 不传也照样等那次下载(模型目录探针不能拿另一版桥去探,#3174),只是不报进度。
+   */
+  bridgeWait?: BridgeWait;
+};
 
 /**
  * 「这一家跑起来是什么样」—— 本机的**唯一**算法(#5702)。
@@ -30,29 +44,10 @@ import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
  */
 export async function resolveLocalAgentRunContext(
   providerId: string,
-  options: {
-    /**
-     * 跑的是哪条腿的程序(#6335)—— **必填**,忘了带编译不过。一家的两条腿可以是两个程序
-     * (Antigravity:聊天面板 `agy_acp_server`、终端 `agy`);`primary` = 主程序,给登录这类
-     * 「这一家」层面的动作。env / 设置 / agent home 仍按插件算:两条腿是同一家。
-     */
-    role: AgentProgramRole;
-    shellProfile?: ResolvedShellProfile;
-    connectionId?: string;
-    sessionId?: string;
-    sourceSessionId?: string;
-    /** The session's folder (a session start passes it): a Claude connection session's reviewer reads the project and local settings there. */
-    cwd?: string;
-    forLogin?: boolean;
-    /**
-     * 只有真会话启动传(#6394):经回调把「等配对的 ACP 桥接下载」这一步报进启动进度。
-     * 不传也照样等那次下载(模型目录探针不能拿另一版桥去探,#3174),只是不报进度。
-     */
-    bridgeWait?: BridgeWait;
-  }
+  options: ResolveLocalAgentRunOptions
 ): Promise<AgentRunContext> {
-  const [cli, settings, configRootEnv] = await Promise.all([
-    resolveCli(providerId, options.role),
+  const [chosenCli, settings, configRootEnv] = await Promise.all([
+    resolveCli(providerId, providerId === 'codex' && !!options.startRuntime),
     readProviderSettings(providerId),
     resolveAgentHomeEnv(providerId),
   ]);
@@ -66,10 +61,11 @@ export async function resolveLocalAgentRunContext(
     providerVars: settings?.env ?? {},
   });
   const pinned = pinnedEnv(providerId);
-  // A companion can own new ACP sessions while the primary still resumes its own older store.
-  const needsPrimary = options.role === 'acp'
-    && agentProgramFor(getPlugin(providerId), 'acp').dependencyId !== providerId;
-  const primary = needsPrimary ? await resolveCli(providerId, 'primary') : undefined;
+  let cli = chosenCli;
+  if (providerId === 'codex' && options.startRuntime) {
+    cli = await prepareCodexExecutable(cli, options.role, { ...env, ...configRootEnv, ...pinned }, options.startRuntime);
+  }
+  if (options.startRuntime?.preflightOnly) return { cli, env, configRootEnv, pinnedEnv: pinned, extraArgs: [] };
   // 桥接按这份 CLI 的版本配(#6394)。探版本时带上关自更新的那格:别让 `--version` 顺手把它升了。
   const { resolveHostAcpAdapterEntry } = await import('@main/core/agents/acp-bridge');
   const acpAdapterEntry = await resolveHostAcpAdapterEntry(
@@ -83,41 +79,10 @@ export async function resolveLocalAgentRunContext(
   const cliVersion = await import('@main/core/agents/acp-bridge').then(({ resolveHostAcpCliVersion }) =>
     resolveHostAcpCliVersion(providerId, cli, { ...env, ...configRootEnv, ...pinned })).catch(() => undefined);
 
-  // Account credentials and the session's chosen model have separate owners.
-  const connection: Partial<AgentRunContext> = await import('./harness-connections').then(({ resolveHarnessConnection }) =>
-        resolveHarnessConnection(providerId, {
-          connectionId: options.connectionId,
-          sessionId: options.sessionId,
-          sourceSessionId: options.sourceSessionId,
-          forLogin: options.forLogin,
-          // 用户在 shell 里导出的 CLAUDE_CONFIG_DIR / CODEX_HOME 就在这份 env 里:「用户自己的配置根」按它算。
-          nativeEnv: env,
-        }));
-  if (options.sessionId) {
-    const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
-    const custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp',
-      { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}) });
-    Object.assign(connection, custom, { unsetEnv: [...(connection.unsetEnv ?? []), ...(custom.unsetEnv ?? [])] });
-  }
-  if (providerId === 'claude' && options.sessionId && !connection.customModel) {
-    // A Gugu-model session: the host resolves its reviewer (the launch arms the same one on the session ticket).
-    const { sessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
-    const own = await sessionPlatformModel(options.sessionId);
-    const decided = own === undefined && options.sourceSessionId ? await sessionPlatformModel(options.sourceSessionId) : own;
-    if (decided?.modelId) {
-      const { platformClaudeReviewContext } = await import('./claude-reviewer');
-      Object.assign(connection, await platformClaudeReviewContext(decided.modelId, options.role === 'acp' ? 'acp' : 'pty', { ...env, ...configRootEnv }));
-    }
-  }
-  if (providerId === 'claude' && !connection.customModel) {
-    const credentialFacts = { ...env };
-    for (const key of connection.unsetEnv ?? []) delete credentialFacts[key];
-    const reviewerEnv = nativeClaudeReviewEnv({ ...credentialFacts, ...connection.credentialEnv });
-    if (Object.keys(reviewerEnv).length) connection.credentialEnv = { ...connection.credentialEnv, ...reviewerEnv };
-  }
+  const connection = await resolveRunConnection(providerId, options, env, configRootEnv);
+
   return {
     cli,
-    ...(primary?.kind === 'resolved' ? { programs: { [providerId]: primary.path } } : {}),
     ...(cliVersion ? { cliVersion } : {}),
     env,
     pinnedEnv: pinned,
@@ -135,73 +100,117 @@ export async function resolveLocalAgentRunContext(
   };
 }
 
-/**
- * 只要「这一家跑起来带什么环境」的那一半,**不解析跑哪一份**(#5702)。
- *
- * 给依赖体检用:它的活就是问某一个绝对路径上的二进制「你是哪个版本」,路径由它自己定。
- * ⚠️ 这里不能改成调 `resolveLocalAgentRunContext` —— 那会去解析可执行文件,而解析器要问
- * 依赖管理器,于是体检 → 算环境 → 解析 → 体检,自己咬自己。
- */
-export async function resolveLocalAgentSpawnEnv(
+// A wrapper can start successfully but fail to launch Codex (e.g. exit 127 for a missing runtime).
+// The process-group executor puts exit codes in cause.code and spawn failures in probe.errno.
+function brokenCodexProbe(error: import('./session-runtime-compatibility').SessionRuntimeCompatibilityError): boolean {
+  if (error.code !== 'runtime-version-probe-failed') return false;
+  if (error.probe?.errno) return ['ENOENT', 'ENOEXEC'].includes(error.probe.errno);
+  const exit = (error.cause as { code?: unknown } | undefined)?.code;
+  return typeof exit === 'number' && exit > 0 && exit !== 126;
+}
+
+async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRunRole, env: Record<string, string>, start: { signal?: AbortSignal }): Promise<AgentRunContext['cli']> {
+  const { signal } = start;
+  const { hostDependencyStore } = await import('../dependencies/host-dependency-store');
+  signal?.throwIfAborted();
+  const selection = await hostDependencyStore.getSelection('local', 'codex');
+  if (selection && selection.kind !== 'auto') return cli;
+  const { getPlugin } = await import('./plugin-registry');
+  const { localLaunchProbeContext } = await import('../acp/transport/local-acp-process-host');
+  const { resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } = await import('./session-runtime-compatibility');
+  const { diskFileStamp } = await import('@gugu/session-core/exec');
+  const { sessionBundle: descriptor, hostDependency: { versionLine } } = getPlugin('codex').capabilities;
+  const check = async (path: string) => {
+    try {
+      await resolveSessionRuntimeCompatible({ providerId: 'codex', surface: role === 'tui' ? 'app-server' : 'acp',
+        descriptor, executable: path, versionLine, executionContext: localLaunchProbeContext, env, fileStamp: diskFileStamp, signal });
+      return true;
+    } catch (error) {
+      if (!(error instanceof SessionRuntimeCompatibilityError)
+        || (error.code !== 'runtime-version-unsupported' && !brokenCodexProbe(error))) throw error;
+      return false;
+    }
+  };
+  if (cli.kind === 'resolved' ? await check(cli.path) : cli.code !== 'harness-not-installed') return cli;
+  const { agentsController } = await import('./controller');
+  const { AgentInstallFailedError } = await import('./ensure-agent-installed');
+  signal?.throwIfAborted();
+  const result = await agentsController.install('codex', 'mise', selection?.registry, { signal, keepSelection: true });
+  signal?.throwIfAborted();
+  if (!result.success) throw new AgentInstallFailedError('codex', result.error);
+  const installed = await resolveCli('codex');
+  if (installed.kind !== 'resolved' || !await check(installed.path)) throw new AgentInstallFailedError('codex', new Error('Managed Codex was not runnable after installation'));
+  return installed;
+}
+
+async function resolveRunConnection(
   providerId: string,
-  purpose?: 'version-probe',
-): Promise<Record<string, string>> {
-  const [settings, configRootEnv] = await Promise.all([
-    readProviderSettings(providerId),
-    resolveAgentHomeEnv(providerId, purpose),
-  ]);
-  return composeAgentSpawnEnv(
-    {
-      cli: { kind: 'unresolved', message: 'env-only' },
-      env: buildAgentEnv({
-        agentApiVars: true,
-        includeShellVar: true,
-        providerVars: settings?.env ?? {},
-      }),
-      configRootEnv,
-      // 体检问的是「会话里跑起来的是哪一版」—— copilot 关了自更新就不再挑缓存里更新的那份,
-      // 探针不带同一格就会报出一个会话根本不跑的版本。
-      pinnedEnv: pinnedEnv(providerId),
-      extraArgs: [],
-    },
-    {}
-  );
+  options: ResolveLocalAgentRunOptions,
+  env: Record<string, string>,
+  configRootEnv: Record<string, string>,
+): Promise<Partial<AgentRunContext>> {
+  // Account credentials and the session's chosen model have separate owners.
+  const connection: Partial<AgentRunContext> = await import('./harness-connections').then(({ resolveHarnessConnection }) =>
+    resolveHarnessConnection(providerId, {
+      connectionId: options.connectionId,
+      sessionId: options.sessionId,
+      sourceSessionId: options.sourceSessionId,
+      forLogin: options.forLogin,
+      // 用户在 shell 里导出的 CLAUDE_CONFIG_DIR / CODEX_HOME 就在这份 env 里:「用户自己的配置根」按它算。
+      nativeEnv: env,
+    }));
+  if (options.sessionId) {
+    const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
+    const custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp',
+      { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}) });
+    Object.assign(connection, custom, { unsetEnv: [...(connection.unsetEnv ?? []), ...(custom.unsetEnv ?? [])] });
+  }
+  if (providerId === 'claude') await applyClaudeReviewContext(options, env, configRootEnv, connection);
+  return connection;
+}
+
+async function applyClaudeReviewContext(
+  options: ResolveLocalAgentRunOptions,
+  env: Record<string, string>,
+  configRootEnv: Record<string, string>,
+  connection: Partial<AgentRunContext>,
+): Promise<void> {
+  if (options.sessionId && !connection.customModel) {
+    // A Gugu-model session: the host resolves its reviewer (the launch arms the same one on the session ticket).
+    const { sessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
+    const own = await sessionPlatformModel(options.sessionId);
+    const decided = own === undefined && options.sourceSessionId ? await sessionPlatformModel(options.sourceSessionId) : own;
+    if (decided?.modelId) {
+      const { platformClaudeReviewContext } = await import('./claude-reviewer');
+      Object.assign(connection, await platformClaudeReviewContext(decided.modelId, options.role === 'acp' ? 'acp' : 'pty', { ...env, ...configRootEnv }));
+    }
+  }
+  if (!connection.customModel) {
+    const credentialFacts = { ...env };
+    for (const key of connection.unsetEnv ?? []) delete credentialFacts[key];
+    const reviewerEnv = nativeClaudeReviewEnv({ ...credentialFacts, ...connection.credentialEnv });
+    if (Object.keys(reviewerEnv).length) connection.credentialEnv = { ...connection.credentialEnv, ...reviewerEnv };
+  }
 }
 
 /**
  * 解析失败不抛:它作为 `unresolved` 带着解析器自己的诊断原文进 worker,由调用边界照常报出 ——
  * 与从前 worker 自己找不到时用户看到的是同一条路,只是消息换成了真正的原因。
  */
-async function resolveCli(providerId: string, role: AgentProgramRole): Promise<AgentRunContext['cli']> {
+async function resolveCli(providerId: string, launch = false): Promise<AgentRunContext['cli']> {
   // 动态 import:与 harness-model-catalog-wiring 同一个理由 —— 解析器那条链会在加载时读库。
-  const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-acp-process-host');
+  const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-agent-cli');
+  const { HarnessNotInstalledError, HarnessUpdatingError } = await import('@main/core/sessions/impl/resolve-agent-executable');
   try {
-    return { kind: 'resolved', path: await resolveLocalAgentCli(providerId, role) };
+    return { kind: 'resolved', path: await (launch ? resolveLocalAgentCli(providerId, true) : resolveLocalAgentCli(providerId)) };
   } catch (error) {
-    return { kind: 'unresolved', message: error instanceof Error ? error.message : String(error) };
+    const code = error instanceof HarnessNotInstalledError ? 'harness-not-installed'
+      : error instanceof HarnessUpdatingError ? 'harness-updating' : undefined;
+    return { kind: 'unresolved', message: error instanceof Error ? error.message : String(error), ...(code ? { code } : {}) };
   }
 }
 
-/**
- * ⚠️ 动态 import。设置那条链在加载时就会把整个 settings / plugin-registry 栈拽进来,
- *    而这个模块被 ACP transport 静态引用 —— 静态引会让一批只测路由的单测崩在 registry 的
- *    部分 mock 上(与 `harness-model-catalog.ts` 抬头记的是同一个坑)。
- */
-async function readProviderSettings(
-  providerId: string
-): Promise<{ env?: Record<string, string>; extraArgs?: string } | undefined> {
-  const { providerOverrideSettings } = await import(
-    '@main/core/settings/provider-settings-service'
-  );
-  return providerOverrideSettings.getItem(providerId);
-}
-
-export function parseExtraArgs(value: string | undefined): string[] {
+function parseExtraArgs(value: string | undefined): string[] {
   if (!value?.trim()) return [];
   return value.trim().split(/\s+/);
-}
-
-/** Env the descriptor pins for this harness: self-update off (#6186), vendor data off. argv-only channels reach the terminal leg from the same declaration. */
-function pinnedEnv(providerId: string): Record<string, string> {
-  return { ...harnessPinnedEnv(getPlugin(providerId).capabilities.sessionBundle) };
 }

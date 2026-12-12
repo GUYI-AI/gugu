@@ -1,5 +1,5 @@
 import { claimantOf, type FileOpenerCandidate } from '@shared/extensions/file-openers'
-import type { InstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import type { InstalledApps } from '@/session/renderer/features/apps/installed-apps'
 
 /** The App on this device that opens a chat's file of this name — a tap's answer (`claimantOf`) — or null. */
 export function chatClaimantHere(installed: InstalledApps, name: string): FileOpenerCandidate | null {

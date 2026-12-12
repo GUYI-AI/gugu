@@ -3,7 +3,7 @@
  * bar. Both are window drag regions, and a drag region swallows the press at the OS (Electron: "Draggable areas ignore all
  * pointer events"), so Base UI never sees the outside press. CDP clicks skip that hit test, so this is judged on the computed
  * `-webkit-app-region` in real Chromium with the real CSS: while a popover or menu of either ui kit is open nothing in the
- * window is a drag region; closed, the bands drag again; an open modal sheet leaves them dragging (@@@window-layer).
+ * window is a drag region; closed, the bands drag again; an open drawer leaves them dragging (@@@window-layer).
  * (@@@open-layer-no-drag: each kit draws `OpenLayer` in its positioner, which marks `<html>`.)
  */
 import { createElement, Fragment, type ReactNode } from 'react';
@@ -15,7 +15,7 @@ import '@renderer/index.css';
 const { Popover } = await import('@/components/ui/Popover');
 const { Menu, MenuItem } = await import('@/components/ui/Menu');
 const SessionPopover = await import('@renderer/lib/ui/popover');
-const SessionSheet = await import('@renderer/lib/ui/sheet');
+const SessionDrawer = await import('@renderer/lib/ui/drawer');
 
 let harness: ReturnType<typeof createReactHarness>;
 beforeEach(() => { harness = createReactHarness(); });
@@ -55,8 +55,8 @@ describe('an open popover or menu turns the window drag regions off, so a click 
     expect([region('[data-band=rail]'), region('[data-band=title]')]).toEqual(['drag', 'drag'])
   })
 
-  it('[control] an open modal sheet keeps the bands dragging: it has its own backdrop', async () => {
-    await withBands(createElement(SessionSheet.Sheet, { open: true }, createElement(SessionSheet.SheetContent, { className: 'probe-layer' }, 'sheet')))
+  it('[control] an open drawer keeps the bands dragging: it has its own backdrop', async () => {
+    await withBands(createElement(SessionDrawer.Drawer, { open: true }, createElement(SessionDrawer.DrawerContent, { className: 'probe-layer' }, 'drawer')))
     expect(document.querySelector(LAYER)).not.toBeNull()
     expect([region('[data-band=rail]'), region('[data-band=title]')]).toEqual(['drag', 'drag'])
   })

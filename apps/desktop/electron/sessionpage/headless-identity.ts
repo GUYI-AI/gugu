@@ -28,14 +28,11 @@ import { createLocalDeviceIdResolver, detectDeviceCapabilities, type DeviceCapab
 import { makeIdentityClient } from '../supabase'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
 import { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
-import { setCustomModelEffortResolver, setPlatformModelCatalogResolver, setPlatformModelGate } from '../session/main/core/agents/platform-model-catalog-hook'
-import { listCustomModelEffortFacts } from '../model-access'
 import {
-  notifyProjectGroupBindingChanged,
-  setProjectGroupHost,
-} from '../session/main/core/projects/project-group-host'
-import { createSessionpageProjectGroupHost } from './sessionpage-project-group-binding'
-import { onProjectGroupMappingChanged } from './sessionpage-project-groups'
+  setAccountToolModelsResolver, setCustomModelEffortResolver, setPlatformModelCatalogResolver, setPlatformModelGate,
+} from '../session/main/core/agents/platform-model-catalog-hook'
+import { listAccountToolModels } from './account-tools-ticket'
+import { listCustomModelEffortFacts } from '../model-access'
 import {
   setEmdashPlatformCheckpoint,
   setEmdashPlatformInjector,
@@ -48,18 +45,18 @@ import {
 import {
   applyPlatformToPtyLaunch,
   createSessionpagePlatformHooks,
+  type SessionpagePlatformHooks,
 } from './sessionpage-platform-hooks'
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformGate } from './sessionpage-platform-catalog'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../src/session/shared/core/agents/platform-model'
 import { clearPlatformIssueBackoff } from './sessionpage-platform-model'
-import { adoptLegacyTaskNames, announceEmdashSession, emdashSessionProvisionInput, emdashProjectName, emdashSessionpageSessionFacts, emdashTakeBirthGroup, setTaskNamer, setTaskNameOwner } from '../session/main/embedded-boot'
-import { sessionpageRenameAnnouncement, type SessionpageAgentNameTaken } from './sessionpage-rename-announcement'
+import { adoptLegacySessionNames, emdashPrivateFolder, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, emdashBirthExpert, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
 
 /** 浏览器推送的登录态,最近一份即真相。 */
-export function createSessionpageIdentityAuthStore() {
+function createSessionpageIdentityAuthStore() {
   let current: SessionpageIdentityAuthSnapshot | null = null
   return {
     set(auth: SessionpageIdentityAuth | null): void {
@@ -74,6 +71,27 @@ export function createSessionpageIdentityAuthStore() {
   }
 }
 
+function registerHeadlessPlatformIpc(hostIpc: HostIpc, platform: Pick<SessionpagePlatformHooks, 'catalog'>): void {
+  // #7103 人点的重试(经别的设备来也一样):这条会话下一次签咕咕额度真去问一次。
+  hostIpc.ipcMain.handle(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, (_event: unknown, sessionId: unknown) => {
+    if (typeof sessionId !== 'string' || !sessionId.trim()) throw new Error('session id is required for a platform retry')
+    clearPlatformIssueBackoff(sessionId.trim())
+  })
+  // composer 下拉「咕咕提供的模型」那一组的数据源。渲染层走通用 invoke,所以这里按同名通道注册。
+  hostIpc.ipcMain.handle(SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, async (_event: unknown, input: unknown) => {
+    const row = (input ?? {}) as { providerId?: unknown; surface?: unknown; sessionId?: unknown }
+    if (typeof row.providerId !== 'string') throw new Error('providerId must be a string')
+    if (row.surface !== 'acp' && row.surface !== 'tui') {
+      throw new Error('surface must be acp or tui')
+    }
+    return platform.catalog({
+      providerId: row.providerId,
+      surface: row.surface,
+      sessionId: typeof row.sessionId === 'string' ? row.sessionId : null,
+    })
+  })
+}
+
 export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): void } {
   const auth = createSessionpageIdentityAuthStore()
   let capabilities: Promise<DeviceCapabilities> | null = null
@@ -86,14 +104,15 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       capabilities: () => (capabilities ??= detectDeviceCapabilities()),
       warn: (message) => log.warn(`[session-host] session-page ${message}`),
     }),
-    resolveProjectName: (projectId) => emdashProjectName(projectId),
-    takeBirthGroup: (sessionId) => emdashTakeBirthGroup(sessionId),
+    birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),
+    birthExpertOf: (sessionId) => emdashBirthExpert(sessionId),
+    privateFolderOf: (sessionId) => emdashPrivateFolder(sessionId),
     sessionFacts: (target, options) => emdashSessionProvisionInput(target, options),
     listSessionFacts: () => emdashSessionpageSessionFacts(),
   })
   setSessionIdentityHost(identity)
-  setTaskNamer({
-    defaultName: (provider, taken) => identity.defaultTaskName(provider, taken),
+  setSessionNamer({
+    defaultName: (provider, taken) => identity.defaultSessionName(provider, taken),
     renameBound: (sessionId, agentUserId, name) => identity.renameBound(sessionId, agentUserId, name),
   })
   const nativeInbox = startNativeConversationInboxHost({
@@ -112,7 +131,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
 
   // 会话启动即开账号。两处都只落身份、不改启动参数:ACP 不注入 MCP(返回空表),PTY 不接管命令(返回 null)。
   // 供给失败按 fail-loud 抛出 —— 一条没有身份的会话在网页版就是一条坏会话(owner 定的产品预期:每个会话都是一个 agent)。
-  setEmdashIdentityProvisioner(request => identity.provisionSessionStart({ ...request, surface: 'acp' }))
+  setEmdashIdentityProvisioner(request => identity.provisionSessionStart({ surface: 'acp', ...request }))
   setEmdashMcpInjector(async () => ({ mcpServers: [] }))
   setEmdashPtySessionpageHook(async (info) => {
     await identity.provisionSessionStart({
@@ -146,21 +165,12 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   // 通道调的同一份实现 —— 只接下拉不接这一口,会让「用户看得到、agent 查不到」在网页版变成常态。
   setPlatformModelCatalogResolver((query) => platform.listModels(query))
   setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(headlessAuthProvider, ids))
+  setAccountToolModelsResolver((modalities) => listAccountToolModels(headlessAuthProvider, modalities))
   setPlatformModelGate((query) => sessionpagePlatformGate({ ...query, authProvider: headlessAuthProvider }))
 
-  // #6396 名字登记时已被占用 ⇒ 在这条会话的对话里画一行告知(与桌面主进程同一份,见 sessionpage-rename-announcement.ts)。
-  // 名字不在 agent 的上下文里(要知道就调 profile_whoami,#6490);owner 改名同理,不需要另行告知。
-  const announceRename = (rename: SessionpageAgentNameTaken): void => {
-    void announceEmdashSession(sessionpageRenameAnnouncement(rename))
-      .then(({ delivered }) => log.info(`[session-host] #6396 agent rename announced (delivered=${delivered})`))
-      .catch((error: unknown) => log.warn('[session-host] #6396 agent rename could not be announced: ' + String(error)))
-  }
   const broadcast = <T>(definition: EventDefinition<T>, data: T): void => {
     hostIpc.broadcast(definition.name, data)
   }
-  // #7341 第二步 项目跨设备:`projects.*` 的项目群四件事与桌面主进程同一份实现,只喂它这个宿主的登录态。
-  setProjectGroupHost(createSessionpageProjectGroupHost({ getAuth: auth.get }))
-  const unsubscribeGroupMapping = onProjectGroupMappingChanged(({ projectId }) => notifyProjectGroupBindingChanged(projectId))
   const unsubscribeProvisioned = onSessionpageAgentProvisioned((event) => {
     // 浏览器那头按事件定义认领(键叫 conversationId),❌ 原样转主进程这份事件(它叫 sessionId)。
     broadcast(sessionpageAgentProvisionedEvent, {
@@ -168,7 +178,6 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       agentUserId: event.agentUserId,
       displayName: event.displayName,
     })
-    if (event.renamedFrom) announceRename({ ...event, previousName: event.renamedFrom })
   })
 
   const unsubscribeBirthGroupJoin = onSessionpageBirthGroupJoin(({ sessionId, join }) => {
@@ -178,12 +187,12 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   const controller = createRPCController<SessionpageIdentityRpc>({
     setAuth: async (next) => {
       auth.set(next)
-      await setTaskNameOwner(next?.userId ?? null)
+      await setSessionNameOwner(next?.userId ?? null)
       // The browser pushes auth when it reconnects: names renamed meanwhile are published now.
       if (next) await identity.publishPendingNames()
       if (next) await identity.adoptCloudNames()
       // Once, after the cloud names: a legacy task's old title names its default-named identity (0043).
-      if (next) await adoptLegacyTaskNames()
+      if (next) await adoptLegacySessionNames()
       log.info('[session-host] identity auth ' + (next ? `set for ${next.userId}` : 'cleared'))
     },
     agentCard: (sessionId) => identity.agentCard(sessionId),
@@ -201,33 +210,14 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     },
   })
   registerRPCRouter({ sessionpageIdentity: controller }, hostIpc.ipcMain)
-  // #7103 人点的重试(经别的设备来也一样):这条会话下一次签咕咕额度真去问一次。
-  hostIpc.ipcMain.handle(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, (_event: unknown, sessionId: unknown) => {
-    if (typeof sessionId !== 'string' || !sessionId.trim()) throw new Error('session id is required for a platform retry')
-    clearPlatformIssueBackoff(sessionId.trim())
-  })
-  // composer 下拉「咕咕提供的模型」那一组的数据源。渲染层走通用 invoke,所以这里按同名通道注册。
-  hostIpc.ipcMain.handle(SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, async (_event: unknown, input: unknown) => {
-    const row = (input ?? {}) as { providerId?: unknown; surface?: unknown; sessionId?: unknown }
-    if (typeof row.providerId !== 'string') throw new Error('providerId must be a string')
-    if (row.surface !== 'acp' && row.surface !== 'tui') {
-      throw new Error('surface must be acp or tui')
-    }
-    return platform.catalog({
-      providerId: row.providerId,
-      surface: row.surface,
-      sessionId: typeof row.sessionId === 'string' ? row.sessionId : null,
-    })
-  })
+  registerHeadlessPlatformIpc(hostIpc, platform)
 
   return {
     dispose() {
       nativeInbox.dispose()
-      setTaskNamer(null)
+      setSessionNamer(null)
       unsubscribeProvisioned()
       unsubscribeBirthGroupJoin()
-      unsubscribeGroupMapping()
-      setProjectGroupHost(null)
       setSessionIdentityHost(null)
       setEmdashMcpInjector(null)
       setEmdashIdentityProvisioner(null)
@@ -238,6 +228,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       setEmdashPlatformCheckpoint(null)
       setPlatformModelCatalogResolver(null)
       setCustomModelEffortResolver(null)
+      setAccountToolModelsResolver(null)
       setPlatformModelGate(null)
     },
   }

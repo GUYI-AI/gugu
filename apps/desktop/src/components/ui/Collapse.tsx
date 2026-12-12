@@ -26,7 +26,7 @@ const collapsePanel = cn(
 // 子层必须能被压到 0:grid item 的默认 min-height 是 auto,不压。
 const collapseInner = 'min-h-0 overflow-hidden'
 
-export interface CollapseProps {
+interface CollapseProps {
   /** 展开与否由调用方持有——各面的折叠状态本来就各有各的持久化。 */
   open: boolean
   children: ReactNode

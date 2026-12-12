@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
-import { machineOutwardProjectIds } from '@main/core/projects/project-public-id';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
 import {
@@ -18,7 +17,6 @@ import {
   compareSessionHistorySections,
   displaySessionTitle,
   matchesSessionHistoryFilters,
-  projectSectionKey,
   type SessionHistoryDirectoryPage,
   type SessionHistoryDirectoryParams,
   type SessionHistoryDirectoryRow,
@@ -27,12 +25,13 @@ import {
   type SessionHistoryRow,
 } from '@shared/core/session-history/session-history';
 import { sessionParentId } from '@main/core/sessions/utils';
-import { taskName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/session-name';
 import { createLocalGroupOf } from './local-session-group';
+import { sqliteTextToMs as toEpochMs } from '@main/core/usage/local-day';
 
 // spec session-page「会话历史」(#6083):把咕咕自己的会话(活跃 + 已归档)与本机引擎磁盘上还没导入的会话
-// 合成**一张表**,筛 / 排全在这里做完再切页;目录视图(默认)= 同一份筛选结果按节聚合 —— 在项目群里的按
-// 账号项目(`project:<群>`),别的按目录 —— 每节随行带回头几条会话。筛与排的函数在 @shared,渲染层归并几台机器时用同一份。
+// 合成**一张表**,筛 / 排全在这里做完再切页;目录视图(默认)= 同一份筛选结果按节聚合 —— 按目录(独立任务
+// 另成一节)—— 每节随行带回头几条会话。筛与排的函数在 @shared,渲染层归并几台机器时用同一份。
 //
 // 为什么不在渲染层排:本机索引是分轮的(cached 首帧 → fresh 多轮,见 use-session-history),只对
 // 「当前已索引的那 200 条」排序,索引没走完时给出的「最早 / 最晚」是错的。这里向索引要**全量已索引行**
@@ -45,18 +44,8 @@ import { createLocalGroupOf } from './local-session-group';
 
 const DEFAULT_LIMIT = 200;
 
-/**
- * SQLite `CURRENT_TIMESTAMP` 落的是 `YYYY-MM-DD HH:MM:SS`(UTC、无时区标记);渲染层写回的字段
- * (如 `last_interacted_at`)是 ISO 串。两种都认;认不出的当「没有」而不是 NaN 参与排序。
- */
-export function toEpochMs(text: string | null | undefined): number | null {
-  if (!text) return null;
-  const raw = text.trim();
-  if (!raw) return null;
-  const normalized = /[TZ+]/.test(raw) ? raw : `${raw.replace(' ', 'T')}Z`;
-  const ms = Date.parse(normalized);
-  return Number.isNaN(ms) ? null : ms;
-}
+/** SQLite text time or ISO string → ms; one that does not parse is "none", never NaN in a sort. */
+export { toEpochMs };
 
 type GuguJoinedRow = {
   session: typeof sessions.$inferSelect;
@@ -121,7 +110,7 @@ function toGuguRow(
     key: `gugu:${session.id}`,
     source: 'gugu',
     status: archivedAt === null ? 'active' : 'archived',
-    title: displaySessionTitle(taskName(session)),
+    title: displaySessionTitle(sessionName(session)),
     providerSessionId: session.providerSessionId ?? null,
     providerId: session.provider ?? null,
     // 独立任务住在用户从没见过的 task-home 项目里(spec session-page 任务分区),它的路径不是用户的目录。
@@ -178,16 +167,15 @@ type Collected = {
   countsByStatus: Record<SessionHistoryRow['status'], number>;
   directories: SessionHistoryPage['directories'];
   local: SessionHistoryPage['local'];
-  /** 这一行归哪一节:项目群里的项目 → `project:<群>`;别的项目 → 项目路径;不在任何项目下的 → 它的仓库 / 目录;没有目录为 null。 */
+  /** 这一行归哪一节:项目目录;不在任何项目下的 → 它的仓库 / 目录;没有目录为 null。 */
   groupOf: (row: SessionHistoryRow) => { key: string | null; projectName: string | null };
 };
 
 /** 两种视图共用的前半段:读库 + 读索引 → 合并去重 → 计数 → 筛选。排序 / 聚合 / 切页由调用方做。 */
 async function collect(params: SessionHistoryParams): Promise<Collected> {
-  const [guguJoined, localProjects, outward, localPage] = await Promise.all([
+  const [guguJoined, localProjects, localPage] = await Promise.all([
     readGuguRows(),
     db.select({ projectId: projects.id, projectPath: projects.path, projectName: projects.name }).from(projects),
-    machineOutwardProjectIds(),
     hasLocalSessionSource()
       ? getLocalSessionSource().list({
           // 全量:排序要在合并之后做,切页之前的任何截断都会把「最早」截没。
@@ -198,7 +186,7 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
       : Promise.resolve<ListLocalSessionsResult | null>(null),
   ]);
 
-  const titles = new Map(guguJoined.map(({ session }) => [session.id, taskName(session)]));
+  const titles = new Map(guguJoined.map(({ session }) => [session.id, sessionName(session)]));
   const descendants = countDescendants(guguJoined);
   const guguRows = guguJoined.map((joined) => toGuguRow(joined, titles, descendants));
 
@@ -221,34 +209,22 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
   // (不在仓库里时 = 就是 cwd 本身)。❌ 纯前缀匹配 —— 一个路径是 /Users 的项目会把它底下几千条原件全吞掉
   // (mac1 2026-09-24 读数:一节 3424 条)。
   const localGroupOf = createLocalGroupOf(localProjects);
-  // 项目路径在本机唯一(idx_projects_path):原件归到的那个项目路径就认得出是哪个项目。
-  const projectAtPath = new Map<string, string>(localProjects.map((project) => [project.projectPath, project.projectId]));
-  // 一个账号项目一节(设计同事 2026-09-23 参照页:节名是「gugu」,❌ 每个 worktree 目录各一节):项目是账号级的,
-  // 本机项目在哪个项目群里,这一行就进那个群的节 —— 同一个群的几个本机项目、几台机器上的这个项目都并成一节。
-  // 不在项目群里的本机项目按它的路径一节。
-  const projectGroup = (projectId: string, path: string, name: string | null) => {
-    const chatId = outward(projectId);
-    return { key: chatId ? projectSectionKey(chatId) : path, projectName: name };
-  };
   const sessionHomeGroup = { key: SESSION_HOME_SECTION_KEY, projectName: null };
-  // 咕咕行直接认它自己的项目(工作区 worktree 常常不在项目路径之下,按前缀猜会猜丢);独立任务与任务工作区
-  // (#609 workspace:咕咕为自己的需要记的目录,不是项目)进任务那一节。本机行按仓库归,落在项目文件夹里的认那个项目。
+  // 咕咕行直接认它自己的项目目录(工作区 worktree 常常不在项目路径之下,按前缀猜会猜丢);独立任务与任务工作区
+  // (#609 workspace:咕咕为自己的需要记的目录,不是项目)进任务那一节。本机行按仓库 / 目录归。一个目录一节。
   const guguGroupOf = new Map(
     guguJoined.map((j) => [
       `gugu:${j.session.id}`,
       isImplicitSessionHomeProjectId(j.session.projectId) || j.projectKind === 'workspace'
         ? sessionHomeGroup
-        : projectGroup(j.session.projectId, j.projectPath, j.projectName),
+        : { key: j.projectPath, projectName: j.projectName },
     ])
   );
   const groupOf = (row: SessionHistoryRow): { key: string | null; projectName: string | null } => {
     const gugu = guguGroupOf.get(row.key);
     if (gugu) return gugu;
     const local = localGroupOf(row.directory);
-    const projectId = local.key === null ? undefined : projectAtPath.get(local.key);
-    return projectId && local.key !== null
-      ? projectGroup(projectId, local.key, local.label)
-      : { key: local.key, projectName: local.label };
+    return { key: local.key, projectName: local.label };
   };
 
   const countsBySource = emptyCounts(SESSION_HISTORY_SOURCES);

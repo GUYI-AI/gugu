@@ -65,8 +65,6 @@ export const vars = createGlobalThemeContract(
     mentionIssueFg: 'chat-mention-issue-fg',
     mentionSymbolBg: 'chat-mention-symbol-bg',
     mentionSymbolFg: 'chat-mention-symbol-fg',
-    mentionCustomBg: 'chat-mention-custom-bg',
-    mentionCustomFg: 'chat-mention-custom-fg',
 
     // Diff surface
     diffAdded: 'chat-diff-added',
@@ -229,8 +227,6 @@ createGlobalTheme(':where(:root), :where(.emlight)', vars, {
   mentionIssueFg: '#21201f',
   mentionSymbolBg: '#e7e6e6',
   mentionSymbolFg: '#21201f',
-  mentionCustomBg: '#e7e6e6',
-  mentionCustomFg: '#21201f',
   diffAdded: '#4f9f4f',
   diffDeleted: '#d56761',
   diffModified: '#c28c00',
@@ -280,8 +276,6 @@ createGlobalTheme(':where(.emdark)', vars, {
   mentionIssueFg: '#e6e6e6',
   mentionSymbolBg: '#2a2929',
   mentionSymbolFg: '#e6e6e6',
-  mentionCustomBg: '#2a2929',
-  mentionCustomFg: '#e6e6e6',
   diffAdded: '#54a55a',
   diffDeleted: '#dc6b67',
   diffModified: '#ce981d',

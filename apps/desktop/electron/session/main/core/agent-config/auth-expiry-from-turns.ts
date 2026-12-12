@@ -14,7 +14,7 @@
 import { isCodexRefreshTokenRevoked, type TranscriptTurn } from '@gugu/session-core/acp';
 import { toSerializedError } from '@gugu/session-shared';
 
-export type AuthExpiryEffect = { kind: 'mark' | 'clear'; providerId: string } | null;
+type AuthExpiryEffect = { kind: 'mark' | 'clear'; providerId: string } | null;
 
 export function authExpiryEffect(event: {
   providerId?: string;
@@ -46,7 +46,7 @@ export function applyStartToAuthExpiry(
   if (!event.providerId || event.hostCredentials || !event.failure || typeof event.failure !== 'object') return null;
   const cause = (event.failure as { cause?: unknown }).cause;
   if (!cause || !isCodexRefreshTokenRevoked(toSerializedError(cause))) return null;
-  return writer.mark(event.providerId, event.sessionId).catch(error => {
+  return writer.mark(event.providerId, event.sessionId).catch((error: unknown) => {
     writer.log('auth expiry update from startup failed', { providerId: event.providerId, error: String(error) });
   });
 }
@@ -59,7 +59,7 @@ export function applyTurnToAuthExpiry(
   const effect = authExpiryEffect(event);
   if (!effect) return null;
   const run = effect.kind === 'mark' ? writer.mark(effect.providerId, event.sessionId) : writer.clear(effect.providerId, event.sessionId);
-  return run.catch((error) => {
+  return run.catch((error: unknown) => {
     writer.log('auth expiry update failed', { providerId: effect.providerId, effect: effect.kind, error: String(error) });
   });
 }
@@ -107,7 +107,7 @@ export function applyHookToAuthExpiry(
   const effect = hookAuthExpiryEffect(event);
   if (!effect) return null;
   const run = effect.kind === 'mark' ? writer.mark(effect.providerId, event.sessionId) : writer.clear(effect.providerId, event.sessionId);
-  return run.catch((error) => {
+  return run.catch((error: unknown) => {
     writer.log('auth expiry update from hook failed', { providerId: effect.providerId, effect: effect.kind, error: String(error) });
   });
 }

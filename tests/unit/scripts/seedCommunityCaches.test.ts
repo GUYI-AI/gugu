@@ -49,12 +49,20 @@ it('pre-fills between remote restores and the real frozen install', () => {
   const install = steps.findIndex((step: { run?: string }) => step.run?.includes('pnpm install --frozen-lockfile'))
   expect(seed).toBeGreaterThan(steps.findIndex((step: { id?: string }) => step.id === 'electron-cache'))
   expect(seed).toBeLessThan(install)
-  expect(steps[seed].env).toEqual({ PNPM_CACHE_HIT: '${{ steps.pnpm-cache.outputs.cache-hit }}', ELECTRON_CACHE_HIT: '${{ steps.electron-cache.outputs.cache-hit }}' })
+  expect(steps[seed].env).toEqual({
+    PNPM_CACHE_HIT: '${{ steps.pnpm-cache.outputs.cache-hit }}',
+    PNPM_LOCAL_CACHE_WANTED: "${{ inputs.native-pnpm != 'true' }}",
+    ELECTRON_CACHE_HIT: '${{ steps.electron-cache.outputs.cache-hit }}',
+    ELECTRON_CACHE_WANTED: '${{ inputs.electron }}',
+  })
 })
-it('does not query pnpm or read a legacy cache after exact remote hits', () => {
+it.each([
+  ['after an exact remote hit', { PNPM_CACHE_HIT: 'true' }],
+  ['for a native-only archive', { PNPM_LOCAL_CACHE_WANTED: 'false' }],
+] as const)('does not query pnpm or read a legacy cache %s', (_scenario, pnpmEnv) => {
   const { from, to } = fixture()
   const output = execFileSync(process.execPath, [resolve('scripts/ci/seed-community-caches.mjs')], {
-    encoding: 'utf8', env: { PATH: '', HOME: from, GITHUB_WORKSPACE: to, PNPM_CACHE_HIT: 'true', ELECTRON_CACHE_HIT: 'true' },
+    encoding: 'utf8', env: { PATH: '', HOME: from, GITHUB_WORKSPACE: to, ...pnpmEnv, ELECTRON_CACHE_HIT: 'true' },
   })
   expect(output).toBe('')
   expect(existsSync(to)).toBe(false)

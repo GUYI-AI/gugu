@@ -1,18 +1,21 @@
 import { eq, sql } from 'drizzle-orm';
-import type { AppCallAction, AppMessageOptions, AppMessageReceipt, AppSpawnAction, SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
+import type { UnreachedMachine } from '@gugu/session-core/session-record/contract';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
-import { SESSION_PARENT_CYCLE } from '@shared/core/sessions/sessions';
+import { SESSION_PARENT_CYCLE, sessionBornInChatId } from '@shared/core/sessions/sessions';
 import { sessionParentId, storedParent, type SessionParent } from './utils';
+import type { OtherMachines } from '../../../../../shared/other-machines';
+
+export type { OtherMachines };
 
 /**
  * 「连同子会话」(owner 2026-10-01「一起收」「链路统一」):先按父子关系找出要收哪些 —— 父会话这条边(与侧栏建树、
  * session_children 同一个关系;派出去但没挂的不算,owner 10-08)、传递、哪台机器上的都算 —— 再对每一条走它所在
  * 机器上的单条归档。收起会话只有归档(#6949),删除不带子树。
  */
-export type FamilyMember = {
+type FamilyMember = {
   id: string;
   projectId: string;
   /** 在别的机器上时那台机器;本机为 null。 */
@@ -20,34 +23,8 @@ export type FamilyMember = {
   label: string | null;
 };
 
-type Linked = FamilyMember & { parentId: string | null };
-
-/**
- * 别的机器,由宿主接上(列会话、收一条,与手机同一套方法;App 发一条消息);没接上(单测、单机)= 只有本机。
- */
-export type OtherMachines = {
-  devices(): Promise<Array<{ deviceId: string; label: string; online: boolean; thisMachine: boolean }>>;
-  isThisDevice(deviceId: string): Promise<boolean>;
-  appSpawn(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppSpawnAction): Promise<{ agentId: string }>;
-  /**
-   * 别的机器上的会话(界面那份列表的整行);够不着的报在 unreached。`since` 之前就离线的机器不报,null = 都报。
-   * 同一台几秒内问过就用那一次的;`fresh` = 现问。`listsAgents` = 那台的行带 agent(老宿主不带)。
-   */
-  sessions(since: string | null, options?: { fresh?: boolean }): Promise<{
-    sessions: Array<{ deviceId: string; label: string; session: SessionpageSessionSummary; listsAgents: boolean }>;
-    unreached: UnreachedMachine[];
-  }>;
-  /** The machine one session is on: the first machine to list it (the rest are not waited for); null when none does. */
-  sessionHome(sessionId: string): Promise<{
-    found: { deviceId: string; label: string; session: SessionpageSessionSummary; listsAgents: boolean } | null;
-    unreached: UnreachedMachine[];
-  }>;
-  archive(deviceId: string, sessionId: string, removeSocialIdentity?: boolean): Promise<void>;
-  /** 这台机器上的一个 App 给别的机器上的一条会话发消息(`agents:control:all-machines`)。 */
-  appMessage(app: { extensionId: string; extensionName: string }, deviceId: string, sessionId: string, text: string, how: AppMessageOptions): Promise<AppMessageReceipt>;
-  /** 这台机器上一个 App 的页面让别的机器做它的一个跟着会话机器的动词(页面所在的会话在那台机器上)。 */
-  appCall(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppCallAction): Promise<unknown>;
-};
+/** `bornInChatId`: the chat it was created in (sessionBornInChatId); null = none. */
+type Linked = FamilyMember & { parentId: string | null; bornInChatId: string | null };
 
 let others: OtherMachines | null = null;
 
@@ -89,6 +66,7 @@ async function sessionGraph(options: {
       deviceId: null,
       label: null,
       parentId: sessionParentId(row),
+      bornInChatId: sessionBornInChatId(row.config),
     }));
   if (options.askOthers && !options.askOthers(local)) return { nodes: local, unreached: [] };
   const elsewhere = others ? await sessionsElsewhere(others, options.since, options.fresh) : { sessions: [], unreached: [] };
@@ -156,7 +134,7 @@ async function sessionsElsewhere(
 ): Promise<{ sessions: Linked[]; unreached: UnreachedMachine[] }> {
   try {
     const { sessions, unreached } = await machines.sessions(since, { fresh });
-    const nodes = sessions.map(({ deviceId, label, session: s }) => ({ id: s.conversationId, projectId: s.projectId, deviceId, label, parentId: s.parentConversationId ?? null }));
+    const nodes = sessions.map(({ deviceId, label, session: s }) => ({ id: s.conversationId, projectId: s.projectId, deviceId, label, parentId: s.parentConversationId ?? null, bornInChatId: s.bornInChatId ?? null }));
     return { sessions: nodes, unreached };
   } catch (error) {
     return {
@@ -168,6 +146,39 @@ async function sessionsElsewhere(
       }],
     };
   }
+}
+
+function parentAddress(node: Linked): NonNullable<SessionParent> {
+  return node.deviceId === null ? { localSessionId: node.id } : { deviceId: node.deviceId, sessionId: node.id };
+}
+
+/** Resolve the parent edge and its root's group together. A recently moved remote parent
+ * can belong to another group even when its directory listing is only seconds old. */
+export async function resolveSpawnParent(sessionId: string | null): Promise<{ parent: SessionParent; rootChatId: string | null }> {
+  if (sessionId === null) return { parent: null, rootChatId: null };
+  const walk = (nodes: Linked[]) => {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const seen = new Set<string>();
+    const direct = byId.get(sessionId);
+    let at = direct;
+    while (at?.parentId && !seen.has(at.id)) {
+      seen.add(at.id);
+      const parent = byId.get(at.parentId);
+      if (!parent) return { root: null, brokenAt: at.parentId };
+      at = parent;
+    }
+    return direct && at ? { root: at, direct, brokenAt: null } : { root: null, brokenAt: sessionId };
+  };
+  const { nodes, unreached } = await sessionGraph({
+    includeArchived: true, since: null, fresh: true, askOthers: (local) => walk(local).brokenAt !== null,
+  });
+  const { root, direct, brokenAt } = walk(nodes);
+  if (root) return { parent: parentAddress(direct), rootChatId: root.bornInChatId };
+  const missed = unreached.map((machine) => machine.label ?? machine.detail);
+  const notReached = missed.length ? ` (not reached: ${missed.join(', ')})` : '';
+  // The same words as resolveSessionParent for a parent that is not there at all.
+  if (brokenAt === sessionId) throw new Error(`parent session not found on any of your machines${notReached}`);
+  throw new Error(`session:${brokenAt}, above session:${sessionId}, was not found on any of your machines${notReached}, so the group its tree lives in is unknown; try again when it is reachable`);
 }
 
 /**
@@ -190,6 +201,7 @@ export async function resolveSessionParent(
     const { nodes, unreached } = await sessionGraph({
       includeArchived: true,
       since: null,
+      fresh: true,
       askOthers: (local) => {
         const parentOf = new Map(local.map((node) => [node.id, node.parentId]));
         const seen = new Set<string>();
@@ -215,7 +227,7 @@ export async function resolveSessionParent(
       if (!parentOf.has(at)) not_reached = notReached();
       seen.add(at);
     }
-    parent = node.deviceId === null ? { localSessionId: node.id } : { deviceId: node.deviceId, sessionId: node.id };
+    parent = parentAddress(node);
   }
   return { parent, not_reached };
 }
@@ -227,7 +239,7 @@ export async function setSessionParent(
 ): Promise<{ parent_session_id: string | null; not_reached: string[] }> {
   const { parent, not_reached } = await resolveSessionParent(childId, parentId);
   const [row] = await db
-    .select({ projectId: sessions.projectId, config: sessions.config, isPinnedToSidebar: sessions.isPinnedToSidebar })
+    .select({ projectId: sessions.projectId, config: sessions.config })
     .from(sessions)
     .where(eq(sessions.id, childId))
     .limit(1);
@@ -236,13 +248,10 @@ export async function setSessionParent(
   // 旧写法 `spawnedByRemote.nested` 也是一个父会话事实,改了父会话就不能让它再被读出来。
   const { parentRemote: _previous, ...config } = row.config ?? ({} as NonNullable<typeof row.config>);
   const spawnedByRemote = config.spawnedByRemote ? { ...config.spawnedByRemote, nested: undefined } : undefined;
-  // #2548 only a top-level session is pinned to the sidebar (setSessionPinnedToSidebar): becoming a child unpins it.
-  const unpin = parentId !== null && row.isPinnedToSidebar === 1;
   await db
     .update(sessions)
     .set({
       parentSessionId,
-      ...(unpin ? { isPinnedToSidebar: 0 } : {}),
       config: {
         ...config,
         ...(spawnedByRemote ? { spawnedByRemote } : {}),
@@ -254,7 +263,7 @@ export async function setSessionParent(
   events.emit(sessionChangedChannel, {
     sessionId: childId,
     projectId: row.projectId,
-    changes: { parentSessionId: parentId, ...(unpin ? { isPinnedToSidebar: false } : {}) },
+    changes: { parentSessionId: parentId },
   });
   return { parent_session_id: parentId, not_reached };
 }

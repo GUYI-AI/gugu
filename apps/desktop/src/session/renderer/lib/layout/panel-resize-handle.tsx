@@ -1,5 +1,4 @@
-import { motion, type MotionValue } from 'framer-motion';
-import { useRef } from 'react';
+import { useEffect, useRef, type ComponentPropsWithRef, type CSSProperties } from 'react';
 import { cn } from '@renderer/utils/utils';
 
 /**
@@ -13,15 +12,18 @@ export const KEYBOARD_STEP_PX = 16;
 /** 命中带宽度(px)。视觉上的那条发丝线由面板自己的边框画,这一条只负责"抓得住"。 */
 const HIT_STRIP_PX = 4;
 
-/** 骑在面板右边界上:把手中线对准面板边缘,两侧各分一半命中带。把手和它的拖拽守卫共用这一份几何。 */
-function stripStyle(offset: MotionValue<number>) {
-  // Moved by transform: ❌ left, which lays the strip out again in every frame of a fold.
-  return { width: HIT_STRIP_PX, left: 0, x: offset, marginLeft: -HIT_STRIP_PX / 2 };
+/** Shared horizontal resize affordance; callers own the panel's drag behavior and hit geometry. */
+export function PanelResizeSurface({ className, children, ...props }: ComponentPropsWithRef<'div'>) {
+  return <div {...props} className={cn(
+    'cursor-col-resize hover:[&>[data-panel-resize-indicator]]:opacity-100 focus-visible:[&>[data-panel-resize-indicator]]:opacity-100',
+    className,
+  )}>
+    {children}
+    <span aria-hidden data-panel-resize-indicator="" className="pointer-events-none absolute inset-0 bg-border/60 opacity-0 transition-opacity" />
+  </div>;
 }
 
 interface PanelResizeHandleProps {
-  /** 面板此刻的**占位**宽 —— 把手骑在这条边界上,所以它和面板是一起动的。 */
-  offset: MotionValue<number>;
   /** 面板当前的目标宽(px)。拖拽以它为基准,而不是读 DOM —— 读 DOM 会读到动画中的中间值。 */
   getSize: () => number;
   minSize: number;
@@ -30,6 +32,7 @@ interface PanelResizeHandleProps {
   onSize: (size: number) => void;
   /** 松手:最终宽度,调用方负责持久化。拖不收起,拖到 minSize 就停住(收起有各自的钮,或 `follow`)。 */
   onSizeCommit: (size: number) => void;
+  onToggle?: () => void;
   onDraggingChange?: (dragging: boolean) => void;
   /**
    * #2548 a panel that collapses to a rail instead of away: no collapse threshold mid-drag. Every move hands over the raw
@@ -39,6 +42,10 @@ interface PanelResizeHandleProps {
   follow?: { onMove: (rawSize: number) => void; onRelease: () => void };
   ariaLabel: string;
   className?: string;
+  /** The anchor name its drag guard is placed by (PanelResizeDragGuard). */
+  anchor?: string;
+  hitWidth?: number;
+  isSidebar?: boolean;
 }
 
 /**
@@ -46,25 +53,29 @@ interface PanelResizeHandleProps {
  *
  * 分隔条只负责把指针位移翻译成宽度;宽度在屏上怎么走归 PanelTrack(panel-track.ts)。
  *
- * **它是脱离文档流的**(绝对定位骑在边界上),这一点是动效的一部分而不是写法偏好:留在流里的话,
- * 面板一开始收起它就整条消失,主区会先横跳一个把手宽再开始滑 —— 那一下正是"发虚"。
- * 写法是 `group absolute … cursor-col-resize`,可见的线只在 hover 时才出现。
+ * 它画在面板那一格的远端边上(PanelSlot 的 `edge`):格子每一帧画多宽,它就在那条边上,不用另外摆位。
+ * **不占流内位置**(绝对定位骑在边界上):占位的话面板一开始收起它就整条消失,主区会先横跳一个把手宽再开始滑。
+ * 可见的线只在 hover 时才出现。
  *
  * 收起成一列(#2548,`follow`)的面板:拖的时候整块跟手,松手才由调用方吸到近的那一态。
  */
 export function PanelResizeHandle({
-  offset,
   getSize,
   minSize,
   maxSize,
   onSize,
   onSizeCommit,
+  onToggle,
   onDraggingChange,
   follow,
   ariaLabel,
   className,
+  anchor,
+  hitWidth = HIT_STRIP_PX,
+  isSidebar,
 }: PanelResizeHandleProps) {
-  const dragRef = useRef<{ pointerId: number; startX: number; startSize: number } | null>(null);
+  const activeDrag = useRef<AbortController | null>(null);
+  useEffect(() => () => activeDrag.current?.abort(), []);
 
   const clampSize = (size: number) => Math.max(minSize, Math.min(maxSize(), size));
 
@@ -74,56 +85,74 @@ export function PanelResizeHandle({
     return next;
   };
 
-  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
-    onDraggingChange?.(false);
-    if (follow) {
-      follow.onRelease();
-      return;
-    }
-    onSizeCommit(clampSize(drag.startSize + event.clientX - drag.startX));
+  const beginDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || activeDrag.current) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    const host = handle.ownerDocument.defaultView;
+    if (!host) return;
+    const { pointerId, clientX: startX } = event;
+    const startSize = getSize();
+    let lastX = startX;
+    const controller = new AbortController();
+    activeDrag.current = controller;
+
+    const finish = (endX = lastX) => {
+      controller.abort();
+      activeDrag.current = null;
+      if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
+      onDraggingChange?.(false);
+      if (follow) follow.onRelease();
+      else onSizeCommit(clampSize(startSize + endX - startX));
+    };
+
+    // The window keeps receiving events over the workspace even if the moving handle loses pointer capture.
+    const options = { capture: true, signal: controller.signal };
+    host.addEventListener('pointermove', (move) => {
+      if (move.pointerId !== pointerId) return;
+      if ((move.buttons & 1) === 0) {
+        finish();
+        return;
+      }
+      lastX = move.clientX;
+      if (follow) follow.onMove(startSize + lastX - startX);
+      else applyDelta(lastX - startX, startSize);
+    }, options);
+    host.addEventListener('pointerup', (up) => {
+      if (up.pointerId === pointerId) finish(up.clientX);
+    }, options);
+    host.addEventListener('pointercancel', (cancel) => {
+      if (cancel.pointerId === pointerId) finish();
+    }, options);
+    host.addEventListener('blur', () => finish(), { signal: controller.signal });
+    // Synthetic events used by the renderer tests have no native pointer to capture.
+    if (event.isTrusted) handle.setPointerCapture?.(pointerId);
+    onDraggingChange?.(true);
   };
 
   return (
-    <motion.div
+    <PanelResizeSurface
       role="separator"
       aria-orientation="vertical"
       aria-label={ariaLabel}
+      aria-keyshortcuts={onToggle ? 'Enter' : undefined}
       tabIndex={0}
       data-panel-resize-handle=""
+      data-sidebar-resize-handle={isSidebar || undefined}
       className={cn(
         // 与面板同档 z-40,靠 DOM 序压过它:同档后挂载者在上。不抬的话骑在边界上的命中带
         // 有一半被面板盖住,能抓的只剩 2px。
-        'absolute inset-y-0 z-40 cursor-col-resize outline-none transition-colors hover:bg-border/60',
+        'absolute inset-y-0 z-40 touch-none outline-none',
         className
       )}
-      style={stripStyle(offset)}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        dragRef.current = {
-          pointerId: event.pointerId,
-          startX: event.clientX,
-          startSize: getSize(),
-        };
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-        onDraggingChange?.(true);
-      }}
-      onPointerMove={(event) => {
-        const drag = dragRef.current;
-        if (!drag || drag.pointerId !== event.pointerId) return;
-        if (follow) {
-          follow.onMove(drag.startSize + event.clientX - drag.startX);
+      style={{ width: hitWidth, right: -hitWidth / 2, anchorName: anchor } as CSSProperties}
+      onPointerDown={beginDrag}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && onToggle) {
+          event.preventDefault();
+          if (!event.repeat) onToggle();
           return;
         }
-        applyDelta(event.clientX - drag.startX, drag.startSize);
-      }}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      onKeyDown={(event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
         const delta = event.key === 'ArrowRight' ? KEYBOARD_STEP_PX : -KEYBOARD_STEP_PX;
@@ -146,13 +175,15 @@ export function PanelResizeHandle({
  * 它的 no-drag 压得住。它只管拖拽区:不可点(pointer-events:none,指针照旧落在把手上)、不进焦点和读屏顺序,
  * ❌ 把把手本身挪到面板后面(那样 Tab 和读屏会在整个主区之后才走到分隔条)。
  */
-export function PanelResizeDragGuard({ offset }: { offset: MotionValue<number> }) {
+export function PanelResizeDragGuard({ anchor }: { anchor: string }) {
+  // The handle's own box (its anchor), wherever its slot's edge is drawn: one geometry, ❌ a second copy of the edge.
+  const style = { positionAnchor: anchor, left: 'anchor(left)', width: 'anchor-size(width)' } as CSSProperties;
   return (
-    <motion.div
+    <div
       aria-hidden
       data-panel-resize-drag-guard=""
       className="pointer-events-none absolute inset-y-0 [-webkit-app-region:no-drag]"
-      style={stripStyle(offset)}
+      style={style}
     />
   );
 }

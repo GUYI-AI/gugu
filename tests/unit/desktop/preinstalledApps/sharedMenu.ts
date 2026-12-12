@@ -5,7 +5,7 @@ import { vi } from 'vitest'
 import { contentMenuLayout, type ContentMenuItem } from '../../../../apps/desktop/src/session/shared/content-context-menu'
 import { appContextMenuOf } from '../../../../apps/desktop/src/session/shared/extensions/app-context-menu'
 
-export type SharedItem = {
+type SharedItem = {
   type?: 'separator'; id?: string; label?: string; enabled?: boolean; checked?: boolean; danger?: boolean; title?: string; person?: string
   program?: string; fold?: true; alone?: string; hotkey?: string; items?: SharedItem[]
 }
@@ -14,7 +14,7 @@ type Open = { x: number; y: number; items: SharedItem[]; resolve: (id: string | 
 // A row by its label; a set filter's row (「上传者: 小雨」) by its name before 「: 」 too.
 const named = (item: SharedItem, label: string) => item.type !== 'separator' && (item.label === label || !!item.label?.startsWith(`${label}: `))
 
-const task = () => new Promise<void>((done) => setTimeout(done, 0))
+const session = () => new Promise<void>((done) => setTimeout(done, 0))
 
 /**
  * The menu as the desktop host draws it from the App's rows: through the bridge (appContextMenuOf), laid out by the
@@ -65,21 +65,21 @@ export function fakeSharedMenu({ more = '更多' }: { more?: string } = {}) {
      * A press is its own task (a host IPC message): what the page had in flight (a menu opened again once the folder
      * answers whether it may be deleted) lands first, and the row is read from the menu open then. */
     pick: async (...path: string[]) => {
-      await task()
+      await session()
       const row = rowAt(path)
       if (row.items || row.enabled === false) throw new Error(`「${path.join(' › ')}」 cannot be picked`)
       const { resolve } = open!
       open = null
       resolve(row.id!)
-      await task()
+      await session()
     },
     /** Closes it without a pick (Escape, a press elsewhere). */
     dismiss: async () => {
-      await task()
+      await session()
       const was = open
       open = null
       was?.resolve(null)
-      await task()
+      await session()
     },
   }
 }

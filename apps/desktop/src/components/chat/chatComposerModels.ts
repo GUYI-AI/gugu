@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ReplySource } from '@gugu/core/shared/replyDelivery'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
@@ -16,14 +16,20 @@ export interface ChatMessageComposerProps {
   /** 发送前置(agent 私聊的会话就绪)。文字消息把它交给 onSend 的 beforeDeliver,在投递前跑,❌ 挡在上屏之前(C1)。 */
   beforeSend?: () => Promise<void>
   /** Resolves with the last file's message once they are on screen (a text sent with them waits for it); throws if none were kept. */
-  onSendAttachments?: (files: File[], opts?: { toUserIds?: string[] | null; replyToMessageId?: string | null; isWhisper?: boolean; caption?: string; annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[] }) => Promise<string | undefined | void>
+  onSendAttachments?: (files: File[], opts?: { toUserIds?: string[] | null; replyToMessageId?: string | null; isWhisper?: boolean; caption?: string; annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]; readOnly?: ReadonlySet<File>; isSticker?: true }) => Promise<string | undefined | void>
   quoteContent?: { messageId?: string; senderName: string; content: string; originalContent?: string | null; source?: ReplySource; attachment?: ParsedAttachment } | null
   onQuoteConsumed?: () => void
-  mentionToInsert?: { id: string; name: string } | null
+  mentionToInsert?: { id: string; name: string; keepSelection?: true } | null
   onMentionInserted?: () => void
+  /** A credential-backed chat explicitly opts into the signed-in person's private library. */
+  personalStickerShelf?: boolean
+  /** Fences outstanding picker reads when the active thread changes inside one chat. */
+  threadRootId?: string | null
   chatId?: string | null
   isGroupChat?: boolean
   groupMembers?: GroupRosterCandidate[]
+  /** The same subscribed roster that the member panel uses; null means not read yet. */
+  groupAgents?: import('@gugu/core/shared/types/chat').GroupAgentItem[] | null
   messages?: readonly MessageItem[]
   currentUserId?: string | null; agentStatuses?: AgentStatusById
   disabled?: boolean
@@ -37,4 +43,10 @@ export interface ChatMessageComposerProps {
   onExitWhisper?: () => void
   hidden?: boolean
   entryActive?: boolean
+  /** The owning phone message surface can close this composer without touching its draft. */
+  mobileDismissRef?: Ref<() => void>
+  /** Only the ordinary phone group uses the signed fixed keyboard-slot picker. */
+  signedPhoneGroup?: boolean
+  /** Lay out the phone transcript above the dock while an inline picker is open. */
+  onPhonePanelOpenChange?: (open: boolean) => void
 }

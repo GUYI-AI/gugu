@@ -14,7 +14,7 @@ import { ToolPayloadPanel } from '../tool/Tool';
 import { toolPayloadFor } from '../tool/tool.def';
 import { hasToolPayload } from '../tool/tool.layout';
 
-export type FileOpVars = {
+type FileOpVars = {
   /** Measure-only: fixed row height for header and per-file lines. */
   rowH: number;
   /** Style-relevant: vertical padding inside the file list. Consumed by fileOpCardVars. */

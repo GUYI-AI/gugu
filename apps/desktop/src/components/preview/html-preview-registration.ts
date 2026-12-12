@@ -9,18 +9,18 @@ export async function registerHtmlPreview(
   register: (html: string) => Promise<{ success: true; data: { url: string; previewId: string } } | { success: false; error: { message?: string } | object }> = (content) => rpc.workspace.files.createDocumentPreview(content),
 ): Promise<HtmlPreviewRegistration> {
   if (platform.kind !== 'electron') {
-    // 网页/手机只供正文;Blob URL 不提供目录资源,与原群预览的能力范围一致。
-    let url = URL.createObjectURL(new Blob([previewDocumentHtml(html, true)], { type: 'text/html' }));
-    return {
-      ok: true,
-      url,
-      update: async (content) => {
-        URL.revokeObjectURL(url);
-        url = URL.createObjectURL(new Blob([previewDocumentHtml(content, true)], { type: 'text/html' }));
-        return url;
-      },
-      release: () => URL.revokeObjectURL(url),
+    // 网页/手机只供正文(没有目录资源),放进 srcdoc。❌ Blob URL:opaque 沙箱里的 Blob 文档拒绝一切片段导航,
+    // 页内 `#id` 的 `:target`、`hashchange` 永远看不见(#1863)。地址只是这一版正文的名字;留最近两版,
+    // 新的一版加载完之前旧的一版还画着。
+    const pages = new Map<string, string>();
+    let revision = 0;
+    const page = (content: string) => {
+      const url = `srcdoc:${revision++}`;
+      pages.set(url, previewDocumentHtml(content, true));
+      for (const key of [...pages.keys()].slice(0, -2)) pages.delete(key);
+      return url;
     };
+    return { ok: true, url: page(html), document: (url) => pages.get(url), update: async (content) => page(content), release: () => pages.clear() };
   }
   const result = await register(html);
   if (!result.success) {

@@ -31,16 +31,8 @@ import {
   pluginInstallationStatus,
   toAgentInstallationStatus,
 } from './agent-payload-builder';
-import {
-  agentProgramFor,
-  agentProgramsOf,
-  type DependencyInstallResult,
-  type DependencyUpdateResult,
-  type HostDependencyManager,
-} from '@gugu/session-core/deps/runtime';
-import { getDependencyDescriptor } from '../dependencies/registry';
-import { getPlugin, listPlugins } from './plugin-registry';
-import { partsToInstall, partsToUpdate } from './agent-programs';
+import type { HostDependencyManager } from '@gugu/session-core/deps/runtime';
+import { listPlugins } from './plugin-registry';
 import type { SessionpageLeg } from '@shared/core/sessions/sessions';
 import { lookupHarnessModelCatalog, probeHarnessModelCatalog } from './harness-model-catalog';
 import { wireHarnessModelCatalog } from './harness-model-catalog-wiring';
@@ -62,7 +54,7 @@ async function catalogDependencyManager() {
 }
 
 /** 正在跑的安装:一台机器上一个 agent 一条。取消要找的就是它。 */
-const inFlightInstalls = new Map<string, AbortController>();
+const inFlightInstalls = new Map<string, { controller: AbortController; installed?: ReturnType<HostDependencyManager['install']>; keepSelection?: boolean }>();
 
 function installKey(id: AgentProviderId): string {
   return id;
@@ -89,29 +81,6 @@ function hasManagedCopy(mgr: HostDependencyManager, dependencyId: string): boole
   return !!mgr.getHostDependency(dependencyId as DependencyId)?.installations.some(
     (installation) => installation.provenance.ours && installation.provenance.kind === 'mise',
   );
-}
-
-type Part = { dependencyId: string; name: string };
-
-/** 一次「安装」要装哪几个程序(#6335)—— 判据在 `partsToInstall`。 */
-function installPartsFor(mgr: HostDependencyManager, id: string): Part[] {
-  return partsToInstall(agentProgramsOf(getPlugin(id)), (dependencyId) => hasManagedCopy(mgr, dependencyId));
-}
-
-/** 一次「更新」要动哪几个程序(#6335)—— 判据在 `partsToUpdate`。 */
-function updatePartsFor(mgr: HostDependencyManager, id: string): Part[] {
-  const parts = agentProgramsOf(getPlugin(id));
-  return partsToUpdate(parts, parts.length > 1 ? pluginInstallationStatus(id, mgr, enrichHostDep)?.programs : undefined);
-}
-
-/**
- * 进度事件带上「第几个程序」—— 只在一次装不止一个时。字节与比例仍只说当前这个程序
- * (两个分母不会同时知道,❌ 不拼合计百分比)。
- */
-function partTag(index: number, parts: Part[]) {
-  return parts.length > 1
-    ? { part: { index: index + 1, count: parts.length, name: parts[index]!.name } }
-    : {};
 }
 
 /** 安装成功之后的收尾:记下用户选的装法、把派生缓存清掉。 */
@@ -160,18 +129,17 @@ export const agentsController = createRPCController({
   listManagement: async () => {
     const mgr = await getDependencyManager();
     await ensureAgentDependenciesProbed(mgr);
+    agentUpdateService.checkManagementUpdates(mgr);
     return buildManagementAgentPayloads(mgr.platform, mgr, enrichHostDep);
   },
 
   get: async (id: string) => {
     const mgr = await getDependencyManager();
     await ensureAgentDependenciesProbed(mgr);
-    if (!listPlugins().some((provider) => provider.metadata.id === id)) {
-      for (const program of agentProgramsOf(getPlugin(id))) {
-        if (!await mgr.isPathResolutionConsistent(program.dependencyId as DependencyId)) {
-          await mgr.probe(program.dependencyId as DependencyId, { waitForInstallations: true });
-        }
-      }
+    // A withheld harness is outside the startup probe; read it on demand.
+    if (!listPlugins().some((provider) => provider.metadata.id === id)
+      && !await mgr.isPathResolutionConsistent(id as DependencyId)) {
+      await mgr.probe(id as DependencyId, { waitForInstallations: true });
     }
     return buildAgentPayload(id, mgr.platform, mgr, enrichHostDep);
   },
@@ -179,20 +147,20 @@ export const agentsController = createRPCController({
   getManagement: async (id: string) => {
     const mgr = await getDependencyManager();
     await ensureAgentDependenciesProbed(mgr);
+    agentUpdateService.checkManagementUpdates(mgr, id);
     const payloads = await buildManagementAgentPayloads(mgr.platform, mgr, enrichHostDep);
     return payloads.find((payload) => payload.id === id) ?? null;
   },
 
   // ── Installation status ──────────────────────────────────────────────────────
 
-  // 伴随程序(#6335)那几行不单独出门 —— 折进属主那一家(`pluginInstallationStatus`)。
   // Same rule as `list` (#2802): a harness not looked at yet is not answered as missing; first run and the agent store
   // read this list.
   listAgentInstallationStatus: async () => {
     const mgr = await getDependencyManager();
     await ensureAgentDependenciesProbed(mgr);
     return Array.from(mgr.getAll().values())
-      .filter((s) => s.category === 'agent' && !getDependencyDescriptor(s.id)?.ownerId)
+      .filter((s) => s.category === 'agent')
       .map((state) => {
         const folded = pluginInstallationStatus(state.id, mgr, enrichHostDep);
         if (folded) return folded;
@@ -221,50 +189,44 @@ export const agentsController = createRPCController({
      * 发起方自己的取消(#7199):云端 agent.create 被取消时,这次安装跟着停 —— 以前只有设置页的
      * 「取消安装」按得到它。经 RPC 从界面来的调用传不了 AbortSignal,只认真的 AbortSignal。
      */
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; keepSelection?: boolean },
   ) => {
     const mgr = await getDependencyManager();
     const key = installKey(id);
-    // 同一台机器上同一个 agent 只允许一次安装在跑 —— 第二次点安装接管不了第一次的进度条,
-    // 两条命令还会往同一个落点写。
-    if (inFlightInstalls.has(key)) throw new Error('An installation operation is already running.');
+    // 同一台机器上同一个 agent 只允许一次安装在跑(两条命令会往同一个落点写):第二次要的就是正在跑的那一次 ——
+    // 窗口关掉再打开,接着看它装完。在更新的时候要装,照旧拒绝。
+    const running = inFlightInstalls.get(key);
+    if (running?.installed) return running.keepSelection && !options?.keepSelection
+      ? finishInstall(id, method, registry, await running.installed) : running.installed;
+    if (running) throw new Error('An installation operation is already running.');
     const controller = new AbortController();
     const external = options?.signal instanceof AbortSignal ? options.signal : undefined;
     const forwardAbort = () => controller.abort(external?.reason);
     if (external?.aborted) forwardAbort();
     else external?.addEventListener('abort', forwardAbort, { once: true });
-    inFlightInstalls.set(key, controller);
     markInstallStarted(id);
-    try {
-      // 一家几个程序就逐个装(#6335),进度都记在这一家名下、带上「第几个」。
-      // 前一个装好、后一个失败时**不回滚**前一个:每个程序都是一份完整的依赖,装好的那条腿照样能用,
-      // 再点一次「安装」只补缺的那个(`installPartsFor`)。
-      const parts = installPartsFor(mgr, id);
-      let result: DependencyInstallResult | undefined;
-      for (const [index, part] of parts.entries()) {
-        const dependencyId = part.dependencyId as DependencyId;
-        // 下载源(npm 镜像)只对主程序有意义 —— 伴随程序的安装选项上没有 registry,带过去就挑不到选项。
-        const partRegistry = dependencyId === id ? registry : undefined;
-        result = await finishInstall(dependencyId, method, partRegistry, await mgr.install(dependencyId, method, {
-          registry: partRegistry,
-          signal: controller.signal,
-          onProgress: (report) => reportInstallProgress(id, { ...report, ...partTag(index, parts) }),
-        }));
-        if (!result.success) return result;
-      }
-      return result!;
-    } finally {
+    const installed = mgr.install(id as DependencyId, method, {
+      registry,
+      signal: controller.signal,
+      onProgress: (report) => reportInstallProgress(id, report),
+    }).then(async (result) => {
+      if (!options?.keepSelection) return finishInstall(id as DependencyId, method, registry, result);
+      if (result.success) await mgr.probe(id as DependencyId, { waitForInstallations: true });
+      return result;
+    }).finally(() => {
       external?.removeEventListener('abort', forwardAbort);
       markInstallEnded(id);
-      if (inFlightInstalls.get(key) === controller) inFlightInstalls.delete(key);
-    }
+      inFlightInstalls.delete(key);
+    });
+    inFlightInstalls.set(key, { controller, installed, keepSelection: options?.keepSelection });
+    return installed;
   },
 
   /** 中止正在跑的那次安装。没有在跑就是 false —— ❌ 不假装成功。 */
   cancelInstall: async (id: AgentProviderId) => {
-    const controller = inFlightInstalls.get(installKey(id));
-    if (!controller) return false;
-    controller.abort();
+    const running = inFlightInstalls.get(installKey(id));
+    if (!running) return false;
+    running.controller.abort();
     return true;
   },
 
@@ -277,54 +239,30 @@ export const agentsController = createRPCController({
     const key = installKey(id);
     if (inFlightInstalls.has(key)) throw new Error('An installation operation is already running.');
     const controller = new AbortController();
-    inFlightInstalls.set(key, controller);
+    inFlightInstalls.set(key, { controller });
     try {
-      // 一家几个程序时只动咕咕那一份有新版本的那几个(#6335,`updatePartsFor`)。
-      const parts = updatePartsFor(mgr, id);
-      let result: DependencyUpdateResult | undefined;
-      for (const [index, part] of parts.entries()) {
-        const dependencyId = part.dependencyId as DependencyId;
-        // 下载源只对主程序有意义(见 install)。
-        const partRegistry = dependencyId === id ? registry : undefined;
-        const previous = await hostDependencyStore.getSelection('local', dependencyId);
-        reportInstallProgress(id, { phase: 'starting', elapsedMs: 0, ...partTag(index, parts) } as InstallProgressReport);
-        result = await mgr.update(dependencyId, method, {
-          registry: partRegistry, signal: controller.signal,
-          onProgress: (report) => reportInstallProgress(id, { ...report, ...partTag(index, parts) }),
-        });
-        if (!result.success) return result;
-        if (hasManagedCopy(mgr, dependencyId)) {
-          result = await finishInstall(dependencyId, 'mise', partRegistry ?? previous?.registry, result);
-        }
-      }
-      return result!;
+      const dependencyId = id as DependencyId;
+      const previous = await hostDependencyStore.getSelection('local', dependencyId);
+      reportInstallProgress(id, { phase: 'starting', elapsedMs: 0 } as InstallProgressReport);
+      const result = await mgr.update(dependencyId, method, {
+        registry, signal: controller.signal,
+        onProgress: (report) => reportInstallProgress(id, report),
+      });
+      if (!result.success || !hasManagedCopy(mgr, dependencyId)) return result;
+      return await finishInstall(dependencyId, 'mise', registry ?? previous?.registry, result);
     } finally {
-      if (inFlightInstalls.get(key) === controller) inFlightInstalls.delete(key);
+      inFlightInstalls.delete(key);
     }
   },
 
   uninstall: async (id: AgentProviderId, method?: InstallMethod) => {
     const mgr = await getDependencyManager();
-    // 卸载只卸咕咕装的那几份(spec):伴随程序只在咕咕自己那一份在时才一起卸,
-    // 用户自己装在 `~/.local/bin/agy` 的那份 ❌ 不碰(#6335)。先记下来 —— 卸完主程序再判就晚了。
-    const companions = agentProgramsOf(getPlugin(id))
-      .slice(1)
-      .map((part) => part.dependencyId as DependencyId)
-      .filter((dependencyId) => hasManagedCopy(mgr, dependencyId));
-    const retire = async (dependencyId: DependencyId) => {
-      const previous = await hostDependencyStore.getSelection('local', dependencyId);
-      await hostDependencyStore.setSelection('local', dependencyId,
-        previous?.registry ? { kind: 'auto', registry: previous.registry } : null);
-      await mgr.probe(dependencyId);
-    };
-    let result = await mgr.uninstall(id, method);
+    const result = await mgr.uninstall(id, method);
     if (!result.success) return result;
-    await retire(id);
-    for (const dependencyId of companions) {
-      result = await mgr.uninstall(dependencyId, method);
-      if (!result.success) return result;
-      await retire(dependencyId);
-    }
+    const previous = await hostDependencyStore.getSelection('local', id);
+    await hostDependencyStore.setSelection('local', id,
+      previous?.registry ? { kind: 'auto', registry: previous.registry } : null);
+    await mgr.probe(id);
     return result;
   },
 
@@ -418,22 +356,27 @@ export const agentsController = createRPCController({
     const gate = getPlatformModelGate();
     const reason = gate ? gate({ providerId: id, surface: leg }) : guguCatalogReasonCode('host-not-ready');
     const gugu: GuguModelsOffer = reason === null ? { offered: true } : { offered: false, reason };
-    const lookup = await lookupHarnessModelCatalog(id, {
+    const options = {
       // 目录替哪条腿读(#6246):两条腿的配置根可能不同,渲染层按它所在的那条腿问。
       leg,
       // 版本是缓存的主作废闸：harness 一升级，清单就可能变（codex 0.144.6 的缓存报出
       // 0.146.0 不认识的 id，就是这条闸缺席造成的）。
-      // 版本问**那条腿的程序**(#6335:Antigravity 终端腿是 `agy`,不是 `agy_acp_server`)。
-      harnessVersion:
-        mgr.get(agentProgramFor(getPlugin(id), leg).dependencyId as DependencyId)?.version ?? null,
+      harnessVersion: mgr.get(id as DependencyId)?.version ?? null,
       ...(force ? { force: true } : {}),
-    });
-    return { ...lookup, gugu } satisfies AgentModelCatalogAnswer;
+    };
+    const lookup = await lookupHarnessModelCatalog(id, options);
+    if (id !== 'codex') return { ...lookup, gugu } satisfies AgentModelCatalogAnswer;
+    const { readCodexSubscriptionCatalogs } = await import('./codex-subscription-catalog');
+    const subscriptions = await readCodexSubscriptionCatalogs(options, false);
+    return { ...lookup, gugu, refreshing: lookup.refreshing || subscriptions.refreshing,
+      state: { ...lookup.state, subscriptionGroups: subscriptions.groups } } satisfies AgentModelCatalogAnswer;
   },
   /** Disposable target read: it never replaces the default-model catalog/cache. */
   targetModelCatalog: async (id: string, leg: SessionpageLeg, model: string) => {
     if (!model.trim()) throw new Error('A target model is required');
     await catalogDependencyManager();
-    return probeHarnessModelCatalog(id, leg, model);
+    const { subscriptionModelRefFromOption } = await import('@gugu/session-core/models/custom-model');
+    const subscription = id === 'codex' ? subscriptionModelRefFromOption(model) : null;
+    return probeHarnessModelCatalog(id, leg, subscription?.modelId ?? model, undefined, subscription?.connectionId);
   },
 });

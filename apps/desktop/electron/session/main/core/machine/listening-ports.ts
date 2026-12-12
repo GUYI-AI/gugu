@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SessionpageListeningPort, SessionpageWorkspacePortsResult } from '@gugu/session-core/session-record/contract';
 
-export const MAX_FD_LINKS = 20_000;
+const MAX_FD_LINKS = 20_000;
 
 type Socket = { port: number; inode: string };
 
@@ -25,18 +25,12 @@ function parseLocalAddress(field: string): { reachable: boolean; port: number } 
   if (!hexIp || !hexPort) return null;
   const port = parseInt(hexPort, 16);
   if (!Number.isInteger(port) || port <= 0) return null;
-  let reachable = false;
-  if (hexIp.length === 8) {
-    // 127.x.x.x 的小端写法最后一个字节是 7F;0.0.0.0 全零。
-    reachable = hexIp === '00000000' || hexIp.endsWith('7F');
-  } else if (hexIp.length === 32) {
-    const any = /^0+$/.test(hexIp);
-    const loopback = hexIp === '00000000000000000000000001000000';
-    // ::ffff:127.x.x.x
-    const mapped = hexIp.startsWith('0000000000000000FFFF0000') && hexIp.endsWith('7F');
-    reachable = any || loopback || mapped;
-  }
-  return { reachable, port };
+  // 127.x.x.x 的小端写法最后一个字节是 7F;0.0.0.0 全零。
+  if (hexIp.length === 8) return { reachable: hexIp === '00000000' || hexIp.endsWith('7F'), port };
+  if (hexIp.length !== 32) return { reachable: false, port };
+  const loopback = hexIp === '00000000000000000000000001000000';
+  const mapped = hexIp.startsWith('0000000000000000FFFF0000') && hexIp.endsWith('7F'); // ::ffff:127.x.x.x
+  return { reachable: /^0+$/.test(hexIp) || loopback || mapped, port };
 }
 
 /** /proc/net/tcp(6) 的正文 → 这个 uid 在听、够得着的套接字。 */
@@ -46,8 +40,7 @@ export function parseProcNetTcp(text: string, uid: number): Socket[] {
     const cols = line.trim().split(/\s+/);
     if (cols.length < 10) continue;
     // cols: sl local rem st queues timer retrnsmt uid timeout inode
-    if (cols[3] !== '0A') continue;
-    if (Number(cols[7]) !== uid) continue;
+    if (cols[3] !== '0A' || Number(cols[7]) !== uid) continue;
     const local = parseLocalAddress(cols[1]!);
     if (!local?.reachable) continue;
     out.push({ port: local.port, inode: cols[9]! });
@@ -69,15 +62,7 @@ export type ListeningPortsDeps = {
   isOwnProcess: (proc: { pid: number; exe: string; cmdline: string }) => boolean;
 };
 
-export function listListeningPorts(deps: ListeningPortsDeps): SessionpageWorkspacePortsResult {
-  if (deps.platform !== 'linux') return { supported: false, ports: [] };
-  const sockets = [
-    ...parseProcNetTcp(deps.readFile('/proc/net/tcp') ?? '', deps.uid),
-    ...parseProcNetTcp(deps.readFile('/proc/net/tcp6') ?? '', deps.uid),
-  ];
-  if (sockets.length === 0) return { supported: true, ports: [] };
-  const wanted = new Set(sockets.map((socket) => socket.inode));
-  const processes = deps.processes();
+function sessionProcessTree(processes: ReturnType<ListeningPortsDeps['processes']>, deps: ListeningPortsDeps): Set<number> {
   // 会话进程树:从根往下收子孙(父 → 子表一次建好,O(进程数))。
   const children = new Map<number, number[]>();
   for (const proc of processes) {
@@ -93,6 +78,19 @@ export function listListeningPorts(deps: ListeningPortsDeps): SessionpageWorkspa
     inTree.add(pid);
     for (const child of children.get(pid) ?? []) stack.push(child);
   }
+  return inTree;
+}
+
+export function listListeningPorts(deps: ListeningPortsDeps): SessionpageWorkspacePortsResult {
+  if (deps.platform !== 'linux') return { supported: false, ports: [] };
+  const sockets = [
+    ...parseProcNetTcp(deps.readFile('/proc/net/tcp') ?? '', deps.uid),
+    ...parseProcNetTcp(deps.readFile('/proc/net/tcp6') ?? '', deps.uid),
+  ];
+  if (sockets.length === 0) return { supported: true, ports: [] };
+  const wanted = new Set(sockets.map((socket) => socket.inode));
+  const processes = deps.processes();
+  const inTree = sessionProcessTree(processes, deps);
   const owner = new Map<string, { name: string; own: boolean }>();
   const budget = { left: MAX_FD_LINKS };
   for (const proc of processes) {
@@ -129,6 +127,14 @@ function readText(file: string): string | null {
   }
 }
 
+function readDirectory(dir: string): string[] {
+  try {
+    return fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
 export function productionListeningPortsDeps(): ListeningPortsDeps {
   const uid = typeof process.getuid === 'function' ? process.getuid() : -1;
   const appDir = process.argv[1] ? path.dirname(process.argv[1]) : '';
@@ -140,12 +146,7 @@ export function productionListeningPortsDeps(): ListeningPortsDeps {
     uid,
     readFile: readText,
     processes: () => {
-      let names: string[] = [];
-      try {
-        names = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name));
-      } catch {
-        return [];
-      }
+      const names = readDirectory('/proc').filter((name) => /^\d+$/.test(name));
       const out: Array<{ pid: number; ppid: number; name: string; exe: string; cmdline: string }> = [];
       for (const name of names) {
         try {
@@ -173,14 +174,8 @@ export function productionListeningPortsDeps(): ListeningPortsDeps {
       return out;
     },
     socketInodes: (pid, budget) => {
-      let fds: string[] = [];
-      try {
-        fds = fs.readdirSync(`/proc/${pid}/fd`);
-      } catch {
-        return [];
-      }
       const inodes: string[] = [];
-      for (const fd of fds) {
+      for (const fd of readDirectory(`/proc/${pid}/fd`)) {
         if (budget.left-- <= 0) break;
         try {
           const target = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);

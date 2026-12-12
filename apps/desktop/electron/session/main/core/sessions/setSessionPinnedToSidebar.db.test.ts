@@ -17,8 +17,7 @@ vi.mock('@main/db/client', () => ({
 vi.mock('@main/lib/events', () => ({ events: { emit: mocks.emit } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
-const { setSessionPinnedToSidebar } = await import('./setSessionPinnedToSidebar');
-const { setSessionPinned } = await import('./setSessionPinned');
+const { setSessionPinned, setSessionPinnedToSidebar } = await import('./session-pin-write');
 const { mapSessionRowToSession } = await import('./utils');
 const { sessions } = await import('@main/db/schema');
 const { eq } = await import('drizzle-orm');
@@ -84,12 +83,9 @@ describe('setSessionPinnedToSidebar', () => {
     expect(session.isPinnedToSidebar).toBe(true);
   });
 
-  it('refuses to pin a child session (never a row of the left list) but still lets one be unpinned', async () => {
-    await expect(setSessionPinnedToSidebar('child-1', true)).rejects.toThrow(/top-level/);
-    expect((await reread('child-1')).isPinnedToSidebar).toBe(false);
-    expect(mocks.emit).not.toHaveBeenCalled();
-
-    fixture.sqlite.exec(`UPDATE sessions SET is_pinned_to_sidebar = 1 WHERE id = 'child-1'`);
+  it('pins and unpins a child without changing its parent', async () => {
+    await setSessionPinnedToSidebar('child-1', true);
+    expect((await reread('child-1')).isPinnedToSidebar).toBe(true);
     await setSessionPinnedToSidebar('child-1', false);
     expect((await reread('child-1')).isPinnedToSidebar).toBe(false);
   });

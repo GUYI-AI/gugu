@@ -4,7 +4,6 @@ import type { ActivityActor, AgentActivityGroup } from '@session-chat/state/agen
 import { activitySummary } from '@session-chat/state/activity-summary';
 import { ACTIVITY_METRICS as metrics } from './activity-metrics';
 import { activityLines, type ActivityLabelPart } from './activity-lines';
-export type { ActivityLabelPart } from './activity-lines';
 
 /** Fit the same independently shaped fragments the actor controls paint. */
 export function activityLabel(group: AgentActivityGroup, t: ChatTranslator, ctx: MeasureCtx) {

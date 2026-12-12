@@ -1,5 +1,6 @@
 import type {
   AgentAuthContext,
+  AgentAuthStatus,
   ISubscriptionBehavior,
   SubscriptionPlanReading,
   SubscriptionUsageReading,
@@ -21,7 +22,7 @@ import { readClaudeAccessToken } from './credentials';
 /**
  * Claude Code 的「订阅」读数(product spec)。
  *
- * 套餐:`claude auth status`(JSON)的 `authMethod` / `subscriptionType`,档位再看 `~/.claude.json` 的
+ * 套餐:`claude auth status`(JSON,宿主的登录读数里那一份)的 `authMethod` / `subscriptionType`,档位再看 `~/.claude.json` 的
  * `oauthAccount.organizationRateLimitTier` —— Claude Code 自己就是这么判 Max 5x / 20x 的
  * (2.1.296 二进制:`subscriptionType==="max" && rateLimitTier==="default_claude_max_20x"`;本机实测
  * `organizationType=claude_max`、`organizationRateLimitTier=default_claude_max_20x`)。
@@ -31,7 +32,6 @@ import { readClaudeAccessToken } from './credentials';
  * five_hour / seven_day / 模型分组直接映射成窗口。打开订阅页读取，无首次手动查询步骤。
  */
 
-const AUTH_STATUS_TIMEOUT_MS = 5_000;
 const CLAUDE_CONSOLE_USAGE = 'https://claude.ai/settings/usage';
 
 type AuthStatus = Record<string, unknown>;
@@ -40,25 +40,21 @@ export function claudeSubscriptionBehavior(): ISubscriptionBehavior {
   return { readPlan: readClaudePlan, readUsage: readClaudeUsage };
 }
 
-export async function readClaudePlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
+/**
+ * 套餐读的是宿主这一刻的登录读数(`claude auth status` 那一份,见 `claudeAuthStatus`),❌ 自己再起一次。
+ * 没登录、判不出的交给宿主按登录读数兜(`planFromAuth`)。
+ */
+export async function readClaudePlan(ctx: AgentAuthContext, signIn: AgentAuthStatus): Promise<SubscriptionPlanReading> {
   const baseUrl = ctx.env.ANTHROPIC_BASE_URL?.trim();
   if (baseUrl) {
     // 指到了别的服务(中转 / 自建网关):不管登没登，推理都走那边。
     return { payer: 'custom-endpoint', endpoint: endpointHost(baseUrl) ?? baseUrl };
   }
   if (ctx.env.ANTHROPIC_API_KEY?.trim() || ctx.env.ANTHROPIC_AUTH_TOKEN?.trim()) return { payer: 'api-key' };
-
-  let status: AuthStatus | null;
-  try {
-    const { stdout } = await ctx.exec(ctx.cli, ['auth', 'status'], { timeout: AUTH_STATUS_TIMEOUT_MS });
-    status = parseObject(stdout);
-  } catch (error) {
-    // 没登录时 `auth status` 退出码 1,stdout 里照样是那份 JSON。
-    status = parseObject((error as { stdout?: unknown } | null)?.stdout);
-    if (!status) return { payer: 'unknown', message: errorMessage(error) };
-  }
-  if (!status) return { payer: 'unknown', message: 'claude auth status 没有给出能读的结果。' };
-  return planFromAuthStatus(status, await readTier(ctx));
+  if (signIn.kind !== 'authenticated') return { payer: 'unknown' };
+  if (signIn.plan) return signIn.plan;
+  // 凭据来自 settings.json / 环境里的 key:读数没跑 CLI,也就没有套餐 —— 钱是那把 key 付的。
+  return signIn.credentialKind === 'api-key' ? { payer: 'api-key' } : { payer: 'unknown' };
 }
 
 /** 纯函数:`auth status` + `.claude.json` 的那几格 → 读数。分出来是为了能拿真实形状的夹具测。 */
@@ -88,7 +84,7 @@ export function planFromAuthStatus(status: AuthStatus, tier: ClaudeTier | null):
   }
 }
 
-export type ClaudeTier = { organizationType?: string; rateLimitTier?: string; asOf?: number };
+type ClaudeTier = { organizationType?: string; rateLimitTier?: string; asOf?: number };
 
 /**
  * `subscriptionType` + 档位 → 厂商自己的名字。认不出的档位只写到家族(`tierUnknown`),❌ 猜。
@@ -120,7 +116,7 @@ function organizationTypeToSubscription(type: string | undefined): string | unde
 }
 
 /** `.claude.json` 在 home 下;用户挪了 `CLAUDE_CONFIG_DIR` 而 fs 照不到那里 ⇒ 不读(只按 `subscriptionType` 认)。 */
-async function readTier(ctx: AgentAuthContext): Promise<ClaudeTier | null> {
+export async function readClaudeTier(ctx: AgentAuthContext): Promise<ClaudeTier | null> {
   if (ctx.env.CLAUDE_CONFIG_DIR?.trim() && !ctx.fsFollowsConfigRoot) return null;
   // Claude keeps this file inside an explicit CLAUDE_CONFIG_DIR (verified with 2.1.296).
   // The host's selected credential fs is home-shaped, with that directory at `.claude`.
@@ -278,16 +274,6 @@ function zoneOffsetMs(at: number, timeZone: string): number | undefined {
     return asUtc - at;
   } catch {
     return undefined;
-  }
-}
-
-function parseObject(output: unknown): AuthStatus | null {
-  if (typeof output !== 'string') return null;
-  try {
-    const parsed: unknown = JSON.parse(output);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as AuthStatus) : null;
-  } catch {
-    return null;
   }
 }
 

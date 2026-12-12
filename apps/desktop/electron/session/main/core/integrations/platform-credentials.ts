@@ -2,6 +2,7 @@ import { CloudComputerError } from '@gugu/core/cloud/cloudComputer';
 import { serverNow } from '@gugu/core/shared/serverClock';
 import {
   isPlatformServiceMissing,
+  pollPlatformOAuthStatus,
   PlatformCredentialRejectedError,
   type PlatformIntegrationProvider,
   type PlatformIntegrationsClient,
@@ -17,7 +18,7 @@ import type {
   ProviderAccountMetaInput,
   ProviderAccountRegistry,
 } from '@main/core/provider-accounts/provider-account-registry';
-import { PLATFORM_CREDENTIAL_SOURCE, REJECTED_KEY_SOURCE } from '@shared/core/provider-accounts/provider-account-meta';
+import { PLATFORM_CREDENTIAL_SOURCE, REJECTED_KEY_SOURCE } from '@main/core/provider-accounts/provider-account-meta';
 import { DEFAULT_INTEGRATION_ACCOUNT_ID } from './integration-credential-store';
 
 /**
@@ -35,7 +36,7 @@ import { DEFAULT_INTEGRATION_ACCOUNT_ID } from './integration-credential-store';
  * 凭据 ❌ 进日志、❌ 进任何报错。
  */
 
-export type PlatformCustodyProvider = {
+type PlatformCustodyProvider = {
   id: string;
   name: string;
   fields: readonly { id: string; secret: boolean; required: boolean }[];
@@ -68,7 +69,7 @@ type Log = {
   warn(message: string, context?: Record<string, unknown>): void;
 };
 
-export type PlatformCredentialDeps = {
+type PlatformCredentialDeps = {
   /** null = this installation has no platform to keep credentials. */
   client: () => PlatformIntegrationsClient | null;
   accounts: Accounts;
@@ -79,13 +80,13 @@ export type PlatformCredentialDeps = {
   listTimeoutMs?: number;
 };
 
-export type PlatformConnectResult =
+type PlatformConnectResult =
   | { success: true }
   | { success: false; error: string; errorType?: IntegrationError['type'] }
   /** 这个安装没有这项平台服务:由调用方照本机保管的老路连(核对、存进这台电脑的加密凭据库)。 */
   | { keepHere: true };
 
-export type PlatformConnectionCheck =
+type PlatformConnectionCheck =
   | { connected: true }
   | { connected: false; error?: string; errorType?: IntegrationError['type'] };
 
@@ -712,24 +713,12 @@ export class PlatformCredentialService {
     try {
       signal.throwIfAborted();
       await openExternal(attempt.authorizationUrl);
-      while (serverNow() < attempt.expiresAt) {
-        signal.throwIfAborted();
-        const result = await client.oauthStatus(integrationId, attempt.attemptId, signal);
-        if (result.state === 'connected') {
-          const confirmed = await this.confirmOAuth(integrationId);
-          if (!confirmed.success) throw new Error(confirmed.error);
-          return;
-        }
-        if (result.state === 'failed') throw new Error(result.error ?? 'Authorization failed.');
-        await new Promise<void>((resolve, reject) => {
-          const done = () => { signal.removeEventListener('abort', cancel); resolve(); };
-          const timer = setTimeout(done, 1000);
-          const cancel = () => { clearTimeout(timer); signal.removeEventListener('abort', cancel); reject(signal.reason); };
-          signal.addEventListener('abort', cancel, { once: true });
-          if (signal.aborted) cancel();
-        });
-      }
-      throw new Error('Authorization timed out. Try again.');
+      const result = await pollPlatformOAuthStatus(attempt.expiresAt, signal, () =>
+        client.oauthStatus!(integrationId, attempt.attemptId, signal));
+      if (!result) throw new Error('Authorization timed out. Try again.');
+      if (result.state !== 'connected') throw new Error(result.error ?? 'Authorization failed.');
+      const confirmed = await this.confirmOAuth(integrationId);
+      if (!confirmed.success) throw new Error(confirmed.error);
     } finally {
       await client.cancelOAuth(integrationId, attempt.attemptId).catch((error: unknown) =>
         this.deps.log.warn('Could not discard the finished OAuth attempt', { code: failureOf(error).code }));

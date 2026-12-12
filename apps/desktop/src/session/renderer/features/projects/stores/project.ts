@@ -54,7 +54,7 @@ export class MountedProject {
       prSync: false,
     });
 
-    this._snapshotDisposer = snapshotRegistry.register(`project:${data.id}`, () => this.snapshot);
+    this._snapshotDisposer = snapshotRegistry.register(`projectRoot:${data.id}`, () => this.snapshot);
   }
 
   dispose(): void {
@@ -135,29 +135,7 @@ export type UnregisteredProject = ProjectStore & {
   error: string | undefined;
 };
 
-export type UnmountedProject = ProjectStore & {
-  state: 'unmounted';
-  data: LocalProject;
-  phase: UnmountedProjectPhase;
-  error: string | undefined;
-  errorCode: 'path-not-found' | 'path-access-blocked' | undefined;
-};
-
-export function isUnregisteredProject(p: ProjectStore): p is UnregisteredProject {
-  return p.state === 'unregistered';
-}
-
-export function isUnmountedProject(p: ProjectStore): p is UnmountedProject {
-  return p.state === 'unmounted';
-}
-
-export function isMountedProject(p: ProjectStore): p is ProjectStore & {
-  state: 'mounted';
-  mountedProject: MountedProject;
-  data: LocalProject;
-} {
-  return p.state === 'mounted';
-}
+export { isUnregisteredProject, isUnmountedProject, isMountedProject } from './project-guards';
 
 export function createUnregisteredProject(
   id: string,

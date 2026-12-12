@@ -4,7 +4,7 @@ import type { PasswordApproval, PasswordSaveRequest } from '@gugu/core/shared/pa
 import { openPasswordRequest } from './beta-messages'
 import type { SaveProposal } from './beta-save'
 import { httpsOrigin } from './schema'
-import { PASSWORD_AGENT_RPC, releasedSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp } from './server-delivery'
+import { releasedSchema, serverDeliveryKey, type RemoteCaller, type RemoteOp } from './server-delivery'
 import { openSealed } from './sync-crypto'
 import { searchCredentials, type AgentCredential, type CredentialSearch } from './beta-agent-view'
 import type { FillInput } from './beta-runtime-port'
@@ -144,4 +144,3 @@ export function createServerPasswordAgent(host: ServerPasswordHost) {
     },
   })
 }
-export { PASSWORD_AGENT_RPC }

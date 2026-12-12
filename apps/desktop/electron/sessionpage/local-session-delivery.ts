@@ -27,7 +27,7 @@ export type OfflineLocalSessionBinding = {
   providerId: string
 }
 
-export type LocalSessionInjectionAudit = {
+type LocalSessionInjectionAudit = {
   sessionId: string
   providerId: string
   messageId: string
@@ -46,7 +46,7 @@ export interface LocalSessionDeliveryBridge {
   replaceLiveWithOfflineForSession(sessionId: string): boolean
   unregisterSession(sessionId: string): void
   unregisterAgent(agentUserId: string, sessionId?: string): void
-  liveSessionIdByAgent(agentUserId: string): string | null
+  boundSessionIdByAgent(agentUserId: string): string | null
   deliveryKeyForSession(sessionId: string): string | null
   waitUntilReady?(sessionId: string): Promise<void>
   isSessionTurnInFlight?(sessionId: string): boolean
@@ -232,7 +232,7 @@ async function internalTryInjectSessionMessage(
   }
 }
 
-export function recordLocalSessionDeliveryFailureForTest(entry: {
+function recordLocalSessionDeliveryFailureForTest(entry: {
   sessionId: string
   providerId: string
   messageId: string
@@ -321,7 +321,7 @@ function recordLocalSessionInjectionAuditForTest(entry: LocalSessionInjectionAud
 }
 
 /** Snapshot of local-session ownership for host routing and built-run audits. */
-export function listLocalSessionDeliveryOwners(): Array<{
+function listLocalSessionDeliveryOwners(): Array<{
   agentUserId: string
   sessionId: string
   providerId: string
@@ -336,7 +336,7 @@ export const localSessionDeliveryTarget: SessionpageDeliveryTarget = {
   isSessionTurnInFlight: isLocalSessionTurnInFlight,
   // Local-session is a legacy PTY-backed target; its transport capability remains unclassified so the
   // common inbox reader does not infer a busy-turn tier from the owner registry alone.
-  liveSessionIdByAgent,
+  boundSessionIdByAgent,
   deliveryKeyForSession,
   sessionProviderSurface(sessionId) {
     const owner = listLocalSessionDeliveryOwners().find(
@@ -352,7 +352,7 @@ export const localSessionDeliveryTarget: SessionpageDeliveryTarget = {
  * push 世界靠 1s sweep 兜住的「转 live 即 drain」在 pull 世界由这个包装承担 —— 转 live 立刻踢一次
  * 收件箱 pull,否则打开面板后积压要等下一条新消息才到(用户感知为「消息丢了」且不 fail loud)。
  * 这是 local-session 腿的「session-live 产地」(spec delivery-routing #4896):kick 拿到 conversationId,
- * 宿主用同一个处理器既拉读者也排该会话的本机 outbox。
+ * 宿主用同一个处理器拉读者,并标记这条会话的投递通道已起。
  */
 export function withSessionLiveInboxKick(
   bridge: LocalSessionDeliveryBridge,
@@ -378,7 +378,7 @@ export function createLocalSessionDeliveryBridge(): LocalSessionDeliveryBridge {
     replaceLiveWithOfflineForSession: internalReplaceLiveWithOffline,
     unregisterSession: internalUnregisterSession,
     unregisterAgent: internalUnregisterAgent,
-    liveSessionIdByAgent,
+    boundSessionIdByAgent,
     deliveryKeyForSession,
     tryInjectSessionMessage: internalTryInjectSessionMessage,
     recordDeliveryFailure: recordLocalSessionDeliveryFailureForTest,
@@ -388,7 +388,7 @@ export function createLocalSessionDeliveryBridge(): LocalSessionDeliveryBridge {
   }
 }
 
-function liveSessionIdByAgent(agentUserId: string): string | null {
+function boundSessionIdByAgent(agentUserId: string): string | null {
   return bindingsByAgent.get(agentUserId)?.sessionId ?? offlineBindingsByAgent.get(agentUserId)?.sessionId ?? null
 }
 

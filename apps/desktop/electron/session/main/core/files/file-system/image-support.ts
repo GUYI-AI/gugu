@@ -3,7 +3,7 @@ import type { IFileSystem } from '@gugu/session-core/files';
 import { ok } from '@gugu/session-shared';
 import { fileErrorToMessage } from './file-errors';
 
-export const ALLOWED_IMAGE_EXTENSIONS = new Set([
+const ALLOWED_IMAGE_EXTENSIONS = new Set([
   '.png',
   '.jpg',
   '.jpeg',

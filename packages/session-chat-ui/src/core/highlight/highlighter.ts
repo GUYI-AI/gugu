@@ -9,10 +9,11 @@
  * IMPORTANT — dual-theme contract: any ChatHighlighter implementation MUST call
  * Shiki (or equivalent) with `themes: { light, dark }, defaultColor: false` so
  * the token htmlStyle properties carry `--shiki-light` / `--shiki-dark` vars and
- * rootStyle carries `--shiki-light-bg` / `--shiki-dark-bg`. Code.tsx and
+ * rootStyle carries `--shiki-light-bg` / `--shiki-dark-bg`. markdown.css and
  * diff.module.css consume these exact var names via `.emdark:` variant classes.
  */
 
+import { fileLanguage } from '@gugu/session-shared/file-language';
 import type { HighlighterCore, LanguageRegistration, ThemeRegistrationRaw } from 'shiki/core';
 import { BUNDLED_DARK_THEME, BUNDLED_LIGHT_THEME } from './bundled-themes';
 import type { LazyLangId } from './lazy-langs';
@@ -41,7 +42,7 @@ export type HighlightResult = {
  * Syntax highlighter adapter contract owned by chat-ui.
  *
  * Implementations MUST emit the dual-theme CSS-var contract consumed by
- * Code.tsx and diff.module.css:
+ * markdown.css and diff.module.css:
  *   token htmlStyle → --shiki-light / --shiki-dark
  *   rootStyle       → --shiki-light-bg / --shiki-dark-bg
  *
@@ -101,35 +102,22 @@ const LAZY_LANG_LOADERS: Record<string, LangLoader> = {
 
 const SUPPORTED_LANGS = new Set(Object.keys(LAZY_LANG_LOADERS));
 
-const LANG_ALIASES: Record<string, string> = {
-  ts: 'typescript',
-  js: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  py: 'python',
-  sh: 'bash',
+const shikiAliases: Readonly<Record<string, string>> = {
   shell: 'bash',
-  zsh: 'bash',
   jsonc: 'json',
   json5: 'json',
+  mdx: 'markdown',
   'c++': 'cpp',
-  cs: 'csharp',
   dockerfile: 'docker',
   golang: 'go',
-  htm: 'html',
-  kt: 'kotlin',
-  kts: 'kotlin',
-  md: 'markdown',
-  patch: 'diff',
-  rb: 'ruby',
-  rs: 'rust',
-  yml: 'yaml',
 };
 
 export function resolveAlias(lang: string | undefined): string | undefined {
   if (!lang) return undefined;
-  const lower = lang.toLowerCase();
-  return LANG_ALIASES[lower] ?? (SUPPORTED_LANGS.has(lower) ? lower : undefined);
+  const label = lang.toLowerCase();
+  const id = fileLanguage(label) ?? label;
+  const grammar = shikiAliases[id] ?? id;
+  return SUPPORTED_LANGS.has(grammar) ? grammar : undefined;
 }
 
 // ── Default highlighter implementation ────────────────────────────────────────
@@ -254,4 +242,26 @@ export function paintHighlight(code: HTMLElement, result: HighlightResult): void
       return index > 0 ? [document.createTextNode('\n'), ...tokens] : tokens;
     })
   );
+}
+
+type CodeHighlights = {
+  peekHighlight(code: string, lang: string | undefined): HighlightResult | null;
+  highlightWhenReady(code: string, lang: string | undefined): Promise<HighlightResult | null>;
+};
+
+/**
+ * Colour every fenced block under `root` (sanitized markdown HTML: `pre > code.language-*`), figures aside. A block
+ * highlighted before is coloured at once, so a repaint does not flash plain code; any other once its grammar is loaded.
+ * `growing`: a block still being written, left plain until it is whole (each paint of it is another text).
+ */
+export function highlightCodeBlocks(root: HTMLElement, caches: CodeHighlights, growing: HTMLElement | null = null): void {
+  for (const code of root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')) {
+    const lang = /language-(\S+)/.exec(code.className)?.[1];
+    // A figure's source is drawn, not read (figures.ts).
+    if (!lang || code.closest('.gg-md-figure')) continue;
+    const text = code.textContent;
+    const cached = caches.peekHighlight(text, lang);
+    if (cached) paintHighlight(code, cached);
+    else if (code !== growing) void caches.highlightWhenReady(text, lang).then((result) => { if (result && code.isConnected) paintHighlight(code, result); });
+  }
 }

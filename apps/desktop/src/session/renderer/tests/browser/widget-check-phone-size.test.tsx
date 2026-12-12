@@ -17,7 +17,7 @@ vi.mock('@/lib/widgetRegistry', async original => {
     id: message.id, widget: parseWidgetMessage(message.content), senderId: 'sender',
   }) }
 })
-vi.mock('@/session/renderer/features/extensions/installed-extensions', async original => {
+vi.mock('@/session/renderer/features/apps/installed-apps', async original => {
   const installed = {
   isLoaded: true, isEnabled: () => true,
   manifestFor: () => ({ id: 'vote', version: '1.0.0', contributes: { tabs: [{ name: 'poll', widget: { height: 240 } }] } }),

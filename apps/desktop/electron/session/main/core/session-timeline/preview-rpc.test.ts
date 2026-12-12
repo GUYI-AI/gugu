@@ -149,6 +149,28 @@ describe('MessagePreview 宿主', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('publishes the unchanged preview for a new lease added during a snapshot', async () => {
+    const { host, sent } = setup();
+    await host.handlers[MESSAGE_PREVIEW_RPC.subscribe]!(request('v1'), ctx);
+    await flush();
+
+    const slowRead = Promise.withResolvers<unknown>();
+    state.snapshot.mockImplementationOnce(() => slowRead.promise);
+    state.emit!();
+    await flush();
+    expect(state.snapshot).toHaveBeenCalledTimes(2);
+    expect(sent).toHaveLength(1);
+
+    await host.handlers[MESSAGE_PREVIEW_RPC.subscribe]!(request('v2'), ctx);
+    state.emit!();
+    slowRead.resolve({ ok: true, value: { turns: turns('207974', '本群的进展') } });
+    await flush();
+
+    expect(sent.map(payload => payload.rev)).toEqual([1, 2]);
+    expect(sent[1]?.entries).toEqual(sent[0]?.entries);
+    host.dispose();
+  });
+
   it('最后一张租约退订 ⇒ 整份拆掉(没人看就一个字节都不发)', async () => {
     const { host, closed } = setup();
     await host.handlers[MESSAGE_PREVIEW_RPC.subscribe]!(request('v1'), ctx);

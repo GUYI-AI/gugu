@@ -3,12 +3,8 @@ import type { CloudComputerPresence } from '@gugu/core/shared/types/deviceHost'
 import type { AgentStatusPresentation } from '@gugu/core/shared/agentStatusPresentation'
 import type { AgentDisplayStatus, Device } from '@gugu/core/shared/types/chat'
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels'
-import type { AgentCloudState } from '@/lib/agentReplyPending'
-import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
-import { useContactsStore } from '@/store/contactsContext'
-import { useDevicesStore } from '@/store/devicesContext'
 import { readIdentityDirectoryBridge, type IdentityDirectorySnapshot } from '@/lib/identityDirectoryBridge'
-import { directoryDevices, subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryDevices, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 type ReclaimedAgents = ReadonlyMap<string, Exclude<CloudComputerPresence, 'awake'>>
 
@@ -48,7 +44,7 @@ function subscribeReclaimed(listener: () => void): () => void {
  * #7199 自己的哪些 agent 在一台没醒着的云电脑上(agent id → 休眠中 / 正在唤醒)。它们读数是离线,但 ❌ 说「不在线」,
  * 也 ❌ 说「在休息」(owner 10-17:Agent 没有休息这回事)—— 消息照收,宿主有事自己醒。群里 @ 它时据此不出离线提示。
  */
-export function useAgentsOnCloudComputer(): ReclaimedAgents {
+function useAgentsOnCloudComputer(): ReclaimedAgents {
   return useSyncExternalStore(subscribeReclaimed, reclaimedAgents, () => noReclaimed)
 }
 
@@ -77,21 +73,3 @@ export function useShownAgentStatus() {
   }, [reclaimed])
 }
 export type ShownAgentStatus = ReturnType<typeof useShownAgentStatus>
-
-/**
- * #7199 这位 agent 住的云电脑此刻怎样(休息 / 正在醒 / 醒着,及管家说进入这一状态的时刻);不住在云电脑上 = null。
- * 读的是设备行上那一格(`useAgentsOnCloudComputer` 读的同一格),醒着的那一刻从管家的 /state 来。
- */
-export function useAgentCloudState(agentUserId: string | null): AgentCloudState {
-  const { contacts } = useContactsStore()
-  const { devices } = useDevicesStore()
-  const snapshot = cloudSnapshotOf(useCloudComputer())
-  return useMemo(() => {
-    if (!agentUserId) return null
-    const deviceId = contacts.find((c) => c.id === agentUserId && c.type === 'agent')?.device_id
-    const presence = deviceId ? devices.find((d) => d.device_id === deviceId)?.cloud_computer : undefined
-    if (!presence) return null
-    const since = snapshot && snapshot.deviceId === deviceId && snapshot.since ? Date.parse(snapshot.since) : NaN
-    return { presence, since: Number.isFinite(since) ? since : null }
-  }, [agentUserId, contacts, devices, snapshot])
-}

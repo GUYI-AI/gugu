@@ -26,7 +26,7 @@ export type PromptOverride = z.infer<typeof promptOverrideSchema>;
 
 export type PromptLibrary = { items: PromptLibraryPrompt[]; overrides: Record<string, PromptOverride> };
 
-export type AppPrompt = { key: string; title: string; prompt: string };
+type AppPrompt = { key: string; title: string; prompt: string };
 export type PromptState = 'default' | 'modified' | 'hidden';
 
 /** What the library page offers on an App's prompt. A hidden one is only restored: editing it would turn it into 「已修改」. */
@@ -60,7 +60,7 @@ export const PROMPT_LIBRARY_SEED_VERSION = 1;
 const SCOPE = 'prompts';
 
 /** Says which override was dropped and why (main's log). */
-export type PromptWarn = (message: string) => void;
+type PromptWarn = (message: string) => void;
 
 /** A broken override is dropped alone, said in `warn`: the person's prompts and the other overrides stay readable and writable. */
 function libraryOf(config: Record<string, unknown>, warn: PromptWarn): PromptLibrary {

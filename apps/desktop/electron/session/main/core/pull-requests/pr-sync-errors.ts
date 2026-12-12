@@ -6,7 +6,7 @@ import {
 } from '@main/core/github/services/github-api-errors';
 import type { RepositoryRefParseError } from '@shared/repository-ref';
 
-export type PrSyncHostUnreachableError = {
+type PrSyncHostUnreachableError = {
   type: 'host_unreachable';
   host: string;
   reason: string;

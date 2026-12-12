@@ -15,9 +15,8 @@
  */
 
 import { anySignal } from './anySignal'
-import { runtimeEgress } from './egress/runtime'
+import { runtimeBackend } from './egress/runtime'
 import { networkResponse } from './egress/response'
-export { runtimeEgress } from './egress/runtime'
 
 /** `connect`: no usable connection to the target (name lookup, refusal, reset). The rest name who to look at. */
 export type EgressErrorKind = 'connect' | 'proxy' | 'proxy-auth' | 'tls' | 'timeout'
@@ -55,10 +54,10 @@ export interface EgressFetchInit extends RequestInit {
   timeoutMs?: number
 }
 
-export type EgressEnvironment = Readonly<Record<string, string | undefined>>
+type EgressEnvironment = Readonly<Record<string, string | undefined>>
 export type EnvironmentFetch = (env: EgressEnvironment, input: string | URL | Request, init?: EgressFetchInit) => Promise<Response>
 
-export interface EgressWebSocketOptions {
+interface EgressWebSocketOptions {
   protocols?: string | string[]
   headers?: Record<string, string>
   /** Deadline for the whole opening handshake, proxy lookup and tunnel included. Default 10 s. */
@@ -81,10 +80,10 @@ export interface EgressBackend {
   log?(event: { kind: EgressErrorKind; host: string; backend: string; cause: unknown }): void
 }
 
-export const DEFAULT_FETCH_TIMEOUT_MS = 30_000
-export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000
+const DEFAULT_FETCH_TIMEOUT_MS = 30_000
+const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000
 
-export function egressHost(input: string | URL | Request): string {
+function egressHost(input: string | URL | Request): string {
   try {
     return new URL(typeof input === 'string' ? input : 'url' in input ? input.url : input.href).host
   } catch {
@@ -178,6 +177,11 @@ export function installEnvironmentFetch(impl: EnvironmentFetch): void {
 export function fetchWithEnv(env: EgressEnvironment, input: string | URL | Request, init?: EgressFetchInit): Promise<Response> {
   if (!environmentFetch) throw new Error('egress: environment transport is not installed')
   return environmentFetch(env, input, init)
+}
+
+/** Browser runtimes already own their proxy and certificate policy. */
+export function runtimeEgress(): Egress {
+  return createEgress(runtimeBackend())
 }
 
 /**

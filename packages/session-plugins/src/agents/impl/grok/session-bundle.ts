@@ -10,6 +10,7 @@ import {
   sessionMcpProtocolServers,
 } from '../../helpers/session-mcp';
 import { sessionContextPrompt } from '../../helpers/session-bundle';
+import { definedEnv, dropMcpCredentialEnv } from '../../helpers/session-bundle-env';
 
 // 探针实测的版本 —— P1/P2/P3 全部在 `@xai-official/grok` 1.0.13 上取证(#4658)。
 // 声明里凡带「实测」的读数都指这个版本;换版本要重跑探针再改这里。
@@ -239,20 +240,13 @@ export function materializeGrokSessionBundle(
   if (!grokSessionBundleDescriptor.surfaces.includes(ctx.surface as never)) {
     throw new Error(`Grok session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
 
   if (ctx.surface === 'acp') {
     const mcpServers = sessionMcpProtocolServers(bundle, 'Grok');
     const prompt = sessionContextPrompt(bundle.promptBlocks);
     // 凭据不进物化产物 —— MCP 的 Authorization 由宿主按 server 名重新解析,授权值不落进被持久化的信封。
-    for (const server of bundle.mcpServers) {
-      if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-      if (server.transport === 'stdio') {
-        for (const ref of Object.values(server.env ?? {})) delete env[ref];
-      }
-    }
+    dropMcpCredentialEnv(env, bundle.mcpServers);
     applyModelEnv(bundle, env);
     applyAutonomyEnv(bundle, env);
     return {

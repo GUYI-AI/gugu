@@ -6,7 +6,7 @@ import type { HarnessSessionSurface } from '@gugu/session-core/agents/plugins'
 import type { CapabilityLoadReport, CapabilityUnit } from './capability-bundle'
 
 /** An agent in an IM chat: `conversationId` is the chat. */
-export type CapabilityChatIdentity = {
+type CapabilityChatIdentity = {
   kind: 'acp'
   agentUserId: string
   conversationId: string
@@ -14,14 +14,14 @@ export type CapabilityChatIdentity = {
 }
 
 /** A session on the session page. */
-export type CapabilitySessionpageIdentity = {
+type CapabilitySessionpageIdentity = {
   kind: 'sessionpage'
   sessionId: string
 }
 
-export type CapabilitySessionIdentity = CapabilityChatIdentity | CapabilitySessionpageIdentity
+type CapabilitySessionIdentity = CapabilityChatIdentity | CapabilitySessionpageIdentity
 
-export interface PersistedCapabilityLoadReport {
+interface PersistedCapabilityLoadReport {
   version: 2
   session: CapabilitySessionIdentity
   report: CapabilityLoadReport
@@ -92,7 +92,7 @@ function reportFile(session: CapabilitySessionIdentity, env: NodeJS.ProcessEnv):
   return join(resolveGuguHome(env), 'capability-reports', `${digest}.json`)
 }
 
-function isReport(value: unknown): value is CapabilityLoadReport {
+function isReport(value: unknown): value is Omit<CapabilityLoadReport, 'discoveredCommands'> & { discoveredCommands?: string[] } {
   if (!value || typeof value !== 'object') return false
   const report = value as Partial<CapabilityLoadReport>
   return (
@@ -107,7 +107,7 @@ function isReport(value: unknown): value is CapabilityLoadReport {
       report.discoveredCommands.every((name) => typeof name === 'string')
     )) &&
     Array.isArray(report.degraded) &&
-    report.degraded.every((entry) =>
+    report.degraded.every((entry: unknown) =>
       Boolean(
         entry &&
         typeof entry === 'object' &&
@@ -134,22 +134,21 @@ function parseRecord(text: string): PersistedCapabilityLoadReport | null {
     normalizeSession(envelope.session)
     return null
   }
-  const record = parsed as Partial<PersistedCapabilityLoadReport>
-  if (!record.session || !isReport(record.report)) {
+  if (!envelope.session || !isReport(envelope.report)) {
     throw new Error('record has an unsupported shape')
   }
-  if (typeof record.recordedAt !== 'string' || !Number.isFinite(Date.parse(record.recordedAt))) {
+  if (typeof envelope.recordedAt !== 'string' || !Number.isFinite(Date.parse(envelope.recordedAt))) {
     throw new Error('recordedAt is invalid')
   }
-  const session = normalizeSession(record.session)
+  const session = normalizeSession(envelope.session)
   return {
     version: 2,
     session,
     report: {
-      ...record.report,
-      discoveredCommands: [...(record.report.discoveredCommands ?? [])]
+      ...envelope.report,
+      discoveredCommands: [...(envelope.report.discoveredCommands ?? [])]
     },
-    recordedAt: record.recordedAt
+    recordedAt: envelope.recordedAt
   }
 }
 
@@ -243,7 +242,7 @@ export async function writeCapabilityLoadReport(
   return record
 }
 
-export async function readCapabilityLoadReport(
+async function readCapabilityLoadReport(
   sessionInput: CapabilitySessionIdentity,
   env: NodeJS.ProcessEnv
 ): Promise<PersistedCapabilityLoadReport | null> {

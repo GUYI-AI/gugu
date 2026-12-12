@@ -1,6 +1,6 @@
 // Shared by the local server and self-contained SSH uninstall. Runtime services
 // are supplied by the caller, so both use the same ownership/error semantics.
-function createAccountLockProbe({ fs, spawnSync, platform, kill }) {
+function createAccountLockProbe({ fs, spawnSync, platform, kill, windowsLockOwner }) {
   // A sessionless account may still own a writable lock after migration to
   // retired. Enumerate every real account directory inside the deletion scope.
   function directories(home) {
@@ -70,6 +70,7 @@ function createAccountLockProbe({ fs, spawnSync, platform, kill }) {
       }
       return false;
     }
+    if (platform === 'win32' && windowsLockOwner) return windowsLockOwner(pid, fs.statSync(file).mtimeMs);
     if (platform !== 'darwin') throw new Error('Unsupported account lock platform');
     // A file filter hides ferr/NOFD records. Inspect the complete PID instead.
     const result = spawnSync('/usr/sbin/lsof', ['-nP', '-a', '-p', String(pid), '-F', 'faDitn'], { encoding: 'utf8', timeout: 5_000 });
@@ -91,14 +92,12 @@ function createAccountLockProbe({ fs, spawnSync, platform, kill }) {
       if (!['r', 'w', 'u'].includes(record.access)) { incomplete = true; return; }
       if (record.access !== 'r') found = true;
     }
+    const properties = new Map([['a', 'access'], ['D', 'device'], ['i', 'inode'], ['t', 'type'], ['n', 'name']]);
     for (const field of result.stdout.split('\n')) {
-      if (field.startsWith('p')) processSeen = field.slice(1) === String(pid);
-      else if (field.startsWith('f')) { finish(); record = { fd: field.slice(1) }; }
-      else if (field.startsWith('a')) record.access = field.slice(1);
-      else if (field.startsWith('D')) record.device = field.slice(1);
-      else if (field.startsWith('i')) record.inode = field.slice(1);
-      else if (field.startsWith('t')) record.type = field.slice(1);
-      else if (field.startsWith('n')) record.name = field.slice(1);
+      const marker = field[0], value = field.slice(1), property = properties.get(marker);
+      if (marker === 'p') processSeen = value === String(pid);
+      else if (marker === 'f') { finish(); record = { fd: value }; }
+      else if (property) record[property] = value;
     }
     finish();
     if (found && processSeen) return true;

@@ -228,7 +228,7 @@ function toSerializable(value: unknown, seen: Set<unknown>): Serializable | unde
   if (typeof value !== 'object' || seen.has(value)) return undefined;
   seen.add(value);
   if (Array.isArray(value)) {
-    return value.map((entry) => toSerializable(entry, seen) ?? null);
+    return value.map((entry: unknown) => toSerializable(entry, seen) ?? null);
   }
   const out: Record<string, Serializable> = {};
   for (const [key, entry] of Object.entries(value)) {
@@ -262,7 +262,7 @@ export function isWireMessage(value: unknown): value is WireMessage {
     case 'snapshot':
     case 'attach':
       return typeof message.id === 'string' && typeof message.topic === 'string'
-        && (message.capabilities === undefined || (Array.isArray(message.capabilities) && message.capabilities.every(value => typeof value === 'string')));
+        && (message.capabilities === undefined || (Array.isArray(message.capabilities) && message.capabilities.every((value: unknown) => typeof value === 'string')));
     case 'detach':
       return typeof message.topic === 'string';
     case 'cancel':

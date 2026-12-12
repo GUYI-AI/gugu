@@ -3,8 +3,8 @@ import { page, userEvent } from 'vitest/browser'
 import { i18n } from '@/i18n'
 import { TeamProvider, TeamAccessGate } from '@/features/team/context'
 import { TeamMemberCommandDialog, TeamMemberMenu } from '@/features/team/TeamMembers'
-import { createTeamApi, type TeamTransport } from '@/features/team/api'
-import type { TeamMember } from '@/features/team/types'
+import { createTeamApi, type TeamTransport } from '@/session/shared/team/api'
+import type { TeamMember } from '@/session/shared/team/types'
 import { mockTeamApi, teamInvitationFixture, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
 import { queryClient } from '@/lib/replica'
@@ -77,6 +77,18 @@ it('refuses a resend while the email is being sent, with a reason', async () => 
     operation_id: null, invitation_created: false, delivery: { operation_id: null, state: 'pending', reason_code: 'invitation_sending' } } }), command('resend'))
   await until('the reason is shown', () => document.querySelector('[role=alert]')?.textContent === '邀请邮件正在发送，请稍后再重发。')
   await expect.element(page.getByRole('button', { name: '重发邀请', exact: true })).toBeEnabled()
+})
+
+it('answers a resend the backend refused without a receipt as refused, and sends a new one next time', async () => {
+  const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 400, error: { code: 'invalid_request' } })
+  await mount(transport, command('resend'))
+  await until('the refusal is shown', () => document.querySelector('[role=alert]')?.textContent === '操作未完成，请重试。')
+  expect(document.querySelector('.gg-team-dialog')?.textContent).not.toContain('邀请结果待确认')
+  expect([...document.querySelectorAll('.gg-team-dialog-actions button')].map(button => button.textContent)).toEqual(['关闭', '重发邀请'])
+  expect(Object.keys(localStorage).some(key => key.startsWith(prefix))).toBe(false)
+  harness.cleanup(); await mount(transport, command('resend'))
+  await until('the reopened resend was sent again', () => transport.mock.calls.length === 2)
+  expect(transport.mock.calls[1][0].body?.idempotency_key).not.toBe(transport.mock.calls[0][0].body?.idempotency_key)
 })
 
 it('revokes after a confirmation like disabling a member', async () => {

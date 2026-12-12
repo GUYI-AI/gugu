@@ -142,7 +142,7 @@ export function deviceCommandAgentUserId(command: Pick<PendingDeviceCommand, 'pa
 }
 
 /** Age of a command row in ms, or null when created_at is absent/unparseable (callers state their own null policy). */
-export function deviceCommandAgeMs(createdAt: string | undefined, nowIso: string): number | null {
+function deviceCommandAgeMs(createdAt: string | undefined, nowIso: string): number | null {
   if (!createdAt) return null
   const created = Date.parse(createdAt)
   const now = Date.parse(nowIso)
@@ -152,7 +152,7 @@ export function deviceCommandAgeMs(createdAt: string | undefined, nowIso: string
 
 const DEFERRED_DEVICE_COMMAND = Symbol('gugu.device-command.deferred')
 
-export type DeferredDeviceCommandResult<T extends object> = T & {
+type DeferredDeviceCommandResult<T extends object> = T & {
   readonly [DEFERRED_DEVICE_COMMAND]: true
   readonly settlement: Promise<T>
 }
@@ -881,10 +881,10 @@ async function settleDeferredDeviceCommand(
 
 /**
  * A failed `agent.deliver`'s result: whether the host said it in the source chat, and why it failed. The reason is classified
- * here, once, from what was thrown (a failure that knows its reason carries it); every surface reads this code, never the raw
- * error, which stays in the `error` column and the host log.
+ * here, once, from what was thrown (a failure that knows its reason carries it); every surface reads this code. The raw error
+ * stays in the `error` column, which the owner's composer shows for an unclassified (`generic`) failure.
  */
-export type AgentDeliverFailureResult = { reply_notice: 'in-chat' | 'context'; reason: AgentFailureReason }
+type AgentDeliverFailureResult = { reply_notice: 'in-chat' | 'context'; reason: AgentFailureReason }
 
 function agentDeliverFailureResult(failure: unknown): AgentDeliverFailureResult {
   const carried = failure && typeof failure === 'object' && 'reason' in failure ? failure.reason : null
@@ -907,9 +907,7 @@ async function failClaimedDeviceCommand(
   operationTimeouts?: DeviceOperationTimeoutOverrides,
 ): Promise<ProcessDeviceCommandResult> {
   const error = failure instanceof Error ? failure.message : String(failure)
-  // Keep the user-facing command error sanitized while preserving the original
-  // cause for the host's diagnostic log. Turn failures intentionally throw the
-  // generic disclosure after posting the in-chat notice.
+  // The command's `error` is the failure's own message; its cause goes to the host's diagnostic log.
   const sourceCause = failure instanceof Error ? (failure as Error & { cause?: unknown }).cause : undefined
   const cause = sourceCause instanceof Error
     ? sourceCause.message

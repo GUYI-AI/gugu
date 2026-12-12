@@ -1,5 +1,6 @@
 import { ReplicaState } from '@gugu/session-wire';
 import { transcriptTurnSchema, type TranscriptTurn } from '@gugu/session-core/acp';
+import { isOwnerTypedInput } from '@gugu/session-core/session-record/personal-conversation';
 import { replySource } from '@gugu/session-core/session-record/reply-process';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
@@ -11,7 +12,7 @@ export function activitySourceOf(turn: TranscriptTurn | null): string | undefine
   if (turn.items.filter(item => item.kind === 'message' && item.role === 'user').length !== 1) return undefined;
   const facts = replySource(turn);
   const link = facts?.sourceLink ? parseConversationLink(facts.sourceLink) : null;
-  return link?.messageId && link.messageId === facts?.messageId?.replace(/^msg:/, '').toLowerCase() ? facts?.sourceLink : undefined;
+  return link?.messageId && link.messageId === facts?.messageId?.replace(/^msg:/, '').toLowerCase() ? facts.sourceLink : undefined;
 }
 
 export async function readCurrentActivitySource(sessionId: string): Promise<string | undefined> {
@@ -31,13 +32,42 @@ export function activityInputOf(turn: TranscriptTurn | null): { source_link: str
 }
 
 export async function readCurrentActivityInput(sessionId: string): Promise<ReturnType<typeof activityInputOf>> {
+  const turn = await readActiveTurn(sessionId);
+  return turn === undefined ? undefined : activityInputOf(turn);
+}
+
+/** The session's running turn as the runtime holds it (null: none running); undefined when the runtime is not up. */
+export async function readActiveTurn(sessionId: string): Promise<TranscriptTurn | null | undefined> {
   const client = await peekAcpRuntimeClient();
   if (!client) return undefined;
   const replica = new ReplicaState<TranscriptTurn | null>(client.session.state({ sessionId }, 'activeTurn'), { schema: transcriptTurnSchema.nullable() });
   try {
     await replica.ready;
-    return activityInputOf(replica.current());
+    return replica.current();
   } finally { await replica.dispose(); }
+}
+
+/** The exact current panel input, not the owner of a turn or an earlier message from history. */
+export function ownerPanelInputOf(turn: TranscriptTurn | null | undefined, owner: string,
+  admissionFor: (id: string) => { ownerUserId: string; occurredAt: string } | undefined) {
+  if (!turn || turn.outcome || turn.endedAt !== undefined) return null;
+  const inputs = turn.items.filter((item): item is Extract<TranscriptTurn['items'][number], { kind: 'message' }> =>
+    item.kind === 'message' && item.role === 'user');
+  const input = inputs.at(-1);
+  if (!input || !inputs.every(isOwnerTypedInput) || !input.text.trim() ||
+      typeof input.at !== 'number' || !Number.isFinite(input.at)) return null;
+  const id = input._meta?.guguClientMessageId;
+  if (typeof id !== 'string' || !id) return null;
+  const admission = admissionFor(id);
+  if (!admission || admission.ownerUserId !== owner) return null;
+  // The journal time is the owner's actual submission, not the later turn start after waiting in queue.
+  const at = Date.parse(admission.occurredAt);
+  return Number.isFinite(at) && at <= input.at ? { id: `${turn.id}:${id}`, at } : null;
+}
+
+export async function readCurrentOwnerPanelInput(sessionId: string, owner: string) {
+  const { nativeInputPublication } = await import('./native-publication-journal');
+  return ownerPanelInputOf(await readActiveTurn(sessionId), owner, id => nativeInputPublication(sessionId, id));
 }
 
 /** Exact runtime turn identity for a host-authored notification; never infer it from a timestamp. */
@@ -53,29 +83,3 @@ export async function readCurrentTurnIdentity(sessionId: string): Promise<string
   } finally { clearTimeout(timer); await replica.dispose(); }
 }
 
-export function currentAssistantWorkInput(turn:TranscriptTurn|null):string|undefined {
-  if(!turn||turn.outcome||turn.endedAt!==undefined)return undefined
-  const inputs=turn.items.filter(item=>item.kind==='message'&&item.role==='user')
-  return inputs.length===1&&inputs[0].kind==='message'?inputs[0].text:undefined
-}
-
-const ASSISTANT_WORK_INPUT_TIMEOUT_MS=5_000
-
-/** Same active-turn replica as source attribution; never guess from a reused session's last job.
- * Every session_message passes here, pty included: a session the ACP runtime does not hold has no active
- * turn to bind (NOT_FOUND = no input), and a stalled runtime fails this send loudly instead of hanging it. */
-export async function readCurrentAssistantWorkInput(sessionId:string,timeoutMs=ASSISTANT_WORK_INPUT_TIMEOUT_MS):Promise<string|undefined> {
-  const client=await peekAcpRuntimeClient()
-  if(!client)return undefined
-  const replica=new ReplicaState<TranscriptTurn|null>(client.session.state({sessionId},'activeTurn'),{schema:transcriptTurnSchema.nullable()})
-  let timer:ReturnType<typeof setTimeout>|undefined
-  try {
-    await Promise.race([replica.ready,new Promise<never>((_,reject)=>{
-      timer=setTimeout(()=>reject(new Error(`The current turn of ${sessionId} could not be read within ${timeoutMs}ms`)),timeoutMs)
-    })])
-    return currentAssistantWorkInput(replica.current())
-  } catch(error) {
-    if((error as {code?:unknown}|null)?.code==='NOT_FOUND')return undefined
-    throw error
-  } finally {clearTimeout(timer);await replica.dispose()}
-}

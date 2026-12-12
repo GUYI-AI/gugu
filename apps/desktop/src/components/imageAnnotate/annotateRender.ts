@@ -20,7 +20,7 @@ export function annotationColors(element: HTMLElement): AnnotateColors {
   element.append(probe)
   const result = {} as AnnotateColors
   for (const name of ['danger', 'warn', 'live', 'ok', 'white'] as const) {
-    probe.style.color = name === 'white' ? 'var(--color-white)' : `var(--${name})`
+    probe.style.color = `var(--annotate-${name})`
     result[name] = getComputedStyle(probe).color
   }
   probe.style.color = 'var(--image-bg)'; result.ink = getComputedStyle(probe).color

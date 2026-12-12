@@ -1,3 +1,4 @@
+import { bytesToBase64 } from '@shared/lib/base64';
 import { registerPlugin } from '@capacitor/core';
 import { platform } from '@/platform';
 import { events, rpc } from '@/session/renderer/lib/ipc';
@@ -17,7 +18,7 @@ import type { HtmlPreviewRegistration } from './HtmlPreviewFrame';
 import { registerHtmlPreview } from './html-preview-registration';
 
 /** The machine keeping a file the page asked for is off: which one (the page around the preview says so). */
-export type BesideOffline = { machine: string; deviceId: string };
+type BesideOffline = { machine: string; deviceId: string };
 
 /**
  * A chat folder's HTML document, previewed with its folder (chat-folder-preview.ts): its page's relative URLs show the
@@ -112,12 +113,7 @@ type PhoneRequest = { requestId: string; previewId: string; resource: string; ra
 
 async function answerPhone(request: PhoneRequest): Promise<void> {
   const answer = await answerFor(request).catch((): PreviewAnswer => ({ status: 500, headers: { 'Content-Type': 'text/plain' }, body: new TextEncoder().encode('error') }));
-  let body: string | null = null;
-  if (answer.body) {
-    let binary = '';
-    for (let i = 0; i < answer.body.length; i += 0x8000) binary += String.fromCharCode(...answer.body.subarray(i, i + 0x8000));
-    body = btoa(binary);
-  }
+  const body = answer.body ? bytesToBase64(answer.body) : null;
   await origins.answer({ requestId: request.requestId, status: answer.status, headers: answer.headers, body });
 }
 

@@ -40,7 +40,7 @@ const contract = defineContract({
     key: z.object({ id: z.string() }),
     event: z.object({ message: z.string() }),
   }),
-  task: liveJob({
+  session: liveJob({
     input: z.object({ name: z.string() }),
     progress: z.object({ step: z.string() }),
     result: z.object({ artifact: z.string() }),
@@ -94,7 +94,7 @@ describe('forwardController', () => {
         upload: async ({ id }, file) => ok({ id, text: textDecoder.decode(await file.bytes()) }),
         output: () => log,
         events,
-        task: {
+        session: {
           run: async (input, ctx) => {
             ctx.progress({ step: 'package' });
             return ok({ artifact: `${input.name}.zip` });
@@ -155,8 +155,8 @@ describe('forwardController', () => {
         data: { count: 3 },
       });
 
-      const { jobId } = await forwarded.client.task.start({ name: 'demo' });
-      const jobSnapshot = await forwarded.client.task.handle(jobId).snapshot();
+      const { jobId } = await forwarded.client.session.start({ name: 'demo' });
+      const jobSnapshot = await forwarded.client.session.handle(jobId).snapshot();
       expect(['running', 'succeeded']).toContain(jobSnapshot.data.status);
     } finally {
       forwarded.dispose();

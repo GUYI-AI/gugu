@@ -98,11 +98,6 @@ export type StandardCommandSpec = {
    */
   forkCommand?: string;
   /**
-   * The provider's host adapter performs the fork after command construction. This keeps the
-   * source id out of the visible CLI argv; callers must reject the spawn if no host override lands.
-   */
-  forkHandledByHost?: boolean;
-  /**
    * When true, sessionIdFlag is injected on both fresh AND resume sessions.
    * Use for providers like Antigravity that identify conversations by ID on every invocation.
    */
@@ -122,6 +117,8 @@ export type StandardCommandSpec = {
    * Supports both '--flag value' and '--flag=value' forms via appendFlagValue.
    */
   modelFlag?: string;
+  /** Name followed by aliases; only an explicit own-account model may take this slot. */
+  nativeModelFlags?: readonly [string, ...string[]];
   /**
    * CLI flag carrying the reasoning-effort level, e.g. '--effort' or
    * '-c model_reasoning_effort='. Applied like modelFlag when ctx.effort is non-empty.
@@ -129,6 +126,8 @@ export type StandardCommandSpec = {
    * no way to honour a pre-session pick on the PTY path, so the level must not be offered.
    */
   effortFlag?: string;
+  /** Exact levels accepted by a launch flag on all supported versions of this terminal leg. */
+  effortChoice?: { flag: string; levels: readonly string[] };
 };
 
 /**
@@ -136,71 +135,84 @@ export type StandardCommandSpec = {
  * Handles: defaultArgs, resume/session flags, auto-approve, and prompt delivery.
  */
 export function buildStandardCommand(ctx: CommandContext, spec: StandardCommandSpec): AgentCommand {
+  validateForkRequest(ctx, spec);
+
+  const args = [...(spec.defaultArgs ?? [])];
+  const env: Record<string, string> = { ...spec.extraEnv };
+  appendSessionFlags(args, ctx, spec);
+  const autoApproved = appendPermissionFlags(args, ctx, spec);
+  args.push(...buildSelectionArgs(ctx, spec));
+
+  const initial = ctx.isResuming ? undefined : ctx.initialPrompt;
+  if (initial && !spec.initialPromptViaStdinPipe && spec.initialPromptFlag !== undefined) {
+    args.push(...splitFlag(spec.initialPromptFlag), initial);
+  }
+  const finalArgs = spec.deduplicateFlags?.length ? dedupeFlags(args, spec.deduplicateFlags) : args;
+
+  // 只在**真的推了** flag 时写这一格:没推 = 字段缺席 = 保守的那一侧。
+  // 这样「这条 argv 长什么样」的既有逐字节判据在没推 flag 的那些 harness 上一个字节不变。
+  const command: AgentCommand = {
+    command: ctx.cli,
+    args: finalArgs,
+    env,
+    ...(autoApproved && { autoApproved: true }),
+  };
+
+  return initial && spec.initialPromptViaStdinPipe ? wrapWithStdinPipe(command, initial) : command;
+}
+
+function buildSelectionArgs(ctx: CommandContext, spec: StandardCommandSpec): string[] {
+  const args: string[] = [];
+  const own = ctx.ownAccount ? ctx.model : '';
+  const nativeFlags = spec.nativeModelFlags && own.trim() && !own.trimStart().startsWith('-')
+    ? spec.nativeModelFlags : undefined;
+  if (nativeFlags && own) appendFlagValue(args, nativeFlags[0], own);
+  else if (spec.modelFlag && ctx.model) appendFlagValue(args, spec.modelFlag, ctx.model);
+
+  const effort = ctx.ownAccount && spec.effortChoice;
+  const effortFlag = effort && ctx.effort && effort.levels.includes(ctx.effort) ? effort.flag : spec.effortFlag;
+  if (effortFlag && ctx.effort) appendFlagValue(args, effortFlag, ctx.effort);
+  const ownedFlags = [...(nativeFlags ?? []), ...(effort && effortFlag === effort.flag ? [effort.flag] : [])];
+  return args.concat(withoutSelectedOptions(ctx.extraArgs ?? [], ownedFlags));
+}
+
+/** A composer choice owns one option value. Keep other arguments, especially positionals after `--`. */
+function withoutSelectedOptions(args: string[], flags: string[]): string[] {
+  if (!flags.length) return args;
+  const stop = args.indexOf('--');
+  return args.filter((arg, i) => {
+    if (stop >= 0 && i >= stop) return true;
+    if (flags.some(flag => arg === flag || arg.startsWith(`${flag}=`))) return false;
+    return i === 0 || arg.startsWith('-') || !flags.includes(args[i - 1]!);
+  });
+}
+
+function validateForkRequest(ctx: CommandContext, spec: StandardCommandSpec): void {
   if (ctx.forkFromProviderSessionId && ctx.isResuming) {
     throw new Error('forkFromSessionId and isResuming are mutually exclusive');
   }
   if (
     ctx.forkFromProviderSessionId &&
-    !spec.forkHandledByHost &&
     !spec.forkCommand &&
     (!spec.resumeFlag || !spec.forkFlag)
   ) {
     throw new Error('fork requested but no verified fork adapter is configured');
   }
+}
 
-  const args: string[] = [];
-  const env: Record<string, string> = { ...spec.extraEnv };
-
-  // Default args (e.g. kiro's ['chat', '--agent', 'gugu'])
-  if (spec.defaultArgs?.length) {
-    args.push(...spec.defaultArgs);
-  }
-
+function appendSessionFlags(args: string[], ctx: CommandContext, spec: StandardCommandSpec): void {
   // Session / resume logic.
   // For sessionIdOnResumeOnly providers, use only the provider-native session id.
   // If providerSessionId is absent, validSessionId will be undefined → fallback flags apply.
   // For all other providers, the session-page session UUID (sessionId) is used.
   const rawCliSessionId = spec.cliSessionIdOnResumeOnly ? ctx.providerSessionId : ctx.cliSessionId;
-  const hasCliSessionId = !!rawCliSessionId;
-  const validCliSessionId =
-    hasCliSessionId && spec.validateProviderSessionId
-      ? spec.validateProviderSessionId(rawCliSessionId!)
-        ? rawCliSessionId!
-        : undefined
-      : rawCliSessionId;
+  const validCliSessionId = rawCliSessionId && spec.validateProviderSessionId && !spec.validateProviderSessionId(rawCliSessionId)
+    ? undefined : rawCliSessionId;
 
   if (ctx.isResuming) {
-    if (spec.cliSessionIdAlways && spec.cliSessionIdFlag && ctx.cliSessionId) {
-      // Always inject session ID on resume too (e.g. Antigravity --conversation=)
-      appendFlagValue(args, spec.cliSessionIdFlag, ctx.cliSessionId);
-    } else if (spec.resumeFlag) {
-      if (spec.cliSessionIdFlag && validCliSessionId) {
-        // resumeFlag takes the session ID (e.g. '--resume <id>' or '-r <id>')
-        args.push(...splitFlag(spec.resumeFlag), validCliSessionId);
-      } else if (spec.cliSessionIdFlag && !spec.cliSessionIdOnResumeOnly) {
-        // Use the session-page UUID
-        args.push(...splitFlag(spec.resumeFlag), ctx.cliSessionId!);
-      } else if (spec.resumeWithoutSessionFlag) {
-        args.push(...splitFlag(spec.resumeWithoutSessionFlag));
-      } else {
-        args.push(...splitFlag(spec.resumeFlag));
-      }
-    }
-  } else if (ctx.forkFromProviderSessionId && !spec.forkHandledByHost) {
-    if (spec.forkCommand) {
-      // Subcommand fork (codex `fork <src>`): replaces resume, source id is positional, and
-      // the provider mints the new session id (the host learns it later via the session hook) —
-      // so no sessionIdFlag is emitted here.
-      args.push(...splitFlag(spec.forkCommand), ctx.forkFromProviderSessionId);
-    } else {
-      // Additive fork (claude `--resume <src> --fork-session`): the new session spawns under
-      // ctx.sessionId when the provider takes an explicit session-id flag.
-      args.push(...splitFlag(spec.resumeFlag!), ctx.forkFromProviderSessionId);
-      args.push(...splitFlag(spec.forkFlag!));
-      if (spec.cliSessionIdOnFork !== false && spec.cliSessionIdFlag && !spec.cliSessionIdOnResumeOnly && ctx.cliSessionId) {
-        appendFlagValue(args, spec.cliSessionIdFlag, ctx.cliSessionId);
-      }
-    }
+    appendResumeFlags(args, ctx, spec, validCliSessionId);
+  } else if (ctx.forkFromProviderSessionId) {
+    appendForkFlags(args, ctx, spec);
   } else {
     // Fresh session
     if (spec.cliSessionIdFlag && !spec.cliSessionIdOnResumeOnly && ctx.cliSessionId) {
@@ -209,7 +221,45 @@ export function buildStandardCommand(ctx: CommandContext, spec: StandardCommandS
       args.push(spec.newSessionFlag);
     }
   }
+}
 
+function appendResumeFlags(args: string[], ctx: CommandContext, spec: StandardCommandSpec, validCliSessionId: string | undefined): void {
+  if (spec.cliSessionIdAlways && spec.cliSessionIdFlag && ctx.cliSessionId) {
+    // Always inject session ID on resume too (e.g. Antigravity --conversation=)
+    appendFlagValue(args, spec.cliSessionIdFlag, ctx.cliSessionId);
+  } else if (spec.resumeFlag) {
+    if (spec.cliSessionIdFlag && validCliSessionId) {
+      // resumeFlag takes the session ID (e.g. '--resume <id>' or '-r <id>')
+      args.push(...splitFlag(spec.resumeFlag), validCliSessionId);
+    } else if (spec.cliSessionIdFlag && !spec.cliSessionIdOnResumeOnly) {
+      // Use the session-page UUID
+      args.push(...splitFlag(spec.resumeFlag), ctx.cliSessionId!);
+    } else if (spec.resumeWithoutSessionFlag) {
+      args.push(...splitFlag(spec.resumeWithoutSessionFlag));
+    } else {
+      args.push(...splitFlag(spec.resumeFlag));
+    }
+  }
+}
+
+function appendForkFlags(args: string[], ctx: CommandContext, spec: StandardCommandSpec): void {
+  if (spec.forkCommand) {
+    // Subcommand fork (codex `fork <src>`): replaces resume, source id is positional, and
+    // the provider mints the new session id (the host learns it later via the session hook) —
+    // so no sessionIdFlag is emitted here.
+    args.push(...splitFlag(spec.forkCommand), ctx.forkFromProviderSessionId!);
+  } else {
+    // Additive fork (claude `--resume <src> --fork-session`): the new session spawns under
+    // ctx.sessionId when the provider takes an explicit session-id flag.
+    args.push(...splitFlag(spec.resumeFlag!), ctx.forkFromProviderSessionId!);
+    args.push(...splitFlag(spec.forkFlag!));
+    if (spec.cliSessionIdOnFork !== false && spec.cliSessionIdFlag && !spec.cliSessionIdOnResumeOnly && ctx.cliSessionId) {
+      appendFlagValue(args, spec.cliSessionIdFlag, ctx.cliSessionId);
+    }
+  }
+}
+
+function appendPermissionFlags(args: string[], ctx: CommandContext, spec: StandardCommandSpec): boolean {
   // 权限档。档位缺席时按旧布尔补(与界面、聊天面板腿同一个答案,`resolveSessionPermissionMode`),
   // 补出来的档照样显式推旗标。❌ 「没带档位就一个旗标都不加」:不加旗标不是任何一档,是 harness 自己挑
   // (claude 读用户的 defaultMode,再没有就是账号默认档 —— Max 账号实测 `auto`,#7366)。
@@ -228,53 +278,7 @@ export function buildStandardCommand(ctx: CommandContext, spec: StandardCommandS
         : mode === 'ai-review' ? spec.aiReviewFlag : spec.editFlag;
   if (mode === 'ai-review' && !permissionFlag) throw new Error('This harness cannot route approvals to an AI reviewer');
   if (permissionFlag) args.push(...splitFlag(permissionFlag));
-
-  // Model selection
-  if (spec.modelFlag && ctx.model) {
-    appendFlagValue(args, spec.modelFlag, ctx.model);
-  }
-
-  // Reasoning effort
-  if (spec.effortFlag && ctx.effort) {
-    appendFlagValue(args, spec.effortFlag, ctx.effort);
-  }
-
-  // User extra args
-  if (ctx.extraArgs?.length) {
-    args.push(...ctx.extraArgs);
-  }
-
-  // Initial prompt — only on fresh sessions
-  if (!ctx.isResuming && ctx.initialPrompt) {
-    if (spec.initialPromptViaStdinPipe) {
-      // Handled later by caller via wrapWithStdinPipe
-    } else if (spec.initialPromptFlag !== undefined) {
-      if (spec.initialPromptFlag === '') {
-        args.push(ctx.initialPrompt);
-      } else {
-        args.push(...splitFlag(spec.initialPromptFlag), ctx.initialPrompt);
-      }
-    }
-  }
-
-  const finalArgs = spec.deduplicateFlags?.length ? dedupeFlags(args, spec.deduplicateFlags) : args;
-
-  // 只在**真的推了** flag 时写这一格:没推 = 字段缺席 = 保守的那一侧。
-  // 这样「这条 argv 长什么样」的既有逐字节判据在没推 flag 的那些 harness 上一个字节不变。
-  const command: AgentCommand = {
-    command: ctx.cli,
-    args: finalArgs,
-    env,
-    ...(autoApproved && { autoApproved: true }),
-    ...(spec.forkHandledByHost && ctx.forkFromProviderSessionId ? { forkHandledByHost: true } : {}),
-  };
-
-  // Wrap with stdin pipe if needed
-  if (!ctx.isResuming && ctx.initialPrompt && spec.initialPromptViaStdinPipe) {
-    return wrapWithStdinPipe(command, ctx.initialPrompt);
-  }
-
-  return command;
+  return autoApproved;
 }
 
 function splitFlag(flag: string): string[] {

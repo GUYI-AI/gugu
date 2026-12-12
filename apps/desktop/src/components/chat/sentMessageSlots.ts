@@ -2,7 +2,7 @@ import type { ChatCommands } from '@gugu/session-chat-ui'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 
 /** A task timeline's slot for one message the agent sent to people, waiting to be drawn by the chat's MessageBody. */
-export type SentMessageSlot = {
+type SentMessageSlot = {
   root: HTMLElement
   message: MessageItem
   commands: () => ChatCommands | undefined

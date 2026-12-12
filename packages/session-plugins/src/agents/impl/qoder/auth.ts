@@ -22,7 +22,7 @@ import type { AgentAuthContext, AgentAuthStatus } from '@gugu/session-core/agent
 export const QODER_LOGIN_METHOD_ID = 'qoder-login';
 
 /** PAT 的环境变量名 —— 官方文档 `https://docs.qoder.com/cli/authentication.md`。 */
-export const QODER_PAT_ENV = 'QODER_PERSONAL_ACCESS_TOKEN';
+const QODER_PAT_ENV = 'QODER_PERSONAL_ACCESS_TOKEN';
 
 /**
  * 「登没登 Qoder 账号」。
@@ -39,7 +39,7 @@ export const QODER_PAT_ENV = 'QODER_PERSONAL_ACCESS_TOKEN';
  *   界面用的是那一条;这里这份只喂登录终端的「登上了没有、可以关窗了吗」。
  */
 export async function qoderAuthStatus(ctx: AgentAuthContext): Promise<AgentAuthStatus> {
-  if (ctx.env?.[QODER_PAT_ENV]?.trim()) return { kind: 'authenticated' };
+  if (ctx.env[QODER_PAT_ENV]?.trim()) return { kind: 'authenticated' };
   return {
     kind: 'unknown',
     message: `没有 ${QODER_PAT_ENV};浏览器登录的凭据不落在咕咕查得到的路径上,判不了。`,

@@ -5,7 +5,7 @@ import { Popover } from './ui/Popover'
 import './resource-help.css'
 
 type Frame = { label: string; picture: ReactNode }
-export interface ResourceHelpProps { title: string; description: string; frames: readonly [Frame, Frame, Frame, Frame] }
+interface ResourceHelpProps { title: string; description: string; frames: readonly [Frame, Frame, Frame, Frame] }
 
 /** A short explanation, opened by hover or a press; reduced motion shows all frames. */
 export function ResourceHelp({ title, description, frames }: ResourceHelpProps) {

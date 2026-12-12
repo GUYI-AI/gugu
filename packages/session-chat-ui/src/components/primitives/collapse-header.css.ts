@@ -2,7 +2,7 @@ import { style } from '@vanilla-extract/css';
 import { sx } from '@session-chat/styles/sprinkles.css';
 import { vars } from '@session-chat/styles/theme.css';
 
-export const collapseRow = sx({
+const collapseRow = sx({
   display: 'flex',
   alignItems: 'center',
   gap: '1.5',
@@ -10,7 +10,7 @@ export const collapseRow = sx({
   userSelect: 'none',
 });
 
-export const collapseRowHover = style({
+const collapseRowHover = style({
   selectors: {
     '&:hover': { color: vars.fgMuted },
   },

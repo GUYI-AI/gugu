@@ -8,19 +8,24 @@ import { useChatStore } from '../store/chatContext'
 import { useMobileShell } from '../hooks/useMobileShell'
 import { Popover } from './ui/Popover'
 import { Sheet } from './ui/Sheet'
+import { useAgentCardMention } from './chat/agentCardMention'
 import { useTranslation } from 'react-i18next'
 import { useState, type ReactNode } from 'react'
 import { searchInChat } from '@renderer/features/global-search/search-session'
+import { isDom } from '@shared/dom-realm'
 
 const adjacentSettingsSelector = '[data-testid="sidebar-profile-button"], [data-testid="sidebar-profile-menu"], [data-testid="sidebar-settings-nav"], [data-testid="settings-panel"]'
 
 function isAdjacentSettingsTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest(adjacentSettingsSelector) !== null
+  return isDom(target, 'Element') && target.closest(adjacentSettingsSelector) !== null
 }
 
-/** On the phone the card is a bottom sheet, outside the popover: the sheet owns its dismissal, a press in it is not outside. */
-function isInProfileSheet(target: EventTarget | null): boolean {
-  return target instanceof Element && !!target.closest('.gg-sheet-content')?.querySelector('[data-profile-member-id]')
+/**
+ * On the phone the card is a modal bottom sheet, outside the popover: the sheet owns its dismissal. A press in it, or in a
+ * sheet stacked over it (Share, the poster, a confirm the card opened), is not a press outside the card.
+ */
+function isInSheet(target: EventTarget | null): boolean {
+  return isDom(target, 'Element') && target.closest('.gg-sheet-content') !== null
 }
 
 /**
@@ -45,7 +50,7 @@ export function MemberProfileRoot({ handle, onOpenChange, children }: {
           const nextTarget = eventDetails.event instanceof FocusEvent
             ? eventDetails.event.relatedTarget
             : null
-          const keepsCard = (target: EventTarget | null) => isAdjacentSettingsTarget(target) || isInProfileSheet(target)
+          const keepsCard = (target: EventTarget | null) => isAdjacentSettingsTarget(target) || isInSheet(target)
           const staysOpen = (eventDetails.reason === 'outside-press' || eventDetails.reason === 'focus-out')
             && (keepsCard(eventDetails.event.target) || keepsCard(nextTarget))
           if (staysOpen) {
@@ -104,7 +109,8 @@ export function MemberProfilePopover({
   const mobile = useMobileShell()
   const ariaLabel = t('profile.profileDialog', { name: shownName })
   const findMessages = searchChatId ? () => { _onClose(); searchInChat(searchChatId, { userId: profile.member.id, name: displayName }) } : undefined
-  const card = <MemberProfileCard member={enrichedMember} onOpenChat={onOpenChat} onWhisper={onWhisper} onFindMessages={findMessages} editControls={editControls} aliasControls={aliasControls} fill={mobile} />
+  const mentionAgent = useAgentCardMention(searchChatId, profile.member.type === 'agent' ? profile.member.id : null, () => { _onClose(); profile.closeForMention?.() })
+  const card = <MemberProfileCard member={enrichedMember} onOpenChat={onOpenChat} onMentionAgent={mentionAgent} onWhisper={onWhisper} onFindMessages={findMessages} editControls={editControls} aliasControls={aliasControls} fill={mobile} />
   const memberData = { 'data-profile-member-id': profile.member.id, 'data-profile-member-type': profile.member.type, 'data-profile-member-role': profile.member.role }
 
   // 手机是共用的底部面板(#6836):贴着锚点的 284 宽卡片在整行宽的成员页上左右都放不下,会整张落在屏外。

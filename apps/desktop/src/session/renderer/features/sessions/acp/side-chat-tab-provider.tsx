@@ -11,19 +11,19 @@ import { acpChatResources } from './acp-chat-resources';
 import { AcpChatTabResource } from './acp-chat-tab-resource';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 
-export interface SideChatRuntimeView {
+interface SideChatRuntimeView {
   id: string;
   forkFromProviderSessionId: string;
   /** Gugu-owned parent relation; OpenCode's provider session does not persist parentID. */
   forkedFromSessionId: string;
 }
 
-export interface SideChatState {
+interface SideChatState {
   sessionId: string;
   runtimeView: SideChatRuntimeView;
 }
 
-export type SideChatOpenArgs = SideChatState;
+type SideChatOpenArgs = SideChatState;
 
 function useSideChatLabel(resource: AcpChatTabResource): string {
   const session = sessionRegistry

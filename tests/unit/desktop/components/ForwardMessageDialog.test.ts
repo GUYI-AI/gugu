@@ -7,6 +7,7 @@ import { forwardPreview, sendableConversations, sendablePeople, sendablePickRows
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import messagingZhCN from '../../../../apps/desktop/src/i18n/locales/zh-CN/messaging'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import { unread } from '../../../support/testHarness'
 
 // The note's editor and @ are the composer's (ForwardNoteEditor); here it is a plain field saying which chat it may @ in.
 vi.mock('../../../../apps/desktop/src/components/chat/ForwardNoteEditor', async () => {
@@ -27,7 +28,7 @@ function chat(overrides: Partial<ChatItem> = {}): ChatItem {
     created_at: '2026-01-01T00:00:00.000Z',
     last_message_at: null,
     last_message_preview: null,
-    unread_count: 0,
+    ...unread(0),
     pinned_message_id: null,
     last_read_seq: 0,
     next_message_seq: 1,
@@ -95,6 +96,17 @@ describe('forward helpers', () => {
     expect(sendableConversations(chats, { ...q, query: 'never' }).chats.map((c) => c.id)).toEqual(['empty'])
     expect(sendableConversations(chats, { ...q, query: '', drafts: { empty: 'half' } }).chats.map((c) => c.id)).toContain('empty')
   })
+  it('offers an empty known human DM, not an empty agent DM or an unresolved peer', () => {
+    const peer = { type: 'human' as const, avatar: null, display_name: 'Friend' }
+    const chats = [
+      chat({ id: 'human', peer_user_id: 'friend' }),
+      chat({ id: 'agent', peer_user_id: 'bot' }),
+      chat({ id: 'unknown', peer_user_id: 'unknown' }),
+    ]
+    const q = { ownerId: 'me', query: '', displayName: (item: ChatItem) => item.id,
+      identitiesById: { friend: peer, bot: { ...peer, type: 'agent' as const } } }
+    expect(sendableConversations(chats, q).chats.map((item) => item.id)).toEqual(['human'])
+  })
   it('nests topics under their group; a search for a topic brings its group; a topic of the source stands alone, its group named', () => {
     const chats = [
       chat({ id: 'src', kind: 'group', name: 'Source' }),
@@ -116,7 +128,7 @@ describe('forward helpers', () => {
   })
   it('folds a group\'s topics past the latest few behind 「更多话题」, opened by the group; a search shows every topic it finds', () => {
     const topics = Array.from({ length: 6 }, (_, i) => chat({ id: `t${i}`, kind: 'topic', name: `Topic ${i}`, source_chat_id: 'g', last_message_at: `2026-09-0${i + 1}T00:00:00Z` }))
-    const chats = [chat({ id: 'g', kind: 'group', name: 'Group' }), ...topics, chat({ id: 't-unread', kind: 'topic', name: 'Unread', source_chat_id: 'g', unread_count: 2 })]
+    const chats = [chat({ id: 'g', kind: 'group', name: 'Group' }), ...topics, chat({ id: 't-unread', kind: 'topic', name: 'Unread', source_chat_id: 'g', ...unread(2) })]
     const name = (item: ChatItem) => item.name ?? ''
     const sendable = (query: string) => sendableConversations(chats, { ownerId: 'me', query, displayName: name, identitiesById: {} })
     const [group] = sendablePickRows(sendable(''), name, {})
@@ -165,10 +177,11 @@ afterEach(() => {
 })
 const click = (el: Element | null) => act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })); await Promise.resolve() })
 const $ = (selector: string) => document.body.querySelector(selector)
-async function open(props: { messages?: MessageItem[]; chats?: ChatItem[]; contacts?: ContactUser[]; onForward: (...args: never[]) => Promise<void>; onClose?: () => void }) {
+async function open(props: { messages?: MessageItem[]; preview?: string; chats?: ChatItem[]; contacts?: ContactUser[]; onForward: (...args: never[]) => Promise<void>; onClose?: () => void }) {
   await act(async () => {
     root.render(createElement(ForwardMessageDialog, {
       messages: props.messages ?? [message({ chat_id: 'src' })],
+      preview: props.preview,
       chats: props.chats ?? [chat({ id: 'src', name: 'Source' }), chat({ id: 'a', name: 'Alpha', last_message_at: '2026-06-02T00:00:00Z' }), chat({ id: 'b', name: 'Beta', last_message_at: '2026-06-01T00:00:00Z' })],
       contacts: props.contacts, ownerId: 'me', sourceChatId: 'src', onForward: props.onForward as never, onClose: props.onClose ?? vi.fn(),
     }))
@@ -215,6 +228,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   it('draws a group\'s latest topics and 「更多话题」 for the rest; pressing it draws them all', async () => {
     const topics = Array.from({ length: 5 }, (_, i) => chat({ id: `t${i}`, kind: 'topic', name: `T${i}`, source_chat_id: 'g', last_message_at: `2026-06-0${i + 1}T00:00:00Z` }))
     await open({ onForward: vi.fn(async () => {}), chats: [chat({ id: 'g', kind: 'group', name: 'G' }), ...topics] })
+    expect($('[data-pick-row="t4"]')).toBeNull()
+    await click($('[data-pick-disclosure="g"]'))
     expect(['t4', 't3', 't2', 't1'].map((id) => !!$(`[data-pick-row="${id}"]`))).toEqual([true, true, true, false])
     expect($('[data-pick-more-topics="g"]')!.textContent).toBe('更多话题（2）')
     await click($('[data-pick-more-topics="g"]'))
@@ -259,7 +274,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   })
 
   it('after a failure part-way, stays on the send with only the chats still missing it', async () => {
-    const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void): Promise<void> => { sent('a'); throw new Error('outbox refused') })
+    using warnings = vi.spyOn(console, 'warn')
+    const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void): Promise<void> => { sent('a'); throw Object.assign(new Error('outbox refused'), { code: 'ECONNRESET' }) })
     const onClose = vi.fn()
     await open({ onForward, onClose })
     await click($('[data-testid="forward-several"]'))
@@ -269,13 +285,31 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     await click($('[data-testid="forward-send"]'))
     await flush()
     expect(onClose).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('outbox refused')
+    expect(document.body.textContent).toContain('转发失败')
+    expect(document.body.textContent).not.toContain('outbox refused')
+    expect(warnings).toHaveBeenCalledWith('[chat/forward] operation failed', { name: 'Error', code: 'ECONNRESET' })
     expect(sentTo()).toEqual(['b'])
     onForward.mockImplementation(async () => {})
     await click($('[data-testid="forward-send"]'))
     await flush()
     expect(onForward).toHaveBeenLastCalledWith(['b'], { text: '', toUserIds: [] }, expect.any(Function))
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the last supplied preview line and expands the complete supplied preview', async () => {
+    const preview = 'First task update\nFinal task update'
+    await open({ onForward: vi.fn(async () => {}), preview })
+    await click($('[data-pick-row="a"]'))
+    const summary = $('[data-testid="forward-preview"]')!
+    expect(summary.querySelector('span')?.textContent).toBe('Final task update')
+    expect(summary.textContent).not.toContain('First task update')
+    await click($('[data-testid="forward-detail"]'))
+    expect(summary.textContent).toBe(preview)
+  })
+
+  it('does not open the picker if an explicitly supplied preview is empty', async () => {
+    await open({ onForward: vi.fn(async () => {}), preview: '' })
+    expect($('[data-testid="forward-message-dialog"]')).toBeNull()
   })
 
   // @@@multi-select (#988) — several messages: one line says how many, 详情 shows each.

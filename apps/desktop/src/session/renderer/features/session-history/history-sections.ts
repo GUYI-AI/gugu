@@ -1,26 +1,23 @@
-import type { AccountProject } from '@gugu/core/cloud/deviceProjects';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
-import { rowOpens } from '@/session/shared/remote-sessions/session-directory';
+import { rowOpens } from '@/session/renderer/lib/remote-sessions/session-directory';
 import { LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-source';
 import {
   compareSessionHistoryRows,
   compareSessionHistorySections,
-  projectSectionKey,
   type SessionHistoryDirectoryRow,
   type SessionHistoryRow,
   type SessionHistorySort,
   type SessionHistoryStatus,
 } from '@shared/core/session-history/session-history';
 
-// 任务历史跨机器合并(项目与机器解耦 §5):项目是账号级的,机器只是每一行的属性。
-// 每台问得到的机器各自给一份排好序的目录页(主进程已按账号项目归节 —— 节 key `project:<群>` —— 排好、截好);
+// 任务历史跨机器合并:每台问得到的机器各自给一份排好序的目录页(主进程已按目录归节、排好、截好);
 // 离线的机器只有心跳摘要里那 ≤50 条。这里用主进程同一个比较函数(@shared)把各台的有序列表归并(❌ 重排:单台时
-// 顺序与主进程给的逐条相同),再按节 key 聚到一起 —— 同一个项目在几台机器上的节落进同一节。
+// 顺序与主进程给的逐条相同),再按节 key 聚到一起。
 
 /** 一行 + 它在哪台机器上。离线机器的行来自心跳摘要:`opens` 照侧栏 / 手机同一条 rowOpens。 */
 export type HistoryEntry = SessionHistoryRow & { machine: string; offline: boolean; opens: boolean };
 
-/** 一节是谁:key 稳定;machine 非空 = 这一节是某台机器上的一个目录(没对上任何项目),节头要标机器。 */
+/** 一节是谁:key 稳定;machine 非空 = 这一节是某台机器上的一个目录,节头要标机器。 */
 export type SectionRef = { key: string; label: string; path: string | null; machine: string | null };
 
 export type HistorySection = SectionRef & {
@@ -37,11 +34,6 @@ export type HistorySection = SectionRef & {
   offline: HistoryEntry[];
   offlineMachines: string[];
 };
-
-/** 一个账号项目的那一节:键 = 项目群,名字 = 项目名(各台机器上的本地项目都归这一节)。 */
-export function historyProjectSection(project: Pick<AccountProject, 'chatId' | 'name'>): SectionRef {
-  return { key: projectSectionKey(project.chatId), label: project.name, path: null, machine: null };
-}
 
 /** 一行归哪一节、节按什么排:目录页上的那三样(主进程给);离线的摘要行由调用方按同一口径给。 */
 export type SectionKeyed = Pick<SessionHistoryDirectoryRow, 'key' | 'directory' | 'projectName'>;

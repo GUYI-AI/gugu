@@ -20,9 +20,9 @@ import React from 'react';
 import { sx } from '@session-ui/styles/utilities/sprinkles.css';
 import type { Sprinkles } from '@session-ui/styles/utilities/sprinkles.css';
 
-export type SurfaceProp = SurfaceScopeName | 'emphasis' | SurfaceStatusName;
+type SurfaceProp = SurfaceScopeName | 'emphasis' | SurfaceStatusName;
 
-export type BoxProps = React.HTMLAttributes<HTMLElement> &
+type BoxProps = React.HTMLAttributes<HTMLElement> &
   Sprinkles & {
     as?: keyof React.JSX.IntrinsicElements;
     ref?: React.Ref<HTMLElement>;

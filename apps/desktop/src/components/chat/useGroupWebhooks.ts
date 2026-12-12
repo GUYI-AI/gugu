@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { currentGroupWebhooks, type GroupWebhook } from '../../lib/groupWebhooks'
+import { currentGroupWebhooks, type GroupWebhook } from '../../lib/groups/groupWebhooks'
 import { refreshFailure, replica, useReplica, valueOf } from '../../lib/replica'
 import { messageForUser } from '../../lib/userFacingError'
 
@@ -7,7 +7,7 @@ import { messageForUser } from '../../lib/userFacingError'
  * #3934 A group's webhooks, for its owner or admins (the database refuses anyone else). The manage page, the list and a
  * webhook's page read this one entry. Memory only (no `persist`): every row carries its token.
  */
-export const groupWebhookList = replica({
+const groupWebhookList = replica({
   name: 'groupWebhooks',
   scope: 'account',
   read: async (_owner: string, chatId: string) => (await currentGroupWebhooks()).list(chatId),

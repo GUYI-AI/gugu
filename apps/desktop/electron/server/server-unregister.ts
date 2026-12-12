@@ -11,9 +11,9 @@
  * 一个进程只处理一个账号:本机加密密钥与数据目录按账号分,替身的 userData 读一次就缓存住(见 server-layout.ts),
  * 所以卸载脚本按账号逐个调它。网络步骤注入,单测钉住。
  */
-export const UNREGISTERED_MARK = '__GUGU_UNREGISTERED__'
+const UNREGISTERED_MARK = '__GUGU_UNREGISTERED__'
 
-export type UnregisterDeps = {
+type UnregisterDeps = {
   readSession: () => { accessToken: string; refreshToken: string } | null
   refresh: (refreshToken: string) => Promise<string | null>
   deviceId: (accessToken: string) => Promise<string | null>

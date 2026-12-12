@@ -13,8 +13,9 @@ export function conversationSpeaker(item: ChatMessage): string | undefined {
 /** The last message a reader would take as the previous speaker, among `units` before `end`. */
 export function lastConversationMessage(units: readonly RenderUnit[], end = units.length): ChatMessage | undefined {
   for (let i = end - 1; i >= 0; i--) {
-    const item = units[i]?.data as ChatMessage;
-    if (units[i]?.kind === 'message' && item.conversationPart !== 'head' && !item.conversationNarration
+    if (units[i]?.kind !== 'message') continue;
+    const item = units[i].data as ChatMessage;
+    if (item.conversationPart !== 'head' && !item.conversationNarration
       && !item.hookNotice && !item.questionAnswer && (item.role === 'user' || item.role === 'assistant')) return item;
   }
 }
@@ -37,10 +38,11 @@ export function conversationShowsName(item: ChatMessage, previousSpeaker: string
 }
 
 /**
- * The quote moves to the footer when the header has neither a name nor a process row to sit beside. Measure and paint
- * (through `conversationHeaderLayout`) use the same rule.
+ * The quote moves into the bubble's bottom-right corner when the header has neither a name nor a process row to sit
+ * beside, as a chat's reply mark does when its bubble has no sender line (owner 2026-12-01: the same place, glyph and
+ * preview as a group's). Measure and paint (through `conversationHeaderLayout`) use the same rule.
  */
-export function conversationReferenceInFooter(item: ChatMessage, namePainted: boolean): boolean {
+export function conversationReferenceInBubble(item: ChatMessage, namePainted: boolean): boolean {
   return Boolean(messageReplyReference(item)) && !namePainted && !(item.role === 'assistant' && item.conversationProcess);
 }
 

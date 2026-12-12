@@ -10,10 +10,12 @@ import { Button } from '../ui/Button'
 import { GroupNameInlineEdit } from './GroupNameInlineEdit'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 
-export function GroupNameRow({ chat, name, canEdit, onCommit, hero = false }: {
+export function GroupNameRow({ chat, name, canEdit, onCommit, hero = false, card = false }: {
   chat: ChatItem; name: string | null; canEdit: boolean; onCommit: (name: string) => Promise<void>
   /** 详情页(第 16 版)头部:名字居中,「设置备注」是它下面那一行小字。 */
   hero?: boolean
+  /** Folder header: group name, edit and private alias stay on one row. */
+  card?: boolean
 }) {
   const { t } = useTranslation('contacts')
   const { user } = useAuth()
@@ -24,13 +26,13 @@ export function GroupNameRow({ chat, name, canEdit, onCommit, hero = false }: {
     await updateDisplayAlias(user.id, { kind: 'group', id: chat.id }, alias)
     patchChat(chat.id, { alias: alias.trim() || null })
   }
-  if (hero) return <div className="flex min-w-0 flex-col items-center gap-[6px]">
+  if (hero || card) return <div className={card ? "flex w-full min-w-0 items-center gap-1" : "flex min-w-0 flex-col items-center gap-[6px]"}>
     {open ? <InlineNameInput name={chat.alias ?? ''} allowEmpty maxLength={80} testId="group-alias-input"
       placeholder={t('profile.alias')} onCommit={save} onClose={() => setOpen(false)} />
-      : <GroupNameInlineEdit name={name} canEdit={canEdit} onCommit={onCommit} hero />}
+      : <GroupNameInlineEdit name={name} canEdit={canEdit} onCommit={onCommit} hero={!card} card={card} />}
     <ButtonPrimitive data-testid="group-set-alias" onClick={() => setOpen(true)}
-      className="text-[length:var(--font-caption)] leading-[18px] font-normal text-[var(--muted-fg)] hover:underline">{t('contextMenu.setAlias')}</ButtonPrimitive>
-    {chat.alias?.trim() ? <div className="text-[length:var(--font-caption)] font-normal text-[var(--muted-fg)]">{t('profile.alias')} : {groupDisplayName(chat)}</div> : null}
+      className={`min-w-0 shrink-0 text-[length:var(--font-caption)] leading-[18px] font-normal text-[var(--muted-fg)] hover:underline ${card ? 'max-w-[40%] truncate' : ''}`}>{card ? chat.alias?.trim() || t('contextMenu.setAlias') : t('contextMenu.setAlias')}</ButtonPrimitive>
+    {!card && chat.alias?.trim() ? <div className="text-[length:var(--font-caption)] font-normal text-[var(--muted-fg)]">{t('profile.alias')} : {groupDisplayName(chat)}</div> : null}
   </div>
   return <>
     <div className="flex flex-wrap items-center gap-x-2">

@@ -1,4 +1,4 @@
-import { graphemes } from '@/lib/mentionMatch'
+import { graphemes } from '@shared/core/search'
 
 /** 引用里的摘要截到 24 个字(与会话页 #705 同一个数,按字形簇数,不把 emoji 切成两半);一行放不下再由 CSS 省略。 */
 const QUOTE_CHARS = 24

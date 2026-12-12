@@ -9,6 +9,8 @@ vi.mock('@/store/devicesCache', () => ({ cachedDevicesAccount: () => state.owner
 vi.mock('@/hooks/useSessionpageReveal', () => ({ revealSessionpage: state.reveal }))
 vi.mock('@renderer/lib/ipc', () => ({ rpcOn: state.rpcOn }))
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { navigation: { navigate: state.navigate, viewParamsStore: { apps: { location: state.here } } } } }))
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }))
 vi.mock('@renderer/features/remote-hosts/device-scope-store', () => ({ LOCAL_DEVICE_SCOPE: 'local' }))
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { device: () => state.known ? {} : null } }))
 const { openAppDetailLink } = await import('../../../../apps/desktop/src/session/renderer/features/apps/app-detail-link')

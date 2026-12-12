@@ -35,7 +35,7 @@ export interface McpSessionPanelAdapterSkill {
   extension: { id: string; name: string };
 }
 
-export interface McpSessionPanelAdapterProps {
+interface McpSessionPanelAdapterProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   anchor?: HTMLElement | null;

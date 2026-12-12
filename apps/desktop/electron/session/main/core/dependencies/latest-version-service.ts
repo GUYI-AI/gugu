@@ -2,14 +2,19 @@ import { egress } from '@gugu/core/shared/egress'
 import type { ReleaseSource } from '@gugu/session-core/deps';
 import { ACP_REGISTRY_URL, DEFAULT_NPM_REGISTRY_ID, npmRegistryUrl } from '@gugu/session-core/deps';
 import type { Logger } from '@gugu/session-core/lib';
-import { parseVendorManifest, vendorManifestUrl, vendorPlatformLookupKey } from './mise-distribution';
+import { githubLatestReleaseUrl, parseVendorManifest, vendorManifestUrl, vendorPlatformLookupKey } from './mise-distribution';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
+interface ReleaseMetadata {
+  version?: string | null;
+  optionalDependencies?: Record<string, string>;
+}
+
 interface CacheEntry {
-  version: string | null;
-  expiresAt: number;
+  metadata: Promise<ReleaseMetadata>;
+  expiresAt: number | null;
 }
 
 /**
@@ -88,18 +93,28 @@ export class LatestVersionService {
   async fetchLatestVersion(source: ReleaseSource, registryId?: string): Promise<string | null> {
     if (source.kind === 'none') return null;
 
-    const cacheKey = this.cacheKeyFor(source, registryId);
-    const cached = this.cache.get(cacheKey);
-    if (cached && Date.now() < cached.expiresAt) return cached.version;
-
     try {
-      const version = await this.resolve(source, registryId);
-      this.cache.set(cacheKey, { version, expiresAt: Date.now() + CACHE_TTL_MS });
-      return version;
+      const metadata = await this.releaseMetadata(source, registryId);
+      return metadata.version ?? null;
     } catch (err) {
-      this.logger?.debug(`[latest-version] failed to fetch ${cacheKey}: ${(err as Error).message}`);
+      this.logger?.debug(`[latest-version] failed to fetch ${this.cacheKeyFor(source, registryId)}: ${String(err)}`);
       return null;
     }
+  }
+
+  private releaseMetadata(source: ReleaseSource, registryId?: string): Promise<ReleaseMetadata> {
+    const key = this.cacheKeyFor(source, registryId);
+    const cached = this.cache.get(key);
+    if (cached && (cached.expiresAt === null || Date.now() < cached.expiresAt)) return cached.metadata;
+
+    const metadata = this.resolve(source, registryId);
+    const entry: CacheEntry = { metadata, expiresAt: null };
+    this.cache.set(key, entry);
+    void metadata.then(
+      () => { entry.expiresAt = Date.now() + CACHE_TTL_MS; },
+      () => { if (this.cache.get(key) === entry) this.cache.delete(key); },
+    );
+    return metadata;
   }
 
   /**
@@ -108,7 +123,7 @@ export class LatestVersionService {
    */
   private cacheKeyFor(source: ReleaseSource, registryId?: string): string {
     if (source.kind === 'npm') {
-      return `npm:${source.package}@${registryId ?? DEFAULT_NPM_REGISTRY_ID}`;
+      return `npm:${source.package}@${source.version ?? 'latest'}@${registryId ?? DEFAULT_NPM_REGISTRY_ID}`;
     }
     if (source.kind === 'acp-registry') return `acp-registry:${source.agentId}`;
     if (source.kind === 'vendor-manifest') return `vendor-manifest:${source.manifest}`;
@@ -128,38 +143,40 @@ export class LatestVersionService {
     return agents;
   }
 
-  private async resolve(source: ReleaseSource, registryId?: string): Promise<string | null> {
+  private async resolve(source: ReleaseSource, registryId?: string): Promise<ReleaseMetadata> {
     if (source.kind === 'npm') {
       const selectedRegistry = registryId ?? DEFAULT_NPM_REGISTRY_ID;
       const base = npmRegistryUrl(selectedRegistry);
       if (!base) throw new Error(`Unknown npm registry: ${selectedRegistry}`);
-      const url = `${base}/${encodeURIComponent(source.package)}/latest`;
-      const json = (await fetchJson(url)) as { version?: string };
-      return json.version ?? null;
+      // A pinned source's newest installable release is the pin.
+      const url = `${base}/${encodeURIComponent(source.package)}/${encodeURIComponent(source.version ?? 'latest')}`;
+      const { version, optionalDependencies } = (await fetchJson(url)) as ReleaseMetadata;
+      return { version, optionalDependencies };
     }
 
     if (source.kind === 'acp-registry') {
       const agent = (await this.acpRegistryAgents()).find((entry) => entry?.id === source.agentId);
       // 注册表里没有这一家 = 问到了、答案是「没有」;返回 null(未知),界面不报更新。
-      return typeof agent?.version === 'string' ? agent.version : null;
+      return { version: typeof agent?.version === 'string' ? agent.version : null };
     }
 
     if (source.kind === 'vendor-manifest') {
       // 问**本机那一格** —— 装的也是那一格(`resolveVendorManifestDistribution`),
       // 各平台发版节奏不必一致,拿别的平台的版本号来报「有更新」可能是一句永远兑现不了的话。
       const url = vendorManifestUrl(source, vendorPlatformLookupKey(process.platform, process.arch));
-      if (!url) return null;
-      return parseVendorManifest(await fetchJson(url)).version;
+      if (!url) return {};
+      return { version: parseVendorManifest(await fetchJson(url)).version };
     }
 
     if (source.kind === 'github') {
-      const url = `https://api.github.com/repos/${source.repo}/releases/latest`;
+      // The same release a `github-release` install resolves (resolveGithubReleaseDistribution).
+      const url = githubLatestReleaseUrl(source.repo);
       const json = (await fetchJson(url)) as { tag_name?: string };
       const tag = json.tag_name ?? null;
-      return tag ? tag.replace(/^v/, '') : null;
+      return { version: tag?.replace(/^v/, '') };
     }
 
-    return null;
+    return {};
   }
 
   /**
@@ -183,15 +200,17 @@ export class LatestVersionService {
     packageName: string,
     registryId: string,
     target: { platform: string; arch: string },
+    /** The pinned version an install would take; absent = `latest`. */
+    version = 'latest',
   ): Promise<PlatformBuildVerdict> {
     const base = npmRegistryUrl(registryId);
     if (!base) return 'unknown';
 
-    const cacheKey = `${packageName}@${registryId}:${target.platform}-${target.arch}`;
+    const cacheKey = `${packageName}@${version}@${registryId}:${target.platform}-${target.arch}`;
     const cached = this.platformCache.get(cacheKey);
     if (cached && Date.now() < cached.expiresAt) return cached.verdict;
 
-    const verdict = await this.resolvePlatformBuild(base, packageName, target);
+    const verdict = await this.resolvePlatformBuild(base, packageName, registryId, target, version);
     // Do not cache 'unknown'. It means the check did not get an answer — usually the network —
     // and freezing that for six hours would keep re-serving a non-answer long after it recovered.
     if (verdict !== 'unknown') {
@@ -203,13 +222,13 @@ export class LatestVersionService {
   private async resolvePlatformBuild(
     base: string,
     packageName: string,
+    registryId: string,
     target: { platform: string; arch: string },
+    version: string,
   ): Promise<PlatformBuildVerdict> {
-    let manifest: { optionalDependencies?: Record<string, string> };
+    let manifest: ReleaseMetadata;
     try {
-      manifest = (await fetchJson(`${base}/${encodeURIComponent(packageName)}/latest`)) as {
-        optionalDependencies?: Record<string, string>;
-      };
+      manifest = await this.releaseMetadata({ kind: 'npm', package: packageName, version }, registryId);
     } catch (err) {
       this.logger?.debug(`[latest-version] platform probe failed for ${packageName}: ${String(err)}`);
       return 'unknown';
@@ -246,8 +265,8 @@ export class LatestVersionService {
     if (source.kind === 'none') return;
     if (source.kind === 'npm') {
       const prefix = `npm:${source.package}@`;
-      for (const key of this.cache.keys()) {
-        if (key.startsWith(prefix)) this.cache.delete(key);
+      for (const [key, entry] of this.cache) {
+        if (key.startsWith(prefix) && entry.expiresAt !== null) this.cache.delete(key);
       }
       // Availability is re-checked too. "Check for updates" is the user's only lever here, and a
       // mirror that has since synced the platform build would otherwise stay marked unusable

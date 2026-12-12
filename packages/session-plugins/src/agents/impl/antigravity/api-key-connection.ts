@@ -17,7 +17,7 @@ import type { AcpAgentApi, IAcpBehavior } from '@gugu/session-core/agents/plugin
  * 协议:请求是 genai 形状(`POST {地址}/v1beta/models/{模型}:streamGenerateContent`),`x-goog-api-key` 恒为
  * 它的占位值 `dummy_api_key`,真 key 只在 Bearer 里。
  */
-export const ANTIGRAVITY_GATEWAY_METHOD = 'gateway';
+const ANTIGRAVITY_GATEWAY_METHOD = 'gateway';
 
 /** 「报了才认」的那份声明(`acp.authenticateWhenAdvertised`):会话的 `connect` 与模型目录探针读同一份。 */
 export const ANTIGRAVITY_GATEWAY_AUTH = {
@@ -26,7 +26,7 @@ export const ANTIGRAVITY_GATEWAY_AUTH = {
 } as const satisfies NonNullable<IAcpBehavior['authenticateWhenAdvertised']>;
 
 /** 它读的网关那一族(含旧名):先删掉,shell 里漏进来的同族变量顶不掉所选的连接。 */
-export const ANTIGRAVITY_CONNECTION_UNSET_ENV = [
+const ANTIGRAVITY_CONNECTION_UNSET_ENV = [
   'AGY_ACP_ENABLE_GATEWAY_AUTH',
   'AGY_LLM_GATEWAY_URL',
   'AGY_LLM_GATEWAY_API_KEY',

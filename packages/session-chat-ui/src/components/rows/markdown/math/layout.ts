@@ -37,7 +37,7 @@ import 'katex/dist/katex.min.css';
 import { mathBlock, mathContent, mathError } from './math.css';
 
 /** A typeset formula: the HTML that was measured, and the box it filled. */
-export type MathMetrics = {
+type MathMetrics = {
   /** KaTeX HTML, or an escaped-source fallback when the formula does not parse. */
   html: string;
   /** Natural typeset width in px (never wrapped — KaTeX does not line-break). */

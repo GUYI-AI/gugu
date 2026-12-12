@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { AuditInput, AuditReceipt, VaultUseBinding, VaultUseCapability } from './contracts'
-import type { FixedOutcomeAuditPort, PostUseAuditProof, PostUseAuditResult, RecordedPostUseAudit, UseOutcomeContext } from '../session/main/core/browser/credential-settlement-contract'
+import type { FixedOutcomeAuditPort, PostUseAuditProof, PostUseAuditResult, RecordedPostUseAudit, UseOutcomeContext } from './credential/credential-settlement-contract'
 
 const outcomes = new Set(['unavailable', 'submitted_unconfirmed', 'login_confirmed', 'person_interaction_required', 'failed', 'uncertain', 'filled'])
 const sameBinding = (left: VaultUseBinding, right: VaultUseBinding) => {

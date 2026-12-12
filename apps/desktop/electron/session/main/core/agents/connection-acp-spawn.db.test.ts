@@ -23,6 +23,16 @@ import { requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs
 import { releaseNativeCodexAuthSources } from './codex-native-auth-source';
 
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', userHome: '', clis: {} as Record<string, string> }));
+// A source-level DB fixture has no emitted desktop worker. Substitute only the SDK read;
+// production still parses and applies the policy, including a rejected read.
+const readManaged = vi.hoisted(() => vi.fn<(env: NodeJS.ProcessEnv) => Promise<unknown>>());
+vi.mock('./claude-managed-settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./claude-managed-settings')>();
+  return {
+    ...actual,
+    managedClaudeModelPolicy: (env: NodeJS.ProcessEnv) => actual.managedClaudeModelPolicy(env, readManaged),
+  };
+});
 vi.mock('@main/db/client', () => ({
   get db() {
     return state.fixture!.db;
@@ -49,6 +59,7 @@ vi.mock('@main/core/agents/agent-home', () => ({
     ? { CODEX_HOME: join(process.env.GUGU_HOME!, 'agent-homes', 'codex', '.codex') } : {},
 }));
 vi.mock('@main/core/acp/transport/local-acp-process-host', () => ({ resolveLocalAgentCli: async (providerId: string) => state.clis[providerId] }));
+vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: async (providerId: string) => state.clis[providerId] }));
 vi.mock('@main/core/agents/acp-bridge', () => ({ resolveHostAcpAdapterEntry: async (providerId: string) => `/bridge/${providerId}-acp.mjs` }));
 vi.mock('@main/core/settings/provider-settings-service', () => ({ providerOverrideSettings: { getItem: () => undefined } }));
 
@@ -73,6 +84,7 @@ let scope: ReturnType<typeof createScope>;
 let host: AgentPluginHost;
 
 beforeEach(async () => {
+  readManaged.mockReset().mockResolvedValue({});
   state.home = await mkdtemp(join(tmpdir(), 'gugu-connection-acp-'));
   state.userHome = join(state.home, 'user');
   vi.stubEnv('GUGU_HOME', join(state.home, 'gugu-home'));
@@ -237,7 +249,10 @@ async function claudeOnCompatibleConnection() {
   return connection;
 }
 async function claudeSessionSettings() {
-  const meta = (await claudeCustomModelSessionMeta('session-1'))!;
+  // Use the same isolated Claude config root as the launch; a shared HOME would reuse another test's policy.
+  const meta = (await claudeCustomModelSessionMeta('session-1', undefined, {
+    env: { HOME: state.userHome, CLAUDE_CONFIG_DIR: join(state.userHome, '.claude') },
+  }))!;
   return JSON.parse(await readFile(meta.claudeCode.options.settings!, 'utf8'));
 }
 
@@ -256,6 +271,26 @@ it.each(['default', 'same'] as const)('delivers the global reviewer through the 
   expect(settings.env.ANTHROPIC_BASE_URL).toContain(`/r/${connection.id}/`);
   expect(settings.permissions?.disableAutoMode).toBeUndefined();
   expect(JSON.stringify(spawn)).not.toContain('fixture-upstream-key');
+});
+
+it.each(['empty', 'limited', 'unreadable'] as const)('uses the managed settings read result for a reviewer (%s)', async (read) => {
+  const connection = await claudeOnCompatibleConnection();
+  await appSettingsService.update('autoReviewModel', { kind: 'custom', connectionId: connection.id, modelId: 'claude-haiku-5-5' });
+  if (read === 'empty') readManaged.mockResolvedValue({});
+  if (read === 'limited') readManaged.mockResolvedValue({ availableModels: ['claude-sonnet-5'] });
+  if (read === 'unreadable') readManaged.mockRejectedValue(new Error('fixture managed settings read failed'));
+
+  const spawn = await acpSpawn('claude');
+  const settings = await claudeSessionSettings();
+  const allowed = read === 'empty';
+  // Successful results are shared by both launch paths; an unreadable result is not cached.
+  expect(readManaged).toHaveBeenCalledTimes(read === 'unreadable' ? 2 : 1);
+  expect(spawn.env.ANTHROPIC_MODEL).toBe('claude-sonnet-5');
+  expect(spawn.autoReviewAllowed).toBe(allowed);
+  expect(spawn.autoReviewReason).toBe(allowed ? undefined : 'taskConfig.reviewReviewerExcluded');
+  expect(spawn.env.CLAUDE_CODE_AUTO_MODE_MODEL).toBe(allowed ? 'claude-haiku-5-5' : undefined);
+  expect(settings.env.CLAUDE_CODE_AUTO_MODE_MODEL).toBe(allowed ? 'claude-haiku-5-5' : undefined);
+  expect(settings.permissions?.disableAutoMode).toBe(allowed ? undefined : 'disable');
 });
 
 it.each([

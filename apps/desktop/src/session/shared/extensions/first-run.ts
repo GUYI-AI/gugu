@@ -44,7 +44,7 @@ export interface FirstRunOffer {
  * ❌ 「没有 App 能打开 / 推荐去装」). `installing`: being fetched or put in now; false: it did not go in this time (offline,
  * a broken download) — tried again at the next start, or when someone opens a file of its.
  */
-export interface FirstRunArriving {
+interface FirstRunArriving {
   manifest: ExtensionManifest;
   installing: boolean;
 }
@@ -53,7 +53,7 @@ export interface FirstRunArriving {
  * What a window knows of the set: the Apps on their way, and whether it is still to be done here (`pending`) — true also
  * when the market could not be read yet, so nobody knows which Apps they are: a file opened then is the reason to try again.
  */
-export interface FirstRunState {
+interface FirstRunState {
   apps: FirstRunArriving[];
   pending: boolean;
 }
@@ -84,7 +84,7 @@ export interface FirstRunDeps {
  * One go at the first-run set: what is not in yet goes in, one after another (the market's staging is one at a time),
  * nobody asked. Whatever fails waits for the next go — quietly: it is said in the log only.
  */
-export async function runFirstRun(deps: FirstRunDeps): Promise<void> {
+async function runFirstRun(deps: FirstRunDeps): Promise<void> {
   const record = await deps.record();
   if (record.state !== 'pending') return;
   // Still to be done: a window that opens a file nobody there opens meanwhile waits for this go, rather than offering it.

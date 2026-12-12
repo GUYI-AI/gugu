@@ -1,7 +1,7 @@
-import type { FileSink } from './fileCipher'
+import type { FileSink } from './fileDigest'
 import { requireFileRange } from './fileResolver'
 
-/** Existing caches store bounded raw chunks. They never confer file access or carry encryption keys. */
+/** Existing caches store bounded raw chunks. They never confer file access. */
 export interface FileChunkCache {
   get(key: string, index: number): Promise<Uint8Array | null>
   put(key: string, index: number, bytes: Uint8Array): Promise<void>

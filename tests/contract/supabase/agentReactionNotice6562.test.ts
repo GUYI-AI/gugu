@@ -12,7 +12,6 @@ import {
   resetAgentInboxReaderStateForTests,
   type AgentInboxUnreadRow,
 } from '@gugu/core/local/agent/agentInboxReader'
-import { memoryGroupRulesLedger } from '@gugu/core/local/agent/groupRulesDelivery'
 import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
 
 interface DatabaseClient {
@@ -90,8 +89,7 @@ async function deliver(room: Room, agent: string): Promise<string[]> {
   const texts: string[] = []
   await pullAgentInbox(agent, {
     accessToken: 'owner-authorized-sql-fixture',
-    groupRulesLedger: memoryGroupRulesLedger(),
-    fetchUnread: () => pull(room, agent),
+        fetchUnread: () => pull(room, agent),
     inject: async ({ text }) => { texts.push(text); return 'accepted' },
     markRead: async ({ messageId }) => {
       await as(room.owner, () => db.query('SELECT identity.mark_read_on_deliver($1,$2,$3)', [room.group, messageId, agent]))

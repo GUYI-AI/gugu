@@ -13,7 +13,7 @@ import { createDeviceKeyPair, keyPairFromSeed, type DeviceKeyPair } from './sync
 export const PASSWORD_AGENT_RPC = 'password.agent'
 
 // The same id shapes the vault's audit accepts: a malformed one must be refused here, never fail an audit write.
-export const remoteCallerSchema = z.strictObject({ deviceId: z.string().uuid(), sessionId: z.string().uuid(), agentId: z.string().uuid(),
+const remoteCallerSchema = z.strictObject({ deviceId: z.string().uuid(), sessionId: z.string().uuid(), agentId: z.string().uuid(),
   agentName: z.string().max(200), sessionTitle: z.string().max(500) })
 export type RemoteCaller = z.infer<typeof remoteCallerSchema>
 const fields = z.array(z.strictObject({ name: z.string().trim().min(1).max(200), value: z.string().max(65536).optional(), secret: z.boolean().optional() })).max(50)

@@ -7,7 +7,7 @@ import { createReactHarness, renderWithAppProviders } from '../../../../../../..
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
 import { Popover } from '@/components/ui/Popover';
-import { installedExtensions, type InstalledExtensionsList } from '../../features/extensions/installed-extensions';
+import { installedApps, type InstalledAppsList } from '../../features/apps/installed-apps';
 import { EXTENSION_API_VERSION, parseExtensionManifest } from '../../../shared/extensions/manifest';
 import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
@@ -17,7 +17,7 @@ let viewport: { width: number; height: number };
 let language: string;
 // This device's Apps are the desktop's (the picker lists the ones installed here).
 vi.mock('@/components/appSlot/hereHost', () => ({ HERE_HOST: 'local' }));
-const nothingInstalled = { extensions: [], invalid: [], disabled: [] } as unknown as InstalledExtensionsList;
+const nothingInstalled = { extensions: [], invalid: [], disabled: [] } as unknown as InstalledAppsList;
 beforeEach(async () => {
   viewport = { width: innerWidth, height: innerHeight }; language = i18n.language;
   await page.viewport(1000, 700); await i18n.changeLanguage('en-US');
@@ -25,7 +25,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   harness.cleanup();
-  installedExtensions.set(['local'], nothingInstalled);
+  installedApps.set(['local'], nothingInstalled);
   await i18n.changeLanguage(language); await page.viewport(viewport.width, viewport.height);
 });
 
@@ -38,7 +38,7 @@ function Picker() {
 }
 
 async function measure(name: string) {
-  installedExtensions.set(['local'], {
+  installedApps.set(['local'], {
     extensions: [parseExtensionManifest({ id: 'width-app', name, version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', entry: 'index.html', contributes: { tabs: [{ name: 'main', title: name }] } })],
     invalid: [],
     disabled: [],

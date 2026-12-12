@@ -1,0 +1,56 @@
+import { messageQuoteText, readMessageQuote, type MessageQuoteSource } from '@gugu/core/shared/ui/messageQuote';
+import { inferAttachmentKind, resolveFileMimeType, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels';
+import { markdownLiteral } from '@gugu/core/shared/markdownLiteral';
+import { fileLinkLine, readFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
+import { createSelectStore, patch } from '@/lib/selectStore';
+
+/**
+ * A task composer's quote: shown as the chat's quote card above the input, sent as the prompt's leading source block.
+ * `files` are the quoted message's own files: the card shows the first as a chat's card does (its picture, its name),
+ * and the agent gets each as a link it can open.
+ */
+export type SessionQuoteDraft = Readonly<{ source: MessageQuoteSource; text: string; sender: string; files?: readonly ParsedAttachment[] }>;
+// Keyed by the composer's store, so a portal-mounted editor and the timeline menu reach the same quote; dropped on an
+// account change like any account-scoped value (`createSelectStore`, the one subscription primitive).
+export const sessionQuotes = createSelectStore<ReadonlyMap<object, SessionQuoteDraft>>(new Map(), { scope: 'account' });
+export const getSessionQuote = (owner: object): SessionQuoteDraft | null => sessionQuotes.get().get(owner) ?? null;
+export const setSessionQuote = (owner: object, quote: SessionQuoteDraft | null): void => patch(sessionQuotes, owner, quote ?? undefined);
+/** Finishing an older send must not erase a quote chosen while attachments were uploading. */
+export function consumeSessionQuote(owner: object, sent: SessionQuoteDraft | null): void {
+  if (getSessionQuote(owner) === sent) setSessionQuote(owner, null);
+}
+
+/** A folder file named in a task prompt's words (`fileLinkLines`), as a chat message's attachment. */
+export function linkedFileAttachment(file: LinkedFolderFile): ParsedAttachment {
+  return { kind: inferAttachmentKind({ name: file.name }), fileName: file.name, mimeType: resolveFileMimeType({ name: file.name }), sizeBytes: 0,
+    source: { kind: 'item', itemId: file.itemId } };
+}
+
+/** A file as the agent reads it in a quote: its name, linked to where it can open it. */
+function fileLine(file: ParsedAttachment): string {
+  const name = markdownLiteral(file.fileName.replace(/[\r\n]+/g, ' '));
+  if (file.source.kind === 'item') return fileLinkLine({ itemId: file.source.itemId, name: file.fileName });
+  if (file.source.kind === 'session-file') return `[${name}](<${file.source.path}>)`;
+  return name;
+}
+
+export function quotedSessionPrompt(text: string, quote: SessionQuoteDraft | null): string {
+  if (!quote) return text;
+  const excerpt = [quote.text.trim(), ...(quote.files ?? []).map(fileLine)].filter(Boolean).join('\n');
+  return messageQuoteText(quote.source, excerpt, quote.sender) + text;
+}
+
+export function sessionQuoteOf(text: string): SessionQuoteDraft | null {
+  const quoted = readMessageQuote(text);
+  if (!quoted) return null;
+  // The folder files `quotedSessionPrompt` linked after the words come back as files, so a returned prompt shows its card.
+  const read = readFileLinkLines(quoted.excerpt);
+  const files = read.files.map(linkedFileAttachment);
+  return { source: quoted.source, text: read.text, sender: quoted.sender, ...(files.length ? { files } : {}) };
+}
+/** A sent prompt back in the composer (retry, restore, a failed send): its quote returns to the card, its words to the input. */
+export function restoreSessionQuote(owner: object, text: string): string {
+  const quote = sessionQuoteOf(text);
+  if (quote) setSessionQuote(owner, quote);
+  return readMessageQuote(text)?.body ?? text;
+}

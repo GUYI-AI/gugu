@@ -10,10 +10,16 @@ const CHAT_DOCK_AVATAR_HEIGHT_VAR = '--chat-dock-avatar-h'
 // @@@dock-height-rule — both heights used to be inline vars on the column. Custom properties inherit, so every dock
 // resize (a reply chip, a wrapped line) restyled the whole conversation: 12.6k elements, ~100 ms per change.
 // They are registered non-inheriting (tokens.css) and set by one rule on the [data-chat-dock-reads] elements only.
-let dockSheet: CSSStyleSheet | undefined
-function dockRule(column: string): CSSStyleRule {
-  dockSheet ??= document.head.appendChild(document.createElement('style')).sheet!
-  return dockSheet.cssRules[dockSheet.insertRule(`[data-chat-dock-column="${column}"] [data-chat-dock-reads] {}`, dockSheet.cssRules.length)] as CSSStyleRule
+// One sheet per document: a conversation in a window of its own (aux-window-host) is drawn in that window's document,
+// where a rule in the main window's sheet never applies.
+const dockSheets = new WeakMap<Document, CSSStyleSheet>()
+function dockRule(doc: Document, column: string): { sheet: CSSStyleSheet; rule: CSSStyleRule } {
+  let sheet = dockSheets.get(doc)
+  if (!sheet) {
+    sheet = doc.head.appendChild(doc.createElement('style')).sheet!
+    dockSheets.set(doc, sheet)
+  }
+  return { sheet, rule: sheet.cssRules[sheet.insertRule(`[data-chat-dock-column="${column}"] [data-chat-dock-reads] {}`, sheet.cssRules.length)] as CSSStyleRule }
 }
 
 /**
@@ -25,8 +31,9 @@ function dockRule(column: string): CSSStyleRule {
  * 它把自己的高度写成所在那一栏里 [data-chat-dock-reads] 元素的 --chat-dock-h,消息流在最后一条后面让出同样高的一格,滚到底时最后一条落在运行条上面。
  * `above` 是运行条那一行:固定高度,里面有没有 pill 都不改变这一摞的高度,所以运行条出现、消失不改变布局。
  * reserve:没有消息流可让(空态、骨架)时,在列底占一格同高的位置,空态的内容不被盖住。
+ * A phone picker instead puts the dock in the column flow so the transcript ends above its visible bounds.
  */
-export function ChatBottomDock({ reserve, above, running = false, children }: { reserve: boolean; above?: ReactNode; running?: boolean; children: ReactNode }) {
+export function ChatBottomDock({ reserve, inFlow, above, running = false, children }: { reserve: boolean; inFlow?: boolean; above?: ReactNode; running?: boolean; children: ReactNode }) {
   const mobile = useMobileShell()
   const ref = useRef<HTMLDivElement | null>(null)
   const columnId = useId()
@@ -39,7 +46,7 @@ export function ChatBottomDock({ reserve, above, running = false, children }: { 
     const input = el.lastElementChild as HTMLElement
     const preview = hasAbove ? el.querySelector<HTMLElement>('[data-running-bar-content]') : null
     column.setAttribute('data-chat-dock-column', columnId)
-    const rule = dockRule(columnId)
+    const { sheet, rule } = dockRule(el.ownerDocument, columnId)
     // @@@dock-rule-writes - a write to the rule re-matches it against the whole document (a stylesheet change), even with the
     // same value. The dock's width changes in every frame of a sidebar fold and its observer fires each time: write only a
     // changed height, so a fold costs no document-wide pass per frame.
@@ -61,12 +68,12 @@ export function ChatBottomDock({ reserve, above, running = false, children }: { 
     const observer = new ResizeObserver(report)
     observer.observe(el)
     if (preview) observer.observe(preview)
-    return () => { observer.disconnect(); dockSheet!.deleteRule([...dockSheet!.cssRules].indexOf(rule)); column.removeAttribute('data-chat-dock-column') }
+    return () => { observer.disconnect(); sheet.deleteRule([...sheet.cssRules].indexOf(rule)); column.removeAttribute('data-chat-dock-column') }
   }, [hasAbove, columnId])
   return (
     <>
-      {reserve && <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)] shrink-0" />}
-      <div ref={ref} data-chat-bottom-dock="" data-running-status={running || undefined} className={`${composerSlotClass} absolute!${mobile ? ' gg-phone-chat-dock' : ''}`}>
+      {reserve && !inFlow && <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)] shrink-0" />}
+      <div ref={ref} data-chat-bottom-dock="" data-phone-composer-flow={inFlow || undefined} data-running-status={running || undefined} className={`${composerSlotClass} ${inFlow ? 'relative! shrink-0' : 'absolute!'}${mobile ? ' gg-phone-chat-dock' : ''}`}>
         <div className={`${composerSlotInnerClass} pb-0! pointer-events-none!`}>{above}</div>
         <div className={composerSlotInnerClass}>{children}</div>
       </div>

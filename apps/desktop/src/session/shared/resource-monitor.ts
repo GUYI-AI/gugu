@@ -3,7 +3,7 @@ import type { RendererMetrics } from './renderer-metrics';
 export const RESOURCE_MONITOR_WINDOW_NAME = 'gugu-aux:resource-monitor';
 export type ResourceContext = {
   unavailable?: string;
-  localTasks?: { total: number; running: number; waiting: number; scheduled: number; unknown: number };
+  localSessions?: { total: number; running: number; waiting: number; scheduled: number; unknown: number };
   windows: { id: number; title: string; focused: boolean; visible: boolean; minimized: boolean }[];
 };
 export const RESOURCE_HISTORY_LIMITS = { points: 10_000, bytes: 64 * 1024 * 1024, ageMs: 24 * 60 * 60 * 1000 };
@@ -113,7 +113,7 @@ export interface ResourceCapture {
   longTasks: number;
   longTaskMs: number;
   /** The ten longest. */
-  tasks: ResourceCaptureTask[];
+  sessions: ResourceCaptureTask[];
 }
 
 export const RESOURCE_RECENT_WINDOW_MS = 60_000;

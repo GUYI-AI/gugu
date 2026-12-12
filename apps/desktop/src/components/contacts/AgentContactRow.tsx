@@ -48,7 +48,6 @@ export const AgentContactRow = memo(function AgentContactRow({
     removeLabel, contact, isPinned: pinned, notifMuted,
     onStartChat: actions.onStartChat ? () => actions.onStartChat?.(contact) : undefined,
     onPin: () => actions.onPin(contact),
-    onMarkUnread: () => actions.onMarkUnread(contact),
     onToggleNotif: () => actions.onToggleNotif(contact),
     onRemove: () => actions.onRemove(contact)
   }

@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import { replica, useReplica, type Reading } from '@/lib/replica';
+import { replica, useReplica, valueOf, type Reading } from '@/lib/replica';
 import { rpc } from '@renderer/lib/ipc';
-import type { ComboboxSelectOption } from '@renderer/lib/ui/combobox-popover';
+
+type RepositoryOwner = { value: string; label: string };
 
 /** Where a GitHub account can create repositories (the account itself and its organizations). */
 export const githubOwners = replica({
   name: 'githubOwners',
   scope: 'device',
-  read: async (_owner, accountId: string): Promise<ComboboxSelectOption[]> => {
+  read: async (_owner, accountId: string): Promise<RepositoryOwner[]> => {
     const result = await rpc.github.getOwners(accountId);
     if (!result.success) throw new Error(result.error || 'Failed to load repository owners');
     return result.owners.map((owner) => ({ value: owner.login, label: owner.login }));
@@ -15,25 +16,23 @@ export const githubOwners = replica({
   fresh: 5 * 60_000,
 });
 
-export type RepositoryOwnerSelect = {
+type RepositoryOwnerSelect = {
   /** The owners of the selected account; `unknown` also while no account is selected (nothing to choose from yet). */
-  owners: Reading<ComboboxSelectOption[]>;
+  owners: Reading<RepositoryOwner[]>;
   /** The chosen owner: picked, or the account's first; null = none can be chosen (not read, or none there). */
-  owner: ComboboxSelectOption | null;
+  owner: RepositoryOwner | null;
   retry: () => void;
-  handleOwnerChange: (owner: ComboboxSelectOption) => void;
+  handleOwnerChange: (owner: RepositoryOwner) => void;
 };
 
 export function useGitHubRepositoryOwnerSelect(githubAccountId: string | null): RepositoryOwnerSelect {
   const [ownerOverride, setOwnerOverride] = useState<{
     githubAccountId: string;
-    owner: ComboboxSelectOption;
+    owner: RepositoryOwner;
   } | null>(null);
   const owners = useReplica(githubOwners, githubAccountId === null ? null : [githubAccountId]);
-  const owner = useMemo(() => {
-    if (ownerOverride && ownerOverride.githubAccountId === githubAccountId) return ownerOverride.owner;
-    return owners.state === 'value' ? (owners.value[0] ?? null) : null;
-  }, [ownerOverride, githubAccountId, owners]);
+  const owner = useMemo(() => ownerOverride?.githubAccountId === githubAccountId
+    ? ownerOverride.owner : valueOf(owners)?.[0] ?? null, [ownerOverride, githubAccountId, owners]);
 
   return {
     owners,

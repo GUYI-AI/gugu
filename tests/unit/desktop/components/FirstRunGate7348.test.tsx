@@ -3,6 +3,7 @@
 // 认识它在助理 App 里);老账号 / 走完的直接进主界面;进度读不到如实说 + 重试,❌ 当新账号重走,❌ 当走完放行。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
+import { i18n } from '@/i18n'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders, typeInto, waitForCondition } from '../../../support/testHarness'
 import { StartupMotionBoundary } from '../../../../apps/desktop/src/components/StartupMotionBoundary'
 import { discardStartupMotion, startStartupMotion } from '../../../../apps/desktop/src/lib/startup-motion'
@@ -13,19 +14,15 @@ const io = vi.hoisted(() => ({
   readFirstRunProgress: vi.fn(),
   writeOccupation: vi.fn(async () => undefined),
   finishFirstRun: vi.fn(async () => '2026-10-16T00:00:00Z'),
-  startFirstRunHints: vi.fn(async () => undefined),
-  enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/firstRunHints', () => ({ startFirstRunHints: io.startFirstRunHints, readFirstRunHints: vi.fn(async () => null), parseFirstRunHints: () => null, allFirstRunHintsDismissed: () => true, dismissFirstRunHints: vi.fn() }))
-vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject }))
 const auth = vi.hoisted(() => ({ updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: auth }))
 const installer = vi.hoisted(() => ({ mounted: vi.fn() }))
-vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunInstallProvider', () => ({
-  FirstRunInstallProvider: ({ children }: { children: import('react').ReactNode }) => {
+vi.mock('../../../../apps/desktop/src/components/firstRun/AgentInstallHost', () => ({
+  AgentInstallHost: () => {
     installer.mounted()
-    return children
+    return null
   },
 }))
 
@@ -120,6 +117,7 @@ describe('first run gate (#7348)', () => {
     const done = await renderGate()
     try {
       await waitForCondition(() => !!byTestId(done.container, 'main-product'), 'product rendered')
+      expect(io.finishFirstRun).not.toHaveBeenCalled()
       expect(io.rememberFirstRunDone).toHaveBeenCalledWith('u1')
     } finally {
       done.cleanup()
@@ -204,6 +202,37 @@ describe('first run gate (#7348)', () => {
     }
   })
 
+  it('keeps a failed avatar upload on the profile and accepts a retry of the same file', async () => {
+    io.readFirstRunProgress.mockResolvedValue({ stage: 'profile', occupation: { key: 'research' } })
+    const upload = Promise.withResolvers<{ success: false; error: string }>()
+    auth.updateAvatar.mockReturnValueOnce(upload.promise)
+      .mockResolvedValueOnce({ success: true, avatarUrl: 'https://example.test/fixture-avatar.png' })
+    const harness = await renderGate()
+    try {
+      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile'), 'profile screen')
+      const file = new File(['fixture image bytes'], 'avatar.png', { type: 'image/png' })
+      const input = harness.container.querySelector<HTMLInputElement>('input[type="file"]')!
+      const avatarButton = harness.container.querySelector<HTMLButtonElement>('[data-testid="first-run-avatar"]')!
+      const continueButton = harness.container.querySelector<HTMLButtonElement>('[data-testid="first-run-profile-continue"]')!
+      Object.defineProperty(input, 'files', { value: [file] })
+
+      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+      expect(avatarButton.disabled).toBe(true)
+      expect(continueButton.disabled).toBe(true)
+      await act(async () => { upload.resolve({ success: false, error: 'Fixture upload failed' }) })
+      expect(harness.container.querySelector('.ta-onb-error[role="alert"]')?.textContent).toBe('Fixture upload failed')
+      expect(continueButton.disabled).toBe(false)
+      expect(io.finishFirstRun).not.toHaveBeenCalled()
+
+      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+      expect(auth.updateAvatar.mock.calls).toEqual([['u1', file], ['u1', file]])
+      expect(harness.container.querySelector('.ta-onb-error[role="alert"]')).toBeNull()
+      expect(avatarButton.disabled).toBe(false)
+    } finally {
+      harness.cleanup()
+    }
+  })
+
   it('profile: name prefilled, occupation required ("other" needs its sentence); its 「continue」 finishes the first run', async () => {
     io.readFirstRunProgress.mockResolvedValue({ stage: 'profile', occupation: null })
     const harness = await renderGate()
@@ -224,10 +253,8 @@ describe('first run gate (#7348)', () => {
       await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'product after the profile')
       expect(auth.updateNickname).toHaveBeenCalledWith('u1', 'Neo')
       expect(io.writeOccupation).toHaveBeenCalledWith('u1', { key: 'other', text: '律师' })
-      // #709 the sample project is enrolled before the first run is recorded as finished.
-      expect(io.startFirstRunHints).toHaveBeenCalledWith('u1')
-      expect(io.enrollSampleProject).toHaveBeenCalledWith('u1')
-      expect(io.enrollSampleProject.mock.invocationCallOrder[0]).toBeLessThan(io.finishFirstRun.mock.invocationCallOrder[0]!)
+      // Mobile completion still saves the first-run state without enrolling sample content.
+      expect(io.finishFirstRun).toHaveBeenCalledOnce()
       expect(io.rememberFirstRunDone).toHaveBeenCalledWith('u1')
       expect(byTestId(harness.container, 'first-run-intro')).toBeNull()
     } finally {
@@ -248,22 +275,6 @@ describe('first run gate (#7348)', () => {
     } finally { harness.cleanup() }
   })
 
-  it('does not finish the first run if enrolling account hint progress fails; 「continue」 again does', async () => {
-    io.readFirstRunProgress.mockResolvedValue({ stage: 'intro', occupation: { key: 'design' } })
-    io.startFirstRunHints.mockRejectedValueOnce(new Error('hint progress unavailable'))
-    const harness = await renderGate()
-    try {
-      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile-continue'), 'profile')
-      await clickElement(byTestId(harness.container, 'first-run-profile-continue')!)
-      await waitForCondition(() => !!harness.container.querySelector('[role="alert"]'), 'enrollment failure')
-      expect(io.finishFirstRun).not.toHaveBeenCalled()
-      expect(byTestId(harness.container, 'main-product')).toBeNull()
-      await clickElement(byTestId(harness.container, 'first-run-profile-continue')!)
-      await waitForCondition(() => !!byTestId(harness.container, 'main-product'), 'enrollment retry')
-      expect(io.finishFirstRun).toHaveBeenCalledOnce()
-    } finally { harness.cleanup() }
-  })
-
   it('a failed finish keeps you on the profile and says it did not save (❌ silently entering the product)', async () => {
     io.readFirstRunProgress.mockResolvedValue({ stage: 'intro', occupation: { key: 'design' } })
     io.finishFirstRun.mockRejectedValueOnce(new Error('network down'))
@@ -280,4 +291,10 @@ describe('first run gate (#7348)', () => {
       harness.cleanup()
     }
   })
+})
+
+it('distinguishes reusing an existing version from a separate background install in Chinese', () => {
+  expect(i18n.t('main:firstRun.harnessLocalUsable', { version: '1.2' })).toBe('使用本机版本 1.2')
+  expect(i18n.t('main:firstRun.installLocalOutdated', { command: 'codex', version: '1.1' })).toBe('本机 codex 1.1 版本过低，正在另行安装…')
+  expect(i18n.t('main:firstRun.installLocalBroken', { command: 'claude' })).toBe('本机 claude 不可用，正在另行安装…')
 })

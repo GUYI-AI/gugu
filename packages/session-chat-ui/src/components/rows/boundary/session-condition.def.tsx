@@ -33,7 +33,7 @@ import type { SessionConditionItem } from '@session-chat/model';
 import { boundaryAction, boundaryLabel, boundaryRow, boundaryRule } from './boundary.css';
 
 /** 行高（px）。与 `compaction` / `context-reset` / 日界行同一个解剖。 */
-export const SESSION_CONDITION_ROW_H = 24;
+const SESSION_CONDITION_ROW_H = 24;
 
 const LABEL_KEY: Record<SessionConditionItem['code'], string> = {
   'harness-missing': 'transcript.condition.harnessMissing',

@@ -1,3 +1,8 @@
+import { MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice';
+import { refreshFailure, useReplicas } from '@/lib/replica';
+import { devicesModel } from '@/store/devicesCache';
+import { automations as automationsModel } from '../automation-replicas';
+import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-notice';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
@@ -5,9 +10,10 @@ import { deviceScopeTrayDevices, LOCAL_DEVICE_SCOPE } from '@renderer/features/r
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
 import { machineAcceptsWork, orderMachines } from '@renderer/features/remote-hosts/machine-choice';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { hostAcceptsWork } from '@shared/remote-hosts';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { useParams } from '@renderer/lib/layout/navigation-provider';
-import { Sheet, SheetContent } from '@renderer/lib/ui/sheet';
+import { Drawer, DrawerContent } from '@renderer/lib/ui/drawer';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { AutomationsHostProvider, createMachineAutomationsHost, LOCAL_AUTOMATIONS_HOST } from '../automations-host';
@@ -36,7 +42,7 @@ function DeviceAutomationProviders({ device, children }: { device: RemoteHostDev
 export const AutomationsView = observer(function AutomationsView() {
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const { translate } = useSessionMessages();
+  const { translate, locale } = useSessionMessages();
   const { setParams } = useParams('automations');
   const [search, setSearch] = useState('');
   const [creation, setCreation] = useState<{ deviceId: string; template?: BuiltinAutomationTemplate } | null>(null);
@@ -50,21 +56,54 @@ export const AutomationsView = observer(function AutomationsView() {
   });
 
   const machines = orderMachines(deviceScopeTrayDevices(
-    translate('task.deviceLocal'),
+    translate('session.deviceLocal'),
     [...remoteHostsStore.hosts.values()].map(({ device }) => ({
       device,
       connection: remoteHostsStore.connectionState(device.id),
     }))
-  ));
+  ), locale);
+  const remotes = machines.filter(machine => !machine.isLocal);
+  const online = remotes.filter(machine => machine.isOnline && !machine.cloudComputer);
+  const readings = useReplicas(automationsModel, online.map(({ id }) => [id] as [string]));
+  const readingOf = new Map(online.map(({ id }, index) => [id, readings[index]!]));
+  const machineIssues = remotes.flatMap(machine => {
+    if (machine.cloudComputer === 'asleep' || machine.cloudComputer === 'waking') return [];
+    const reading = readingOf.get(machine.id) ?? automationsModel.peek(machine.id);
+    const connection = remoteHostsStore.connectionState(machine.id);
+    const offline = connection === 'offline';
+    const cached = reading.state === 'value';
+    const cloud = remoteHostsStore.cloudScope(machine.id);
+    const notice = deviceScopeNotice({
+      remote: { deviceId: machine.id, deviceLabel: machine.label, online: machine.isOnline },
+      error: refreshFailure(reading), hasData: cached, cloud,
+    }, translate);
+    if (!notice) return [];
+    return [{ id: machine.id, name: machine.label, offline, cached,
+      detail: notice.kind === 'waking' || notice.kind === 'server-too-old' ? notice.text : undefined }];
+  });
+  async function retryMachineLists(ids: readonly string[]) {
+    await devicesModel.refresh();
+    const snapshot = devicesModel.peek();
+    const connected = new Set(snapshot.state === 'value' && !snapshot.error
+      ? snapshot.value.filter(device => device.is_online).map(device => device.device_id)
+      : online.map(machine => machine.id));
+    const results = await Promise.all(ids.map(async id => {
+      if (!connected.has(id)) return false;
+      await automationsModel.refresh(id);
+      return !refreshFailure(automationsModel.peek(id));
+    }));
+    return results.every(Boolean);
+  }
+
   const target = machines.find((machine) => machine.id === creation?.deviceId);
   const targetDevice = target && !target.isLocal ? remoteHostsStore.device(target.id) : null;
 
-  function openCreateSheet(template?: BuiltinAutomationTemplate) {
+  function openCreateDrawer(template?: BuiltinAutomationTemplate) {
     setParams({ automationId: undefined, automationDeviceId: undefined });
     setCreation({ deviceId: LOCAL_DEVICE_SCOPE, template });
   }
 
-  function closeCreateSheet() {
+  function closeCreateDrawer() {
     setCreation(null);
   }
 
@@ -74,8 +113,9 @@ export const AutomationsView = observer(function AutomationsView() {
       <div className="mx-auto grid min-h-0 w-full max-w-4xl flex-1 grid-cols-1 gap-8">
         <div className="relative min-h-0 w-full min-w-0 overflow-y-auto px-8">
           <div className="@container w-full py-6">
-            <AutomationsHeader searchInputRef={searchRef} search={search} onSearchChange={setSearch} onNewAutomation={() => openCreateSheet()} />
+            <AutomationsHeader searchInputRef={searchRef} search={search} onSearchChange={setSearch} onNewAutomation={() => openCreateDrawer()} />
             <div className="mt-4 space-y-3">
+              <MachineConnectionNotice content="automations" issues={machineIssues} onRetry={retryMachineLists} />
               {machines.map((machine) => (
                 <DeviceAutomationProviders key={machine.id} device={machine.isLocal ? null : remoteHostsStore.device(machine.id)}>
                   <AutomationDeviceGroup
@@ -84,7 +124,7 @@ export const AutomationsView = observer(function AutomationsView() {
                     collapsible={machines.length > 1}
                     search={search}
                     emptyState={machine.isLocal && machines.length === 1 ? (
-                      <AutomationTemplatesEmptyState templates={templates} onSelectTemplate={openCreateSheet} />
+                      <AutomationTemplatesEmptyState templates={templates} onSelectTemplate={openCreateDrawer} />
                     ) : undefined}
                   />
                 </DeviceAutomationProviders>
@@ -93,13 +133,13 @@ export const AutomationsView = observer(function AutomationsView() {
           </div>
         </div>
       </div>
-      <Sheet open={creation !== null} onOpenChange={(open) => { if (!open) closeCreateSheet(); }}>
-        <SheetContent showCloseButton={false}>
+      <Drawer open={creation !== null} onOpenChange={(open) => { if (!open) closeCreateDrawer(); }}>
+        <DrawerContent>
           {creation && (
             <DeviceAutomationProviders key={creation.deviceId} device={targetDevice}>
               <CreateAutomationView
-                readOnly={!target || !machineAcceptsWork(target) || (!target.isLocal && !targetDevice?.isOnline)}
-                onClose={closeCreateSheet}
+                readOnly={!target || !machineAcceptsWork(target) || (!target.isLocal && !hostAcceptsWork(targetDevice))}
+                onClose={closeCreateDrawer}
                 onSaved={() => setCreation((current) => current === creation ? null : current)}
                 initialTemplate={creation.template}
                 devicePicker={machines.length > 1 || !target ? (
@@ -113,8 +153,8 @@ export const AutomationsView = observer(function AutomationsView() {
               />
             </DeviceAutomationProviders>
           )}
-        </SheetContent>
-      </Sheet>
+        </DrawerContent>
+      </Drawer>
     </div>
   );
 });

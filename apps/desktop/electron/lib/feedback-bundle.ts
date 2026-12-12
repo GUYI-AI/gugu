@@ -4,9 +4,9 @@ import { redactAll } from '@gugu/session-shared/logger'
 import type { FeedbackAttachments, FeedbackContext, FeedbackItem } from '../../shared/feedback-attachments'
 import { currentLogFile } from './logger'
 import { feedbackWindow, fitBundle, linesWithin, readTail, type FeedbackWindow } from './feedback-trim'
-import { currentTaskLogFile } from '../session/main/lib/file-logger'
-import { journalTurns } from '../session/main/core/sessions/session-journal'
-import { locateRow, readSessionRow } from '../session/main/core/session-timeline/session-rows'
+import { currentSessionLogFile } from '../sessionpage/host-api/feedback-bundle'
+import { journalTurns } from '../sessionpage/host-api/feedback-bundle'
+import { sessionRecordFile } from '../sessionpage/host-api/feedback-bundle'
 
 /** The diagnostics bundle, gzipped; logs give way first. The window screenshot has its own cap. */
 const BUNDLE_MAX_BYTES = 3 * 1024 * 1024
@@ -27,7 +27,7 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
   const journal = context.sessionId ? await readJournal(context.sessionId, context.turn) : null
   const record = context.sessionId ? await readRecordLines(context.sessionId, span) : null
   const logs: Record<string, string[]> = {}
-  for (const file of [currentLogFile(), currentTaskLogFile()]) {
+  for (const file of [currentLogFile(), currentSessionLogFile()]) {
     if (file) logs[basename(file)] = linesWithin(await readTail(file, logTime, span.logs.from), logTime, span.logs).map(redactAll)
   }
   const summary = context.summary === undefined ? {} : { summary: redactAll(context.summary) }
@@ -76,14 +76,10 @@ async function readJournal(sessionId: string, turn: FeedbackContext['turn']) {
 
 /** The agent's own record lines in the record window. Records kept in a database (no line timestamps) are left out. */
 async function readRecordLines(sessionId: string, span: FeedbackWindow) {
-  const row = readSessionRow(sessionId)
-  const location = row ? locateRow(row) : null
-  if (!location?.supported) return null
-  const { createSessionRecordSource } = await import('@gugu/session-core/session-record')
-  const path = await createSessionRecordSource(location.locator, { readMode: 'snapshot' }).recordPath?.().catch(() => null)
-  if (!path?.endsWith('.jsonl')) return null
-  const lines = linesWithin(await readTail(path, recordTime, span.record.from), recordTime, span.record).map(redactAll)
-  return { harness: location.locator.harness, file: basename(path), lines }
+  const record = await sessionRecordFile(sessionId)
+  if (!record) return null
+  const lines = linesWithin(await readTail(record.path, recordTime, span.record.from), recordTime, span.record).map(redactAll)
+  return { harness: record.harness, file: basename(record.path), lines }
 }
 
 function recordTime(line: string): number | undefined {

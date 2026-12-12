@@ -39,7 +39,7 @@ export interface InboundRouter {
   ): Promise<CreateTerminalResponse>;
 }
 
-export interface AgentPorts {
+interface AgentPorts {
   fs: FsPort;
   terminals: TerminalPort;
 }

@@ -13,7 +13,7 @@ import { Button } from '../ui/Button'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupMembersBlock } from './GroupInfoRows'
-import { GroupNameInlineEdit } from './GroupNameInlineEdit'
+import { TopicNameEdit } from './TopicNameEdit'
 import { groupRoleRevision, useGroupChatSettings } from './useGroupChatSettings'
 import { TopicMark } from './TopicMark'
 import { useUnifiedMembers } from './useUnifiedMembers'
@@ -24,13 +24,11 @@ import { Button as ButtonPrimitive } from '@base-ui/react/button'
  * 搜索聊天记录 / 文件 / 应用 / 回到群;「聊天」一组;红色「退出话题」—— 和话题成员页里把自己移出是同一个动作(只是不再收通知,
  * 来源群里照样看得见,所以 ❌ 从本地列表抹掉),没有群公告那一组。
  */
-export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, onClearMessages, onSetNotificationLevel, onTogglePinned }: {
+export function TopicDetailsMain({ chat, currentUserId, membersPage, onSetNotificationLevel, onTogglePinned }: {
   chat: ChatItem
   /** The topic's member list (the panel's TopicMembers), shown under a 「‹ 详情」 back row. */
   membersPage: (back: () => void) => ReactNode
   currentUserId: string | null
-  onClose: () => void
-  onClearMessages: () => Promise<void>
   onSetNotificationLevel: (level: NotificationLevel) => Promise<void>
   onTogglePinned: (pinned: boolean) => Promise<void>
 }) {
@@ -39,7 +37,7 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
   const { chats } = useChatStore('chats')
   const source = sourceChatId ? chats.find((row) => row.id === sourceChatId) : undefined
   const { snapshot, authorityRevision } = useRoomCollab(chat.id, 'topic', sourceChatId)
-  const { settings, update } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
+  const { settings } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
   const [page, setPage] = useState<'main' | 'members'>('main')
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [leaving, setLeaving] = useState(false)
@@ -77,15 +75,13 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
     <DetailsPage testId="topic-details">
       <DetailsHero
         avatar={<TopicMark size={64} glyph={30} />}
-        name={<GroupNameInlineEdit hero name={name} canEdit={settings?.can_manage === true}
-          labels={{ editHint: t('group.editName'), placeholder: t('topic.untitled') }}
-          onCommit={async (next) => { if (!(await update({ name: next }))) throw new Error('topic rename failed') }} />}
+        name={<TopicNameEdit hero chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />}
         sub={source ? t('groupDetails.topicSource', { name: chatDisplayName(source, null) }) : null}
       />
-      <GroupMembersBlock topic chatId={chat.id} settings={settings} memberIds={memberIds} total={total} people={null} agents={null} onOpen={() => setPage('members')} />
-      <ChatDetailsQuickActions chatId={chat.id} isGroup={false} sourceChatId={sourceChatId ?? undefined} />
+      <GroupMembersBlock topic={chat} chatId={chat.id} settings={settings} memberIds={memberIds} total={total} people={null} agents={null} onOpen={() => setPage('members')} />
+      <ChatDetailsQuickActions chatId={chat.id} kind={chat.kind} sourceChatId={sourceChatId ?? undefined} />
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
-      <ChatManagementActions activeChat={chat} appearance="details" onClose={onClose} onClearMessages={onClearMessages}
+      <ChatManagementActions activeChat={chat} appearance="details"
         onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} />
       {confirmLeave ? (
         <div className="mt-2 px-1">

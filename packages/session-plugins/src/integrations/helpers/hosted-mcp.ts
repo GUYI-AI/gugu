@@ -41,7 +41,7 @@ async function listHostedMcpTools(
   }
 }
 
-export function toHostedMcpIntegrationError(name: string, error: unknown): IntegrationError {
+function toHostedMcpIntegrationError(name: string, error: unknown): IntegrationError {
   if (error instanceof StreamableHTTPError && typeof error.code === 'number') {
     // A browser-authorized token the server turns away: it ran out or was revoked.
     if (error.code === 401) {

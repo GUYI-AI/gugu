@@ -166,7 +166,7 @@ export interface ProcessGroupMember extends PidPpidPair {
 const PS_GROUP_COLUMNS = 'pid=,ppid=,pgid=,stat=';
 
 /** Parse `ps -o pid=,ppid=,pgid=,stat=` output, skipping zombies and unparsable rows. */
-export function parseProcessGroupTable(output: string): ProcessGroupMember[] {
+function parseProcessGroupTable(output: string): ProcessGroupMember[] {
   const members: ProcessGroupMember[] = [];
   for (const line of output.split('\n')) {
     const parts = line.trim().split(/\s+/);

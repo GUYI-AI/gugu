@@ -1,4 +1,4 @@
-import type { ExtensionOrigin } from './upgrade';
+import type { AppOrigin } from './upgrade';
 
 /**
  * Which App this is, as everything that names an App across devices and people names it (主人 10-01 14:3x): who
@@ -22,7 +22,7 @@ export const GUGU_PUBLISHER = 'gugu';
 
 export function appIdentityOf(app: {
   manifest: { id: string };
-  origin: ExtensionOrigin | undefined;
+  origin: AppOrigin | undefined;
   publisher: { id: string } | null | undefined;
 }): AppIdentity | null {
   if (app.origin === 'preinstalled' || app.origin === 'market') return { publisher: GUGU_PUBLISHER, id: app.manifest.id };
@@ -35,7 +35,7 @@ export function appKey(identity: AppIdentity): string {
 }
 
 /** An account as the publisher rule needs it, from the identity directory (`identity.users`). */
-export interface PublisherAccount {
+interface PublisherAccount {
   type: string | null;
   owner_user_id: string | null;
   display_name: string | null;

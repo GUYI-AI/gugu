@@ -3,10 +3,10 @@ import { createBetaPasswordAccess, type BetaPasswordContext, type BetaPasswordHo
 import type { PasswordPermissionCheck, PasswordPermissionTarget } from '../../../../apps/desktop/electron/permissions/password-execution'
 import { PasswordFeatureReadiness } from '../../../../apps/desktop/electron/permissions/password-readiness'
 import { defaultPermissionPolicy } from '../../../../apps/desktop/electron/permissions/rules'
-import type { CredentialUseBinding } from '../../../../apps/desktop/electron/session/main/core/browser/credential-use-contract'
+import type { CredentialUseBinding } from '../../../../apps/desktop/electron/password-vault/credential/credential-use-contract'
 
 const owner = '486803ee-2f3d-45d3-8e5e-03dd579e1c1a'
-vi.hoisted(() => { Object.defineProperty(globalThis, '__GUGU_TIER__', { value: 'beta', writable: true, configurable: true }) })
+vi.hoisted(() => { vi.stubGlobal('__GUGU_TIER__', 'beta') })
 const binding: CredentialUseBinding = { accountId: owner, installationId: 'installation', agentId: 'agent', sessionId: 'raw-session',
   requestId: 'request', useId: 'use', browserId: 'browser', loginSurfaceId: 'private', loginSurfaceEpoch: 'epoch',
   documentId: 'document', frameId: 'frame', formFingerprint: 'form', credentialId: 'credential', credentialVersion: '1',

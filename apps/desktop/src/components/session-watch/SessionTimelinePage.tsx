@@ -1,6 +1,7 @@
+import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
 import { PhoneSessionSidebarControls } from '../../mobile/chat/PhoneSessionSidebarControls'
 import { usePhoneSessionSidebar } from '../../mobile/chat/usePhoneSessionSidebar'
-import { PhoneTaskBrowser, PHONE_TASK_BROWSER } from './PhoneTaskBrowser'
+import { PhoneSessionBrowser, PHONE_SESSION_BROWSER } from './PhoneSessionBrowser'
 import { PhoneLiveWindowConversation, PhoneLiveWindowSurface } from './PhoneLiveWindowConversation'
 import { PhoneLiveWindowTitle } from './PhoneLiveWindowTitle'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
@@ -13,24 +14,24 @@ import { useTimelineFailureNotice } from './useTimelineFailureNotice'
 import { useEffect, useMemo, useState } from 'react'
 import { showPhoneAppView } from '@/components/appSlot/phoneAppState'
 import { useTranslation } from 'react-i18next'
-import { PhoneTaskSkills } from '../../mobile/local-agent/PhoneTaskSkillsButton'
+import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
-import { remoteFailureKind, type SessionpageSessionSummary, type TurnFileRef } from '@gugu/session-core/session-record/contract'
+import { remoteFailureKind, type SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { AgentFailureSlot } from '@/components/AgentFailureSlot'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
-import { IconButton } from '@/components/ui/IconButton'
-import { RefreshCw } from '@/lib/icons'
 import { AgentWatchScreen } from './AgentWatchChrome'
 import { SessionConversation } from './SessionConversation'
-import { enqueueSessionInput, releaseQueuedSessionInput, queuedSessionInputs, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
+import { enqueueSessionInput, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
 import { sessionInputBaseline } from '@/lib/pendingSessionInput'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
 import { SessionAvatar } from './StatusGlyph'
+import { DeviceOfflineHelp } from '@/components/connection/DeviceOfflineHelp'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { connectionStateOf } from '@/components/connection/connectionState'
+import { CloudWakeAction } from './CloudWakeAction'
 import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
 import { deriveAttention } from './agent-watch-store'
 import { useShownAgentStatus } from '@/components/chat/useAgentsOnCloudComputer'
@@ -42,15 +43,15 @@ import { type SessionMenuTarget, SessionActions, SessionMenuButton } from './Ses
 import { SessionAppMenu, SessionAppMenuItems } from './SessionAppMenu'
 import { useMachineLabel } from './useMachineLabel'
 import { SessionAppFrame } from '@/components/appSlot/SessionAppFrame'
-import { useInstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps } from '@/session/renderer/features/apps/installed-apps'
 import { HERE_HOST } from '@/components/appSlot/hereHost'
 import type { Reading } from '@/lib/replica'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { hostedInputIds } from './local-queued-inputs'
-import { canResumePhoneInput, phoneInputQueueIntent } from './phone-input-queue'
-import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
+import { hostedInputIds } from './hosted-input-ids'
+import { registerSessionTimelinePage } from './sessionTimelinePageRegistry'
+import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 
 /**
  * owner 10-16 The App tabs a session offers on the phone: installed, switched on, opening no file — the session page's 「+」
@@ -67,7 +68,7 @@ function useSessionApps(): Reading<Array<{ kind: string; name: string }>> {
  * 第三张页:一条会话的时间线 + 回复 + 审批/提问。
  *
  * 页头状态是宿主写下的那份读数(`session` 是机器推来的最新一份,见 AgentWatchPage),与列表、提醒、桌面同一句话;
- * 时间线自己的推导(deriveAttention)只管这一页内部:最后一轮还没结算时线尾画「在干活」。
+ * 时间线自己的推导(deriveAttention)只管这一页内部:运行时说有一轮在跑(运行时不报时:最后一轮还没结算)线尾画「在干活」。
  */
 export const SessionTimelinePage = observer(function SessionTimelinePage({
   device,
@@ -77,7 +78,6 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   initialAppKind,
   innerSidebarEntry,
   local = false,
-  appPanel = false,
   onBack,
 }: {
   device: Device
@@ -87,13 +87,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   draft?: { text: string }
   initialAppKind?: string
   innerSidebarEntry?: string
-  /** The session is on this computer (desktop assistant task pane): read it over IPC, also without a network. */
+  /** The session is on this computer: read it over IPC, also without a network. */
   local?: boolean
-  /**
-   * owner 11-12 Over an App's panel (AssistantTaskChatWindow): the panel's top row and the assistant chat's composer. The
-   * view switcher is not offered there — the panel is the task's conversation, nothing else.
-   */
-  appPanel?: boolean
   onBack: () => void
 }) {
   const { t } = useTranslation('main')
@@ -117,15 +112,14 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const [appKind, setAppKind] = useState<string | null>(initialAppKind ?? null)
   useEffect(() => showPhoneAppView({
     activeSessionId: session.conversationId,
-    activeProjectId: session.projectId ?? null,
     panes: [{ paneId: 'workspace', focused: true, activeTab: { tabId: appKind ?? session.conversationId, kind: appKind ?? 'session', ...(!appKind ? { agentId: session.conversationId } : {}) } }],
-  }), [session.conversationId, session.projectId, appKind])
+  }), [session.conversationId, appKind])
   // Its back key goes back to the timeline, as its header's back does — not past it to the list (the App is a layer here).
   useBackLayer(() => setAppKind(null), appKind !== null)
   // A draft brought to this session (a cite from its Files App) is the person's next words here: its conversation comes up.
   useEffect(() => { if (draft) setAppKind(null) }, [draft])
   const apps = useSessionApps()
-  const browserApp = { kind: PHONE_TASK_BROWSER, name: translateSessionMessage('workspace.browser') }
+  const browserApp = { kind: PHONE_SESSION_BROWSER, name: translateSessionMessage('workspace.browser') }
   const native = !phoneHost && session.runtime === 'acp' && (session.nativeInputVersion === 1 || session.nativeInputVersion === 2)
   const {
     timeline, phase, error, actionError, dismissActionError, waitingForRecord,
@@ -142,13 +136,14 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   // answering is the earlier fact: the header says 「连接中」 (❌ 「设备离线」); the reads keep trying and the page comes back by itself.
   const hostSilent = !local && online && link === 'lost'
     && (!error || remoteFailureKind(errorCode) === 'machine-unreachable')
-  const answering = online && !hostSilent
+  const answering = online && !hostSilent && !(error && remoteFailureKind(errorCode) === 'machine-unreachable')
   // Header state (owner 11-08: 「连接中」/「设备离线」 in the header, ❌ a banner, ❌ 「未连接」). The directory saying
   // the machine is off and this page's link not answering are separate facts: only the first is 「设备离线」.
+  const wakeCredit = wakeCreditPrompt(wakeIssue?.kind, answering)
   const wakeFailed = cloudAsleep && wakeIssue !== null
   const connection = local ? 'online' as const : connectionStateOf({
     answering,
-    deviceOnline: device.is_online && (!phoneHost || isAgentHostDevice(device)),
+    deviceOnline: device.is_online,
     networkOnline,
     cloudWaking: cloudAsleep,
     cloudWakeFailed: wakeFailed,
@@ -160,29 +155,26 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const timelineUnavailable = phase === 'error'
   const attention = timelineUnavailable ? 'idle' : deriveAttention(conversation)
   const foregroundWorking = attention === 'running' || attention === 'waiting' || recovery.pendingPrompt !== null
-  const queueReady = answering && phase === 'ready' && link === 'ok'
   const queuedInput = foregroundWorking || queuedInputs.length > 0
   const beforeSend = () => {
     if (mobile && native && queuedInput && session.nativeInputIdentity !== true) {
       throw new Error(t('settings:devices.notice.serverTooOldHint'))
     }
   }
-  const send = async (text: string, files?: TurnFileRef[], annotations?: TurnAnnotation[]) => {
+  const send = async (text: string, annotations?: TurnAnnotation[]) => {
     beforeSend()
-    const request = { deviceId: device.device_id, sessionId: session.conversationId, text, composer: true as const,
-      ...phoneInputQueueIntent(foregroundWorking, queuedInputs), ...sessionInputBaseline(conversation.turns), ...(files?.length ? { files } : {}),
-      ...(annotations?.length ? { annotations } : {}) }
-    await enqueueSessionInput(request)
-    if (canResumePhoneInput(queueReady, foregroundWorking, conversation.turns)) {
-      const head = [...queuedSessionInputs(session.conversationId)].filter(input => input.sendQueue).sort((a, b) => a.sendQueue!.order - b.sendQueue!.order)[0]
-      if (head) {
-        await runNativeInputAction(session.conversationId, head.id, head.deviceId, () => releaseQueuedSessionInput(session.conversationId, conversation.turns, head.id))
-      }
-    }
+    // No queue here: sent while the agent works it goes in now, into the running turn or after stopping it (the host
+    // decides by the agent's timing).
+    await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text, queued: false,
+      ...(foregroundWorking ? { steerIfBusy: true as const } : {}),
+      ...sessionInputBaseline(conversation.turns), ...(annotations?.length ? { annotations } : {}) })
   }
   // Identified agents share the group/avatar reading; transport only governs timeline access.
   const shownStatus = useShownAgentStatus()
   const agentUserId = session.agent?.userId
+  useOwnedAgentEntries()
+  // 「智能体设置」 in ⋯: desktop details' rule (isOwnedAgentPeer), so someone else's agent and the retired assistant have none.
+  const settingsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
   const identity = useAvatarIdentity(agentUserId ?? '')
   const shownName = useShownAgentName({ name: session.title, createdAt: identity?.created_at ?? undefined })
   // A machine that does not answer: its agent's presence (which outlives it as long as its lease) is not shown. Offline
@@ -193,7 +185,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const entryGroupId = innerSidebarEntry?.startsWith('chat:') ? innerSidebarEntry.slice(5) : null
   const sourceGroup = chatSummaries.get(entryGroupId ?? sidebar.source ?? session.bornInChatId ?? '')
   const sourceGroupName = sourceGroup?.kind === 'group' ? sourceGroup.name : null
-  const taskHeader = {
+  const sessionHeader = {
     title: shownName,
     titleLeading: (
       <span className="gg-aw-title-avatar">
@@ -203,8 +195,9 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     subtitle: connection !== 'online' ? (
       <ConnectionStatus
         state={connection}
+        word={connection !== 'device_offline' && (wakeFailed || hostSilent) ? tc('connection.unreachable') : undefined}
         lastSeenAt={device.last_seen_at}
-        detail={wakeFailed && wakeIssue ? tc(`cloudComputer.reason.${wakeIssue.kind}`) : null}
+        detail={wakeCredit?.text ?? (wakeFailed && wakeIssue ? tc(`cloudComputer.reason.${wakeIssue.kind}`) : null)}
         testId="agent-watch-connection-status"
       />
     ) : undefined,
@@ -212,8 +205,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   }
   const headerSubtitle = mobile && sourceGroupName ? <span className="gg-aw-header-context flex min-w-0 items-center gap-2">
     <span data-phone-header-source="" className="truncate">{sourceGroupName}</span>
-    {taskHeader.subtitle}
-  </span> : taskHeader.subtitle
+    {sessionHeader.subtitle}
+  </span> : sessionHeader.subtitle
   // Keep the same task composer even before a cold offline phone has any timeline.
   // Its durable input queue waits for the host's stable acknowledgement contract.
   // 动作失败贴着**动作发生的地方**显示(输入框正上方),❌ 不跑到页顶去冒充「打不开时间线」——
@@ -243,8 +236,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     </div>
   ) : null
 
-  const centeredHeader = mobile && !appPanel && appKind === null
-  const appNavigation = !phoneHost && !appPanel ? {
+  const centeredHeader = mobile && appKind === null
+  const appNavigation = !phoneHost ? {
     appKind,
     onConversation: () => setAppKind(null),
     apps: apps.state === 'value' ? [browserApp, ...apps.value] : [browserApp],
@@ -256,22 +249,18 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   // The centered phone header puts App navigation in the same overflow as session actions.
   const headerActions = (
     <>
-      {cloudAsleep && (wakeIssue || wakeDropped) ? (
-        <IconButton size="md" aria-label={tc('connection.retry')} title={tc('connection.retry')} data-testid="agent-watch-cloud-computer-retry" onClick={retryWake}>
-          <RefreshCw />
-        </IconButton>
-      ) : null}
+      <CloudWakeAction credit={wakeCredit} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
-      {canManage || appItems ? (
+      {canManage || appItems || settingsAgentId ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />
       ) : null}
     </>
   )
 
-  if (appKind && appKind !== PHONE_TASK_BROWSER) {
+  if (appKind && appKind !== PHONE_SESSION_BROWSER) {
     return (
-      <AgentWatchScreen {...taskHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} bodyFill>
-        <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}) }} />
+      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} bodyFill>
+        <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}), ...(session.bornInChatId ? { chatId: session.bornInChatId } : {}) }} />
       </AgentWatchScreen>
     )
   }
@@ -282,17 +271,17 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       connected={connection === 'online'} operating={online && (attention === 'running' || attention === 'waiting')}>
     {live => (
     <AgentWatchScreen
-      {...taskHeader}
+      {...sessionHeader}
       centeredHeader={centeredHeader}
-      titleLeading={centeredHeader ? undefined : taskHeader.titleLeading}
+      titleLeading={centeredHeader ? undefined : sessionHeader.titleLeading}
       title={<PhoneLiveWindowTitle name={shownName} live={live} />}
       subtitle={headerSubtitle}
-      onBack={appKind === PHONE_TASK_BROWSER ? () => setAppKind(null) : onBack}
+      onBack={appKind === PHONE_SESSION_BROWSER ? () => setAppKind(null) : onBack}
       testId="agent-watch-timeline-page"
       actions={headerActions}
       bodyFill
-      panelLayer={appPanel}
     >
+      {connection === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
       {recovery.canStartFresh ? <Button variant="secondary" onClick={() => { void recovery.startFresh() }} disabled={recovery.busy}>
         {translateSessionMessage('transcript.condition.startFresh')}
       </Button> : null}
@@ -300,22 +289,22 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {/* ⚠️ 此前是 `phase !== 'error'`:首次拉取失败就把时间线**和输入框**一起藏掉。
           缓存里有东西时那是白藏；重试耗尽走统一出口，内容照常给。 */}
       <PhoneLiveWindowSurface live={live}>
-      <div className={appKind === PHONE_TASK_BROWSER ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
+      <div className={appKind === PHONE_SESSION_BROWSER ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
       {(
         <SessionConversation
-          permissionsInWork={mobile && !appPanel}
-          composerControls={mobile && !appPanel ? (modelControl, model, skillDraft) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} skillDraft={skillDraft} nativeSkills={phoneHost ? <PhoneTaskSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
+          permissionsInWork={mobile}
+          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}
           harness={session.harness}
           timeline={conversation}
           deviceId={device.device_id}
           sessionId={session.conversationId}
+          projectId={session.projectId ?? null}
           draft={draft === appliedDraft ? undefined : draft}
           onDraftApplied={() => setAppliedDraft(draft)}
-          phoneHost={phoneHost} local={local} nativeRecord={native} hostReachable={answering} appPanel={appPanel}
+          phoneHost={phoneHost} local={local} nativeRecord={native} hostReachable={answering}
           unseen={session.unseen === true}
-          queueReady={queueReady}
           machineLabel={machineLabel(device)}
           sessionRuntime={session.runtime}
           respondingItemId={respondingItemId}
@@ -346,10 +335,12 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 
       </div>
       </PhoneLiveWindowSurface>
-      {appKind === PHONE_TASK_BROWSER && <PhoneTaskBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
-      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} />
+      {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
+      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} settingsAgentId={settingsAgentId} />
     </AgentWatchScreen>
     )}
     </PhoneLiveWindowConversation>
   )
 })
+// PeekSessionTimeline draws this page through the registry: importing it there would close a cycle back through SessionAppFrame.
+registerSessionTimelinePage(SessionTimelinePage)

@@ -16,7 +16,7 @@ import { configRootsFor } from './token-scan';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
 
 /** `usage_token_file_cache` 的库实现(分页读,逐行写)。 */
-export const dbTokenCachePager: TokenCachePager = {
+const dbTokenCachePager: TokenCachePager = {
   loadPage(afterPath, limit) {
     return db
       .select({
@@ -66,7 +66,7 @@ function getTokenScanClient(): ReturnType<typeof createTokenScanClient> {
  * 已按「引擎 × 本地日 × 模型」求和的行。只读咕咕会话的日志:按 sessions.provider_session_id 找文件,
  * 本机其他 CLI 会话一律不碰。
  */
-export async function scanGuguTokens(): Promise<TokenScanResult> {
+async function scanGuguTokens(): Promise<TokenScanResult> {
   const providers = TOKEN_LOG_READERS.map((reader) => reader.provider);
   const providerSessions = db
     .select({ provider: sessions.provider, providerSessionId: sessions.providerSessionId })

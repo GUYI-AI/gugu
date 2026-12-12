@@ -43,7 +43,7 @@ export interface SessionStartupFailure {
 type Entry = SessionStartupFailure & { retry: () => void };
 
 /** 交给另一棵树读的那一面:只读快照 + 订阅 + 重试。写入口不出边界。 */
-export interface SessionStartupFailureBridge {
+interface SessionStartupFailureBridge {
   snapshot(): readonly SessionStartupFailure[];
   subscribe(listener: () => void): () => void;
   /** Rehydrate; false means the entry disappeared during a legitimate race. */
@@ -52,7 +52,7 @@ export interface SessionStartupFailureBridge {
   describe(message: string, origin?: 'gugu'): { text: string; retryable: boolean };
 }
 
-export const SESSION_STARTUP_FAILURE_BRIDGE_KEY = '__EMDASH_SESSION_STARTUP_FAILURES__';
+const SESSION_STARTUP_FAILURE_BRIDGE_KEY = '__EMDASH_SESSION_STARTUP_FAILURES__';
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -114,7 +114,7 @@ export const sessionStartupFailures = {
   },
 };
 
-export const sessionStartupFailureBridge: SessionStartupFailureBridge = {
+const sessionStartupFailureBridge: SessionStartupFailureBridge = {
   snapshot: sessionStartupFailures.snapshot,
   subscribe: sessionStartupFailures.subscribe,
   retry: sessionStartupFailures.retry,

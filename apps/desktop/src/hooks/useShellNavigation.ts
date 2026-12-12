@@ -3,8 +3,8 @@ import {
   ShellNavigationHistory,
   type ShellLocation,
   type ShellLocationReachable,
-} from '../lib/shellNavigationHistory'
-import { sessionpageHistoryBridge, type SessionpageHistory } from '../lib/sessionpageHistoryBridge'
+} from '../lib/session/shellNavigationHistory'
+import { sessionpageHistoryBridge, type SessionpageHistory } from '../lib/session/sessionpageHistoryBridge'
 import { useSelect } from '../lib/selectStore'
 
 export interface ShellNavigation {
@@ -39,7 +39,7 @@ function useSessionpageHistory(): SessionpageHistory | null {
  *  · 会话页那一层:它自己的 NavigationHistoryStore(换任务、换页签),经 window 桥拿到。
  *
  * 在任务 tab 上时先走会话页那一层,走到头了才轮到壳 —— 与浏览器里「页内先退、退完再离开这一页」同一直觉,
- * 也与会话页自己的 ← 按钮、Mod+[ 走同一份栈,不会两边各记一份再对不上。
+ * 也与会话页自己的 ← 按钮 走同一份栈,不会两边各记一份再对不上。
  *
  * location 为 null 表示这个装配不记历史(移动 shell 有自己的返回箭头与系统返回键)。
  */

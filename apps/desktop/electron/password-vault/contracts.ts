@@ -1,10 +1,6 @@
 /** Main-process contracts only. Do not expose this service through Agent/MCP/device RPC. */
-export type VaultCode = 'SYSTEM_STORAGE_UNAVAILABLE' | 'LOCKED' | 'UNAVAILABLE' | 'INVALID_INPUT' | 'NOT_INITIALIZED' | 'ALREADY_EXISTS'
-  | 'DATA_MISSING' | 'DATA_DAMAGED' | 'WRONG_ACCOUNT' | 'WRONG_INSTALLATION' | 'CANNOT_UNLOCK'
-  | 'RECOVERY_INVALID' | 'STALE_REFERENCE' | 'STORAGE_FAILED' | 'AUDIT_FAILED' | 'CANCELLED'
-export class VaultError extends Error {
-  constructor(readonly code: VaultCode) { super(code); this.name = 'VaultError' }
-}
+import type { VaultCode } from '../foundation/password-vault/vault-error'
+export { VaultError, type VaultCode } from '../foundation/password-vault/vault-error'
 export interface CredentialReference { id: string; version: number; epoch: string }
 export interface CredentialGrant { subject: string; level: 'read' | 'write' }
 /** Values marked non-secret are included (`account`, a field's `value`); secret ones never are. */
@@ -61,11 +57,11 @@ export type VaultFeatureGuard = Extract<PasswordAvailability, { status: 'ready' 
 /** Host-only identity source. Pending setup may qualify save, never use. It contains no key/material. */
 export type VaultInstallationIdentity = LivePasswordFact<Readonly<{ installationId: string; status: 'pending_setup' | 'persisted' }>>
 
-export type { VaultUseCapability, CredentialUseLease as VaultUseControl } from '../session/main/core/browser/credential-use-contract'
-import type { VaultUseCapability, CredentialUseBinding, CredentialUseLease, AuditedCredentialUseLease, CredentialUseCleanup, CredentialLoginOutcome } from '../session/main/core/browser/credential-use-contract'
-import type { FixedVaultUseSettlementSink } from '../session/main/core/browser/credential-settlement-contract'
+export type { VaultUseCapability, CredentialUseLease as VaultUseControl } from './credential/credential-use-contract'
+import type { VaultUseCapability, CredentialUseBinding, CredentialUseLease, AuditedCredentialUseLease, CredentialUseCleanup, CredentialLoginOutcome } from './credential/credential-use-contract'
+import type { FixedVaultUseSettlementSink } from './credential/credential-settlement-contract'
 export type VaultUseBinding = CredentialUseBinding
-export type BrowserOutcome = CredentialLoginOutcome
+type BrowserOutcome = CredentialLoginOutcome
 export type VaultSinkControl = AuditedCredentialUseLease
 /** One value of a credential, by what it is: the account, the password, a field (by id), or the current one-time code
  * computed from a field holding a TOTP seed. */

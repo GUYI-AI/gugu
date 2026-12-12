@@ -26,11 +26,11 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<DeviceActionErrorCode>([
  */
 const PICTURE_MAX_BASE64 = 700_000
 
-export type ConnectResult =
+type ConnectResult =
   | { ok: true }
   | { ok: false; code: 'os_permission' | 'execution_failed' | 'unsupported' | 'unknown_group'; message: string; settingsUrl?: string; restart?: true }
 
-export interface DeviceActionsProvider {
+interface DeviceActionsProvider {
   provider: DeviceActionProvider
   capability(): DeviceActionsCapability | null
   /** 这台电脑这个平台上有的分组(界面顺序)。 */
@@ -52,7 +52,7 @@ export interface DeviceActionsProvider {
 }
 
 /** 把一个错误统一成设备动作的结果(族里抛什么都行,这里收口)。 */
-export function outcomeOfError(error: unknown, appTitle: string): Outcome {
+function outcomeOfError(error: unknown, appTitle: string): Outcome {
   if (error instanceof MacScriptPermissionError) {
     return error.pending
       ? { ok: false, code: 'os_permission', message: `"${error.app}" did not answer: macOS is most likely asking on this computer whether 咕咕 may control ${error.app}. Click "Allow" there, then retry.` }
@@ -134,31 +134,25 @@ export function createDeviceActionsProvider(input: {
 
   const familyContext = (signal: AbortSignal, note: (text: string) => void): FamilyContext => ({ deps, granted: grantedSet, signal, note })
 
-  const shrinkPictures = async (outcome: Outcome, singlePictureResult = false): Promise<Outcome> => {
+  const shrinkPictures = async (outcome: Outcome): Promise<Outcome> => {
     if (!outcome.ok || !outcome.data || typeof outcome.data !== 'object' || !Array.isArray((outcome.data as { pictures?: unknown }).pictures)) return outcome
     const data = outcome.data as { pictures: Array<{ label: string; mimeType: string; data: string }> } & Record<string, unknown>
     const pictures: typeof data.pictures = []
     const omitted: string[] = []
-    let deliveredSize: { width: number; height: number } | undefined
     for (const picture of data.pictures) {
       let current = picture
       for (const maxEdge of [1568, 1024]) {
         if (current.data.length <= PICTURE_MAX_BASE64 || !deps.shrinkImage) break
         const small = await deps.shrinkImage(picture, { maxEdge, quality: 72 })
         current = { label: picture.label, mimeType: small.mimeType, data: small.data }
-        if (singlePictureResult) deliveredSize = { width: small.width, height: small.height }
       }
       if (current.data.length <= PICTURE_MAX_BASE64) pictures.push(current)
       else omitted.push(picture.label)
-    }
-    if (singlePictureResult && pictures.length !== 1) {
-      return { ok: false, code: 'execution_failed', message: 'The picture is too large to return even after resizing' }
     }
     return {
       ok: true,
       data: {
         ...data,
-        ...(deliveredSize ?? {}),
         pictures,
         ...(omitted.length > 0 ? { pictures_omitted: `${omitted.join(', ')}: too large to send back even after shrinking` } : {}),
       },
@@ -219,7 +213,7 @@ export function createDeviceActionsProvider(input: {
       const def = byName.get(action)
       if (!def) return { ok: false, code: 'unknown_action', message: `This computer has no action ${action}` }
       try {
-        const outcome = await shrinkPictures(await def.run(args, { ...familyContext(ctx.signal, ctx.note), callId: ctx.callId, ...(ctx.caller ? { caller: ctx.caller } : {}), ...(ctx.remainingMs ? { remainingMs: ctx.remainingMs } : {}) }), def.singlePictureResult)
+        const outcome = await shrinkPictures(await def.run(args, { ...familyContext(ctx.signal, ctx.note), callId: ctx.callId, ...(ctx.caller ? { caller: ctx.caller } : {}), ...(ctx.remainingMs ? { remainingMs: ctx.remainingMs } : {}) }))
         return def.succeedsWithoutPermission && outcome.ok ? outcome : markOs(permissionKeys(def), outcome)
       } catch (error) {
         return markOs(permissionKeys(def), outcomeOfError(error, def.titleEn))

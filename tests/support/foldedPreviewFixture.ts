@@ -1,7 +1,7 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp'
 
 export const previewAgent = 'user:11111111-1111-4111-8111-111111111111'
-export const previewOwner = 'user:22222222-2222-4222-8222-222222222222'
+const previewOwner = 'user:22222222-2222-4222-8222-222222222222'
 export const previewBody = 'Process someone@example.com'
 
 /** Actual transcript input/output shapes; no precomputed fold metadata. */

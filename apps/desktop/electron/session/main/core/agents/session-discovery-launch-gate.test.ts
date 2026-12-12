@@ -51,6 +51,7 @@ function listOf(ids: string[]) {
     assertLaunchable: assertLocalHarnessLaunchable,
     getModelCatalog: async () => ({ kind: 'unsupported' }) as never,
     getPlatformCatalog: async () => null,
+    getCustomModels: async () => [],
   })
 }
 

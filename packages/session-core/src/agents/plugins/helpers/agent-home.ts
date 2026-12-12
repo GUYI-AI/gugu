@@ -124,6 +124,8 @@ export function resolveAgentHome(input: {
     }) })),
     credentialPaths: spec.credentialPaths.map((entry) => entry.path),
     historySession: spec.historySession,
+    historyClosure: spec.historyClosure,
+    signIn: spec.signIn,
     upgradeHistory: spec.carryExclusions.filter((entry) => entry.upgradeHistory).map((entry) => entry.path),
     legacyCleanup: spec.legacyCleanup,
     seedFiles: (spec.seedFiles ?? []).map((seed) => ({ path: seed.path, content: seed.content })),
@@ -131,7 +133,6 @@ export function resolveAgentHome(input: {
   };
 }
 
-/** A managed home works as a fresh installation until migration supplies its configuration. */
 export type AgentHomeSeed = 'already-present';
 export async function ensureAgentHome(home: ResolvedAgentHome): Promise<AgentHomeSeed> {
   await initializeManagedAgentHome(home);

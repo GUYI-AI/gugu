@@ -1,9 +1,8 @@
 import { events, rpc } from '@/session/renderer/lib/ipc'
 import { replica } from '@/lib/replica'
-import { fetchInstalledApps, LOCAL_HOST, type InstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import { fetchInstalledApps, LOCAL_HOST, type InstalledApps } from '@/session/renderer/features/apps/installed-apps'
 import type { ExtensionManifest } from '@/session/shared/extensions/manifest'
-import { extensionsInventoryChangedChannel } from '@/session/shared/extensions/marketEvents'
-import type { ComposerActionView } from '@/session/shared/extensions/composer-actions'
+import { appsInventoryChangedChannel } from '@/session/shared/extensions/marketEvents'
 import type { GrantedSurfaceBinding, StoredUnreadBinding } from '@/session/shared/extensions/unread-binding'
 
 // #1925 / #1927 What main grants this account's Apps over its conversations. Not persisted: an authority stamp is checked again.
@@ -30,12 +29,12 @@ export const appSurfaceBindings = replica({
   fresh: Infinity,
   // A note naming an App undraws it at once (a later install changes what it was granted); everything is read again.
   watch: {
-    start: () => events.on(extensionsInventoryChangedChannel, (note?: { extensionId?: string }) => {
-      const extensionId = note?.extensionId
-      if (extensionId && appSurfaceBindings.peek().state === 'value') {
+    start: () => events.on(appsInventoryChangedChannel, (note?: { extensionId?: string }) => {
+      const appId = note?.extensionId
+      if (appId && appSurfaceBindings.peek().state === 'value') {
         appSurfaceBindings.at().set((old) => {
-          if (!old || !(extensionId in old.bindings)) return old
-          const { [extensionId]: _gone, ...bindings } = old.bindings
+          if (!old || !(appId in old.bindings)) return old
+          const { [appId]: _gone, ...bindings } = old.bindings
           return { ...old, bindings }
         })
       }
@@ -54,24 +53,5 @@ export const appUnreadBindings = replica({
     return result.data.bindings
   },
   fresh: Infinity,
-  watch: { start: () => events.on(extensionsInventoryChangedChannel, () => { void appUnreadBindings.refresh() }) },
-})
-
-export const appComposerActions = replica({
-  name: 'appComposerActions',
-  scope: 'account',
-  networkMode: 'always',
-  read: async (owner: string, extensionId: string, authority: string): Promise<ComposerActionView[]> => {
-    const result = await rpc.extensions.conversationComposerActions({ ownerId: owner, extensionId, authority })
-    if (!result.success) throw new Error(result.error)
-    return result.data.actions
-  },
-  fresh: Infinity,
-  // A note naming no App may be about any of them.
-  watch: {
-    group: (extensionId) => extensionId,
-    start: (_owner, extensionId) => events.on(extensionsInventoryChangedChannel, (note?: { extensionId?: string }) => {
-      if (!note?.extensionId || note.extensionId === extensionId) void appComposerActions.refresh(extensionId)
-    }),
-  },
+  watch: { start: () => events.on(appsInventoryChangedChannel, () => { void appUnreadBindings.refresh() }) },
 })

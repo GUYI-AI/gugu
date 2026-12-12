@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 // #5661 通讯录里的外部 Agent 只来自共同 active group。群和成员 id 来自会话投影,身份就是投影带回来的那份
 // (投影只把身份已到的成员放进 member_user_ids),❌ 另拉一张群表、另读一遍身份。
-import { act } from 'react'
+import { act, useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createNode, createReactHarness } from '../../../support/testHarness'
+import { createNode, createReactHarness, unread } from '../../../support/testHarness'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { AccountRevisionListener } from '../../../../apps/desktop/src/lib/accountRevisionCoordinator'
+import { readEntries, setNotificationAccount, unreadCount } from '../../../../apps/desktop/src/lib/notification-center'
 
-const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImRepositoryMock, refreshChatsMock, chatState } = vi.hoisted(() => {
+const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImRepositoryMock, refreshChatsMock, chatState, revisionHooks, managedRequests } = vi.hoisted(() => {
   const identitiesById = {} as Record<string, ContactUser>
   const putIdentitiesMock = vi.fn(async (identities: ContactUser[]) => {
     for (const identity of identities) identitiesById[identity.id] = identity
@@ -21,12 +23,17 @@ const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImR
       getContactGroups: vi.fn(),
       getReceivedRequests: vi.fn(),
       getSentRequests: vi.fn(),
+      createContactGroup: vi.fn(),
+      renameContactGroup: vi.fn(),
+      deleteContactGroup: vi.fn(),
       updateContactAlias: vi.fn(),
       removeOwnedAgent: vi.fn(),
       updateOwnedAgentProfile: vi.fn(),
     },
     refreshChatsMock: vi.fn(),
     chatState: { chats: [] as unknown[] },
+    revisionHooks: new Map<string, AccountRevisionListener>(),
+    managedRequests: vi.fn(),
   }
 })
 
@@ -41,7 +48,10 @@ vi.mock('../../../../apps/desktop/src/store/chatContext', () => {
     patchChat: vi.fn(),
     identitiesById,
     getImRepository: getImRepositoryMock,
-    subscribeAccountRevision: () => () => undefined,
+    subscribeAccountRevision: (event: string, listener: AccountRevisionListener) => {
+      revisionHooks.set(event, listener)
+      return () => { revisionHooks.delete(event) }
+    },
   })
   return { useChatStore: store, useChatStoreReader: () => store, useStoreValueBy: <T>(read: (value: ReturnType<typeof store>) => T) => read(store()) }
 })
@@ -51,13 +61,16 @@ vi.mock('../../../../apps/desktop/src/lib/contacts', () => ({ contactsService: c
 vi.mock('../../../../apps/desktop/src/lib/groupInvitations', async (original) => ({ ...(await original<object>()), listGroupInvitations: async () => [] }))
 
 const { renameOnHost, notify } = vi.hoisted(() => ({ renameOnHost: vi.fn(), notify: vi.fn() }))
+vi.mock('../../../../apps/desktop/src/lib/groupJoinRequests', async (original) => ({
+  ...await original<object>(), listManagedGroupJoinRequests: managedRequests,
+}))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {} }))
 vi.mock('../../../../apps/desktop/src/lib/archiveOwnedAgent', () => ({ renameOwnedAgent: renameOnHost }))
 vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify }))
 // Whether the renamed agent is the personal assistant is read from the backend; none of these cases is about the
 // assistant, and the real read waits out its network retries (24 s per rename).
-vi.mock('../../../../apps/desktop/src/lib/myAssistant', async (original) => ({ ...(await original<object>()),
-  myAssistant: { fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => {} } }))
+vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (original) => ({ ...(await original<object>()),
+  retiredAssistant: { fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => {} } }))
 const { readRequiredDisplayIdentitiesMock } = vi.hoisted(() => ({ readRequiredDisplayIdentitiesMock: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readRequiredDisplayIdentities: readRequiredDisplayIdentitiesMock }))
 // The private identity_removed channel is not under test here; keep it off the real realtime socket.
@@ -65,12 +78,15 @@ vi.mock('../../../../apps/desktop/src/hooks/useIdentityLifecycle', () => ({ useI
 
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
 import { ContactsProvider } from '../../../../apps/desktop/src/store/contacts'
+import { groupJoinRequests } from '../../../../apps/desktop/src/lib/contactsReplicas'
 import { readPerfCounters } from '../../../../apps/desktop/src/lib/perfCounters'
 import { useContactsStore, type ContactsContextValue } from '../../../../apps/desktop/src/store/contactsContext'
 import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 
 let store: ContactsContextValue | null = null
 function Capture() {
+  // The real NeedsYouHost attaches the notification account as a descendant of ContactsProvider.
+  useEffect(() => { setNotificationAccount(authUser.id) }, [])
   store = useContactsStore()
   return null
 }
@@ -79,9 +95,9 @@ async function flushReact(): Promise<void> {
   await act(async () => { await Promise.resolve(); await Promise.resolve() })
 }
 
-async function renderProvider() {
+async function renderProvider(active = true) {
   const harness = createReactHarness()
-  await harness.render(createNode(ContactsProvider, null, createNode(Capture)))
+  await harness.render(createNode(ContactsProvider, { active }, createNode(Capture)))
   await flushReact()
   return harness
 }
@@ -96,7 +112,7 @@ const sharedGroupAgent: ContactUser = {
 }
 const sharedGroupRow = {
   id: 'group-1', kind: 'group' as const, status: 'active' as const, name: 'Small group', created_at: '2026-10-01T00:00:00Z',
-  last_message_at: null, last_message_preview: null, unread_count: 0, pinned_message_id: null, last_read_seq: 0, next_message_seq: 1,
+  last_message_at: null, last_message_preview: null, ...unread(0), pinned_message_id: null, last_read_seq: 0, next_message_seq: 1,
   member_user_ids: ['user-1', 'other-owner', sharedGroupAgent.id],
 }
 
@@ -114,6 +130,10 @@ beforeEach(() => {
   for (const fn of Object.values(contactsServiceMock)) (fn as ReturnType<typeof vi.fn>).mockReset()
   refreshChatsMock.mockReset().mockResolvedValue(undefined)
   chatState.chats.length = 0
+  revisionHooks.clear()
+  managedRequests.mockReset().mockResolvedValue([])
+  setNotificationAccount(null)
+  localStorage.clear()
   contactsServiceMock.getContacts.mockResolvedValue([])
   contactsServiceMock.getContactGroups.mockResolvedValue([])
   contactsServiceMock.getReceivedRequests.mockResolvedValue([])
@@ -265,4 +285,100 @@ describe('the identity prune keeps what the contacts domain names', () => {
       expect(keep).toEqual(expect.arrayContaining(['friend-1', 'sender-1', 'asked-1']))
     } finally { harness.cleanup() }
   })
+})
+
+describe('ContactsProvider read and action boundaries', () => {
+  it('keeps contact reads idle while the provider is inactive', async () => {
+    const harness = await renderProvider(false)
+    try {
+      expect(store?.contactsStatus).toBe('idle')
+      expect(store?.requestsStatus).toBe('idle')
+      expect(store?.groupChatsStatus).toBe('idle')
+      expect(contactsServiceMock.getContacts).not.toHaveBeenCalled()
+      expect(contactsServiceMock.getContactGroups).not.toHaveBeenCalled()
+      expect(contactsServiceMock.getReceivedRequests).not.toHaveBeenCalled()
+    } finally { harness.cleanup() }
+  })
+
+  it('writes alias input to the service and projects the normalized alias locally', async () => {
+    const friend: ContactUser = { ...sharedGroupAgent, id: 'friend', type: 'human', owner_user_id: null }
+    contactsServiceMock.getContacts.mockResolvedValue([friend])
+    const harness = await renderProvider()
+    try {
+      await act(async () => { await store!.updateContactAlias(friend.id, '  Colleague  ') })
+      expect(contactsServiceMock.updateContactAlias).toHaveBeenLastCalledWith(authUser.id, friend.id, '  Colleague  ')
+      expect(store?.contacts[0]?.alias).toBe('Colleague')
+      await act(async () => { await store!.updateContactAlias(friend.id, '  ') })
+      expect(store?.contacts[0]?.alias).toBeNull()
+      expect(refreshChatsMock).toHaveBeenCalledTimes(2)
+    } finally { harness.cleanup() }
+  })
+
+  it('projects a created, renamed and deleted contact group without rereading the group list', async () => {
+    const group = {
+      id: 'contact-group',
+      owner_user_id: authUser.id,
+      name: 'Work',
+      sort_order: 1,
+      contactIds: [],
+      created_at: '2026-11-21T00:00:00Z',
+      updated_at: '2026-11-21T00:00:00Z',
+    }
+    contactsServiceMock.createContactGroup.mockResolvedValue(group)
+    const harness = await renderProvider()
+    try {
+      expect(store?.groups).toEqual([])
+      const reads = contactsServiceMock.getContactGroups.mock.calls.length
+      await act(async () => { await expect(store!.createGroup('Work')).resolves.toBe(group.id) })
+      expect(contactsServiceMock.createContactGroup).toHaveBeenCalledWith(authUser.id, 'Work')
+      expect(store?.groups).toEqual([group])
+      await act(async () => { await store!.renameGroup(group.id, '  Team  ') })
+      expect(contactsServiceMock.renameContactGroup).toHaveBeenCalledWith(group.id, '  Team  ')
+      expect(store?.groups[0]?.name).toBe('Team')
+      await act(async () => { await store!.deleteGroup(group.id) })
+      expect(contactsServiceMock.deleteContactGroup).toHaveBeenCalledWith(group.id)
+      expect(store?.groups).toEqual([])
+      expect(contactsServiceMock.getContactGroups).toHaveBeenCalledTimes(reads)
+    } finally { harness.cleanup() }
+  })
+})
+
+const pendingJoin = () => ({
+    id: 'join-controlled', chat_id: 'group-1', requester_user_id: 'sender-join', requester_type: 'human' as const,
+    requester_name: 'Requester', requester_avatar: null, requested_by_user_id: null, message: null, status: 'pending' as const,
+    created_at: new Date().toISOString(), group: { id: 'group-1', name: 'Project', avatar_url: null },
+})
+
+it('publishes the first authorised reading when the shell and contacts mount together, without a second revision', async () => {
+  const join = pendingJoin()
+  chatState.chats.push({ ...sharedGroupRow, my_role: 'admin' })
+  // Exercise the earliest possible value: it exists on the first render, before account registration.
+  groupJoinRequests.set(['group-1'], [join])
+  managedRequests.mockResolvedValue([join])
+  const harness = await renderProvider()
+  try {
+    expect(readEntries()).toMatchObject([{ key: `group-join-request:${join.id}`, read: false }])
+    expect(unreadCount()).toBe(1)
+  } finally { harness.cleanup() }
+})
+
+it('reads the actual Contacts revision listener and publishes only authorized join requests, without mounting its panel', async () => {
+  const join = pendingJoin()
+  chatState.chats.push({ ...sharedGroupRow, my_role: 'admin' })
+  const harness = await renderProvider()
+  try {
+    const relay = revisionHooks.get('friend_requests_changed')
+    expect(relay).toBeDefined()
+    expect(readEntries()).toHaveLength(0)
+    managedRequests.mockResolvedValue([join])
+    await act(async () => { await relay!([{ revision: '41', event: 'friend_requests_changed', payload: { join_request_id: join.id } }]) })
+    expect(readEntries()).toMatchObject([{ key: `group-join-request:${join.id}`, read: false }])
+    expect(unreadCount()).toBe(1)
+    // The same topic also wakes the applicant / former admin. The authorised read, not an operation id,
+    // is what can add an item. A lost seat must remove the earlier request rather than leak a stale row.
+    managedRequests.mockResolvedValue([])
+    await act(async () => { await relay!([{ revision: '42', event: 'friend_requests_changed', payload: { join_request_id: 'unrelated' } }]) })
+    expect(readEntries()).toHaveLength(0)
+    expect(unreadCount()).toBe(0)
+  } finally { harness.cleanup() }
 })

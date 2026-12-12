@@ -11,9 +11,10 @@ import {
   DialogTitle,
 } from '@renderer/lib/ui/dialog';
 
-export type ConfirmActionDialogArgs = {
+type ConfirmActionDialogArgs = {
   title: string;
-  description: ReactNode;
+  /** The body under the title; absent = the title says it all. */
+  description?: ReactNode;
   confirmLabel?: string;
   /** The dependency check must complete before this action can be confirmed. */
   confirmDisabled?: boolean;
@@ -42,7 +43,7 @@ export type ConfirmActionDialogArgs = {
  * 确认的结果。`dontAskAgain` 只在调用方给了 `dontAskAgainLabel` 时可能为 true;
  * `scopeChecked` 同理只在给了 `scopeLabel` 时可能为 true。
  */
-export type ConfirmActionResult = { dontAskAgain: boolean; scopeChecked: boolean; optionChecked: boolean };
+type ConfirmActionResult = { dontAskAgain: boolean; scopeChecked: boolean; optionChecked: boolean };
 
 type Props = BaseModalProps<ConfirmActionResult> & ConfirmActionDialogArgs;
 
@@ -69,7 +70,7 @@ export function ConfirmActionDialog({
       <DialogHeader showCloseButton={false}>
         <DialogTitle>{title}</DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="pt-0">
+      {description || option || scopeLabel ? <DialogContentArea className="pt-0">
         {/* 换行是内容的一部分(扩展授权框一行一项权限),❌ 让 HTML 把它们挤成一行。 */}
         {typeof description === 'string' ? <p className="whitespace-pre-line">{description}</p> : description}
         {option ? (
@@ -88,7 +89,7 @@ export function ConfirmActionDialog({
             <span className="min-w-0">{scopeLabel}</span>
           </label>
         ) : null}
-      </DialogContentArea>
+      </DialogContentArea> : null}
       <DialogFooter className="sm:flex-wrap">
         {dontAskAgainLabel ? (
           // 页脚里**自占一行**(basis-full),按钮组折到下一行靠右:它是这次确认的一部分,不是正文里的

@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { VaultError } from './contracts'
 
-export interface Sealed { nonce: string; tag: string; ciphertext: string }
+interface Sealed { nonce: string; tag: string; ciphertext: string }
 export function seal(key: Buffer, plaintext: Buffer, binding: string): Sealed {
   const nonce = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 })

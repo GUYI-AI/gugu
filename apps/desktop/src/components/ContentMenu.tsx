@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
-import { ChevronLeft, FileText, MoreHorizontal, Reply } from '@/lib/icons'
+import { ChevronLeft, Copy, FileText, MessageSquare, MoreHorizontal, Reply } from '@/lib/icons'
 import { formatHotkeyText } from '@/session/renderer/lib/ui/shortcut-format'
 import type { RendererContentContextMenu } from '@/lib/contentContextMenu'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -40,17 +39,12 @@ type RowsProps = { items: readonly ContentMenuItem[]; onAction: (id: string) => 
 const labelOf = (row: ContentMenuItem) => row.type === 'separator' ? ''
   : row.person ? readIdentityDirectoryBridge()?.getSnapshot()?.[row.person]?.display_name ?? row.label : row.label
 
-function useRowSearch(rows: readonly ContentMenuItem[]) {
-  const { t } = useTranslation('common')
-  return useMenuSearch(rows, labelOf, { placeholder: t('menu.search'), noResults: t('menu.noResults') })
-}
-
 function Rows({ items: given, onAction, onOpen }: RowsProps & { onOpen?: (row: Row) => void }) {
   // Laid out by the host's one menu rule (@@@content-menu-layout): `fold` rows under 更多, as every object menu.
   const { top: items, more } = contentMenuLayout(given)
   // Icons are all or none in one list: a row without one keeps the empty slot, so every label starts on one edge (「Any」 over members).
   const slot = given.some(item => item.type !== 'separator' && (item.person || item.icon || item.program)) ? <span aria-hidden /> : undefined
-  const iconOf = (item: Row) => item.icon === 'quote' ? <Reply /> : item.icon === 'file' ? <FileText /> : item.program ? <ProgramIcon id={item.program} /> : slot
+  const iconOf = (item: Row) => item.icon === 'quote' ? <Reply /> : item.icon === 'file' ? <FileText /> : item.icon === 'comment' ? <MessageSquare /> : item.icon === 'copy' ? <Copy /> : item.program ? <ProgramIcon id={item.program} /> : slot
   const rows = (list: readonly ContentMenuItem[]) => list.map((item, index) => item.type === 'separator' ? <MenuSeparator key={index} />
     : item.items ? onOpen ? <MenuItem key={item.id} icon={iconOf(item)} submenu closeOnClick={false} onClick={() => onOpen(item)}>{item.label}</MenuItem>
       : <Submenu key={item.id} item={item} icon={iconOf(item)} onAction={onAction} />
@@ -65,7 +59,7 @@ function Rows({ items: given, onAction, onOpen }: RowsProps & { onOpen?: (row: R
 }
 
 function Submenu({ item, icon, onAction }: { item: Row; icon: ReactNode; onAction: (id: string) => void }) {
-  const { search, shown } = useRowSearch(item.items!)
+  const { search, shown } = useMenuSearch(item.items!, labelOf)
   return <MenuSubmenu icon={icon} label={item.label} search={search}><Rows items={shown} onAction={onAction} /></MenuSubmenu>
 }
 
@@ -79,10 +73,10 @@ function PhoneRows({ items, onAction }: RowsProps) {
 
 // Only an opened submenu is searched, as on the desktop: a menu's own first level is never a long list of choices.
 function PhoneLevel({ items, onAction, onOpen, back }: RowsProps & { onOpen: (row: Row) => void; back?: { label: string; go: () => void } }) {
-  const { search, shown } = useRowSearch(items)
+  const { search, shown } = useMenuSearch(items, labelOf)
   return <>
     {back && <><MenuItem icon={<ChevronLeft size={16} />} closeOnClick={false} onClick={back.go}>{back.label}</MenuItem><MenuSeparator /></>}
-    {back && search && <MenuSearch {...search} className="top-[-4px] -mx-1 mb-1" />}
+    {back && search && <MenuSearch {...search} className="mt-0" />}
     <Rows items={back ? shown : items} onAction={onAction} onOpen={onOpen} />
   </>
 }
@@ -104,7 +98,7 @@ function PersonRow({ item, onAction }: { item: Row; onAction: (id: string) => vo
   const identity = useAvatarIdentity(id)
   const name = useShownAgentName({ name: identity?.display_name ?? item.label.trim(), createdAt: identity?.type === 'agent' ? identity.created_at ?? undefined : undefined })
   return <MenuItem checked={item.checked} disabled={item.enabled === false} title={item.title} onClick={() => onAction(item.id)}
-    icon={<Avatar name={name} avatarUrl={identity?.avatar} seed={id} size={20} isAgent={identity ? identity.type === 'agent' : undefined} still />}>
+    icon={<Avatar name={name} avatarUrl={identity?.avatar} seed={id} size={20} isAgent={identity ? identity.type === 'agent' : undefined} />}>
     {name}
   </MenuItem>
 }

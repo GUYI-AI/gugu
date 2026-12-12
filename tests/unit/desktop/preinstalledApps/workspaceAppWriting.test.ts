@@ -16,7 +16,9 @@ import { EditorView } from '@codemirror/view'
 import * as lezerHighlight from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
 import * as autocomplete from '@codemirror/autocomplete'
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { destroyCodeMirror } from '../../../support/destroyCodeMirror'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { importPageScript } from '../../../support/pageScript'
 import { until } from '../../../support/awaitCondition'
 // @ts-expect-error — the built-in App's source-edit commands are plain ES modules.
 import { isFrontmatter, listInsertion, moveBlock, previewBlock, sourceBlocks, turnBlockChanges } from '../../../../apps/desktop/preinstalled-apps/workspace/blocks.js'
@@ -53,11 +55,11 @@ const md = {
       return
     }
     const lines = text.split('\n')
-    const task = (n: number) => {
+    const session = (n: number) => {
       const done = /\[x\]/i.test(lines[n - 1]!)
       return `<li data-line="${n}-${n}"><input type="checkbox" disabled${done ? ' checked' : ''}> ${lines[n - 1]!.slice(6)}</li>`
     }
-    element.innerHTML = `<div class="gg-md"><h1 data-line="1-1">计划</h1><ul data-line="3-4">${task(3)}${task(4)}</ul><p data-line="6-6">${lines[5]}</p></div>`
+    element.innerHTML = `<div class="gg-md"><h1 data-line="1-1">计划</h1><ul data-line="3-4">${session(3)}${session(4)}</ul><p data-line="6-6">${lines[5]}</p></div>`
   }),
 }
 // The host's menu (showContextMenu): it takes the App's rows and answers with the picked one's id, or null.
@@ -124,6 +126,11 @@ async function redraw() {
   await until('the preview is drawn again', () => md.render.mock.calls.length > 0)
 }
 
+let leavePage = () => {}
+afterAll(() => {
+  leavePage()
+  destroyCodeMirror(document)
+})
 beforeAll(async () => {
   Range.prototype.getBoundingClientRect ??= () => new DOMRect()
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList
@@ -139,10 +146,9 @@ beforeAll(async () => {
     if (type === 'pointermove' && listener) previewPointerHandlers.delete(listener)
     remove(type, listener, options)
   })
-  Object.assign(globalThis, { gugu })
-  Object.assign(window, { gugu })
+  vi.stubGlobal('gugu', gugu)
   // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
-  await import('../../../../apps/desktop/preinstalled-apps/workspace/app.js')
+  leavePage = await importPageScript(() => import('../../../../apps/desktop/preinstalled-apps/workspace/app.js'))
   await until('the file is in the editor', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString() === TEXT)
 })
 
@@ -226,6 +232,33 @@ describe('markdown redesign: the real document page', () => {
       file.readOnly = false
       $('mode-preview').click()
     }
+  })
+
+  test('a read-only file that cannot be copied here has no edit toggle', async () => {
+    file.readOnly = true
+    try {
+      $('mode-preview').click()
+      expect($('mode-edit').hidden).toBe(true)
+    } finally {
+      file.readOnly = false
+      $('mode-preview').click()
+    }
+    expect($('mode-edit').hidden).toBe(false)
+  })
+
+  test('a read-only file of a chat folder is changed by a writable copy: its pencil makes one', async () => {
+    Object.assign(entry, { readOnly: true })
+    file.readOnly = true
+    try {
+      $('mode-preview').click()
+      expect($('mode-edit').hidden).toBe(false)
+      expect($('mode-edit').title).toBe('Make a writable copy')
+    } finally {
+      Object.assign(entry, { readOnly: false })
+      file.readOnly = false
+      $('mode-preview').click()
+    }
+    expect($('mode-edit').title).toBe('Edit')
   })
 
   test('M7 the open document offers the same permitted file actions in the approved order', async () => {
@@ -325,7 +358,7 @@ describe('folder documents: reading', () => {
     $('mode-preview').click()
   })
 
-  test('leaving gets a short grace, returning to the preview or handle cancels it, and scrolling still hides immediately', () => {
+  test('leaving gets a short grace, returning to the preview or handle cancels it, and a scroll carries it with its block', () => {
     const block = $('preview').querySelector('p[data-line="6-6"]')!
     vi.useFakeTimers()
     try {
@@ -347,10 +380,12 @@ describe('folder documents: reading', () => {
       vi.advanceTimersByTime(150)
       expect($('block-controls').hidden).toBe(true)
 
+      // The handle lives in the scroller of its block, so the browser scrolls it with the text; a scroll does not hide it.
       hoverBlock(block)
       vi.advanceTimersToNextFrame()
+      expect($('block-controls').parentElement).toBe($('preview'))
       $('preview').dispatchEvent(new Event('scroll'))
-      expect($('block-controls').hidden).toBe(true)
+      expect($('block-controls').hidden).toBe(false)
     } finally {
       vi.useRealTimers()
     }

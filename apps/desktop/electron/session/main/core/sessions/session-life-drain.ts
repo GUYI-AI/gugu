@@ -60,6 +60,8 @@ export class SessionLifeOwnerDrain {
         }
       }),
       onExit: (have, callback) => adapter.onExit(have, callback),
+      onAgent: (have, callback) => adapter.onAgent(have, callback),
+      ...(adapter.onStartStep ? { onStartStep: adapter.onStartStep.bind(adapter) } : {}),
     }
   }
 

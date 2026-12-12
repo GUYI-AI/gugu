@@ -213,7 +213,7 @@ describe('#6492 group_list against the migrated database', () => {
     const { rows } = await db.query('SELECT m.user_id,m.role,u.type FROM chat.chat_members m JOIN identity.users u ON u.id=m.user_id WHERE m.chat_id=$1 ORDER BY m.role', [result.chat_id])
     expect(rows).toEqual([{ user_id: w.self, role: 'member', type: 'agent' }, { user_id: w.owner, role: 'owner', type: 'human' }])
   })
-  it('列出主人所在的群:joined 按当前 agent 判、需审批按主人角色判,主人不在的群不列', async () => {
+  it('列出主人所在的群:joined 按当前智能体判、需审批按主人角色判,主人不在的群不列', async () => {
     const w = await world()
     const outside = await group(w.owner, 'Agent outside', [[w.stranger, 'member']])
     const inside = await group(w.owner, 'Agent inside', [[w.self, 'member']])

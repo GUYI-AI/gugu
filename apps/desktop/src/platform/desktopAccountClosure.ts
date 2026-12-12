@@ -1,4 +1,4 @@
-import type { AccountClosureErrorCode, AccountClosureNative, AccountClosureResult, AccountClosureScope } from './accountClosure'
+import type { AccountClosureErrorCode, AccountClosureNative, AccountClosureResult, AccountClosureScope } from '../../shared/account-closure'
 
 const failure = (code: AccountClosureErrorCode): never => { throw Object.assign(new Error(code), { code }) }
 async function invoke(type: string, scope: AccountClosureScope, receipt?: string): Promise<unknown> {

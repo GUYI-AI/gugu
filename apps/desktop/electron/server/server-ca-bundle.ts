@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { bundledCaPem } from '../egress/certificates'
+import { bundledCaPem } from '../foundation/egress/certificates'
 
 const SYSTEM_CA_FILES = [
   '/etc/ssl/certs/ca-certificates.crt', // Debian / Ubuntu / Alpine

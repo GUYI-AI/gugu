@@ -7,7 +7,7 @@ import type { VersionRequestOutcome } from '../serverVersionOutcome'
  * 桌面版(有界面)、咕咕 server(不带界面、常驻),还是手机(#7199:安卓上的咕咕,只被云端的助理调单个动作 ——
  * 日历、定位这些;不跑 agent,❌ 出现在「在哪跑」里,见 listDevices)。
  */
-export type DeviceHostKind = 'desktop' | 'server' | 'phone'
+type DeviceHostKind = 'desktop' | 'server' | 'phone'
 
 /**
  * 这个账号是怎么登上这台 server 的:ssh = 从桌面经远程 SSH 装上(添加它的那台桌面与它之间走 SSH,

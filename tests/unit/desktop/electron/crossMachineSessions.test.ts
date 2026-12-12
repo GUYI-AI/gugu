@@ -18,8 +18,6 @@ import {
   type CrossMachineDeps,
 } from '../../../../apps/desktop/electron/cross-machine-sessions'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '../../../../packages/core/src/cloud/deviceRpcRequester'
-import { createDeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
-import { assistantStartupIndex } from '../../../../apps/desktop/electron/sessionpage/assistant-startup-index'
 import { registerRPCRouter } from '../../../../apps/desktop/src/session/shared/lib/ipc/rpc'
 import { agentSessionController, setAgentSessionHost } from '../../../../apps/desktop/electron/session/main/core/sessions/agent-session-controller'
 
@@ -78,7 +76,6 @@ function makeCrossMachine(reply: Call = async () => ({ result: { ok: true } }), 
     ],
     lookupAgents: async () => [],
     requester: { call: wire as unknown as CrossMachineDeps['requester']['call'] },
-    outbound: async () => {},
     now: () => NOW,
     ...overrides,
   }
@@ -99,29 +96,6 @@ describe('reaching another machine', () => {
     const { xm, call } = makeCrossMachine(undefined, { listDevices: async () => [oldComputer, phone, actionOnly] })
     expect((await xm.activityDevices()).map(d => [d.device_id, d.online])).toEqual([['old', true], ['phone', false]])
     expect(call).not.toHaveBeenCalled()
-  })
-
-  it('refuses file handoff to an older or unknown receiver before any message RPC, without blocking text', async () => {
-    for (const protocol of [undefined, 10, 11]) {
-      const target = device('dev-b', 'receiver', true)
-      target.capabilities.remote_protocol = protocol
-      const { xm, call } = makeCrossMachine(undefined, { listDevices: async () => [device('dev-a', 'sender', true), target] })
-      if (protocol === 11) await xm.assertFileHandoffSupported(['dev-b'])
-      else await expect(xm.assertFileHandoffSupported(['dev-b'])).rejects.toMatchObject({ code: 'SESSION_DEVICE_OUTDATED' })
-      expect(call).not.toHaveBeenCalled()
-      await xm.runOnDevice('dev-b', CALLER, { action: 'message', session_ids: ['receiver'], text: 'plain text' })
-      expect(call).toHaveBeenCalledOnce()
-    }
-  })
-  // The one exit: every action leaving this machine passes the outbound check (a local project id never leaves it).
-  it('refuses an action the outbound check refuses, before anything is sent', async () => {
-    const outbound = vi.fn(async (action: object) => { if ((action as { project_id?: unknown }).project_id === 'local-1') throw new Error('use project:group-1') })
-    const { xm, call } = makeCrossMachine(undefined, { outbound })
-    await expect(xm.runOnDevice('dev-b', CALLER, { action: 'spawn', prompt: 'x', project_id: 'local-1' })).rejects.toThrow('use project:group-1')
-    expect(call).not.toHaveBeenCalled()
-    await xm.runOnDevice('dev-b', CALLER, { action: 'spawn', prompt: 'x', project_id: 'group-1' })
-    expect(call).toHaveBeenCalledTimes(1)
-    expect(outbound).toHaveBeenCalledTimes(2)
   })
 
   it('lists this machine first, then online machines', async () => {
@@ -146,27 +120,6 @@ describe('reaching another machine', () => {
     old.is_online = true
     await xm.call('old', CALLER, { action: 'get', session_id: 'old-task' })
     expect(actions(call)).toEqual([['old', 'get']])
-  })
-
-  it('does not reintroduce an orphan in the assistant startup index union of session and native discovery', async () => {
-    const rows = [device('dev-a', 'this box', true),
-      { ...device('old', 'old configuration', false), machine_id: 'hardware' },
-      { ...device('new', 'online configuration', true), machine_id: 'hardware' }]
-    const { xm } = makeCrossMachine(undefined, { listDevices: async () => rows })
-    const native = createDeviceActionCaller({
-      listDevices: async () => rows.map(row => ({ device_id: row.device_id, machine_id: row.machine_id, label: row.label,
-        platform: row.platform, online: row.is_online, last_seen_at: row.last_seen_at, this_machine: row.device_id === 'dev-a' })),
-      rpc: async () => ({ result: null }),
-    })
-    const index = await assistantStartupIndex({ accountId: async () => 'owner', run: async action => {
-      if (action.action === 'devices') return xm.listDeviceRows()
-      if (action.action === 'device_actions') return { devices: await native.describe() }
-      if (action.action === 'project_list') return []
-      throw new Error(`Unexpected action ${action.action}`)
-    } })
-    const records = index.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line))
-    expect(records.flatMap(record => record.device_id ? [record.device_id] : [])).toEqual(['device:dev-a', 'device:new'])
-    expect(index).not.toContain('device:old')
   })
 
   it('advertises a phone task runtime even without native file actions', async () => {
@@ -534,9 +487,9 @@ describe('agentSession.<action> arguments', () => {
       .toEqual({ caller: CALLER, action: { action: 'get', session_id: 's' } })
   })
 
-  it('round-trips every caller field, including both cross-machine defaults', () => {
+  it('round-trips every caller field, including the cross-machine default', () => {
     const caller = {
-      ...CALLER, childHarness: 'opencode', groupChatId: 'project-group',
+      ...CALLER, childHarness: 'opencode',
     } satisfies Required<RemoteSessionCaller>
     expect(parseAgentSessionRequest('spawn', caller, { action: 'spawn', prompt: 'work' }))
       .toEqual({ caller, action: { action: 'spawn', prompt: 'work' } })
@@ -793,13 +746,6 @@ describe('a sleeping cloud computer', () => {
 })
 
 
-it('prepares a dormant work seat only through the dedicated capability and never falls back to old spawn', async () => {
-  const { xm, call } = makeCrossMachine(async (_device, channel) => channel === 'assistantWork.prepare'
-    ? { error: { code: 'unknown_method', message: 'No handler registered for assistantWork.prepare' } } : { result: { started: true } })
-  await expect(xm.runOnDevice('dev-b', CALLER, { action: 'spawn', assistant_work: { version: 1 }, prompt: 'task' })).rejects.toMatchObject({ code: 'SESSION_DEVICE_OUTDATED' })
-  expect(call).toHaveBeenCalledOnce()
-  expect(call.mock.calls[0]?.[1]).toBe('assistantWork.prepare')
-})
 
 it.each([false, true])('thinking requires the receiving router capability; ordinary spawn remains compatible (supportsThinking=%s)', async (supportsThinking) => {
   const handlers = new Map<string, (event: { sender: { id: number } }, ...args: unknown[]) => unknown>()
@@ -891,7 +837,7 @@ describe('an agent\'s session on another machine, for opening it', () => {
 
 // Owner 2026-11-15: the first 8 characters of a session id or Agent ID are enough; every addressing entry resolves here.
 describe('ids written as a prefix', () => {
-  const B_TASK = '50ac61ad-1111-4111-8111-111111111111'
+  const B_SESSION = '50ac61ad-1111-4111-8111-111111111111'
   const B_TWIN = '50ac61ad-2222-4222-8222-222222222222'
   const B_AGENT = 'a9e1c3d5-3333-4333-8333-333333333333'
   const LOCAL = '7f00c0de-4444-4444-8444-444444444444'
@@ -900,9 +846,9 @@ describe('ids written as a prefix', () => {
   const local = async () => [{ sessionId: LOCAL, agentUserId: null, title: 'here' }]
 
   it('resolves a unique prefix, session: or aid:, on this machine or another, and passes full ids without listing', async () => {
-    const { xm, call } = remote([{ conversationId: B_TASK, title: 'design lane', agent: { userId: B_AGENT } }])
+    const { xm, call } = remote([{ conversationId: B_SESSION, title: 'design lane', agent: { userId: B_AGENT } }])
     const resolved = await xm.resolveIdPrefixes({ sessionIds: ['50ac61ad', '7F00C0DE-4444', B_TWIN], agentIds: ['a9e1c3d5'] }, local)
-    expect([...resolved.sessions]).toEqual([['50ac61ad', B_TASK], ['7F00C0DE-4444', LOCAL]])
+    expect([...resolved.sessions]).toEqual([['50ac61ad', B_SESSION], ['7F00C0DE-4444', LOCAL]])
     expect([...resolved.agents]).toEqual([['a9e1c3d5', B_AGENT]])
 
     call.mockClear()
@@ -912,15 +858,15 @@ describe('ids written as a prefix', () => {
   })
 
   it('refuses a prefix several sessions share, listing each candidate with where it is', async () => {
-    const { xm } = remote([{ conversationId: B_TASK, title: 'design lane' }, { conversationId: B_TWIN, title: 'review lane' }])
+    const { xm } = remote([{ conversationId: B_SESSION, title: 'design lane' }, { conversationId: B_TWIN, title: 'review lane' }])
     await expect(xm.resolveIdPrefixes({ sessionIds: ['50ac61ad'], agentIds: [] }, local)).rejects.toThrow(
-      `session:50ac61ad matches 2 sessions: session:${B_TASK} ("design lane", "gpu server" (device:dev-b)), `
+      `session:50ac61ad matches 2 sessions: session:${B_SESSION} ("design lane", "gpu server" (device:dev-b)), `
       + `session:${B_TWIN} ("review lane", "gpu server" (device:dev-b)). Pass a longer prefix or the full id; nothing was sent`,
     )
   })
 
   it('says first that no session matches, and names the machine it could not check after', async () => {
-    const { xm } = remote([{ conversationId: B_TASK, title: 'design lane' }])
+    const { xm } = remote([{ conversationId: B_SESSION, title: 'design lane' }])
     const error = await xm.resolveIdPrefixes({ sessionIds: ['deadbeef'], agentIds: [] }, local).catch((e: Error) => e.message)
     expect(error).toMatch(/^No session matches session:deadbeef on this machine or on any of this account's online machines\./)
     expect(error).toMatch(/Not checked: "laptop" \(device:dev-c\) is offline \(last seen 3 h ago\)\.$/)

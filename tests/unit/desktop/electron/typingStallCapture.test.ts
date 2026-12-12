@@ -101,6 +101,18 @@ describe('main-process incident CPU capture', () => {
     }
   })
 
+  it('records an interrupted capture when the native stop returns no profile', async () => {
+    const t = setup()
+    t.port.sendCommand.mockResolvedValue({})
+    t.incident()
+    await settle()
+    await vi.advanceTimersByTimeAsync(31_100)
+    expect(t.rows).toMatchObject([{ status: 'started' }, { status: 'interrupted', reason: undefined }])
+    expect(t.port.detach).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+    t.capture.stop()
+  })
+
   it('disconnects if its local sink is unavailable', async () => {
     const t = setup({ writable: false }); t.incident(); await settle()
     expect(t.port.detach).toHaveBeenCalledOnce(); expect(t.write).toHaveBeenCalledOnce(); expect(vi.getTimerCount()).toBe(0)

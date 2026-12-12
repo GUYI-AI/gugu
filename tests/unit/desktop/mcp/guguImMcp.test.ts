@@ -1,17 +1,19 @@
 import { testAttachmentUploads } from '../../../support/attachmentUploadHost'
+import { parseMarkdown } from '@gugu/session-shared/markdown/dialect'
 import { verifiedFileHandle } from '../../../support/verifiedFileHandle'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, openAsBlob, readFileSync, truncateSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, openAsBlob, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { describe, expect, test, vi } from 'vitest'
+import { afterAll, describe, expect, test, vi } from 'vitest'
+import { getOwnerTimeZoneContext, setOwnerTimeZoneContext } from '../../../../apps/desktop/src/session/shared/core/automations/timezone'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { groupRulesVersion, memoryGroupRulesLedger } from '../../../../packages/core/src/local/agent/groupRulesDelivery'
-import { registerGuguExtensionTools } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
+import { GUGU_LISTED_TOOLS, registerGuguCatalogTools } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
+import { registerGuguAppTools } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { registerGuguSessionTools, SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
@@ -26,12 +28,12 @@ vi.hoisted(() => {
   process.env.GUGU_ACCESS_TOKEN = `x.${Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url')}.x`
 })
 // @ts-expect-error — 注入式 MCP server 是无类型 .mjs；运行时 import 可用。
-import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, sendExtensionCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
+import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, sendAppCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 import {
   dollarRunBoundaryFixtures,
   markdownStructureBoundaryFixtures,
 } from '../lib/markdownMathDelimiterRunFixtures'
-import { drawImagePreviews } from '../../../../packages/core/src/cloud/attachmentsApi'
+import { AttachmentsError, drawImagePreviews } from '../../../../packages/core/src/cloud/attachmentsApi'
 
 // Main registers its image preview drawer at boot; here it never finishes one, so only the send's own requests are seen.
 drawImagePreviews({ draw: () => new Promise(() => {}), warn: () => {} })
@@ -42,18 +44,27 @@ const W_DOC = '0d000000-0000-4000-8000-000000000001'
 const W_FILE = '0d000000-0000-4000-8000-000000000002'
 const W_OTHER = '0d000000-0000-4000-8000-000000000003'
 const W_NEW = '0d000000-0000-4000-8000-000000000004'
+/** When a put file's content last changed, as the attachments service answers it: the stamp a replacement names. */
+const PUT_AT = '2026-12-02T08:00:00.000001+00:00'
+const fixtureRoot = mkdtempSync(join(tmpdir(), 'gugu-im-test-'))
+afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }))
+
 const TEST_CONTEXT = {
   supabaseUrl: 'https://db.example.test',
   anonKey: '',
   agentId: 'agent-1',
-  guguHome: '/tmp/gugu-im-test',
+  guguHome: fixtureRoot,
   getAccessToken: async () => process.env.GUGU_ACCESS_TOKEN || '',
 }
 function splitTestDeps(deps: Record<string, unknown> = {}) {
-  const { callSessionHost, ...injected } = deps
-  const context = typeof callSessionHost === 'function'
-    ? { ...TEST_CONTEXT, runHostAction: (action: object) => callSessionHost(action) }
-    : TEST_CONTEXT
+  const { callSessionHost, transcribeAudio, generateVideo, stickerTestContext, ...injected } = deps
+  const context = {
+    ...TEST_CONTEXT,
+    ...(stickerTestContext as object ?? {}),
+    ...(typeof callSessionHost === 'function' ? { runHostAction: (action: object) => callSessionHost(action) } : {}),
+    ...(transcribeAudio ? { transcribeAudio } : {}),
+    ...(generateVideo ? { generateVideo } : {}),
+  }
   return { context, injected }
 }
 function callTool(name: string, args: Record<string, unknown>, deps: Record<string, unknown> = {}) {
@@ -66,14 +77,16 @@ const passThrough = <T,>(work: Promise<T>): Promise<T> => work
 function createGuguImServer(deps: Record<string, unknown> = {}) {
   const value = splitTestDeps(deps)
   const server = createGuguImServerImpl(() => value.context, { trackRequest: passThrough, ...value.injected })
-  serveToolsList(server, () => value.context)
+  if (deps.stickerCatalogTest) {
+    registerGuguCatalogTools(server, () => [])
+    serveToolsList(server, () => value.context, (name: string) => GUGU_LISTED_TOOLS.has(name))
+  } else serveToolsList(server, () => value.context)
   return server
 }
 function restRpc(name: string, body: Record<string, unknown>, profile?: string) {
   return restRpcImpl(TEST_CONTEXT, name, body, profile)
 }
 // #5828：文件走 file_path，服务端自己读盘，所以测试要造真文件而不是编码串。
-const fixtureRoot = mkdtempSync(join(tmpdir(), 'gugu-upload-'))
 let fixtureSeq = 0
 function fixtureFile(name: string, bytes: Buffer | string = 'gugu'): string {
   const dir = mkdtempSync(join(fixtureRoot, `f${fixtureSeq++}-`))
@@ -114,7 +127,6 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
       inline_text: 'hello',
       source_message_ids: ['msg:m1'],
       created_by: 'owner-1',
-      version: 1,
       created_at: '2026-06-18T00:00:00.000Z',
       updated_at: '2026-06-18T00:00:00.000Z',
     },
@@ -129,7 +141,6 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
       inline_text: null,
       source_message_ids: [],
       created_by: 'owner-1',
-      version: 1,
       created_at: '2026-06-18T00:00:00.000Z',
       updated_at: '2026-06-18T00:00:00.000Z',
     },
@@ -144,7 +155,6 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
       inline_text: 'other',
       source_message_ids: [],
       created_by: 'owner-1',
-      version: 1,
       created_at: '2026-06-18T00:00:00.000Z',
       updated_at: '2026-06-18T00:00:00.000Z',
     },
@@ -165,9 +175,67 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
   // attachments/place: the folder's own write (file_put, an App's upload) — what was asked, and the row the server answers.
   const placeBodies: Array<Record<string, unknown>> = []
   let placeError: { status: number; error: string; message: string } | null = null
+  // attachments/share: a message naming a folder file — every file message_send sends (a file_path is placed first).
+  const shareBodies: Array<Record<string, unknown>> = []
+  let shareError: Error | null = null
+  // What place made, as share reads it back to write the message's envelope.
+  const placed = new Map<string, { name: string; type: string; size: number; staging?: string }>()
   let staged = 0
   const stagedBytes = new Map<string, Uint8Array>()
   const attachmentRequests: string[] = []
+  // The attachments service's three writes, as the server answers them (one function each: the fake stays readable).
+  // As the attachments service: `files` is one send of several entries, answered `{ messages }`; one file answers `{ message }`.
+  const asSend = (one: (args: Record<string, unknown>) => Promise<Response>) => async (init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>
+    if (!Array.isArray(body.files)) return one(body)
+    const messages: unknown[] = []
+    for (const args of body.files as Record<string, unknown>[]) {
+      const answer = await one(args)
+      if (!answer.ok) return answer
+      messages.push((await answer.json() as { message: unknown }).message)
+    }
+    return new Response(JSON.stringify({ messages, uploads: [] }))
+  }
+  const commitFake = asSend(async (args) => {
+    commitBodies.push(args)
+    if (commitError) return new Response(JSON.stringify({ error: 'denied', message: commitError.message }), { status: 403 })
+    const size = typeof args.size_bytes === 'number' ? args.size_bytes : (stagedBytes.get(String(args.staging_key)) ?? new Uint8Array()).length
+    const type = String(args.content_type)
+    const row = {
+      id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, to_user_ids: args.to_user_ids, thread_root_id: args.thread_root_id ?? null,
+      content: `[附件] ${String(args.file_name)} (${type})\n[Size] ${size}\n[Kind] ${type.startsWith('image/') ? 'image' : 'file'}`,
+      content_type: 'attachment', file_item_id: `item:${String(args.staging_key)}`, file_blob_id: null,
+    }
+    // 服务端按消息 id 幂等:同一条重放,回同一行,不再多一条。
+    if (!calls.inserts.some(([, existing]) => (existing as Record<string, unknown>).id === row.id)) calls.inserts.push(['messages', row])
+    if (lostAnswers > 0) { lostAnswers -= 1; throw new TypeError('fetch failed') }
+    return new Response(JSON.stringify({ message: row }))
+  })
+  const placeFake = async (init?: RequestInit) => {
+    const args = JSON.parse(String(init?.body)) as Record<string, unknown>
+    placeBodies.push(args)
+    if (placeError) return new Response(JSON.stringify({ error: placeError.error, message: placeError.message }), { status: placeError.status })
+    const name = String(args.file_name ?? 'brief.md')
+    placed.set(String(args.item_id ?? W_NEW), { name, type: String(args.content_type), size: (stagedBytes.get(String(args.staging_key)) ?? new Uint8Array()).length, staging: String(args.staging_key) })
+    return new Response(JSON.stringify({ item: {
+      id: args.item_id ?? W_NEW, chat_id: args.chat_id ?? '00000000-0000-4000-8000-000000000001', filename: name, path: name,
+      kind: /\.(md|json|txt)$/i.test(name) ? 'document' : 'file', content_type: args.content_type, created_by: args.as_user_id,
+      updated_at: PUT_AT,
+    } }))
+  }
+  const shareFake = asSend(async (args) => {
+    shareBodies.push(args)
+    if (shareError) return new Response(JSON.stringify({ error: 'denied', message: shareError.message }), { status: 403 })
+    const item = placed.get(String(args.item_id)) ?? { name: 'deck.pdf', type: 'application/pdf', size: 123 }
+    const row = {
+      id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, to_user_ids: args.to_user_ids, thread_root_id: args.thread_root_id ?? null,
+      content: `[附件] ${item.name} (${item.type})\n[Size] ${item.size}\n[Kind] ${item.type.startsWith('image/') ? 'image' : 'file'}`,
+      content_type: 'attachment', file_item_id: args.item_id, file_blob_id: null,
+      ...(args.is_sticker === true ? { is_sticker: true } : {}),
+    }
+    calls.inserts.push(['messages', row])
+    return new Response(JSON.stringify({ message: row }))
+  })
   const attachmentsFetch = (async (url: string, init?: RequestInit) => {
     attachmentRequests.push(url)
     if (url.endsWith('/functions/v1/attachments/pending')) return new Response(JSON.stringify({ uploads: [] }))
@@ -186,33 +254,9 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
     }
     // A declared send: the bytes go up after the commit and are finished (checked against the declaration) behind it.
     if (url.endsWith('/functions/v1/attachments/finish')) return new Response(JSON.stringify({ status: 'ready' }))
-    if (url.endsWith('/functions/v1/attachments/commit')) {
-      const args = JSON.parse(String(init?.body)) as Record<string, unknown>
-      commitBodies.push(args)
-      if (commitError) return new Response(JSON.stringify({ error: 'denied', message: commitError.message }), { status: 403 })
-      const size = typeof args.size_bytes === 'number' ? args.size_bytes : (stagedBytes.get(String(args.staging_key)) ?? new Uint8Array()).length
-      const type = String(args.content_type)
-      const row = {
-        id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, to_user_ids: args.to_user_ids, thread_root_id: args.thread_root_id ?? null,
-        content: `[附件] ${String(args.file_name)} (${type})\n[Size] ${size}\n[Kind] ${type.startsWith('image/') ? 'image' : 'file'}`,
-        content_type: 'attachment', file_item_id: `item:${String(args.staging_key)}`, file_version: 1, file_blob_id: null,
-      }
-      // 服务端按消息 id 幂等:同一条重放,回同一行,不再多一条。
-      if (!calls.inserts.some(([, existing]) => (existing as Record<string, unknown>).id === row.id)) calls.inserts.push(['messages', row])
-      if (lostAnswers > 0) { lostAnswers -= 1; throw new TypeError('fetch failed') }
-      return new Response(JSON.stringify({ message: row }))
-    }
-    if (url.endsWith('/functions/v1/attachments/place')) {
-      const args = JSON.parse(String(init?.body)) as Record<string, unknown>
-      placeBodies.push(args)
-      if (placeError) return new Response(JSON.stringify({ error: placeError.error, message: placeError.message }), { status: placeError.status })
-      const name = String(args.file_name ?? 'brief.md')
-      return new Response(JSON.stringify({ item: {
-        id: args.item_id ?? W_NEW, chat_id: args.chat_id ?? '00000000-0000-4000-8000-000000000001', filename: name, path: name,
-        kind: /\.(md|json|txt)$/i.test(name) ? 'document' : 'file', content_type: args.content_type,
-        version: typeof args.expected_version === 'number' ? args.expected_version + 1 : 1, created_by: args.as_user_id,
-      } }))
-    }
+    if (url.endsWith('/functions/v1/attachments/commit')) return commitFake(init)
+    if (url.endsWith('/functions/v1/attachments/place')) return placeFake(init)
+    if (url.endsWith('/functions/v1/attachments/share')) return shareFake(init)
     return new Response(JSON.stringify({ error: 'invalid', message: `no fake for ${url}` }), { status: 404 })
   }) as typeof fetch
 
@@ -281,7 +325,6 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
           pointer: file ? body.p_pointer : null,
           inline_text: file ? null : body.p_content,
           created_by: body.p_as_user_id,
-          version: 1,
         }]
       }
       return []
@@ -291,14 +334,28 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
     attachmentsEndpoint: async () => ({ supabaseUrl: 'https://db.test', anonKey: 'anon', token: 'token', fetch: attachmentsFetch }),
     resolveFile: async (ref: { message_id: string }) => {
       const message = calls.inserts.map(([, row]) => row as Record<string, unknown>).find(row => row.id === ref.message_id)
-      const bytes = stagedBytes.get(String(message?.file_item_id).slice('item:'.length))
+      // A message names a folder file: its bytes are what was placed there (a declared whisper's, its staging key).
+      const item = String(message?.file_item_id)
+      const bytes = stagedBytes.get(placed.get(item)?.staging ?? item.slice('item:'.length))
       return bytes ? verifiedFileHandle(bytes) : { status: 'gone', sha256: null }
     },
   }
   const attachments = testAttachmentUploads(deps.attachmentsEndpoint)
   Object.assign(deps, { attachments })
   return {
-    attachments, setGroupPrompt: (v: string | null) => { currentGroupPrompt = v }, failCommit: (error: Error) => { commitError = error }, loseCommitAnswers: (n: number) => { lostAnswers = n }, commitBodies, placeBodies, failPlace: (error: { status: number; error: string; message: string }) => { placeError = error }, attachmentRequests, deps, calls }
+    attachments, setGroupPrompt: (v: string | null) => { currentGroupPrompt = v }, failCommit: (error: Error) => { commitError = error }, loseCommitAnswers: (n: number) => { lostAnswers = n }, commitBodies, placeBodies, failPlace: (error: { status: number; error: string; message: string }) => { placeError = error }, shareBodies, failShare: (error: Error) => { shareError = error }, attachmentRequests, deps, calls }
+}
+/**
+ * A device that keeps its files publishes into a folder by its id: workspace_mkdir_as answers the folder at a path, made
+ * when missing (附件, the attachments folder, included). Every other RPC as the harness answers it.
+ */
+function withFolderMaking(deps: { restRpc: (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown> }, rpcs: unknown[][]) {
+  const restRpc = deps.restRpc
+  deps.restRpc = async (name, body, profile) => {
+    if (name !== 'workspace_mkdir_as') return restRpc(name, body, profile)
+    rpcs.push([name, body])
+    return [{ id: `folder:${String(body.p_path)}`, chat_id: body.p_chat_id, kind: 'folder', path: body.p_path }]
+  }
 }
 async function connect(deps: Record<string, unknown>): Promise<Client> {
   const server = createGuguImServer(deps)
@@ -311,6 +368,156 @@ function text(r: unknown): string {
   const c = (r as { content?: Array<{ text?: string }> }).content
   return c?.[0]?.text ?? ''
 }
+
+describe('generate_video', () => {
+  const dm = '00000000-0000-4000-8000-0000000000d1'
+  const args = { prompt: 'A paper boat drifting across a pond', durationSeconds: 5 }
+  const artifact = {
+    type: 'artifact.ready', kind: 'video', index: 0, fileRef: { item_id: W_NEW },
+    filename: 'boat.mp4', mimeType: 'video/mp4', durationSeconds: 5,
+  }
+  /** The agent's private chat with its owner, as open_dm answers it (opened when there is none). */
+  function withOwnerChat(h: ReturnType<typeof harness>) {
+    const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
+    const opened: unknown[] = []
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'open_dm') { opened.push(body); return dm }
+      return baseRestRpc(name, body, profile)
+    }
+    return opened
+  }
+
+  test('the video always goes to the private chat with the owner, with the transport call identity', async () => {
+    const h = harness(['agent-1'])
+    const opened = withOwnerChat(h)
+    const run = vi.fn(async () => artifact)
+    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
+    try {
+      const result = await client.callTool({
+        name: 'generate_video', arguments: args, _meta: { 'claudecode/toolUseId': 'toolu_video_1' },
+      })
+      expect(result.isError).toBeFalsy()
+      expect(opened).toEqual([{ p_target_user_id: 'agent-1' }])
+      expect(result.structuredContent).toEqual(artifact)
+      expect(JSON.parse(text(result))).toEqual({ ...artifact, link: `gugu-file://${W_NEW}` })
+      expect(run).toHaveBeenCalledWith({
+        chatId: dm, callId: JSON.stringify(['claude', 'toolu_video_1']), prompt: args.prompt, durationSeconds: 5,
+      }, expect.any(AbortSignal))
+    } finally {
+      await client.close()
+    }
+  })
+
+  test('passes the chosen model and options through', async () => {
+    const h = harness(['agent-1'])
+    withOwnerChat(h)
+    const run = vi.fn(async () => ({ ...artifact, model: 'video-cheap', price_cny: 0.58 }))
+    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
+    try {
+      const result = await client.callTool({ name: 'generate_video', arguments: { ...args, model: 'video-cheap', options: { ratio: '9:16' } } })
+      expect(result.structuredContent).toMatchObject({ model: 'video-cheap', price_cny: 0.58 })
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ model: 'video-cheap', options: { ratio: '9:16' } }), expect.any(AbortSignal))
+    } finally {
+      await client.close()
+    }
+  })
+
+  test('does not submit when video generation is unavailable', async () => {
+    const h = harness(['agent-1'])
+    withOwnerChat(h)
+    const run = vi.fn()
+    const client = await connect({ ...h.deps, generateVideo: { available: () => false, run } })
+    try {
+      const result = await client.callTool({ name: 'generate_video', arguments: args })
+      expect(result.isError).toBe(true)
+      expect(run).not.toHaveBeenCalled()
+    } finally {
+      await client.close()
+    }
+  })
+})
+
+describe('transcribe_audio', () => {
+  const chatId = '00000000-0000-4000-8000-000000000001'
+  const input = { audioRef: { item_id: W_FILE } }
+  const audio = new Uint8Array([0x52, 0x49, 0x46, 0x46])
+  const markdown = new TextEncoder().encode('# Transcript\n\nHello there.\n')
+
+  test('publishes verified audio transcription in its source folder and returns the structured receipt', async () => {
+    const h = harness(['agent-1'])
+    const source = await verifiedFileHandle(audio, { item_id: W_FILE, chat_id: chatId, file_name: 'interview.wav', content_type: 'audio/wav' })
+    const run = vi.fn(async (file: File) => {
+      expect(file.name).toBe('interview.wav')
+      expect(new Uint8Array(await file.arrayBuffer())).toEqual(audio)
+      return markdown
+    })
+    const client = await connect({ ...h.deps, transcribeAudio: { available: () => true, run }, resolveFile: async () => source })
+    try {
+      const result = await client.callTool({ name: 'transcribe_audio', arguments: input })
+      expect(result.isError).toBeFalsy()
+      expect(result.structuredContent).toEqual({
+        type: 'artifact.ready', index: 0, kind: 'document', fileRef: { item_id: W_NEW },
+        filename: 'interview transcript.md', mimeType: 'text/markdown', sizeBytes: markdown.length,
+      })
+      expect(JSON.parse(text(result))).toEqual({ ...result.structuredContent as object, link: `gugu-file://${W_NEW}` })
+      expect(h.calls.rpcs).toContainEqual(['workspace_get_as', { p_item_id: W_FILE, p_as_user_id: 'agent-1' }])
+      expect(h.placeBodies).toEqual([expect.objectContaining({
+        chat_id: chatId, as_user_id: 'agent-1', file_name: 'interview transcript.md', content_type: 'text/markdown',
+      })])
+      expect(h.calls.uploads[0]?.[3]).toEqual(Buffer.from(markdown))
+    } finally {
+      await client.close()
+    }
+  })
+
+  test.each([undefined, W_OTHER])('does not publish from a private attachment or a folder mismatch (%s)', async (itemId) => {
+    const h = harness(['agent-1'])
+    const run = vi.fn()
+    const read = vi.fn(async () => verifiedFileHandle(audio, { item_id: itemId, chat_id: chatId, file_name: 'private.wav', content_type: 'audio/wav' }))
+    const client = await connect({ ...h.deps, transcribeAudio: { available: () => true, run }, resolveFile: read })
+    try {
+      const result = await client.callTool({ name: 'transcribe_audio', arguments: { audioRef: { attachment_id: W_FILE } } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('readable chat folder')
+      expect(run).not.toHaveBeenCalled()
+      expect(h.placeBodies).toEqual([])
+    } finally {
+      await client.close()
+    }
+  })
+
+  test('does not start an audio read when the session has no gateway grant', async () => {
+    const h = harness(['agent-1'])
+    const run = vi.fn()
+    const read = vi.fn()
+    const client = await connect({ ...h.deps, transcribeAudio: { available: () => false, run }, resolveFile: read })
+    try {
+      const result = await client.callTool({ name: 'transcribe_audio', arguments: input })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('unavailable for this session')
+      expect(read).not.toHaveBeenCalled()
+      expect(run).not.toHaveBeenCalled()
+    } finally {
+      await client.close()
+    }
+  })
+
+  test('does not claim success after the folder rejects publication', async () => {
+    const h = harness(['agent-1'])
+    h.failPlace({ status: 403, error: 'denied', message: 'Folder write refused' })
+    const run = vi.fn(async () => markdown)
+    const read = async () => verifiedFileHandle(audio, { item_id: W_FILE, chat_id: chatId, file_name: 'interview.wav', content_type: 'audio/wav' })
+    const client = await connect({ ...h.deps, transcribeAudio: { available: () => true, run }, resolveFile: read })
+    try {
+      const result = await client.callTool({ name: 'transcribe_audio', arguments: input })
+      expect(result.isError).toBe(true)
+      expect(result.structuredContent).toBeUndefined()
+      expect(run).toHaveBeenCalledOnce()
+    } finally {
+      await client.close()
+    }
+  })
+})
 // @@@5856 chat_facts / list_member_ids / list_my_chats_as 是**读**,不是写:kind、成员名单与「我所在的会话」统一走
 // SECURITY DEFINER RPC(带 p_as_user_id,见 chatFactsOf 的注释),所以「没有写 RPC」这类断言要把这些读排除掉。
 function writeRpcs(rpcs: ReadonlyArray<readonly unknown[]>): unknown[][] {
@@ -347,20 +554,25 @@ describe('the gugu MCP server requires an explicit chat target', () => {
     expect(restGet).not.toHaveBeenCalled()
     expect(restRpc).not.toHaveBeenCalled()
   })
-  test('explicit public_id resolves to the conversation UUID at the tool boundary', async () => {
-    const restGet = vi.fn(async (path: string) => {
-      if (path === 'chats?public_id=eq.211983&select=id,public_id') {
-        return [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', public_id: 211983 }]
-      }
-      return []
-    })
-    const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
+  // @@@public-id-as-agent: the number resolves as the agent (chat_facts), not through a bare `chats` read judged by the
+  // owner's JWT — a topic in a group the agent is in without its owner named no chat by number though its UUID worked.
+  test('explicit public_id resolves to the conversation UUID as the agent, at the tool boundary', async () => {
+    const restGet = vi.fn(async (_path: string) => [])
+    const restRpc = vi.fn(async (name: string, body: Record<string, unknown>) =>
+      name === 'chat_facts' && body.p_chat_id === '211983' ? [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', kind: 'topic', public_id: 211983 }] : [])
     await callTool('message_members', { chat_id: '211983' }, { restGet, restRpc })
-    expect(restGet).toHaveBeenNthCalledWith(1, 'chats?public_id=eq.211983&select=id,public_id')
-    expect(restRpc).toHaveBeenNthCalledWith(1, 'list_member_ids', {
+    expect(restGet).not.toHaveBeenCalled()
+    expect(restRpc).toHaveBeenNthCalledWith(1, 'chat_facts', { p_chat_id: '211983', p_as_user_id: 'agent-1' })
+    expect(restRpc).toHaveBeenNthCalledWith(2, 'list_member_ids', {
       p_chat_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
       p_as_user_id: 'agent-1',
     })
+  })
+  test('a public_id the agent cannot see fails at the tool boundary and says why', async () => {
+    const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
+    await expect(callTool('message_members', { chat_id: '999999' }, { restGet: vi.fn(async () => []), restRpc }))
+      .rejects.toThrow('chat_id 999999: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it')
+    expect(restRpc).toHaveBeenCalledTimes(1)
   })
   test('a correct UUID reaches the member lookup unchanged', async () => {
     const chatId = '00000000-0000-4000-8000-000000000001'
@@ -375,6 +587,13 @@ describe('the gugu MCP server requires an explicit chat target', () => {
     const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
     await callTool('message_members', { chat_id: ` ${chatId} ` }, { restGet, restRpc })
     expect(restRpc).toHaveBeenNthCalledWith(1, 'list_member_ids', { p_chat_id: chatId, p_as_user_id: 'agent-1' })
+  })
+  test.each(['f88978e6', 'f88978e622fa4bdfaeb70ffdc51b4d8f'])('a shortened or dashless chat id %s is refused before any read', async (chatId) => {
+    const restGet = vi.fn(async (_path: string) => [])
+    const restRpc = vi.fn(async (_name: string, _body: Record<string, unknown>) => [])
+    await expect(callTool('message_members', { chat_id: chatId }, { restGet, restRpc }))
+      .rejects.toThrow(`chat_id ${chatId} is a shortened ID`)
+    expect(restRpc).not.toHaveBeenCalled()
   })
   test.each([
     '00000000-0000-4000-8000-e000000000001', // an extra e in the last segment, as copied wrong
@@ -425,7 +644,6 @@ describe('the gugu MCP server requires an explicit chat target', () => {
       ['message_send', { text: 'x' }],
       ['message_send', { text: 'x', reply_to_message_id: 'msg:m1' }],
       ['message_history', {}],
-      ['message_search', { query: 'x' }],
       ['message_members', {}],
       ['message_rules', {}],
     ] as const
@@ -635,10 +853,10 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(harness().deps)
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'activity_chat_list', 'contact_friend', 'file_put', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_download_file', 'message_history', 'message_invitations', 'message_invite', 'message_members',
+      'activity_chat_list', 'contact_friend', 'download_file', 'expert_get', 'expert_list', 'expert_save', 'expert_use', 'file_put', 'generate_image', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
-      'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers',
-      'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open',
+      'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers', 'sticker_catalog', 'sticker_manage', 'sticker_save',
+      'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
     ])
     for (const tool of tools) {
       expect(tool.inputSchema.type, tool.name).toBe('object')
@@ -659,13 +877,20 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(sendDescription).not.toContain('message_send_local')
     // One send for text and files (MCP surface review 11-16): its file field says it shows a chat-folder file by reference.
     const sendSchema = tools.find((tool) => tool.name === 'message_send')?.inputSchema as { properties: Record<string, { description?: string }> }
-    expect(sendSchema.properties.file.description).toContain('A chat-folder file, gugu-file://')
+    expect(sendSchema.properties.file.description).toContain('A folder file (gugu-file://<id>) to send')
     expect(sendSchema.properties.file_path).toBeDefined()
+    // A file from this computer: file_put's own arguments, with the same meaning (only folder's default differs).
+    const putSchema = tools.find((tool) => tool.name === 'file_put')?.inputSchema as { properties: Record<string, { description?: string }> }
+    for (const key of ['file_path', 'file_name', 'mime_type', 'folder', 'read_only', 'temporary', 'file', 'stamp']) expect(sendSchema.properties[key], key).toBeDefined()
+    for (const key of ['file_name', 'mime_type', 'temporary', 'stamp']) expect(sendSchema.properties[key]!.description, key).toBe(putSchema.properties[key]!.description)
+    expect(sendSchema.properties.folder!.description).toContain('Left out: 附件, the attachments folder.')
+    expect(putSchema.properties.folder!.description).toContain('Left out: the top.')
     await client.close()
   })
   test('session_peers groups UUID and display aliases under one identity in registry order', async () => {
+    const model = { source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' }
     const hostPeers = [
-      { identity: { users: { id: '11111111-1111-4111-8111-111111111111', gugu_number: 1001, display_name: 'Codex 1' } }, sessionId: 'conversation-a', title: 'Review delivery routing' },
+      { identity: { users: { id: '11111111-1111-4111-8111-111111111111', gugu_number: 1001, display_name: 'Codex 1' } }, sessionId: 'conversation-a', title: 'Review delivery routing', model },
       { identity: { users: { id: '22222222-2222-4222-8222-222222222222', gugu_number: 1002, display_name: 'Claude 1' } }, sessionId: 'conversation-b', title: 'Update docs' },
     ]
     const memberIds = hostPeers.map((row) => row.identity.users.id)
@@ -682,6 +907,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // 同一批身份、同一种 user: 写法;顺序各按各的(名录按最近活动,成员按名字)。
     expect(rows.map((row) => String(row.aid).replace(/^aid:/, 'user:')).sort()).toEqual(members.map((member) => member.user_id).sort())
     expect(rows[0]).toMatchObject({ name: 'Codex 1', title: 'Review delivery routing', session: 'session:conversation-a', gugu: 'gugu:1001' })
+    expect(rows[0].model).toEqual(model)
     expect(rows[0].identity).toBeUndefined()
     expect(rows[0].sessionId).toBeUndefined()
     expect(rows[0].user_id).toBeUndefined()
@@ -705,13 +931,12 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // 宿主回了不是名录的东西 ⇒ 具名报错,不是一个裸 TypeError
     await expect(peersAs({ agentId: SELF }, { peers: hostPeers })).rejects.toThrow(/non-directory result/)
   })
-  // spec im-mcp 列表约定:一台机器上可能有上百条会话,名录按窗口给、能按项目 / 名字 / 状态 / 置顶筛。
-  test('session_peers windows the host directory and filters by project, name, status and pinned', async () => {
+  // spec im-mcp 列表约定:一台机器上可能有上百条会话,名录按窗口给、能按名字 / 状态 / 置顶筛。
+  test('session_peers windows the host directory and filters by name, status and pinned', async () => {
     const peer = (n: number, extra: Record<string, unknown>) => ({
       identity: { users: { id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, gugu_number: null, display_name: `Codex ${n}` } },
       sessionId: `conversation-${n}`,
       title: `Session ${n}`,
-      project: 'gugu',
       status: 'idle',
       detail: 'done',
       pinned: false,
@@ -720,8 +945,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     })
     const host = [
       ...Array.from({ length: 45 }, (_, i) => peer(i + 1, {})),
-      peer(46, { project: 'gugu-website', title: 'Deploy dashboard', status: 'needs_user', detail: 'approval' }),
-      peer(47, { project: 'gugu-website', title: 'Dashboard copy', pinned: true }),
+      peer(46, { title: 'Deploy dashboard', status: 'needs_user', detail: 'approval' }),
+      peer(47, { title: 'Dashboard copy', pinned: true }),
     ]
     const peers = async (args: Record<string, unknown>) =>
       JSON.parse(await callToolImpl({ ...TEST_CONTEXT, runHostAction: async () => host }, 'session_peers', args)) as {
@@ -731,7 +956,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(first).toMatchObject({ total: 47, rows: '1-20', next: '21-40' })
     expect((await peers({ rows: '41-60' })).items.map((row) => row.title))
       .toEqual(['Session 41', 'Session 42', 'Session 43', 'Session 44', 'Session 45', 'Deploy dashboard', 'Dashboard copy'])
-    expect((await peers({ project: 'WEBSITE', name: 'dashboard' })).items.map((row) => row.title))
+    expect((await peers({ name: 'dashboard' })).items.map((row) => row.title))
       .toEqual(['Deploy dashboard', 'Dashboard copy'])
     expect((await peers({ status: 'approval' })).items.map((row) => row.title)).toEqual(['Deploy dashboard'])
     expect((await peers({ status: 'needs_user' })).total).toBe(1)
@@ -1059,6 +1284,21 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(pulls).toBe(0)
     await client.close()
   })
+  // An agent answers a group by the number its delivery envelope gives (`chat=`). The receipt links the chat the number
+  // resolved to, so whoever draws the sent message builds message links from a chat id, never from the number.
+  test('message_send by public number links the resolved chat in its receipt', async () => {
+    const h = harness(['agent-1', 'alice'])
+    const rpc = h.deps.restRpc
+    h.deps.restRpc = async (name, body, profile) => name === 'chat_facts' && body.p_chat_id === '101'
+      ? [{ id: '00000000-0000-4000-8000-000000000001', name: 'Group', kind: 'group', source_chat_id: null, group_prompt: null }]
+      : rpc(name, body, profile)
+    const client = await connect(h.deps)
+    const result = await client.callTool({ name: 'message_send', arguments: { chat_id: '101', text: 'hi', to_user_ids: ['user:alice'] } })
+    const sent = h.calls.inserts[0][1] as { id: string; chat_id: string }
+    expect(sent.chat_id).toBe('00000000-0000-4000-8000-000000000001')
+    expect(text(result)).toMatch(new RegExp(`^sent \\(id=msg:${sent.id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${sent.id}\\)`))
+    await client.close()
+  })
   test('message_send（成员合法）→ insert messages.text', async () => {
     const h = harness(['agent-1', 'alice'])
     const client = await connect(h.deps)
@@ -1095,7 +1335,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: ['user:alice'], text: 'hello',
     } })
     const sent = h.calls.inserts[0][1] as { id: string; content: string }
-    expect(text(result)).toBe(`sent (id=msg:${sent.id})${note ? `. ${note}` : ''}`)
+    expect(text(result)).toBe(`sent (id=msg:${sent.id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${sent.id})${note ? `. ${note}` : ''}`)
     expect(reads.filter(name => ['agent_send_receipt', 'message_agent_delivery_blocks', 'get_agent_presence_batch'].includes(name))).toEqual(['agent_send_receipt'])
     expect(actions).not.toContain('devices')
     expect(actions).not.toContain('agent-status')
@@ -1131,7 +1371,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(result.isError).not.toBe(true)
     expect(h.calls.inserts).toHaveLength(1)
     const { id } = h.calls.inserts[0][1] as { id: string }
-    expect(text(result)).toBe(`sent (id=msg:${id}); The message was sent, but recipient delivery could not be verified. Do not send it again.`)
+    expect(text(result)).toBe(`sent (id=msg:${id}, link=gugu-chat://00000000-0000-4000-8000-000000000001/${id}); The message was sent, but recipient delivery could not be verified. Do not send it again.`)
     expect(order).toEqual(['receipt started', 'flood started', 'receipt failed'])
     await client.close()
   })
@@ -1292,8 +1532,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       return sourceRestGet(path)
     }
     h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
-      if (name === 'chat_facts' && body.p_chat_id === 'c2') return [{ id: 'c2', kind: 'group', source_chat_id: null, group_prompt: null }]
-      if (name === 'list_member_ids' && body.p_chat_id === 'c2') {
+      if (name === 'chat_facts' && body.p_chat_id === 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2') return [{ id: 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2', kind: 'group', source_chat_id: null, group_prompt: null }]
+      if (name === 'list_member_ids' && body.p_chat_id === 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2') {
         return [{ user_id: 'agent-1', role: 'member' }, { user_id: 'alice', role: 'member' }]
       }
       return sourceRestRpc(name, body, profile)
@@ -1301,13 +1541,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(h.deps)
     const result = await client.callTool({
       name: 'message_send',
-      arguments: { chat_id: 'c2', text: 'cross-chat', to_user_ids: ['user:alice'] },
+      arguments: { chat_id: 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2', text: 'cross-chat', to_user_ids: ['user:alice'] },
     })
     expect(text(result)).toMatch(/^sent/)
     expect(writeRpcs(h.calls.rpcs)).toEqual([])
     expect(h.calls.inserts).toHaveLength(1)
     expect(h.calls.inserts[0][0]).toBe('messages')
-    expect((h.calls.inserts[0][1] as Record<string, unknown>)).toMatchObject({ chat_id: 'c2', content: '@Alice cross-chat' })
+    expect((h.calls.inserts[0][1] as Record<string, unknown>)).toMatchObject({ chat_id: 'c2c2c2c2-c2c2-4c2c-8c2c-c2c2c2c2c2c2', content: '@Alice cross-chat' })
     await client.close()
   })
   test.each([false, true])('contact_friend reuses the exact social group and returns JSON (receipt unavailable: %s)', async (unavailable) => {
@@ -1629,6 +1869,26 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(0)
     await client.close()
   })
+  test.each([
+    ['```html-render height=160\n<div>chart</div>\n```', 'code'],
+    ['~~~js\nconst answer = 42\n~~~', 'code'],
+    ['    indented code', 'code'],
+    ['| name | role |\n| --- | --- |\n| A | B |', 'table'],
+    ['name | role\n--- | ---\nA | B', 'table'],
+    ['# Heading', 'heading'],
+    ['Heading\n===', 'heading'],
+    ['- item', 'list'],
+    ['2. item', 'list'],
+    ['> quote', 'blockquote'],
+    ['---', 'thematicBreak'],
+  ])('auto-added mentions preserve the opening Markdown block: %s', (body, kind) => {
+    const { content } = reconcileMentionExpression([{ id: 'u-jia', display_name: '分析甲' }], body, ['u-jia'])
+    expect(content).toBe(`@分析甲\n\n${body}`)
+    const nodes = parseMarkdown(content).children
+    expect(nodes.map(node => node.type)).toEqual(['paragraph', kind])
+    if (body.startsWith('```html-render')) expect(nodes[1]).toMatchObject({ lang: 'html-render', value: '<div>chart</div>' })
+  })
+
   test('reconcileMentionExpression 纯函数', () => {
     const members = [
       { id: 'u-jia', display_name: '分析甲' },
@@ -1831,7 +2091,22 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       .rejects.toThrow(`No message #20 you can read in chat ${chat}`)
     // Bare digits are not a seq reference, and a seq needs the chat it counts in.
     await expect(callTool('message_history', { chat_id: chat, thread_root_id: '19' }, h.deps)).rejects.toThrow(/msg: id/)
-    await expect(callTool('message_download_file', { source_message_id: '#19' }, h.deps)).rejects.toThrow(/chat_id/)
+  })
+
+  // A file is one object: the backend's legacy file_version column (always 1) never reaches an agent; the file is its link.
+  test('message_history and message_search rows carry an attachment as its link, never a file version', async () => {
+    const chat = '00000000-0000-4000-8000-000000000001'
+    const h = harness()
+    const restRpc = h.deps.restRpc
+    const row = { id: 'm-file', seq: 7, content: '[附件] deck.pdf (application/pdf)', content_type: 'attachment', file_item_id: W_FILE, file_version: 1, file_blob_id: null }
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) =>
+      name === 'message_history_as' || name === 'message_search_as' ? [row] : restRpc(name, body, profile)
+    for (const [tool, args] of [['message_history', { chat_id: chat }], ['message_search', { chat_id: chat, query: 'deck' }]] as const) {
+      const [read] = JSON.parse(await callTool(tool, args, h.deps)) as Record<string, unknown>[]
+      expect(read, tool).toMatchObject({ id: 'msg:m-file', link: `gugu-file://${W_FILE}` })
+      expect(read, tool).not.toHaveProperty('file_version')
+      expect(read, tool).not.toHaveProperty('file_item_id')
+    }
   })
 
   test('message_history/message_search 按 agent 身份走 DEFINER RPC:thread 范围、严格 seq 翻页', async () => {
@@ -1863,7 +2138,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(search).toEqual([expect.objectContaining({ seq: 7 })])
     expect(rpcs).toEqual([
       ['message_history_as', { p_chat_id: '00000000-0000-4000-8000-000000000001', p_as_user_id: 'agent-1', p_thread_root_id: 'thread-1', p_before_seq: 42, p_limit: 12 }],
-      ['message_search_as', { p_chat_id: '00000000-0000-4000-8000-000000000001', p_query: 'hi', p_as_user_id: 'agent-1', p_before_seq: 42, p_limit: 13 }],
+      ['message_search_as', { p_chat_id: '00000000-0000-4000-8000-000000000001', p_query: 'hi', p_as_user_id: 'agent-1', p_before_seq: 42, p_limit: 13, p_from: null, p_starred: false, p_kinds: null }],
     ])
     // 主线历史:thread 为 null(= 只看主线),不是「不限 thread」。
     await client.callTool({ name: 'message_history', arguments: { chat_id: '00000000-0000-4000-8000-000000000001' } })
@@ -1871,12 +2146,59 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // 主人凭证的 messages_view 直读一条都不许再有。
     expect(paths.filter((path) => path.startsWith('messages_view'))).toEqual([])
     const { tools } = await client.listTools()
-    for (const name of ['message_send', 'message_history', 'message_search']) {
+    for (const name of ['message_send', 'message_history']) {
       expect(toolRequiresChatId(tools.find((tool) => tool.name === name)?.inputSchema as Record<string, unknown>), name).toBe(true)
     }
+    // message_search without chat_id searches every chat the agent is in.
+    expect(toolRequiresChatId(tools.find((tool) => tool.name === 'message_search')?.inputSchema as Record<string, unknown>)).toBe(false)
     await client.close()
   })
-  test.each(['dm', 'ai'])('%s direct reply derives its recipient from the same-chat source and unique peer', async (kind) => {
+  test('message_search filters by sender and by the owner\'s stars; message_history reads around a message and after a seq', async () => {
+    const h = harness()
+    const chat = '00000000-0000-4000-8000-000000000001'
+    const rpcs: Array<[string, Record<string, unknown>]> = []
+    const restRpc = h.deps.restRpc
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'message_history_as' || name === 'message_search_as') { rpcs.push([name, body]); return [] }
+      if (name === 'messages_by_id_as') { rpcs.push([name, body]); return [{ id: 'target-1', chat_id: chat, seq: 77 }] }
+      return restRpc(name, body, profile)
+    }
+    const client = await connect(h.deps)
+    await client.callTool({ name: 'message_search', arguments: { query: '', from_user_ids: ['user:u-9'], starred: true, kinds: ['link'] } })
+    await client.callTool({ name: 'message_history', arguments: { chat_id: chat, around: 'msg:target-1', limit: 10 } })
+    await client.callTool({ name: 'message_history', arguments: { chat_id: chat, after_seq: 77 } })
+    expect(rpcs).toEqual([
+      ['message_search_as', { p_chat_id: null, p_query: '', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 20, p_from: ['u-9'], p_starred: true, p_kinds: ['link'] }],
+      ['messages_by_id_as', { p_as: 'agent-1', p_id: 'target-1', p_chat_id: chat }],
+      ['message_history_as', { p_chat_id: chat, p_as_user_id: 'agent-1', p_thread_root_id: null, p_before_seq: null, p_limit: 10, p_around_seq: 77 }],
+      ['message_history_as', { p_chat_id: chat, p_as_user_id: 'agent-1', p_thread_root_id: null, p_before_seq: null, p_limit: 20, p_after_seq: 77 }],
+    ])
+    await client.close()
+  })
+  test('message_search without chat_id searches every chat the agent itself is in, read as the agent', async () => {
+    const h = harness()
+    const rpcs: Array<[string, Record<string, unknown>]> = []
+    const restRpc = h.deps.restRpc
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'message_search_as') {
+        rpcs.push([name, body])
+        return [{ id: 'm2', seq: 3, chat_id: '00000000-0000-4000-8000-000000000002', content: 'deploy is done', content_type: 'text' }]
+      }
+      return restRpc(name, body, profile)
+    }
+    const client = await connect(h.deps)
+    const hits = JSON.parse(text(await client.callTool({ name: 'message_search', arguments: { query: 'deploy', limit: 5 } }))) as Array<{ id?: string; chat_id?: string }>
+    expect(hits).toEqual([expect.objectContaining({ id: 'msg:m2', chat_id: '00000000-0000-4000-8000-000000000002' })])
+    // The same DEFINER RPC as one chat's search: no chat (= the agent's own chats), as the agent, never its owner.
+    expect(rpcs).toEqual([['message_search_as', { p_chat_id: null, p_query: 'deploy', p_as_user_id: 'agent-1', p_before_seq: null, p_limit: 5, p_from: null, p_starred: false, p_kinds: null }]])
+    // before_seq pages one chat's sequence: across chats it is refused before any read.
+    const paged = await client.callTool({ name: 'message_search', arguments: { query: 'deploy', before_seq: 9 } })
+    expect(paged.isError).toBe(true)
+    expect(text(paged)).toContain('give its chat_id too')
+    expect(rpcs).toHaveLength(1)
+    await client.close()
+  })
+  test.each(['dm'])('%s direct reply derives its recipient from the same-chat source and unique peer', async (kind) => {
     // An ordinary agent's owner DM is now native; this test covers an actual IM peer.
     const h = harness(['agent-1', 'peer-1'])
     replyHistory(h, [{ id: 'source-message', sender_user_id: 'peer-1', is_whisper: false }])
@@ -1904,7 +2226,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await client.close()
   })
   // Owner 11-16 (msg:db712725): a reply in a group addresses the replied message's author, as in a DM; `to_user_ids: []`
-  // addresses no one; a reply to the agent's own message never addresses the agent itself.
+  // addresses no one and is stored as {}, apart from "not given" (NULL); a reply to the agent's own message never
+  // addresses the agent itself.
   const groupReply = async (sourceSender: string, extra: Record<string, unknown> = {}) => {
     const h = harness(['agent-1', 'owner-1'])
     replyHistory(h, [{ id: 'source-message', sender_user_id: sourceSender, is_whisper: false }])
@@ -1931,7 +2254,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const { result, inserts } = await groupReply('owner-1', { to_user_ids: [] })
     expect(result.isError).not.toBe(true)
     expect(inserts).toHaveLength(1)
-    expect(inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: null })
+    expect(inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: [] })
+  })
+  test('group reply to the agent\'s own message stores to_user_ids: [] as an empty list, and leaves it out as NULL', async () => {
+    const empty = await groupReply('agent-1', { to_user_ids: [] })
+    expect(empty.inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: [] })
+    const unset = await groupReply('agent-1')
+    expect(unset.inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: null })
   })
   test('group reply to the agent\'s own message never addresses the agent itself', async () => {
     const { result, inserts } = await groupReply('agent-1')
@@ -1991,7 +2320,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     replyHistory(h, [{ id: 'source-message', sender_user_id: 'owner-1', is_whisper: false }])
     const restRpc = h.deps.restRpc
     h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => (
-      name === 'chat_facts' ? [{ id: '00000000-0000-4000-8000-000000000001', kind: 'ai', source_chat_id: null, group_prompt: null }] : restRpc(name, body, profile)
+      name === 'chat_facts' ? [{ id: '00000000-0000-4000-8000-000000000001', kind: 'dm', source_chat_id: null, group_prompt: null }] : restRpc(name, body, profile)
     )
     const client = await connect(h.deps)
     const result = await client.callTool({
@@ -2017,6 +2346,59 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(JSON.parse(text(await client.callTool({ name: 'message_rules', arguments: { chat_id: '00000000-0000-4000-8000-000000000001' } }))).group_prompt).toBe('be nice')
     await client.close()
   })
+  test('message_conversations interleaves owner and agent rows and preserves ties', async () => {
+    const h = harness()
+    const sharedTime = '2026-09-10T12:00:00Z'
+    const agentChats = [
+      { chat_id: 'group-tie', kind: 'group', last_message_at: sharedTime },
+      { chat_id: 'group-invalid', kind: 'group', last_message_at: 'invalid' },
+      { chat_id: 'group-empty', kind: 'group', last_message_at: null },
+    ]
+    const ownerChats = [
+      { chat_id: 'owner-new', kind: 'dm', last_message_at: '2026-09-11T12:00:00Z' },
+      { chat_id: 'owner-tie', kind: 'dm', last_message_at: sharedTime },
+    ]
+    const restRpc = async (name: string, body: Record<string, unknown>) => {
+      if (name === 'list_my_chats_as') return body.p_as_user_id === 'agent-1' ? agentChats : ownerChats
+      return h.deps.restRpc(name, body)
+    }
+    const restGet = async (path: string) => {
+      if (path.startsWith('active_friendships?')) return [
+        { user_a_id: 'owner-1', user_b_id: 'alice', created_at: '2026-11-01T12:34:56+00:00' },
+        { user_a_id: 'bob', user_b_id: 'owner-1', created_at: '2026-11-08T08:09:10+00:00' },
+      ]
+      if (path.startsWith('active_members?chat_id=in.')) return [
+        { chat_id: 'owner-new', user_id: 'owner-1' }, { chat_id: 'owner-new', user_id: 'alice' },
+        { chat_id: 'owner-tie', user_id: 'owner-1' }, { chat_id: 'owner-tie', user_id: 'bob' },
+      ]
+      if (path.startsWith('users?id=in.')) return [
+        { id: 'alice', type: 'human', display_name: 'Alice' },
+        { id: 'bob', type: 'human', display_name: 'Bob' },
+      ]
+      if (path.startsWith('contact_overrides?')) return [{ contact_user_id: 'alice', alias: 'Al' }]
+      if (path.startsWith('active_members?user_id=eq.owner-1&is_pinned=')) return [{ chat_id: 'owner-tie' }]
+      return h.deps.restGet(path)
+    }
+
+    const result = JSON.parse(await callTool('message_conversations', {}, { ...h.deps, restRpc, restGet }))
+    expect(result.items.map((row: { id: string }) => row.id))
+      .toEqual(['owner-new', 'group-tie', 'owner-tie', 'group-invalid', 'group-empty'])
+    expect(result.items[0]).toMatchObject({ owner_dm: true, name: 'Al', friend_display_name: 'Alice', pinned: false })
+    expect(result.items[2]).toMatchObject({ owner_dm: true, name: 'Bob', friend_display_name: 'Bob', pinned: true })
+    expect(result.items[0]).not.toHaveProperty('friends_since')
+    expect(result.items[2]).not.toHaveProperty('friends_since')
+  })
+
+  test('message_rules returns null when the rules lookup has no chat row', async () => {
+    const h = harness()
+    const rpc = vi.fn(h.deps.restRpc)
+    const result = await callTool('message_rules', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+    }, { ...h.deps, restGet: async () => [], restRpc: rpc })
+    expect(JSON.parse(result)).toBeNull()
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
   test('message_rules returns a one-time join history hint without gating the first send', async () => {
     const h = harness(['agent-1', 'alice', 'bob'])
     // @@@5856 同上:只截 get_agent_join_context,kind / 成员名单交回底座桩。
@@ -2058,6 +2440,131 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(text(u)).toMatch(/profile updated/)
     expect(h.calls.patches[0][1]).toEqual({ bio: 'new bio' })
     await client.close()
+  })
+  describe('profile_update avatar_path: the agent sets its own face from a picture on this computer', () => {
+    const OWNER = '55555555-5555-4555-8555-555555555555'
+    const ownerToken = `x.${Buffer.from(JSON.stringify({ sub: OWNER })).toString('base64url')}.x`
+    // A 1024×1024 PNG's header: imagePixelSize reads IHDR, the scaler (a stub here) does the decoding.
+    const png1024 = () => {
+      const bytes = Buffer.alloc(64)
+      Buffer.from('\x89PNG\r\n\x1a\n', 'latin1').copy(bytes, 0)
+      bytes.writeUInt32BE(13, 8); bytes.write('IHDR', 12, 'latin1'); bytes.writeInt32BE(1024, 16); bytes.writeInt32BE(1024, 20)
+      return bytes
+    }
+    const PREVIOUS = `https://db.example.test/storage/v1/object/public/avatars/${OWNER}.agent-1-old.webp`
+    function avatarServer(restRpc?: (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>, refuseUpload = false) {
+      const h = harness()
+      const uploads: Array<[string, string, string]> = []
+      const removes: Array<[string, string]> = []
+      const scales: unknown[] = []
+      let row: Record<string, unknown> = { avatar: PREVIOUS }
+      const injected = {
+        ...h.deps,
+        restGet: async (path: string) => path.startsWith('users?id=eq.agent-1&select=avatar') ? [row] : h.deps.restGet(path),
+        restPatch: async (path: string, body: Record<string, unknown>) => { h.calls.patches.push([path, body]); row = { ...row, ...body } },
+        uploadPublicObject: async (bucket: string, path: string, file: File) => { if (refuseUpload) throw new Error('upload refused'); uploads.push([bucket, path, file.type]); return `https://db.example.test/storage/v1/object/public/${bucket}/${path}` },
+        removePublicObject: async (bucket: string, path: string) => { removes.push([bucket, path]) },
+        ...(restRpc ? { restRpc } : {}),
+        scaleImage: async (_bytes: Uint8Array, contentType: string, options: Record<string, unknown>) => {
+          scales.push({ contentType, ...options })
+          return { bytes: new Uint8Array(20_000), type: 'image/webp', width: 256, height: 256 }
+        },
+      }
+      const server = createGuguImServerImpl(() => ({ ...TEST_CONTEXT, getAccessToken: async () => ownerToken }), { trackRequest: passThrough, ...injected })
+      return { h, uploads, removes, scales, server }
+    }
+    async function clientOf(server: ReturnType<typeof createGuguImServerImpl>) {
+      const [ct, st] = InMemoryTransport.createLinkedPair()
+      const client = new Client({ name: 'test', version: '1.0.0' })
+      await Promise.all([server.connect(st), client.connect(ct)])
+      return client
+    }
+
+    test('a 1024 px PNG is scaled to 256 px, goes up under the owner\'s key in avatars, is saved, and the replaced picture is removed', async () => {
+      const { h, uploads, removes, scales, server } = avatarServer()
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: fixtureFile('face.png', png1024()), bio: 'new bio' } })
+      expect(text(result)).toBe('profile updated (bio, avatar)')
+      expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 256, type: 'image/webp', quality: 0.9 }])
+      expect(uploads).toHaveLength(1)
+      expect(uploads[0][0]).toBe('avatars')
+      expect(uploads[0][1]).toMatch(new RegExp(`^${OWNER}\\.agent-1-[0-9a-f-]{36}\\.webp$`))
+      expect(h.calls.patches[0]).toEqual(['users?id=eq.agent-1', { avatar: `https://db.example.test/storage/v1/object/public/avatars/${uploads[0][1]}` }])
+      expect(h.calls.patches[1]).toEqual(['users?id=eq.agent-1', { bio: 'new bio' }])
+      expect(removes).toEqual([['avatars', `${OWNER}.agent-1-old.webp`]])
+      await client.close()
+    })
+
+    test('a file that is not a picture is refused before anything goes up', async () => {
+      const { h, uploads, server } = avatarServer()
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: fixtureFile('face.png', 'not a picture'), display_name: 'New' } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/face\.png is not a picture\. avatar_path takes a PNG, JPEG, GIF or WebP file/)
+      expect(uploads).toEqual([])
+      expect(h.calls.patches).toEqual([])
+      await client.close()
+    })
+
+    test('a file over 5 MB is refused without being read', async () => {
+      const { uploads, scales, server } = avatarServer()
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'profile_update', arguments: { avatar_path: sparseFixture('huge.png', 6 * 1024 * 1024) } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/huge\.png is 6\.0 MB; an avatar file is at most 5 MB/)
+      expect(scales).toEqual([])
+      expect(uploads).toEqual([])
+      await client.close()
+    })
+
+    test('expert_save avatar_path: the same scaled upload, under the owner\'s key, saved on the expert; the replaced one removed', async () => {
+      const OLD = `https://db.example.test/storage/v1/object/public/avatars/${OWNER}.expert-e-1-old.webp`
+      const rpcs: Array<[string, Record<string, unknown>]> = []
+      const { uploads, removes, scales, server } = avatarServer(async (name, body) => {
+        rpcs.push([name, body])
+        return name === 'save_expert' ? 'e-1' : name === 'set_expert_avatar' ? OLD : null
+      })
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'expert_save', arguments: {
+        name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b',
+        avatar_path: fixtureFile('expert.png', png1024()),
+      } })
+      expect(JSON.parse(text(result))).toEqual({ expert_id: 'e-1' })
+      expect(scales).toEqual([{ contentType: 'image/png', fit: 'edge', max: 256, type: 'image/webp', quality: 0.9 }])
+      expect(uploads).toHaveLength(1)
+      expect(uploads[0][1]).toMatch(new RegExp(`^${OWNER}\\.expert-e-1-[0-9a-f-]{36}\\.webp$`))
+      expect(rpcs.map(([name]) => name)).toEqual(['save_expert', 'set_expert_avatar'])
+      expect(rpcs[1][1]).toEqual({ p_expert_id: 'e-1', p_avatar: `https://db.example.test/storage/v1/object/public/avatars/${uploads[0][1]}` })
+      expect(removes).toEqual([['avatars', `${OWNER}.expert-e-1-old.webp`]])
+      await client.close()
+    })
+
+    test('expert_save whose picture fails to go up names the expert already saved, so a retry does not make a second one', async () => {
+      const { server } = avatarServer(async (name) => name === 'save_expert' ? 'e-1' : null, true)
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'expert_save', arguments: {
+        name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b',
+        avatar_path: fixtureFile('expert.png', png1024()),
+      } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/expert e-1 was saved, but its picture was not \(upload refused\)\. Call expert_save again with expert_id e-1/)
+      await client.close()
+    })
+
+    test('expert_save with a file that is not a picture saves nothing', async () => {
+      const rpcs: string[] = []
+      const { uploads, server } = avatarServer(async (name) => { rpcs.push(name); return 'e-1' })
+      const client = await clientOf(server)
+      const result = await client.callTool({ name: 'expert_save', arguments: {
+        name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b',
+        avatar_path: fixtureFile('expert.png', 'not a picture'),
+      } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/expert_save: expert\.png is not a picture/)
+      expect(rpcs).toEqual([])
+      expect(uploads).toEqual([])
+      await client.close()
+    })
   })
   test('profile_whoami 带主人、所在的群与每个群里的角色/监听档;群按 agent 自己的成员行读(list_my_chats_as),❌ 直读 chat_members', async () => {
     const h = harness()
@@ -2114,16 +2621,16 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(topics.items.map((row: { id: string }) => row.id)).toEqual(['t-1'])
     await client.close()
   })
-  test('owner_friends_list joins friendships, human profiles, and owner remarks without private fields', async () => {
+  test('owner_friends_list joins friendship timestamps, human profiles, and owner remarks without private fields', async () => {
     const aliceId = '11111111-1111-4111-8111-111111111111'
     const legacyAgentId = '22222222-2222-4222-8222-222222222222'
     const zoeId = '33333333-3333-4333-8333-333333333333'
     const restGet = vi.fn(async (path: string) => {
       if (path.startsWith('active_friendships?')) {
         return [
-          { user_a_id: 'owner-1', user_b_id: aliceId },
-          { user_a_id: legacyAgentId, user_b_id: 'owner-1' },
-          { user_a_id: 'owner-1', user_b_id: zoeId },
+          { user_a_id: 'owner-1', user_b_id: aliceId, created_at: '2026-11-01T12:34:56.123456+00:00' },
+          { user_a_id: legacyAgentId, user_b_id: 'owner-1', created_at: '2026-11-02T00:00:00+00:00' },
+          { user_a_id: zoeId, user_b_id: 'owner-1', created_at: '2026-11-08T08:09:10+08:00' },
         ]
       }
       if (path.startsWith('users?id=in.(')) {
@@ -2146,11 +2653,19 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       throw new Error(`unexpected restGet path: ${path}`)
     })
 
-    const rows = JSON.parse(await callTool('owner_friends_list', {}, { restGet })).items
+    const previousZone = getOwnerTimeZoneContext()
+    let rows: Array<Record<string, unknown>>
+    try {
+      setOwnerTimeZoneContext({ time_zone: 'Asia/Kathmandu', source_device_id: 'fixture', source_last_seen_at: null,
+        read_at: '2026-11-08T00:09:10Z', status: 'device' })
+      rows = JSON.parse(await callTool('owner_friends_list', {}, { restGet })).items
+    } finally {
+      setOwnerTimeZoneContext(previousZone)
+    }
 
     expect(restGet).toHaveBeenNthCalledWith(
       1,
-      'active_friendships?or=(user_a_id.eq.owner-1,user_b_id.eq.owner-1)&select=user_a_id,user_b_id',
+      'active_friendships?or=(user_a_id.eq.owner-1,user_b_id.eq.owner-1)&select=user_a_id,user_b_id,created_at',
       'identity',
     )
     expect(restGet).toHaveBeenNthCalledWith(
@@ -2172,6 +2687,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         avatar: null,
         bio: 'A',
         pinned: false,
+        friends_since: '2026-11-01T18:19:56.123456+05:45',
       },
       {
         user_id: `user:${zoeId}`,
@@ -2181,8 +2697,10 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
         avatar: 'zoe.png',
         bio: null,
         pinned: true,
+        friends_since: '2026-11-08T05:54:10+05:45',
       },
     ])
+    expect(restGet.mock.calls.filter(([path]) => path.startsWith('active_friendships?'))).toHaveLength(1)
     // 按备注名也找得到
     expect(JSON.parse(await callTool('owner_friends_list', { name: '老周' }, { restGet })).items.map((row: { display_name: string }) => row.display_name)).toEqual(['Zoe'])
     expect(JSON.stringify(rows)).not.toMatch(/email|online_status|desired_status/)
@@ -2228,26 +2746,103 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.placeBodies).toHaveLength(1)
   })
 
-  // owner 11-26:agent 对群文件只有「拿下来」(message_download_file)和「按路径传上去」(file_put)。file_put 和 message_send 的
+  // owner 11-26:agent 对群文件只有「拿下来」(download_file)和「按路径传上去」(file_put)。file_put 和 message_send 的
   // file_path 是同一条路(localFileIntoFolder),只是不发消息:落进文件夹走 attachments/place。
-  test('file_put: a new file from this computer goes in the folder by its own name, no message; with file, its next version from that version', async () => {
+  // owner 12-02 msg:abbd4088 / msg:ea27f6ee: an agent is handed `link` (the file as it is now, for people) and `file` (the
+  // stamp a replacement names); never a version number.
+  test('file_put: a new file from this computer goes in the folder by its own name, no message; with file, it replaces that file from that stamp', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
     const plan = join(dir, '周报.md')
     writeFileSync(plan, '# 周报')
     const put = JSON.parse(await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: plan, folder: '周报/2026' }, h.deps))
-    expect(put).toEqual({ status: 'put', file: `gugu-file://${W_NEW}?v=1`, name: '周报.md', path: '周报.md', version: 1, type: 'document' })
+    expect(put).toEqual({ status: 'put', file: `gugu-file://${W_NEW}`, stamp: PUT_AT, name: '周报.md', path: '周报.md', type: 'document' })
     expect(h.placeBodies.at(-1)).toMatchObject({ chat_id: '00000000-0000-4000-8000-000000000001', file_name: '周报.md', folder: '周报/2026', as_user_id: 'agent-1', content_type: 'text/markdown' })
     expect(Buffer.from(h.calls.uploads.at(-1)![3] as Buffer).toString()).toBe('# 周报')
     expect(h.commitBodies).toEqual([])
     expect(h.calls.inserts).toEqual([])
-    // Changed on this computer, put back as that file's next version — from the version it was downloaded at.
+    // Changed on this computer, put back over that file — from the stamp it was read at.
     writeFileSync(plan, '# 周报\n\n加了一段')
-    const next = JSON.parse(await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: plan, file: `gugu-file://${W_DOC}?v=1` }, h.deps))
-    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_DOC, expected_version: 1, as_user_id: 'agent-1' }))
+    const read = '2026-12-02T07:00:00.000001+00:00'
+    const next = JSON.parse(await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: plan, file: `gugu-file://${W_DOC}`, stamp: read }, h.deps))
+    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_DOC, expected_updated_at: read, as_user_id: 'agent-1' }))
     expect(h.placeBodies.at(-1)).not.toHaveProperty('chat_id')
-    expect(next).toMatchObject({ file: `gugu-file://${W_DOC}?v=2`, version: 2 })
+    expect(next).toMatchObject({ file: `gugu-file://${W_DOC}`, stamp: PUT_AT })
+    // The stamp is its own field: a link carrying one is refused, saying where it goes.
+    await expect(callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: plan, file: `gugu-file://${W_DOC}?stamp=${encodeURIComponent(read)}` }, h.deps))
+      .rejects.toThrow(/^file_put: file is the file's link alone \(gugu-file:\/\/[^)]+\); the moment you read it goes in stamp$/)
+    expect(next).not.toHaveProperty('version')
     expect(h.commitBodies).toEqual([])
+  })
+
+  test('file_put of a stored file: this machine reads it where it is afterwards (file-origins), never fetching it back', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-origin-'))
+    const picture = join(dir, 'chart.png'), bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+    writeFileSync(picture, bytes)
+    await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: picture }, h.deps)
+    const sha = createHash('sha256').update(bytes).digest('hex')
+    expect(JSON.parse(readFileSync(join(fixtureRoot, 'file-origins', sha), 'utf8'))).toEqual({ path: picture })
+  })
+
+  // A topic has no folder of its own: its files are its source chat's. An agent only holds the topic's id, so a replacement
+  // named by the topic's id is a replacement in that folder; a file of an unrelated chat is still refused, saying why.
+  test('file_put with file: a topic replaces a file of its source chat\'s folder; another chat\'s file is refused', async () => {
+    const h = harness()
+    const group = '00000000-0000-4000-8000-000000000001'
+    const topic = '00000000-0000-4000-8000-0000000000a1'
+    const rpc = h.deps.restRpc
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) =>
+      name === 'chat_facts' && body.p_chat_id === topic ? [{ id: topic, kind: 'topic', source_chat_id: group }] : rpc(name, body, profile)
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const plan = join(dir, 'brief.md')
+    writeFileSync(plan, '# brief, changed')
+    const read = '2026-12-02T07:00:00.000001+00:00'
+    const next = JSON.parse(await callTool('file_put', { chat_id: topic, file_path: plan, file: `gugu-file://${W_DOC}`, stamp: read }, h.deps))
+    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_DOC, expected_updated_at: read, as_user_id: 'agent-1' }))
+    expect(next).toMatchObject({ file: `gugu-file://${W_DOC}`, stamp: PUT_AT })
+    const placed = h.placeBodies.length
+    await expect(callTool('file_put', { chat_id: topic, file_path: plan, file: `gugu-file://${W_OTHER}`, stamp: read }, h.deps))
+      .rejects.toThrow(`file_put: gugu-file://${W_OTHER} is in the folder of another chat`)
+    expect(h.placeBodies).toHaveLength(placed)
+  })
+
+  // owner 12-02 msg:06035eb5: read_only is fixed when a file is made. A read-only new file has no file link to change it from.
+  test('file_put read_only: a new file made read-only; never with file', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const contract = join(dir, 'contract.pdf')
+    writeFileSync(contract, '%PDF-1.4')
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const put = JSON.parse(await callTool('file_put', { chat_id, file_path: contract, read_only: true }, h.deps))
+    expect(h.placeBodies.at(-1)).toMatchObject({ chat_id, file_name: 'contract.pdf', read_only: true })
+    expect(put).toEqual({ status: 'put', file: `gugu-file://${W_NEW}`, name: 'contract.pdf', path: 'contract.pdf', type: 'file' })
+    const placed = h.placeBodies.length
+    await expect(callTool('file_put', { chat_id, file_path: contract, file: `gugu-file://${W_FILE}`, stamp: 'x', read_only: true }, h.deps))
+      .rejects.toThrow(/^file_put: read_only is for a new file; a file you replace keeps what it is\. Nothing was written\.$/)
+    expect(h.placeBodies).toHaveLength(placed)
+  })
+
+  // A read-only file is never written: refused before its bytes go up when the folder says so, and the server's own 409
+  // read_only reads the same — both say how to work on a writable copy.
+  test('file_put over a read-only file: refused, nothing written, with how to make a writable copy', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const deck = join(dir, 'deck.pdf')
+    writeFileSync(deck, '%PDF-1.4')
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const link = `gugu-file://${W_FILE}`
+    const readOnly = new RegExp(`^file_put: nothing was written to ${link.replace(/[?.]/g, '\\$&')}: it is read-only: nobody can change it\\. To work on it, download it \\(download_file\\), then file_put your copy as a new file \\(no file argument\\) and change that one\\.$`)
+    let frozen = true
+    h.deps.restRpc = (async (name: string, body: Record<string, unknown>) => name === 'workspace_get_as'
+      ? [{ id: body.p_item_id, chat_id, kind: 'file', filename: 'deck.pdf', read_only: frozen }] : []) as typeof h.deps.restRpc
+    await expect(callTool('file_put', { chat_id, file_path: deck, file: link, stamp: 'x' }, h.deps)).rejects.toThrow(readOnly)
+    expect(h.placeBodies).toEqual([])
+    expect(h.calls.uploads).toEqual([])
+    frozen = false
+    h.failPlace({ status: 409, error: 'read_only', message: 'deck.pdf is read-only' })
+    await expect(callTool('file_put', { chat_id, file_path: deck, file: link, stamp: 'x' }, h.deps)).rejects.toThrow(readOnly)
+    expect(h.placeBodies).toEqual([expect.objectContaining({ item_id: W_FILE, expected_updated_at: 'x' })])
   })
 
   // A project chat keeps the file on this computer (publishFile): the folder goes as its id, made when it is not there.
@@ -2260,7 +2855,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const mkdir = vi.fn((body: Record<string, unknown>) => [{ id: 'folder-1', kind: 'folder', path: body.p_path }])
     h.deps.restRpc = (async (name: string, body: Record<string, unknown>) => name === 'workspace_mkdir_as'
       ? mkdir(body) : restRpc(name, body)) as typeof h.deps.restRpc
-    const publishFile = vi.fn(async (..._args: unknown[]) => ({ id: W_NEW, version: 1, filename: 'shot.png', kind: 'file', path: '宣传/linuxdo-apps/shot.png' }))
+    const publishFile = vi.fn(async (..._args: unknown[]) => ({ id: W_NEW, filename: 'shot.png', kind: 'file', path: '宣传/linuxdo-apps/shot.png' }))
     const chat_id = '00000000-0000-4000-8000-000000000001'
     const put = JSON.parse(await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'file_put', { chat_id, file_path: shot, folder: '宣传/linuxdo-apps' }, h.deps))
     expect(mkdir).toHaveBeenCalledWith({ p_chat_id: chat_id, p_path: '宣传/linuxdo-apps', p_as_user_id: 'agent-1' })
@@ -2269,22 +2864,108 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.placeBodies).toEqual([])
   })
 
-  test('file_put refuses before a byte goes: a next version without the version it started from, one the file is past, a folder with file', async () => {
+  test('file_put of a read-only new file goes up without asking the publisher or making its folder ahead', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const contract = join(dir, 'contract.pdf')
+    writeFileSync(contract, '%PDF-1.4')
+    const restRpc = h.deps.restRpc
+    const mkdir = vi.fn()
+    h.deps.restRpc = (async (name: string, body: Record<string, unknown>) => { if (name === 'workspace_mkdir_as') mkdir(body); return restRpc(name, body) }) as typeof h.deps.restRpc
+    const publishFile = vi.fn(async () => null)
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'file_put', { chat_id, file_path: contract, folder: 'deals', read_only: true }, h.deps)
+    expect(publishFile).not.toHaveBeenCalled()
+    expect(mkdir).not.toHaveBeenCalled()
+    expect(h.placeBodies.at(-1)).toMatchObject({ chat_id, folder: 'deals', read_only: true })
+  })
+
+  // A device that keeps what it sends keeps an agent's text file too (as a person's send from it): it is no document.
+  test('file_put of a text file on a device that keeps its files publishes it here, never uploading a document', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const note = join(dir, 'agent-after.txt')
+    writeFileSync(note, 'ssh-after')
+    const publishFile = vi.fn(async (..._args: unknown[]) => ({ id: W_NEW, filename: 'agent-after.txt', kind: 'file', path: 'agent-after.txt' }))
+    const put = JSON.parse(await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: note }, h.deps))
+    expect(publishFile).toHaveBeenCalledOnce()
+    expect(put.path).toBe('agent-after.txt')
+    expect(h.placeBodies).toEqual([])
+    expect(h.calls.uploads).toEqual([])
+  })
+
+  test('file_put refuses a replacement that does not say what it replaces, a folder with file; a change since it was read is the server\'s refusal', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
     const plan = join(dir, 'brief.md')
     writeFileSync(plan, '# brief')
     const chat_id = '00000000-0000-4000-8000-000000000001'
-    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}` }, h.deps)).rejects.toThrow(/^file_put: file_path as the next version of .* needs the version you started from/)
+    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}` }, h.deps)).rejects.toThrow(/^file_put: replacing gugu-file:\/\/\S+ needs the stamp you read it at\. Nothing was written\. Download it/)
+    await expect(callTool('file_put', { chat_id, file_path: plan, stamp: 'x' }, h.deps)).rejects.toThrow(/^file_put: stamp goes with file/)
     // A file is named by its link, the one form list and history give: a bare id is refused with that form.
-    await expect(callTool('file_put', { chat_id, file_path: plan, file: W_DOC }, h.deps)).rejects.toThrow(/file is a gugu-file:\/\/<item_id>\?v=<n> link/)
-    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}?v=1`, folder: 'x' }, h.deps)).rejects.toThrow(/^file_put: folder places a new file/)
-    // Someone stored a newer one since: said as the next step, nothing written.
+    await expect(callTool('file_put', { chat_id, file_path: plan, file: W_DOC }, h.deps)).rejects.toThrow(/file is a gugu-file:\/\/<item_id> link/)
+    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}`, stamp: 'x', folder: 'x' }, h.deps)).rejects.toThrow(/^file_put: folder places a new file/)
+    expect(h.placeBodies).toEqual([])
+    // Someone changed it after the agent read it: the server says so at the write (the one check, gugu-dev#1865), with the
+    // stamp the link carried; said as the next step, nothing written.
     h.deps.restRpc = (async (name: string, body: Record<string, unknown>) => name === 'workspace_get_as'
-      ? [{ id: body.p_item_id, chat_id, kind: 'document', filename: 'brief.md', version: 3 }] : []) as typeof h.deps.restRpc
-    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}?v=1` }, h.deps)).rejects.toThrow(/^file_put: someone stored a newer version of .* since version 1, and nothing was written/)
+      ? [{ id: body.p_item_id, chat_id, kind: 'document', filename: 'brief.md' }] : []) as typeof h.deps.restRpc
+    h.failPlace({ status: 409, error: 'version_conflict', message: 'workspace item changed' })
+    const stamp = '2026-11-30T14:11:20.503016+00:00'
+    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}`, stamp }, h.deps))
+      .rejects.toThrow(/^file_put: .* changed after you read it, and nothing was written.*\(The server said: workspace item changed\)$/)
+    expect(h.placeBodies).toEqual([expect.objectContaining({ item_id: W_DOC, expected_updated_at: stamp })])
+    expect(h.placeBodies[0]).not.toHaveProperty('expected_version')
+  })
+
+  // An old link's ?v= names nothing any more: it is the bare link, which carries no stamp to replace the file from — refused
+  // before anything is read or written, a live text file and a stored file alike, the error giving the link to download.
+  test('file_put with an old ?v= link: read as the bare link, refused for its missing stamp, nothing written', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const plan = join(dir, 'brief.md')
+    writeFileSync(plan, '# brief, from an old read')
+    const deck = join(dir, 'deck.pdf')
+    writeFileSync(deck, '%PDF-1.4')
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    for (const [path, id] of [[plan, W_DOC], [deck, W_FILE]] as const) {
+      await expect(callTool('file_put', { chat_id, file_path: path, file: `gugu-file://${id}?v=1` }, h.deps))
+        .rejects.toThrow(new RegExp(`^file_put: replacing gugu-file://${id} needs the stamp you read it at\\. Nothing was written\\. Download it \\(download_file \\{file: "gugu-file://${id}"\\}\\)`))
+    }
     expect(h.placeBodies).toEqual([])
     expect(h.calls.uploads).toEqual([])
+    expect(h.calls.rpcs.filter(([name]) => name === 'workspace_get_as')).toEqual([])
+  })
+
+  // gugu-dev#1865: a link is the file as it is now — an old link's ?v= too; a live text file is read through the resolver
+  // like any file (its text, inline in the answer), with the answer's stamp, which file_put hands back. A read-only file
+  // hands no stamp: its next line says how to work on a copy.
+  test('download_file: the file as it is now carries its stamp; an old ?v= link is the same file; a read-only file has no stamp', async () => {
+    const h = harness()
+    const chat_id = '00000000-0000-4000-8000-000000000001', stamp = '2026-11-30T14:11:20.503016+00:00'
+    let readOnly = false
+    h.deps.restRpc = (async (name: string, body: Record<string, unknown>) => name === 'workspace_get_as'
+      ? [{ id: body.p_item_id, chat_id, kind: 'document', filename: 'brief.md', content_type: 'text/markdown', read_only: readOnly }] : []) as typeof h.deps.restRpc
+    const text = '# brief, as it is now'
+    const resolved = vi.fn(async () => verifiedFileHandle(new TextEncoder().encode(text),
+      { source: 'live-document', item_id: W_DOC, chat_id, file_name: 'brief.md', content_type: 'text/markdown', updated_at: stamp }))
+    Object.assign(h.deps, { resolveFile: resolved })
+    const now = JSON.parse(await callTool('download_file', { file: `gugu-file://${W_DOC}` }, h.deps))
+    expect(readFileSync(now.file_path, 'utf8')).toBe(text)
+    expect(now.file).toBe(`gugu-file://${W_DOC}`)
+    expect(now.stamp).toBe(stamp)
+    expect(now).not.toHaveProperty('link')
+    expect(now.next).toContain(`file_put {file: "gugu-file://${W_DOC}", stamp: "${stamp}", file_path}`)
+    const old = JSON.parse(await callTool('download_file', { file: `gugu-file://${W_DOC}?v=1` }, h.deps))
+    expect(old).toMatchObject({ file: now.file, stamp })
+    expect(resolved).toHaveBeenCalledTimes(2)
+    expect(resolved).toHaveBeenNthCalledWith(2, { item_id: W_DOC }, 'agent-1', expect.anything())
+    readOnly = true
+    const frozen = JSON.parse(await callTool('download_file', { file: `gugu-file://${W_DOC}` }, h.deps))
+    expect(frozen.file).toBe(`gugu-file://${W_DOC}`)
+    expect(frozen).not.toHaveProperty('stamp')
+    expect(frozen.next).toBe(`[Folder file gugu-file://${W_DOC}, read-only — show it: message_send {file: "gugu-file://${W_DOC}"}; it is read-only: nobody can change it. To work on it, download it (download_file), then file_put your copy as a new file (no file argument) and change that one]`)
+    await expect(callTool('download_file', { file: W_DOC }, h.deps)).rejects.toThrow(/^download_file: file is a gugu-file:\/\/<item_id> link/)
   })
 
   // 摩擦单 F102(S20):数据已经在群里(B 上传的 catalog.json)—— 用那个文件本身,以 agent 本人读;❌ 另建一份、❌ 抄进包。
@@ -2294,17 +2975,17 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(there).toMatchObject({ item: { id: W_DOC, filename: 'brief.md' }, link: `[brief.md](gugu-file://${W_DOC})`, reused: true })
     expect(h.calls.rpcs.find(([name]) => name === 'workspace_get_as')?.[1]).toMatchObject({ p_item_id: W_DOC, p_as_user_id: 'agent-1' })
     expect(h.calls.rpcs.filter(([name]) => name === 'workspace_create_document_as')).toHaveLength(0)
-    await expect(groupDataFileOf(TEST_CONTEXT, { chatId: '00000000-0000-4000-8000-000000000001', itemId: W_OTHER }, h.deps)).rejects.toThrow(`data.item_id ${W_OTHER} is a file of another chat, not 00000000-0000-4000-8000-000000000001`)
+    await expect(groupDataFileOf(TEST_CONTEXT, { chatId: '00000000-0000-4000-8000-000000000001', itemId: W_OTHER }, h.deps)).rejects.toThrow(`data.file gugu-file://${W_OTHER} is a file of another chat, not 00000000-0000-4000-8000-000000000001`)
     await expect(groupDataFileOf(TEST_CONTEXT, { chatId: '00000000-0000-4000-8000-000000000001', itemId: W_FILE }, h.deps)).rejects.toThrow('(deck.pdf) is a stored file, not a document an App opens')
   })
   // 摩擦单 F10:名字里的方括号会提前截断 markdown 链接文字 —— 转义掉,链接仍是一整条。
   test('workspaceFileLink escapes brackets in the name', () => {
     expect(workspaceFileLink({ filename: 'a]b[c.md', chat_id: '00000000-0000-4000-8000-000000000001', id: W_DOC })).toBe(`[a&#93;b&#91;c.md](gugu-file://${W_DOC})`)
   })
-  // 摩擦单 F15(L7-d):app_pack { chat_id } 打完包就以卡片发进群 —— 走的就是 message_send_file 这条路,以 agent 本人发。
+  // 摩擦单 F15(L7-d):app_pack { chat_id } 打完包就以卡片发进群 —— 走的就是 message_send file_path 这条路,以 agent 本人发。
   // F31(L5 S1 第三轮):同一版本带 chat_id 再装一次,又发了一张卡。一张卡是一个 App 的一个版本:群里已有同名(<id>-<版本>)
   // 的卡就不再发,答那条消息;同版本字节却不同(改了 App 没升版本)也不发,并说出来;升了版本照常发。id 一律裸的(工具层编码一次)。
-  test('sendExtensionCardOf: sends a card once per version — same version again answers the first card, a new version sends', async () => {
+  test('sendAppCardOf: sends a card once per version — same version again answers the first card, a new version sends', async () => {
     const h = harness()
     const sha = (text: string) => createHash('sha256').update(text).digest('hex')
     const deps = {
@@ -2316,7 +2997,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
 
     }
     const send = (fileName: string, bytes: string) =>
-      sendExtensionCardOf(TEST_CONTEXT, { chatId: '00000000-0000-4000-8000-000000000001', filePath: fixtureFile(fileName, bytes), fileName, sha256: sha(bytes) }, deps)
+      sendAppCardOf(TEST_CONTEXT, { chatId: '00000000-0000-4000-8000-000000000001', filePath: fixtureFile(fileName, bytes), fileName, sha256: sha(bytes) }, deps)
 
     const first = await send('dinner-vote-1.0.0.guguext', 'v1-bytes')
     const row = h.calls.inserts[0][1] as Record<string, unknown>
@@ -2330,7 +3011,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // Same version, other bytes (the App changed, its version did not): still nothing sent — and said.
     expect(await send('dinner-vote-1.0.0.guguext', 'v1-edited')).toEqual({ messageId: String(row.id), alreadyThere: true, differs: true })
     // Its bytes cannot be read back: answered as there, contents unknown — never a second card on a guess.
-    const unreadable = await sendExtensionCardOf(
+    const unreadable = await sendAppCardOf(
       TEST_CONTEXT,
       { chatId: '00000000-0000-4000-8000-000000000001', filePath: fixtureFile('again.guguext', 'v1-bytes'), fileName: 'dinner-vote-1.0.0.guguext', sha256: sha('v1-bytes') },
       { ...deps, resolveFile: async () => { throw new Error('503') } },
@@ -2344,15 +3025,302 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(2)
     expect(upgraded).toEqual({ messageId: String((h.calls.inserts[1][1] as Record<string, unknown>).id), alreadyThere: false, differs: false })
   })
-  test('message_send_file → 字节经 attachments/upload 传到 OSS,commit 以 agent 本人发附件消息(#7290)', async () => {
+  test('sticker reuse fails explicitly on an older backend or ordinary DM without a substitute send', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const dm = '00000000-0000-4000-8000-000000000002'
+    const source = '10000000-0000-4000-8000-000000000001'
+    const dmSource = '10000000-0000-4000-8000-000000000002'
+    replyHistory(h, [
+      { id: source, chat_id, sender_user_id: 'peer-1', is_whisper: false, thread_root_id: null, content_type: 'attachment', file_item_id: W_FILE },
+      { id: dmSource, chat_id: dm, sender_user_id: 'peer-1', is_whisper: false, thread_root_id: null, content_type: 'attachment', file_item_id: W_FILE },
+    ])
+    const ordinary = h.deps.restRpc
+    const attempted: string[] = []
+    let reportedFunction = ''
+    let status = 404
+    let code: string | undefined = 'PGRST202'
+    const missing = (name: string) => `Could not find the function chat.${reportedFunction || name}(p_chat_id) in the schema cache`
+    const response = (name: string) => new Response(code ? JSON.stringify({ code, message: missing(name) }) : missing(name), {
+      status, headers: { 'Content-Type': code ? 'application/json' : 'text/plain' },
+    })
+    h.deps.restRpc = async (name, body, profile) => {
+      if (name === 'chat_facts' && body.p_chat_id === dm) return [{ id: dm, kind: 'dm', group_prompt: null }]
+      if (name !== 'sticker_reshare_as') return ordinary(name, body, profile)
+      attempted.push(name)
+      return restRpcImpl(TEST_CONTEXT, name, body, profile, async () => response(name))
+    }
+    const client = await connect(h.deps)
+    const { expressionBackendError } = await import('@gugu/core/shared/ui/agentExpressionCompatibility')
+    // @ts-expect-error — the native Pi runtime is executable .mjs without a declaration.
+    const { createPhoneAgentCloud } = await import('../../../../apps/mobile/runtime/phone-agent-cloud.mjs')
+    const phone = createPhoneAgentCloud({
+      supabaseUrl: TEST_CONTEXT.supabaseUrl, supabaseAnonKey: 'fixture-anon', ownerId: chat_id,
+    }, async () => undefined, async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : String(input))
+      expect(url.origin).toBe(TEST_CONTEXT.supabaseUrl)
+      expect(url.pathname).toBe('/rest/v1/rpc/sticker_reshare_as')
+      return response('sticker_reshare_as')
+    })
+    const phoneFault = () => phone.rpc('chat', 'sticker_reshare_as', {}).catch((error: unknown) => error)
+    const reuse = (room = chat_id) => client.callTool({ name: 'message_send',
+      arguments: { chat_id: room, reuse_sticker_from: `msg:${room === dm ? dmSource : source}`, text: 'Caption is not a substitute', to_user_ids: [] } })
+    try {
+      const missingReuse = await reuse()
+      expect(missingReuse.isError).toBe(true)
+      expect(text(missingReuse)).toMatch(/Agent sticker reuse is unavailable.*No sticker or plain message was sent/)
+      expect(text(await reuse(dm))).toMatch(/same ordinary group/)
+      reportedFunction = 'sticker_reshare_as_v2'
+      const otherFailure = await reuse()
+      expect(otherFailure.isError).toBe(true)
+      expect(text(otherFailure)).toContain('sticker_reshare_as_v2')
+      expect(text(otherFailure)).not.toContain('sticker reuse is unavailable')
+      reportedFunction = ''
+      for (const alternative of [{ status: 404 }, { status: 404, code: 'PGRST205' }]) {
+        code = alternative.code
+        status = alternative.status
+        const original = await reuse()
+        expect(original.isError).toBe(true)
+        expect(text(original)).toContain(`command RPC HTTP ${status}: ${missing('sticker_reshare_as')}`)
+        expect(text(original)).not.toContain('sticker reuse is unavailable')
+      }
+      status = 500
+      code = 'PGRST202'
+      expect(JSON.parse(text(await reuse()))).toMatchObject({ status: 'uncertain' })
+      status = 404
+      const genuinePhoneFault = await phoneFault()
+      expect(genuinePhoneFault).toHaveProperty('expressionRpcFault', { status: 404, code: 'PGRST202',
+        rpc: 'sticker_reshare_as', message: missing('sticker_reshare_as') })
+      expect(expressionBackendError(genuinePhoneFault, 'sticker_reshare_as')).toMatchObject({
+        message: expect.stringContaining('Agent sticker reuse is unavailable'),
+      })
+      code = 'PGRST205'
+      const unrelatedPhoneFault = await phoneFault()
+      expect(unrelatedPhoneFault).toBeInstanceOf(Error)
+      expect(expressionBackendError(unrelatedPhoneFault, 'sticker_reshare_as')).toBe(unrelatedPhoneFault)
+      expect(attempted).toEqual(Array(7).fill('sticker_reshare_as'))
+      expect(h.calls.inserts).toHaveLength(0)
+      expect(h.attachmentRequests).toHaveLength(0)
+    } finally { await Promise.all([client.close(), phone.close()]) }
+  })
+
+  test('retired built-in sticker requests cannot fall back to a send', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const client = await connect(h.deps)
+    try {
+      const { tools } = await client.listTools()
+      expect(tools.find(tool => tool.name === 'sticker_catalog')?.inputSchema.properties).not.toHaveProperty('owner_id')
+      for (const sticker_format of ['image', 'marker']) {
+        const result = await client.callTool({ name: 'message_send', arguments: {
+          chat_id, sticker_id: 'retired:like', sticker_format, text: 'Do not send',
+        } })
+        expect(result.isError).toBe(true)
+      }
+      expect(h.calls.inserts).toEqual([])
+      expect(h.attachmentRequests).toEqual([])
+    } finally { await client.close() }
+  })
+
+  test('sticker write tools keep guarded saves and edits but cannot delete', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=', 'base64')
+    let request = { id: 'request', chat_id, sender_user_id: 'owner-1', seq: 3, is_whisper: false, content_type: 'text', created_at: '2026-12-01T00:01:00Z', content: '收藏上面那张' }
+    const source = { id: 'image', chat_id, sender_user_id: 'peer-1', seq: 2, is_whisper: false, content_type: 'attachment', created_at: '2026-12-01T00:00:00Z', file_item_id: W_FILE, content: '[附件] sticker.png (image/png)\n[Size] 68\n[Kind] image' }
+    const writes: { op: string; args: Record<string, unknown> }[] = []
+    let reads = 0
+    let panelInput: { id: string; at: number } | null = null
+    const original = h.deps.restRpc
+    const client = await connect({ ...h.deps, stickerCatalogTest: true,
+      stickerTestContext: { expectedOwnerUserId: 'owner-1', ownerReads: 'session', canReadOwnedStickerLibrary: async () => true },
+      callSessionHost: async (action: Record<string, unknown>) => { expect(action).toEqual({ action: 'current-owner-panel-input' }); return panelInput },
+
+      resolveFile: async () => { reads++; return { status: 'ready', revision: { item_id: W_FILE, chat_id, sha256: 'fixture-sha', size_bytes: png.length, content_type: 'image/png' }, async *stream() { yield png }, dispose: async () => {} } },
+      scaleImage: async () => ({ bytes: png, type: 'image/png' }),
+      restRpc: async (op: string, args: Record<string, unknown>, schema?: string) => {
+        if (op === 'messages_by_id_as') return args.p_id === 'request' ? [request] : args.p_id === 'image' ? [source] : []
+        if (schema !== 'identity') return original(op, args, schema)
+        writes.push({ op, args })
+        if (op === 'import_my_sticker_batch') return (args.p_items as { id: string }[]).map(row => ({ id: row.id, status: 'imported' }))
+        if (op === 'patch_my_sticker') return 'ok'
+        throw new Error('unexpected sticker write')
+      },
+    })
+    try {
+      const { tools } = await client.listTools()
+      expect(tools.map(tool => tool.name)).not.toContain('sticker_save')
+      expect(tools.map(tool => tool.name)).not.toContain('sticker_manage')
+      expect(tools.find(tool => tool.name === 'sticker_catalog')?.description).toContain('catalog_list')
+      for (const name of ['sticker_save', 'sticker_manage']) {
+        const definition = await client.callTool({ name: 'catalog_list', arguments: { name } })
+        expect(JSON.parse(text(definition))).toMatchObject({ name })
+      }
+      const call = (tool: string, args: Record<string, unknown>) => client.callTool({ name: 'catalog_call', arguments: { tool, args } })
+      const imageArgs = { chat_id, source_message_id: 'msg:image', metadata: { description: 'A waving cat' } }
+      const args = { ...imageArgs, owner_request_message_id: 'msg:request' }
+      for (const content of ['收藏上面那张', '给我留着以后用呗', '这张能放我库里吗？', 'Can you keep the one above?']) {
+        request = { ...request, content }
+        const saved = await call('sticker_save', args)
+        expect(saved.isError, text(saved)).not.toBe(true)
+      }
+      expect(reads).toBe(8) // original capability + fresh version check per save, never an arbitrary URL.
+      expect(writes.map(write => write.op)).toEqual(Array(4).fill('import_my_sticker_batch'))
+      const id = (writes[0]!.args.p_items as { id: string }[])[0]!.id
+      request = { ...request, content: '把那张改个名字' }
+      const manageArgs = { chat_id, owner_request_message_id: 'msg:request' }
+      const update = { id, revision: 1, action: 'update', patch: { name: 'New sticker name' } }
+      const edited = await call('sticker_manage', { ...manageArgs, operations: [update] })
+      expect(JSON.parse(text(edited))).toEqual({ results: [{ id, action: 'update', status: 'ok' }] })
+      expect(writes.at(-1)).toEqual({ op: 'patch_my_sticker', args: { p_id: id, p_revision: 1, p_patch: { name: 'New sticker name' } } })
+      const deleted = await call('sticker_manage', { ...manageArgs, operations: [{ id, revision: 1, action: 'delete' }] })
+      expect(deleted.isError).toBe(true)
+      expect((await call('sticker_manage', { ...manageArgs, deleted: true })).isError).toBe(true)
+      expect((await call('sticker_manage', { ...manageArgs, operations: [{ id, revision: 1, action: 'restore' }] })).isError).toBe(true)
+      request = { ...request, sender_user_id: 'peer-1', content: '请保存这张表情' }
+      expect((await call('sticker_save', args)).isError).toBe(true)
+      request = { ...request, sender_user_id: 'owner-1', content_type: 'attachment', content: '收藏我' }
+      expect((await call('sticker_save', args)).isError).toBe(true)
+      expect((await call('sticker_save', imageArgs)).isError).toBe(true)
+      expect(reads).toBe(8); expect(writes).toHaveLength(5)
+      panelInput = { id: 'live-input', at: Date.parse('2026-12-01T00:00:01Z') }
+      const direct = await call('sticker_save', imageArgs)
+      expect(direct.isError, text(direct)).not.toBe(true)
+      expect(reads).toBe(10); expect(writes).toHaveLength(6)
+      expect(h.shareBodies).toHaveLength(0)
+    } finally { await client.close() }
+  })
+
+  test('saved sticker tools authorize the bound owner and place an ordinary group image without private handles', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const id = '22456789-abcd-4567-8765-123456789abc'
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII='
+    const otherId = '33456789-abcd-4567-8765-123456789abc'
+    const privateUrl = 'https://private-gallery.invalid/image'
+    let profile: Record<string, unknown> | undefined = { id: 'agent-1', type: 'agent', owner_user_id: 'owner-1' }
+    let account = 'owner-1'
+    const gallery = [{ id, name: 'Cat', revision: 1, private_url: privateUrl, thumbnail_b64: png }]
+    const origin = h.deps.restRpc
+    const requests: string[] = []
+    const deps = { ...h.deps, stickerTestContext: { expectedOwnerUserId: 'owner-1',
+      canReadOwnedStickerLibrary: async () => {
+        if (account !== 'owner-1') throw new Error('MCP owner changed')
+        return profile?.id === 'agent-1' && profile.type === 'agent' && profile.owner_user_id === 'owner-1'
+      },
+    },
+      restRpc: async (op: string, args: Record<string, unknown>, schema?: string) => {
+        if (schema !== 'identity') return origin(op, args, schema)
+        requests.push(op)
+        expect(op).toMatch(/^(list_my_sticker_page|read_my_sticker)$/)
+        expect(args).not.toHaveProperty('owner_id')
+        if (op === 'list_my_sticker_page') return { items: gallery, next: null }
+        expect(args).toEqual({ p_id: id })
+        return { id, name: 'Cat', picture_type: 'image/png', picture_b64: png, private_url: privateUrl }
+      },
+    }
+    const client = await connect(deps)
+    const run = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
+    try {
+      expect(JSON.parse(text(await run('sticker_catalog')))).toEqual({ names: ['Cat'], candidates: [{ id, name: 'Cat', usage_scenarios: [], revision: 1 }], more: false })
+      const sent = text(await run('message_send', { chat_id, sticker_name: 'Cat', text: 'Look', to_user_ids: [] }))
+      expect(JSON.parse(sent)).toMatchObject({ status: 'sent', file: `gugu-file://${W_NEW}`, is_sticker: true,
+        file_name: 'sticker.png', mime_type: 'image/png', size_bytes: expect.any(Number) })
+      for (const value of [id, png, privateUrl]) expect(sent).not.toContain(value)
+      expect(h.placeBodies).toMatchObject([{ file_name: 'sticker.png', folder: '附件', as_user_id: 'agent-1', chat_id }])
+      expect(h.shareBodies).toMatchObject([{ item_id: W_NEW, sender_user_id: 'agent-1', chat_id, caption: 'Look', is_sticker: true }])
+      gallery.push({ id: otherId, name: 'Cat', revision: 1, private_url: privateUrl, thumbnail_b64: png })
+      expect(text(await run('message_send', { chat_id, sticker_name: 'Cat', to_user_ids: [] }))).toContain('Multiple stickers')
+      const before = requests.length
+      expect((await run('sticker_catalog', { owner_id: 'owner-2' })).isError).toBe(true)
+      expect((await run('message_send', { chat_id, sticker_name: 'Cat', whisper: true })).isError).toBe(true)
+      profile = { id: 'agent-1', type: 'agent', owner_user_id: 'owner-2' }
+      expect(text(await run('sticker_catalog'))).toContain('not bound')
+      expect(text(await run('message_send', { chat_id, sticker_name: 'Cat', to_user_ids: [] }))).toContain('not bound')
+      profile = undefined
+      expect((await run('sticker_catalog')).isError).toBe(true)
+      account = 'owner-2'
+      expect(text(await run('sticker_catalog'))).toContain('owner changed')
+      expect(requests).toHaveLength(before)
+      expect(h.placeBodies).toHaveLength(1)
+      expect(h.shareBodies).toHaveLength(1)
+    } finally { await client.close() }
+  })
+
+  test('actual Agent message_send reuses only a server-approved attachment reference with no upload fallback', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const source = '10000000-0000-4000-8000-000000000001'
+    replyHistory(h, [{ id: source, chat_id, sender_user_id: 'peer-1', is_whisper: false, thread_root_id: null,
+      content_type: 'attachment', file_item_id: W_FILE }])
+    const invoke = h.deps.restRpc
+    const submissions: Array<Record<string, unknown>> = []
+    let allowed = true
+    h.deps.restRpc = async (name, body, profile) => {
+      if (name !== 'sticker_reshare_as') return invoke(name, body, profile)
+      if (!allowed) throw new Error('The destination audience cannot be proven to share the source visibility')
+      submissions.push(body)
+      return [{ id: body.p_message_id, chat_id, sender_user_id: 'agent-1', file_item_id: W_FILE, content_type: 'attachment', is_sticker: true,
+        content: '[附件] test.png (image/png)\n[Size] 32\n[Kind] image' }]
+    }
+    const client = await connect(h.deps)
+    const send = (args: Record<string, unknown>) => client.callTool({ name: 'message_send', arguments: { chat_id, reuse_sticker_from: `msg:${source}`, ...args } })
+    try {
+      const granted = JSON.parse(text(await send({ text: 'Reuse this', to_user_ids: [] })))
+      expect(granted).toMatchObject({ status: 'sent', file: `gugu-file://${W_FILE}`, is_sticker: true,
+        file_name: 'test.png', mime_type: 'image/png', size_bytes: 32 })
+      expect(submissions[0]).toMatchObject({ p_chat_id: chat_id, p_source_message_id: source, p_sender_user_id: 'agent-1', p_caption: 'Reuse this' })
+      expect(text(await send({ whisper: true }))).toMatch(/main-timeline reply/)
+      allowed = false
+      expect(text(await send({}))).toMatch(/audience cannot be proven/)
+      expect(submissions).toHaveLength(1)
+      expect(h.attachmentRequests).toEqual([])
+      expect(h.calls.inserts).toEqual([])
+    } finally { await client.close() }
+  })
+
+  test('message_send file_path → 字节经 attachments/upload 传到 OSS,commit 以 agent 本人发附件消息(#7290)', async () => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
     const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', file_name: 'a b.png', file_path: fixtureFile('src.png', Buffer.from([1, 2, 3])), mime_type: 'image/png' } })
     expect(JSON.parse(text(r))).toMatchObject({ status: 'sent', file_name: 'a b.png', source_link: expect.stringMatching(/^gugu-chat:\/\/00000000-0000-4000-8000-000000000001\//) })
     expect(h.calls.uploads[0][0]).toBe('oss')
     const row = h.calls.inserts[0][1] as Record<string, unknown>
-    expect(row).toMatchObject({ content_type: 'attachment', chat_id: '00000000-0000-4000-8000-000000000001', sender_user_id: 'agent-1', file_item_id: `item:${String(h.calls.uploads[0][1])}` })
+    expect(row).toMatchObject({ content_type: 'attachment', chat_id: '00000000-0000-4000-8000-000000000001', sender_user_id: 'agent-1', file_item_id: W_NEW })
     expect(String(row.content)).toContain('[附件] a b.png')
+    // file_put's own placement — into 附件, the attachments folder — then the message names that file; never a commit.
+    expect(h.placeBodies).toEqual([expect.objectContaining({ chat_id: '00000000-0000-4000-8000-000000000001', file_name: 'a b.png', folder: '附件', as_user_id: 'agent-1', content_type: 'image/png' })])
+    expect(h.shareBodies).toEqual([expect.objectContaining({ item_id: W_NEW, sender_user_id: 'agent-1' })])
+    expect(h.commitBodies).toEqual([])
+    await client.close()
+  })
+  test('message_send files → 几个文件是一次发送(一个组号、几个文件),各自照 file_put 放好,文字是最后一个的说明', async () => {
+    const h = harness(['agent-1'])
+    const client = await connect(h.deps)
+    const files = [{ file_path: fixtureFile('one.png', Buffer.from([1, 2, 3])) }, { file: `gugu-file://${W_FILE}` }]
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'both', folder: '设计稿/12月', files } })
+    const receipt = JSON.parse(text(r))
+    expect(receipt).toMatchObject({ status: 'sent', files: [{ file_name: 'one.png', file: `gugu-file://${W_NEW}` }, { file: `gugu-file://${W_FILE}` }] })
+    expect(h.placeBodies).toEqual([expect.objectContaining({ file_name: 'one.png', folder: '设计稿/12月' })])
+    // gugu#4903 Placed first, then one request writes the send: a reader receives both files at once.
+    expect(h.attachmentRequests.filter((url) => url.endsWith('/attachments/share'))).toHaveLength(1)
+    const [first, last] = h.shareBodies
+    expect([first, last].map((body) => [body!.item_id, body!.send_group_size, body!.caption])).toEqual([[W_NEW, 2, undefined], [W_FILE, 2, 'both']])
+    expect(first!.send_group_id).toBe(last!.send_group_id)
+    expect(first!.message_id).not.toBe(last!.message_id)
+    expect(receipt.message_id).toBe(`msg:${String(last!.message_id)}`)
+    await client.close()
+  })
+  test.each([
+    ['只给一个', { files: [{ file: `gugu-file://${W_FILE}` }] }, /2 to 10 files/],
+    ['和 file 一起', { file: `gugu-file://${W_FILE}`, files: [{ file: `gugu-file://${W_FILE}` }, { file: `gugu-file://${W_DOC}` }] }, /give files, or file \/ file_path/],
+  ])('message_send files 拒绝 %s,不发任何消息', async (_label, extra, pattern) => {
+    const h = harness(['agent-1'])
+    const client = await connect(h.deps)
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', ...extra } })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toMatch(pattern)
+    expect(h.shareBodies).toEqual([])
     await client.close()
   })
   // 「PNG 有时渲染有时不渲染」:agent 这次带没带 mime_type 不该决定它是图还是文件卡片。
@@ -2360,7 +3328,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     ['不带 mime_type', undefined],
     ['大写 mime_type', 'Image/PNG'],
     ['泛二进制 mime_type', 'application/octet-stream'],
-  ])('message_send_file → .png %s 仍记成 image/png 图片', async (_label, mimeType) => {
+  ])('message_send file_path → .png %s 仍记成 image/png 图片', async (_label, mimeType) => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
     const args: Record<string, unknown> = { chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('chart.PNG', Buffer.from([1, 2, 3])) }
@@ -2376,7 +3344,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   // #5828 的判据：传上去的字节必须和盘上那个文件逐字节相同。
   // 旧实现把内容当 content_base64 参数收，调用方（模型）要逐 token 复制那串编码，
   // 漂一次后面全部错位——实测 16 KB 的 HTML 毁掉 60%，而且两侧都不报错。
-  test('message_send_file → 上传的字节与盘上文件逐字节相同', async () => {
+  test('message_send file_path → 上传的字节与盘上文件逐字节相同', async () => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
     const payload = Buffer.concat([
@@ -2399,7 +3367,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   })
   // 中文名分两处，别混：**用户看到的附件名**保留中文；**存储对象键**必须消成 ASCII——
   // Supabase Storage 对非 ASCII 的 key 直接 400 InvalidKey（#5828 对着本地栈实测过）。
-  test('message_send_file → 附件名保留中文(存的名字是服务端按内容起的,不再由这里拼)', async () => {
+  test('message_send file_path → 附件名保留中文(存的名字是服务端按内容起的,不再由这里拼)', async () => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
     const src = fixtureFile('咕咕的资本叙事与竞品地图.html', '<p>x</p>')
@@ -2417,7 +3385,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     ['缺 file_path', {}, /file_path/],
     ['相对路径', { file_path: 'relative/report.html' }, /must be absolute/],
     ['文件不存在', { file_path: '/nonexistent-5828/report.html' }, /cannot read/],
-  ])('message_send_file 拒绝 %s，且不上传、不插消息', async (_label, extra, pattern) => {
+  ])('message_send file_path 拒绝 %s，且不上传、不插消息', async (_label, extra, pattern) => {
     const h = harness(['agent-1'])
     const err = await callTool('message_send', { chat_id: '00000000-0000-4000-8000-000000000001', ...extra }, h.deps)
       .then(() => null, (e: unknown) => e)
@@ -2488,11 +3456,171 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
     expect(h.calls.inserts).toEqual([])
   })
-  test('message_send #1114: lost commit answers retain uncertain and one idempotent message', async () => {
+  test.each([
+    ['a changed file', new AttachmentsError('finish', 409, 'upload_mismatch', 'file changed'),
+      { upload: 'failed', reason: 'upload_mismatch', note: 'The message was sent, but the file changed after declaration. Do not resend the same message; send the changed file in a new message if needed.' }],
+    ['the storage limit', new AttachmentsError('finish', 413, 'denied', 'too large'),
+      { upload: 'failed', reason: 'too_large', note: 'The message was sent, but the file exceeds the storage limit and cannot upload. Do not resend the same message.' }],
+    ['a permanent refusal', new AttachmentsError('finish', 403, 'denied', 'forbidden'),
+      { upload: 'failed', reason: 'denied', note: 'The message was sent, but its attachment was refused. Do not send the same message again.' }],
+    ['an interrupted upload', new TypeError('fetch failed'),
+      { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }],
+    ['expired authorization', new AttachmentsError('finish', 401, 'denied', 'expired'),
+      { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }],
+    ['a missing upload', new AttachmentsError('finish', 404, 'upload_not_found', 'missing'),
+      { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }],
+    ['an unclassified failure', new Error('unknown storage error'),
+      { upload: 'unverified', note: 'The message was sent, but its attachment recovery could not be verified. Do not send the same message again.' }],
+  ] as const)('message_send of a whispered file keeps the committed receipt after %s', async (_label, failure, receipt) => {
+    // A whisper's file is the one file sent declared (its bytes stay out of the folder and follow the message).
+    const h = harness(['agent-1', 'peer-1'])
+    const drop = vi.fn()
+    const declared = { staging_key: 'staging/owner-1/fixture', sha256: '0'.repeat(64), size_bytes: 3 }
+    const declare = vi.fn(async () => {
+      const uploaded = Promise.reject(failure)
+      void uploaded.catch(() => {})
+      return { declared, uploaded }
+    })
+    const sent = JSON.parse(await callTool('message_send', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+      file_path: fixtureFile('declared.png', Buffer.from([1, 2, 3])),
+      temporary: true, whisper: true, to_user_ids: ['user:peer-1'],
+    }, { ...h.deps, attachments: { declare, drop } }))
+
+    expect(h.commitBodies).toEqual([expect.objectContaining({ ...declared, keep: 'temporary', is_whisper: true })])
+    expect(sent).toMatchObject({
+      status: 'sent',
+      message_id: `msg:${String(h.commitBodies[0]!.message_id)}`,
+      file_name: 'declared.png',
+      ...receipt,
+    })
+    expect(declare).toHaveBeenCalledTimes(1)
+    expect(h.calls.inserts).toHaveLength(1)
+    expect(drop).not.toHaveBeenCalled()
+  })
+
+  test('message_send shares the folder file (an old ?v= link is that file), read-only when asked, and trims its caption', async () => {
     const h = harness(['agent-1'])
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    const share = vi.fn(async (_url: string, init?: RequestInit) => {
+      const [body] = JSON.parse(String(init?.body)).files
+      return new Response(JSON.stringify({ messages: [{
+        id: body.message_id,
+        content: '[附件] deck.pdf (application/pdf)\n[Size] 123\n[Kind] file',
+        content_type: 'attachment',
+        file_item_id: W_FILE,
+      }] }))
+    })
+    const endpoint = await h.deps.attachmentsEndpoint()
+    const sent = JSON.parse(await callTool('message_send', {
+      chat_id: chatId, text: '  a caption  ', file: `gugu-file://${W_FILE}?v=3`,
+    }, { ...h.deps, attachmentsEndpoint: async () => ({ ...endpoint, fetch: share }) }))
+
+    expect(share).toHaveBeenCalledTimes(1)
+    const [url, request] = share.mock.calls[0]!
+    expect(url).toBe('https://db.test/functions/v1/attachments/share')
+    // One file is a send of one.
+    expect(JSON.parse(String(request?.body))).toEqual({ files: [{
+      item_id: W_FILE, chat_id: chatId, message_id: sent.message_id.slice(4),
+      sender_user_id: 'agent-1', to_user_ids: [], thread_root_id: null, caption: 'a caption',
+    }] })
+    expect(sent).toMatchObject({ status: 'sent', file_name: 'deck.pdf', file: `gugu-file://${W_FILE}`, size_bytes: 123 })
+    expect(sent).not.toHaveProperty('version')
+    await callTool('message_send', { chat_id: chatId, file: `gugu-file://${W_FILE}`, read_only: true },
+      { ...h.deps, attachmentsEndpoint: async () => ({ ...endpoint, fetch: share }) })
+    expect(JSON.parse(String(share.mock.calls[1]![1]?.body)).files[0]).toMatchObject({ item_id: W_FILE, read_only: true })
+  })
+
+  test('message_send read_only: a new file is put read-only, then sent as it is; read_only without a file is refused', async () => {
+    const h = harness(['agent-1'])
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    await callTool('message_send', { chat_id, file_path: fixtureFile('contract.pdf', '%PDF-1.4'), read_only: true }, h.deps)
+    expect(h.placeBodies).toEqual([expect.objectContaining({ file_name: 'contract.pdf', folder: '附件', read_only: true })])
+    expect(h.shareBodies).toEqual([expect.objectContaining({ item_id: W_NEW })])
+    expect(h.shareBodies[0]).not.toHaveProperty('read_only')
+    expect(h.commitBodies).toEqual([])
+    await expect(callTool('message_send', { chat_id, text: 'hi', read_only: true }, h.deps))
+      .rejects.toThrow(/^message_send: read_only is for the file you send; give file or file_path$/)
+  })
+
+  test('message_send refuses a folder reference in a whisper before sharing', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const endpoint = vi.fn(h.deps.attachmentsEndpoint)
+    await expect(callTool('message_send', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+      file: `gugu-file://${W_FILE}`, whisper: true, to_user_ids: ['user:peer-1'],
+    }, { ...h.deps, attachmentsEndpoint: endpoint })).rejects.toThrow('a whisper cannot carry a file of the chat')
+    expect(endpoint).not.toHaveBeenCalled()
+  })
+
+  // The bug a folder rule caught (12-06): a device that keeps its files published a sent file with no folder, at the top.
+  // Now it is file_put's own placement: into 附件 (or the folder asked for), kept on this device, then shared.
+  test('message_send keeps a device-published attachment on that device, in the attachments folder or the one it names', async () => {
+    const h = harness(['agent-1'])
+    withFolderMaking(h.deps, h.calls.rpcs)
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    const path = fixtureFile('held.pdf', 'gugu')
+    const publishFile = vi.fn(async (..._args: unknown[]) => ({ id: W_FILE, filename: 'held.pdf', kind: 'file', path: '附件/held.pdf' }))
+    const sent = JSON.parse(await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', {
+      chat_id: chatId, file_path: path,
+    }, h.deps))
+
+    expect(h.calls.rpcs.find(([name]) => name === 'workspace_mkdir_as')?.[1]).toEqual({ p_chat_id: chatId, p_path: '附件', p_as_user_id: 'agent-1' })
+    expect(publishFile).toHaveBeenCalledTimes(1)
+    expect(publishFile).toHaveBeenCalledWith(chatId, {
+      name: 'held.pdf', path: realpathSync(path), size: 4, contentType: 'application/pdf',
+    }, 'agent-1', undefined, undefined, 'folder:附件')
+    expect(h.shareBodies).toEqual([expect.objectContaining({ item_id: W_FILE, message_id: sent.message_id.slice(4), sender_user_id: 'agent-1' })])
+    expect(sent).toMatchObject({ status: 'sent', file: `gugu-file://${W_FILE}` })
+    // Nothing uploaded: the bytes stay on this device; the message only names the file.
+    expect(h.attachmentRequests).toEqual(['https://db.test/functions/v1/attachments/share'])
+
+    await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', { chat_id: chatId, file_path: path, folder: '设计稿/12月' }, h.deps)
+    expect(publishFile.mock.calls[1]?.[5]).toBe('folder:设计稿/12月')
+    // folder places a new file only: a folder file sent, or replaced, stays where it is.
+    await expect(callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', { chat_id: chatId, file: `gugu-file://${W_FILE}`, folder: 'x' }, h.deps))
+      .rejects.toThrow(/^message_send: folder places a new file from file_path/)
+  })
+
+  // One decision for every sender: the device's own setting, read by the host publisher at each send.
+  // As file_put: a read-only new file goes up through the attachments service, which marks it when it makes it.
+  test('message_send from a device that keeps its files puts a read-only new file up as file_put does', async () => {
+    const h = harness(['agent-1'])
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    const publishFile = vi.fn(async () => null)
+    await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', { chat_id: chatId, file_path: fixtureFile('held.pdf', 'gugu'), read_only: true }, h.deps)
+    expect(publishFile).not.toHaveBeenCalled()
+    expect(h.placeBodies).toEqual([expect.objectContaining({ file_name: 'held.pdf', folder: '附件', read_only: true })])
+    expect(h.commitBodies).toEqual([])
+  })
+
+  test('message_send uploads when the device uploads what it sends (the publisher answers null)', async () => {
+    const h = harness(['agent-1'])
+    withFolderMaking(h.deps, h.calls.rpcs)
+    const publishFile = vi.fn(async () => null)
+    await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', {
+      chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('up.pdf', 'gugu'),
+    }, h.deps)
+    expect(publishFile).toHaveBeenCalledOnce()
+    expect(h.placeBodies).toEqual([expect.objectContaining({ file_name: 'up.pdf', folder: '附件' })])
+    expect(h.shareBodies).toEqual([expect.objectContaining({ item_id: W_NEW })])
+  })
+
+  test('message_send of a whispered file carries its bytes even from a device that keeps its files', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const publishFile = vi.fn(async () => { throw new Error('A local project publication cannot be a whisper') })
+    await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', {
+      chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('secret.pdf', 'gugu'), whisper: true, to_user_ids: ['user:peer-1'],
+    }, h.deps)
+    expect(publishFile).not.toHaveBeenCalled()
+    expect(h.commitBodies).toEqual([expect.objectContaining({ file_name: 'secret.pdf', is_whisper: true })])
+  })
+
+  test('message_send #1114: lost commit answers of a whispered file retain uncertain and one idempotent message', async () => {
+    const h = harness(['agent-1', 'peer-1'])
     h.loseCommitAnswers(3)
     const sent = JSON.parse(await callTool('message_send', {
-      chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('lost-1114.png', Buffer.from([1, 2, 3])),
+      chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('lost-1114.png', Buffer.from([1, 2, 3])), whisper: true, to_user_ids: ['user:peer-1'],
     }, h.deps))
     expect(sent).toMatchObject({ status: 'uncertain', message_id: `msg:${String(h.commitBodies[0]!.message_id)}` })
     expect(h.commitBodies).toHaveLength(3)
@@ -2503,7 +3631,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   test.each([
     ['3 字节', 3],
     ['0 字节', 0],
-  ])('message_send_file 尺寸按盘上真实文件算（%s）', async (_label, size) => {
+  ])('message_send file_path 尺寸按盘上真实文件算（%s）', async (_label, size) => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
     const args: Record<string, unknown> = {
@@ -2518,12 +3646,12 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // 新式信封:[附件] / [Size] / [Kind] 三行(没有 [URL],字节由消息指着的条目给)。
     expect(String(row.content).split('\n')).toHaveLength(3)
     expect(String(row.content)).toContain(`[Size] ${size}`)
-    expect(row.file_item_id).toBe(`item:${String(h.calls.uploads[0][1])}`)
+    expect(row.file_item_id).toBe(W_NEW)
     await client.close()
   })
-  test('message_send_file → commit 被拒:报错原话,没有消息,也没有字节上去(字节只跟在提交了的消息后面)', async () => {
+  test('message_send file_path → 发送被拒:报错原话,没有消息', async () => {
     const h = harness(['agent-1'])
-    h.failCommit(new Error('the group only lets admins send files'))
+    h.failShare(new Error('the group only lets admins send files'))
     const client = await connect(h.deps)
     const result = await client.callTool({
       name: 'message_send',
@@ -2531,28 +3659,28 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     })
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('the group only lets admins send files')
-    expect(h.calls.uploads, 'a refused declaration sends no bytes: they go up only behind a committed message').toHaveLength(0)
     expect(h.calls.inserts).toHaveLength(0)
     await client.close()
   })
-  test('名字只是标签(B5b):message_send_file 按盘上文件定类型,图照样是图', async () => {
+  test('名字只是标签(B5b):message_send file_path 按盘上文件定类型,图照样是图', async () => {
     const h = harness(['agent-1'])
     await callTool('message_send', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('chart.png', Buffer.from([1, 2, 3])), file_name: '销售图 v2.0' }, h.deps)
     expect(h.calls.uploads[0][2]).toBe('image/png')
     expect(String((h.calls.inserts[0][1] as Record<string, unknown>).content)).toContain('[附件] 销售图 v2.0 (image/png)')
   })
 
-  test('message_send_file:回答丢了 ⇒ 同一次上传、同一个消息 id 重放,只出一条消息;服务端明确拒的(4xx)不重放', async () => {
-    const h = harness(['agent-1'])
+  test('message_send file_path(悄悄话):回答丢了 ⇒ 同一次上传、同一个消息 id 重放,只出一条消息;服务端明确拒的(4xx)不重放', async () => {
+    const h = harness(['agent-1', 'peer-1'])
     h.loseCommitAnswers(1)
-    const sent = await callTool('message_send', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('lost.png', Buffer.from([1, 2, 3])) }, h.deps)
+    const whisper = { whisper: true, to_user_ids: ['user:peer-1'] }
+    const sent = await callTool('message_send', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('lost.png', Buffer.from([1, 2, 3])), ...whisper }, h.deps)
     expect(h.commitBodies).toHaveLength(2)
     expect(h.commitBodies[1]).toEqual(h.commitBodies[0])
     expect(h.calls.inserts).toHaveLength(1)
     expect(JSON.parse(sent)).toMatchObject({ status: 'sent', message_id: `msg:${String(h.commitBodies[0]!.message_id)}`, source_link: `gugu-chat://00000000-0000-4000-8000-000000000001/${String(h.commitBodies[0]!.message_id)}` })
-    const refused = harness(['agent-1'])
+    const refused = harness(['agent-1', 'peer-1'])
     refused.failCommit(new Error('the group only lets admins send files'))
-    await expect(callTool('message_send', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('no.png', Buffer.from([1])) }, refused.deps)).rejects.toThrow(/only lets admins/)
+    await expect(callTool('message_send', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('no.png', Buffer.from([1])), ...whisper }, refused.deps)).rejects.toThrow(/only lets admins/)
     expect(refused.commitBodies).toHaveLength(1)
   })
 
@@ -2707,6 +3835,28 @@ describe('message_members = 可寻址名录(spec ⑨)', () => {
     expect(rows.find((row) => row.display_name === 'Codex 8')).toMatchObject({ status_from: 'cloud', host_online: true })
     await client.close()
   })
+  test('archived cloud status survives an invalid host reply without using stale activity', async () => {
+    const h = directoryHarness()
+    const restRpc = vi.fn(async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'get_agent_presence_batch') {
+        return { results: { 'codex-8-id': { status: 'presence', presence: {
+          session_archived_at: '2026-09-26T12:00:00Z', agent_status: 'working', agent_status_detail: 'stale',
+        } } } }
+      }
+      return h.deps.restRpc(name, body, profile)
+    })
+
+    const result = JSON.parse(await callTool('message_members', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+    }, { ...h.deps, restRpc, callSessionHost: async () => ({ status: 'invalid host reply' }) }))
+    expect(result.status_unavailable).toBe('this machine: host returned a non-list result')
+    expect(result.items.find((row: DirectoryRow) => row.user_id === 'user:codex-8-id')).toMatchObject({
+      status: 'archived', detail: null, status_from: 'cloud', status_at: null, host_online: null,
+    })
+    expect(result.items.find((row: DirectoryRow) => row.user_id === 'user:agent-1')).not.toHaveProperty('status')
+    expect(restRpc).toHaveBeenCalledWith('get_agent_presence_batch', { p_agent_user_ids: ['agent-1', 'codex-8-id'] }, 'identity')
+  })
+
   // 状态是名录的附加信息:读不到时名录照给(寻址靠它),原因写在返回里,❌ 整张失败,也 ❌ 悄悄当没有。
   test('状态读不到时名录照给,返回里写明哪一路读不到;写错的状态词即使一个都筛不中也响亮地拒', async () => {
     const h = directoryHarness()
@@ -2795,7 +3945,7 @@ describe('id 列表不整张拼进一条 URL:每条读 ≤ IN_LIST_BATCH 个 id'
     const reads: string[] = []
     const restGet = vi.fn(async (path: string) => {
       reads.push(path)
-      if (path.startsWith('active_friendships?')) return big.map((id) => ({ user_a_id: 'owner-1', user_b_id: id }))
+      if (path.startsWith('active_friendships?')) return big.map((id) => ({ user_a_id: 'owner-1', user_b_id: id, created_at: '2026-11-01T12:34:56+00:00' }))
       if (path.startsWith('users?id=in.(')) {
         return idsIn(path, 'id').map((id) => ({ id, display_name: `Friend ${id.slice(-3)}`, type: 'human', gugu_number: null, avatar: null, bio: null }))
       }
@@ -2857,7 +4007,7 @@ describe('MCP 工具对外声明的入参 schema', () => {
   test('all MCP input schemas forbid agent-owned message identifiers while allowing source references', async () => {
     const server = createGuguImServer({})
     registerGuguSessionTools(server, undefined, passThrough)
-    registerGuguExtensionTools(server, undefined, passThrough)
+    registerGuguAppTools(server, undefined, passThrough)
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: 'message-id-schema-probe', version: '1' })
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
@@ -2880,11 +4030,13 @@ describe('MCP 工具对外声明的入参 schema', () => {
     const client = new Client({ name: 'schema-probe', version: '1' })
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])
     const { tools } = await client.listTools()
-    for (const name of ['message_send', 'message_history', 'message_search', 'message_members', 'message_rules', 'message_send']) {
+    for (const name of ['message_send', 'message_history', 'message_members', 'message_rules']) {
       const tool = tools.find((candidate) => candidate.name === name)
       expect(tool, `${name} 在工具表里`).toBeTruthy()
       expect(toolRequiresChatId(tool?.inputSchema as Record<string, unknown>), name).toBe(true)
     }
+    // message_search 不带 chat_id = 搜 agent 自己在的全部会话。
+    expect(toolRequiresChatId(tools.find((candidate) => candidate.name === 'message_search')?.inputSchema as Record<string, unknown>)).toBe(false)
     await client.close()
   })
   test('route provenance names the delivery envelope, without restating the discipline', async () => {
@@ -2970,95 +4122,15 @@ describe('MCP 工具对外声明的入参 schema', () => {
     expect(sendDef?.schema.safeParse({ chat_id: '00000000-0000-4000-8000-000000000001', text: 'x', to_user_ids: ['user:u1', ' '] }).success).toBe(false)
     await client.close()
   })
-  describe('#3643 message_send 未读群规即拒', () => {
-    test('有群规且未读 ⇒ 拒绝、打出规矩原文、且一个字节都没落库', async () => {
-      const h = harness(['alice'], '本群规矩：先给检索式再给结论。')
-      const client = await connect(h.deps)
-      const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      expect(r.isError).toBe(true)
-      expect(text(r)).toContain('本群规矩：先给检索式再给结论。')
-      expect(h.calls.inserts).toHaveLength(0)
-      await client.close()
-    })
-    test('被拒之后重发即通过 —— 拒的同时已记为已读,不死循环', async () => {
-      const h = harness(['agent-1', 'alice'], '规矩A')
-      const client = await connect(h.deps)
-      await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      const again = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      expect(text(again)).toMatch(/^sent/)
-      expect(h.calls.inserts).toHaveLength(1)
-      await client.close()
-    })
-    test('先主动 message_rules 再发 ⇒ 一次都不被拒（快路径:规矩在开口前就到位）', async () => {
-      const h = harness(['agent-1', 'alice'], '规矩A')
-      const client = await connect(h.deps)
-      await client.callTool({ name: 'message_rules', arguments: { chat_id: '00000000-0000-4000-8000-000000000001' } })
-      const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      expect(text(r)).toMatch(/^sent/)
-      await client.close()
-    })
-    test('群规中途改了 ⇒ 再拒一次（否则 agent 会按一份已作废的规矩行事）', async () => {
-      const h = harness(['agent-1', 'alice'], '规矩A')
-      const client = await connect(h.deps)
-      await client.callTool({ name: 'message_rules', arguments: { chat_id: '00000000-0000-4000-8000-000000000001' } })
-      const ok = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'a', to_user_ids: ['user:alice'] } })
-      expect(text(ok)).toMatch(/^sent/)
-      h.setGroupPrompt('规矩B（改过了）')
-      const blocked = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'b', to_user_ids: ['user:alice'] } })
-      expect(blocked.isError).toBe(true)
-      expect(text(blocked)).toContain('规矩B（改过了）')
-      await client.close()
-    })
-    test('#3641 message_send 带文件同样过闸:未见过群规 ⇒ 拒,且一个字节都没上传', async () => {
-      const h = harness(['agent-1', 'alice'], '附件先说明用途')
-      const client = await connect(h.deps)
-      const args = { chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('a.txt', 'x'), mime_type: 'text/plain' }
-      const blocked = await client.callTool({ name: 'message_send', arguments: args })
-      expect(blocked.isError).toBe(true)
-      expect(text(blocked)).toContain('附件先说明用途')
-      expect(h.calls.uploads).toHaveLength(0)
-      expect(h.calls.inserts).toHaveLength(0)
-      // 正对照:拒过一次即记为已读,重发通过。
-      expect(JSON.parse(text(await client.callTool({ name: 'message_send', arguments: args }))).status).toBe('sent')
-      await client.close()
-    })
-    test('#3641 投递已送达当前版本(落盘记录)⇒ 第一次发言就放行;记录的是旧版本 ⇒ 照拒', async () => {
-      const ledger = memoryGroupRulesLedger()
-      await ledger.write('agent-1', '00000000-0000-4000-8000-000000000001', { version: groupRulesVersion('规矩A'), contextKey: 'conv:s1' })
-      const h = harness(['agent-1', 'alice'], '规矩A')
-      const client = await connect({ ...h.deps, groupRulesLedger: ledger })
-      const ok = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      expect(text(ok)).toMatch(/^sent/)
-      h.setGroupPrompt('规矩B')
-      const blocked = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'b', to_user_ids: ['user:alice'] } })
-      expect(blocked.isError).toBe(true)
-      expect(text(blocked)).toContain('规矩B')
-      await client.close()
-    })
-    test('#3641 话题没立规矩 ⇒ 沿用来源群的规矩过闸', async () => {
-      const h = harness(['alice'], null)
-      const facts: Record<string, Record<string, unknown>> = {
-        t1: { id: 't1', kind: 'topic', source_chat_id: 'g1', group_prompt: null },
-        g1: { id: 'g1', kind: 'group', source_chat_id: null, group_prompt: '群里的规矩' },
-      }
-      const restRpc = h.deps.restRpc
-      const client = await connect({
-        ...h.deps,
-        restRpc: async (name: string, body: Record<string, unknown>, profile?: string) =>
-          name === 'chat_facts' && facts[String(body.p_chat_id)] ? [facts[String(body.p_chat_id)]] : restRpc(name, body, profile),
-      })
-      const blocked = await client.callTool({ name: 'message_send', arguments: { chat_id: 't1', text: 'hi' } })
-      expect(blocked.isError).toBe(true)
-      expect(text(blocked)).toContain('群里的规矩')
-      await client.close()
-    })
-    test('无群规 ⇒ 一次都不拒（非目标合取项必须保持绿）', async () => {
-      const h = harness(['agent-1', 'alice'], null)
-      const client = await connect(h.deps)
-      const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      expect(text(r)).toMatch(/^sent/)
-      await client.close()
-    })
+  // GUYI-AI/gugu-dev#1992 group rules reach the agent as a notice in its inbox (kept for its next turn); sending is not
+  // gated on having read them.
+  test('a group with rules: the first send goes through, rules unread', async () => {
+    const h = harness(['agent-1', 'alice'], '本群规矩：先给检索式再给结论。')
+    const client = await connect(h.deps)
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
+    expect(text(r)).toMatch(/^sent/)
+    expect(h.calls.inserts).toHaveLength(1)
+    await client.close()
   })
 })
 describe('#3805 运行时分叉:IM 工具注册照旧,执行一律拒', () => {
@@ -3112,6 +4184,175 @@ describe('#3805 运行时分叉:IM 工具注册照旧,执行一律拒', () => {
 
 // #6835 悄悄话 = `whisper` 标志 + 只点一个人的 to_user_ids,只在主线里说。
 // 写入走同一条插入路径,行上是 is_whisper + 那一个收件人;地址解析与非成员检查就是普通发送那一套。
+describe('topic receipts reflect the authenticated agent and the database result', () => {
+  const sourceChatId = '00000000-0000-4000-8000-000000000001'
+  const sourceMessageId = '00000000-0000-4000-8000-000000000002'
+  const topicId = '00000000-0000-4000-8000-000000000003'
+  const invitedId = '00000000-0000-4000-8000-000000000004'
+
+  test.each([false, true])('topic_open describes the roster based on readability: %s', async (readable) => {
+    const h = harness(['agent-1'])
+    const restRpc = vi.fn(async (name: string, body: Record<string, unknown>) => {
+      if (name === 'create_topic') return [{ chat_id: topicId }]
+      if (name === 'list_member_ids' && body.p_chat_id === topicId) return readable ? [{ user_id: 'agent-1' }] : []
+      return h.deps.restRpc(name, body)
+    })
+    const result = JSON.parse(await callTool('topic_open', {
+      chat_id: sourceChatId,
+      source_message_id: `msg:${sourceMessageId}`,
+      name: '  Follow-up  ',
+      to_user_ids: [`user:${invitedId}`],
+    }, { ...h.deps, restRpc }))
+    expect(restRpc).toHaveBeenCalledWith('create_topic', {
+      p_source_chat_id: sourceChatId, p_source_message_id: sourceMessageId, p_name: 'Follow-up',
+      p_member_user_ids: [invitedId], p_as_user_id: 'agent-1',
+    })
+    expect(restRpc).toHaveBeenCalledWith('list_member_ids', { p_chat_id: topicId, p_as_user_id: 'agent-1' })
+    expect(result).toMatchObject({ chat_id: topicId, link: `gugu-chat://${topicId}` })
+    if (readable) {
+      expect(result).toMatchObject({ member_user_ids: ['user:agent-1'], not_added_user_ids: [invitedId] })
+      expect(result).not.toHaveProperty('member_user_ids_unavailable')
+    } else {
+      expect(result.member_user_ids_unavailable).toContain('member list is not readable')
+      expect(result).not.toHaveProperty('not_added_user_ids')
+    }
+  })
+
+  test('topic_list uses the agent and topic_delete sends the exact confirmation name', async () => {
+    const h = harness()
+    const name = '  Exact topic name  '
+    const restRpc = vi.fn(async (rpc: string, body: Record<string, unknown>) => {
+      if (rpc === 'list_topics_of_chat') return [{ chat_id: topicId, name, is_participant: true }]
+      if (rpc === 'chat_facts' && body.p_chat_id === topicId) return [{ id: topicId, kind: 'topic' }]
+      if (rpc === 'archive_topic_as') return { chat_id: topicId, status: 'archived' }
+      return h.deps.restRpc(rpc, body)
+    })
+    const deps = { ...h.deps, restRpc }
+    const list = JSON.parse(await callTool('topic_list', { chat_id: sourceChatId, participating: true }, deps))
+    expect(list.items).toEqual([{ chat_id: topicId, name, is_participant: true, link: `gugu-chat://${topicId}` }])
+    const removed = JSON.parse(await callTool('topic_delete', { chat_id: topicId, confirm_name: name }, deps))
+    expect(removed).toEqual({ chat_id: topicId, status: 'archived' })
+    expect(restRpc).toHaveBeenCalledWith('list_topics_of_chat', { p_source_chat_id: sourceChatId, p_as_user_id: 'agent-1' })
+    expect(restRpc).toHaveBeenCalledWith('archive_topic_as', {
+      p_chat_id: topicId, p_as_user_id: 'agent-1', p_confirm_name: name,
+    })
+  })
+})
+
+test('download_file reports a late failure once and then starts a fresh read', async () => {
+  const h = harness()
+  const home = mkdtempSync(join(fixtureRoot, 'download-store-'))
+  const source = { file: `gugu-file://${W_FILE}` }
+  const lateRead = Promise.withResolvers<never>()
+  const failure = new Error('connection closed after the call returned')
+  const bytes = Buffer.from([11, 12, 13])
+  const resolveFile = vi.fn()
+    .mockImplementationOnce(() => lateRead.promise)
+    .mockImplementationOnce(() => verifiedFileHandle(bytes))
+  const download = () => callToolImpl({ ...TEST_CONTEXT, guguHome: home }, 'download_file', source, {
+    ...h.deps, resolveFile,
+  })
+
+  try {
+    const callBudgetMs = 60_000
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const waiting = download()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(resolveFile).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBeGreaterThan(0)
+      await vi.advanceTimersByTimeAsync(callBudgetMs)
+      const transfer = JSON.parse(await waiting)
+      expect(transfer).toEqual({ status: 'transferring', state: 'waiting_sender', waited_ms: callBudgetMs,
+        next: 'call download_file again with the same file' })
+      lateRead.reject(failure)
+      await vi.advanceTimersByTimeAsync(0)
+      await expect(download()).rejects.toBe(failure)
+      expect(resolveFile).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+
+    // The retry can await real filesystem I/O.
+    const saved = JSON.parse(await download())
+    expect(saved.file).toBe(`gugu-file://${W_FILE}`)
+    expect(readFileSync(saved.file_path)).toEqual(bytes)
+    expect(resolveFile).toHaveBeenCalledTimes(2)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+describe('group tools keep the authenticated agent at the RPC boundary', () => {
+  const chatId = '00000000-0000-4000-8000-000000000001'
+  const groupInfo = { id: chatId, my_role: 'admin', can_manage: true, can_dissolve: false, can_archive_topic: true }
+
+  test.each([
+    {
+      tool: 'group_add_agent', args: { chat_id: chatId }, rpc: 'add_group_agent',
+      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_message: null, p_as_task: false },
+      receipt: { chat_id: chatId, status: 'pending_approval' },
+    },
+    {
+      tool: 'group_set_role', args: { chat_id: chatId, listen_mode: 'passive' }, rpc: 'set_agent_listen_mode_as',
+      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_mode: 'passive' },
+      receipt: { chat_id: chatId, user_id: 'agent-1', listen_mode: 'passive' },
+    },
+    {
+      tool: 'group_set_role', args: { chat_id: chatId, member: 'user:peer-1', role: 'admin' }, rpc: 'set_group_member_role_as',
+      params: { p_chat_id: chatId, p_member_user_id: 'peer-1', p_role: 'admin' },
+      receipt: { chat_id: chatId, user_id: 'peer-1', role: 'admin' },
+    },
+    {
+      tool: 'group_remove_member', args: { chat_id: chatId, member: 'user:peer-1' }, rpc: 'remove_group_member_as',
+      params: { p_chat_id: chatId, p_member_user_id: 'peer-1' },
+      receipt: { chat_id: chatId, user_id: 'peer-1', status: 'removed' },
+    },
+    {
+      tool: 'group_update', args: { chat_id: chatId, changes: { rules: '', hide_history: false } }, rpc: 'update_group_as',
+      params: { p_chat_id: chatId, p_changes: { group_prompt: '', hide_history: false } },
+      receipt: groupInfo,
+    },
+    {
+      tool: 'group_announcement_update', args: { announcement_id: 'note-1', changes: { text: 'Updated', pinned: false } },
+      rpc: 'update_group_announcement_as',
+      params: { p_announcement_id: 'note-1', p_changes: { content: 'Updated', pinned: false } },
+      receipt: { id: 'note-1', pinned: false },
+    },
+    {
+      tool: 'group_announcement_delete', args: { announcement_id: 'note-1' }, rpc: 'delete_group_announcement_as',
+      params: { p_announcement_id: 'note-1' },
+      receipt: { id: 'note-1', status: 'deleted' },
+    },
+    {
+      tool: 'group_join_decide', args: { request_id: 'request-1', accept: false }, rpc: 'decide_group_join',
+      params: { p_request_id: 'request-1', p_accept: false },
+      receipt: { request_id: 'request-1', status: 'rejected' },
+    },
+  ])('$tool passes $rpc its precise fields', async ({ tool, args, rpc: name, params, receipt }) => {
+    const h = harness()
+    const restRpc = vi.fn(async (called: string, body: Record<string, unknown>) => (
+      called === name ? receipt : h.deps.restRpc(called, body)
+    ))
+    const result = JSON.parse(await callTool(tool, args, { ...h.deps, restRpc }))
+
+    expect(restRpc.mock.calls.filter(([called]) => called !== 'chat_facts')).toEqual([
+      [name, { ...params, p_as_user_id: 'agent-1' }],
+    ])
+    const expected = 'user_id' in receipt ? { ...receipt, user_id: `user:${receipt.user_id}` } : receipt
+    expect(result).toMatchObject(expected)
+  })
+
+  test('group_info does not run the admin RPC for a topic', async () => {
+    const h = harness()
+    const restRpc = vi.fn(async () => [{ id: chatId, kind: 'topic' }])
+    await expect(callTool('group_info', { chat_id: chatId }, { ...h.deps, restRpc }))
+      .rejects.toThrow('group_info: chat_id must identify a group')
+    expect(restRpc).toHaveBeenCalledTimes(1)
+    expect(restRpc).toHaveBeenCalledWith('chat_facts', { p_chat_id: chatId, p_as_user_id: 'agent-1' })
+  })
+})
+
 describe('message_send whisper (#6835)', () => {
   async function send(h: ReturnType<typeof harness>, args: Record<string, unknown>, context: Record<string, unknown> = TEST_CONTEXT) {
     const server = createGuguImServerImpl(() => context, { trackRequest: passThrough, ...h.deps })
@@ -3223,13 +4464,27 @@ describe('message_send whisper (#6835)', () => {
   })
 
   // 普通发送的非成员拒绝(#849,#2383 起由库判)对悄悄话照样生效 —— 这是所有发送的规矩,不是悄悄话另加的。
-  test('the ordinary non-member refusal still applies to a whisper', async () => {
+  test.each([
+    { code: 'GW001', message: 'whisper membership refusal without the recipient in its text', details: 'carol' },
+    { code: '23514', message: 'A whisper goes to a member of this chat: carol is not a member of 00000000-0000-4000-8000-000000000001' },
+  ])('whisper membership refusal ($code) names the recipient', async (error) => {
     const h = harness(['agent-1', 'alice'])
-    h.deps.restInsert = async () => { throw restWriteError('INSERT messages', 400, JSON.stringify({ code: '23514',
-      message: 'A whisper goes to a member of this chat: carol is not a member of 00000000-0000-4000-8000-000000000001' })) }
+    h.deps.restInsert = async () => { throw restWriteError('INSERT messages', 400, JSON.stringify(error)) }
     const r = await send(h, { whisper: true, to_user_ids: ['user:carol'] })
     expect(text(r)).toContain('Recipients are not members of chat 00000000-0000-4000-8000-000000000001: carol.')
     expect(h.calls.inserts).toHaveLength(0)
+  })
+
+  test('does not reuse the whisper hint for a different 23514 refusal', async () => {
+    const h = harness(['agent-1', 'alice'])
+    const message = 'New row violates an unrelated check'
+    h.deps.restInsert = async () => {
+      throw restWriteError('INSERT messages', 400, JSON.stringify({ code: '23514', message }))
+    }
+    const r = await send(h, { whisper: true, to_user_ids: ['user:carol'] })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toContain(message)
+    expect(text(r)).not.toContain('Recipients are not members')
   })
 
   // 悄悄话合不合法(正好一人、不是自己、本 chat 成员)由库的写入口判(gugu-supabase #84);
@@ -3289,8 +4544,9 @@ describe('write tools refuse unknown keys (#6840)', () => {
     const writers = (TOOL_DEFS as Array<{ name: string; writer?: boolean }>).filter((def) => def.writer).map((def) => def.name)
     // One writer for text and files (message_send, message_send_as_owner; MCP surface review 11-16), and file_put for a chat
     // folder's file by path (owner 11-26); renaming and moving live in the folder App.
-    // One registered writer covers the webhook lifecycle.
-    expect(writers).toHaveLength(21)
+    // One registered writer covers the webhook lifecycle; expert_save and expert_use write an account's experts;
+    // generate_image spends the account's credits, as generate_video does.
+    expect(writers).toHaveLength(28)
     for (const name of writers) {
       expect(tools.find((tool) => tool.name === name)?.inputSchema, name).toMatchObject({ additionalProperties: false })
     }

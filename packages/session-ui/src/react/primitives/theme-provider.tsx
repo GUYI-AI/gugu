@@ -214,8 +214,7 @@ export function ThemeProvider({
   style,
   children,
 }: ThemeProviderProps) {
-  const initial: ThemeId =
-    controlledTheme ?? defaultTheme ?? (THEME_MANIFEST[0]?.id as ThemeId) ?? 'light';
+  const initial = controlledTheme ?? defaultTheme ?? THEME_MANIFEST[0].id;
   const [themeId, setThemeId] = useState<ThemeId>(initial);
 
   // Sync internal state whenever the controlled prop changes.

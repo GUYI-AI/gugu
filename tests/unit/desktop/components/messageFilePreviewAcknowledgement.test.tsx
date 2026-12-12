@@ -13,7 +13,7 @@ vi.mock('@/lib/attachmentBytes', async (original) => ({
   ...await original<object>(),
   attachmentBytes: vi.fn(async () => ({ status: 'ready', blob: new Blob(['shown text']), link: {}, acknowledged: bytes.acknowledged })),
 }))
-vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, offlineHolder: async () => null }))
+vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, unreadableHolder: async () => null }))
 vi.mock('@/components/preview/file-place', () => ({ useFilePlace: () => null }))
 
 const { MessageFilePreview } = await import('@/components/chat/MessageFilePreview')
@@ -25,7 +25,7 @@ const open = async (acknowledged: Promise<void>) => {
   acknowledged.catch(() => undefined)
   bytes.acknowledged = acknowledged
   await harness.render(createElement(MessageFilePreview, {
-    file: { kind: 'file', fileName: 'notes.txt', mimeType: 'text/plain', sizeBytes: 10, source: { kind: 'item', itemId: 'f1', version: 1 } },
+    file: { kind: 'file', fileName: 'notes.txt', mimeType: 'text/plain', sizeBytes: 10, source: { kind: 'item', itemId: 'f1' } },
     onClose() {},
   } as never))
   await act(async () => { await new Promise(done => setTimeout(done, 20)) })

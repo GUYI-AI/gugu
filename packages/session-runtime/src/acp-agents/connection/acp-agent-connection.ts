@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import type { AcpClient } from '@gugu/session-core/agents/plugins';
 import type { InitializeResponse } from '@agentclientprotocol/sdk';
@@ -8,11 +9,19 @@ import type {
 } from '@gugu/session-core/acp';
 import { acpErr } from '@gugu/session-core/acp';
 import type { AcpProcessHandle, AcpProcessHost } from '@gugu/session-core/acp/node';
-import type { AcpAgentApi, AgentHostAcpSpawn, IAcpBehavior } from '@gugu/session-core/agents/plugins';
+import type { AcpAgentApi, AcpErrorExplanation, AgentHostAcpSpawn, IAcpBehavior } from '@gugu/session-core/agents/plugins';
 import type { Result } from '@gugu/session-shared';
 import { ok, toSerializedError, type Serializable, type SerializedError } from '@gugu/session-shared';
 import { noopLogger, type Logger } from '@gugu/session-shared/logger';
 import type { Scope } from '@gugu/session-wire/util';
+
+/**
+ * The session capability (and setup-request `_meta` key) of an adapter whose `session/new`, `session/resume` and
+ * `session/fork` take the initial values of the session's config options — Gugu's Claude bridge (@gugu-acp
+ * claude-agent-acp 1.7.3+, patch 0019) until it follows upstream's Session options RFD, whose standard field is
+ * `configOptions`.
+ */
+export const INITIAL_CONFIG_OPTIONS_META = 'gugu/initialConfigOptions';
 
 type AcpAgentProcessHost = Pick<AcpProcessHost, 'spawn' | 'spawnTerminal'>;
 
@@ -44,6 +53,8 @@ export interface AcpAgentConnection {
   supportsImagePrompt: boolean;
   /** agent 在 initialize._meta 里声明 ACP steering 扩展。 */
   supportsSteering: boolean;
+  /** The setup requests take initial config values (`sessionCapabilities._meta[INITIAL_CONFIG_OPTIONS_META]`). */
+  supportsInitialConfigOptions?: boolean;
   /** `initialize.agentInfo.version`: which build of its adapter this process runs, when it says. */
   agentVersion?: string;
   /**
@@ -112,6 +123,7 @@ export async function createAcpAgentConnection(
       cwd: spawn.cwd,
     });
   } catch (e) {
+    spawn.release?.();
     await connectionScope.dispose();
     return acpErr.spawnFailed(toSerializedError(e));
   }
@@ -126,28 +138,7 @@ export async function createAcpAgentConnection(
     spawnedAt: new Date().toISOString(),
   });
 
-  const stderrTail = createStderrTail();
-  let stderrPartial = '';
-  // stderr 是裸字节流:多字节字符会跨 chunk 边界,逐 chunk `toString()` 会把它劈成两个 U+FFFD
-  // (`tail-reader` / `managed-terminal` 都为此用 StringDecoder;这里是同一条理由)。
-  const stderrDecoder = new StringDecoder('utf8');
-  if (handle.stderr) {
-    const onStderr = (data: Buffer): void => {
-      const text = stderrDecoder.write(data);
-      stderrTail.push(text);
-      if (onStderrLine) {
-        const lines = (stderrPartial + text).split('\n');
-        stderrPartial = lines.pop() ?? '';
-        for (const line of lines) if (line.trim()) onStderrLine(line);
-      }
-      logger.debug('createAcpAgentConnection: agent stderr', { text: text.trim() });
-    };
-    handle.stderr.on('data', onStderr);
-    connectionScope.add(() => {
-      handle.stderr?.off?.('data', onStderr);
-      handle.stderr?.removeListener?.('data', onStderr);
-    });
-  }
+  const stderrTail = captureAdapterStderr(handle, connectionScope, logger, onStderrLine);
 
   let actualExitObserved = false;
   connectionScope.add(() => {
@@ -164,7 +155,18 @@ export async function createAcpAgentConnection(
   // ❌ 不等 stderr 读到 EOF:harness 拉起的孙进程继承了 stderr 还活着时(Bun / node 包装脚本常见),
   // 管道在父进程退出后也不会关,那就是永远等下去。卡住的孙进程归收树(#6353),不归失败原因。
   const processExit = new Promise<{ code: number | null; signal: string | null }>((resolve) => {
-    handle.onExit(exit => { actualExitObserved = true; resolve(exit); });
+    const ended = (exit: { code: number | null; signal: string | null }) => {
+      actualExitObserved = true;
+      resolve(exit);
+      spawn.release?.();
+    };
+    handle.onExit(ended);
+    // A failed spawn has no process to emit exit; an I/O error on a live process is not its exit.
+    void processClosed.then(closed => {
+      if (closed.kind === 'error' && handle.pid === null && (closed.error as NodeJS.ErrnoException).syscall?.startsWith('spawn ')) {
+        ended({ code: null, signal: null });
+      }
+    });
   });
 
   let connection: AcpAgentApi;
@@ -190,83 +192,24 @@ export async function createAcpAgentConnection(
       initializeAgent(connection, host),
       processClosed.then(failClosedBeforeReady),
     ]);
-    const supportsLoadSession = initialized.agentCapabilities?.loadSession === true;
-    const supportsResumeSession = initialized.agentCapabilities?.sessionCapabilities?.resume != null;
-    const supportsForkSession = initialized.agentCapabilities?.sessionCapabilities?.fork != null;
-    const supportsImagePrompt = initialized.agentCapabilities?.promptCapabilities?.image === true;
-    const initializeMeta = (initialized as InitializeResponse & { _meta?: unknown })._meta;
-    const supportsSteering = isSteeringCapability(initializeMeta);
+    const capabilities = initializedConnectionCapabilities(initialized);
     const agentVersion = initialized.agentInfo?.version;
-    logger.debug('createAcpAgentConnection: initialized', {
-      supportsLoadSession,
-      supportsResumeSession,
-      supportsForkSession,
-      supportsImagePrompt,
-      supportsSteering,
-    });
-    const ended = processExit.then(async (exit) => {
-      const closed = { kind: 'exit' as const, exitCode: exit.code, signal: exit.signal };
-      // @@@5405 先把这棵树收干净,再把「进程没了」报出去 —— 顺序本身就是合同的一部分。
-      // 报出去的下一步是宿主结算这一代平台额度(撤令牌 + 删那份 0600 settings 文档)。
-      // 适配器被 SIGKILL 时它没机会收自己拉起的引擎,引擎 reparent 到 PID1 继续跑完手上的工具
-      // 调用,然后拿一份刚被撤销的凭据打网关 —— 实测 401,而用户只看见一次没人解释得了的失败。
-      // ⇒ 收树在前、通知在后;❌ 不在网关那侧吞掉那个 401,那是把症状盖住而不是修顺序。
-      // 收树本身失败不能吞掉这条通知:会话永远停在 ready 比一个孤儿更糟 ⇒ 如实记 reapError。
-      let reaped: number | null = null;
-      let reapedPids: number[] = [];
-      let reapError: string | undefined;
-      try {
-        const result = await handle.reap();
-        reaped = result.reaped;
-        reapedPids = result.pids;
-      } catch (e) {
-        reapError = e instanceof Error ? e.message : String(e);
-      }
-      if (connectionScope.disposed) return;
-      // 适配器**意外**退出 —— 这条独占该进程的会话此刻失去运行时。
-      // 从前这里一行不记:退出码、信号、适配器最后说的话全部丢掉,于是「适配器为什么退」
-      // 在真机上无从回答(#5388:owner 那台 00:31:27 猝死,三个仪器都只能看见后果)。
-      // 哪条会话被带走由 SessionManager 那边报 —— 它才知道记录与 processKey 的绑定。
-      logger.error('session/acp-exit: adapter process exited unexpectedly', {
-        connectionKey,
-        providerId,
-        pid: typeof handle.pid === 'number' ? handle.pid : null,
-        exitCode: exitCodeFromClosed(closed),
-        signal: signalFromClosed(closed),
-        stderrTailLines: stderrTail.lineCount(),
-        stderrTail: stderrTail.text(),
-        // 收掉了几个:0 与「没收」不是同一件事,所以这一格必须出现在每条退出记录上。
-        reapedChildren: reaped,
-        reapedPids,
-        reapError,
-      });
-      onClosed({
-        exitCode: exitCodeFromClosed(closed),
-        signal: signalFromClosed(closed),
-        stderrTail: stderrTail.text(),
-      });
-    });
+    logger.debug('createAcpAgentConnection: initialized', { ...capabilities });
+    const ended = processExit.then((exit) => reportReadyAdapterExit(exit, {
+      handle, connectionScope, stderrTail, logger, connectionKey, providerId, onClosed,
+    }));
     return ok({
       agent: connection,
       process: handle,
-      supportsLoadSession,
-      supportsResumeSession,
-      supportsForkSession,
-      supportsImagePrompt,
-      supportsSteering,
+      ...capabilities,
       ...(agentVersion ? { agentVersion } : {}),
       pid: typeof handle.pid === 'number' ? handle.pid : null,
+      // The tree stop owns grace and escalation and says why when the tree will not go (gd#2348: a timer here
+      // reported every such failure as `stop_pending`, and a taskkill that had failed once was never run again).
+      // Its exit edge still reaps and reports before this returns.
       stopProcess: async () => {
-        if (!actualExitObserved) handle.kill('SIGTERM');
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          await Promise.race([
-            ended,
-            new Promise<never>((_resolve, reject) => {
-              timer = setTimeout(() => reject(Object.assign(new Error('stop_pending: executor is still stopping; check its state before reporting success'), { code: 'stop_pending' })), 10_000);
-            }),
-          ]);
-        } finally { if (timer) clearTimeout(timer); }
+        if (!actualExitObserved) await handle.stop();
+        await ended;
       },
     });
   } catch (e) {
@@ -306,8 +249,118 @@ export async function createAcpAgentConnection(
       stderrTail: exit.stderrTail,
     });
     await connectionScope.dispose();
-    return acpErr.initializeFailed(withAdapterExit(cause, exit, stoppedByGugu));
+    const missingCwd = handle.pid === null && cause.code === 'ENOENT' && await stat(spawn.cwd).then(
+      info => !info.isDirectory(), (error: NodeJS.ErrnoException) => error.code === 'ENOENT' || error.code === 'ENOTDIR');
+    const failed = withAdapterExit(missingCwd ? { ...cause, stack: undefined, message: 'Folder not found: ' + spawn.cwd } : cause, exit, stoppedByGugu);
+    return acpErr.initializeFailed(withExplanation(failed, missingCwd
+      ? { key: 'sessionImport.error.projectNotFound', params: { name: spawn.cwd } }
+      : behavior.explainError?.(failed)));
   }
+}
+
+function captureAdapterStderr(
+  handle: AcpProcessHandle,
+  connectionScope: Scope,
+  logger: Logger,
+  onStderrLine: ((line: string) => void) | undefined,
+) {
+  const stderrTail = createStderrTail();
+  let stderrPartial = '';
+  // stderr 是裸字节流:多字节字符会跨 chunk 边界,逐 chunk `toString()` 会把它劈成两个 U+FFFD
+  // (`tail-reader` / `managed-terminal` 都为此用 StringDecoder;这里是同一条理由)。
+  const stderrDecoder = new StringDecoder('utf8');
+  if (handle.stderr) {
+    const onStderr = (data: Buffer): void => {
+      const text = stderrDecoder.write(data);
+      stderrTail.push(text);
+      if (onStderrLine) {
+        const lines = (stderrPartial + text).split('\n');
+        stderrPartial = lines.pop() ?? '';
+        for (const line of lines) if (line.trim()) onStderrLine(line);
+      }
+      logger.debug('createAcpAgentConnection: agent stderr', { text: text.trim() });
+    };
+    handle.stderr.on('data', onStderr);
+    connectionScope.add(() => {
+      handle.stderr?.off?.('data', onStderr);
+      handle.stderr?.removeListener?.('data', onStderr);
+    });
+  }
+  return stderrTail;
+}
+
+function initializedConnectionCapabilities(initialized: InitializeResponse) {
+  const supportsLoadSession = initialized.agentCapabilities?.loadSession === true;
+  const supportsResumeSession = initialized.agentCapabilities?.sessionCapabilities?.resume != null;
+  const supportsForkSession = initialized.agentCapabilities?.sessionCapabilities?.fork != null;
+  const supportsImagePrompt = initialized.agentCapabilities?.promptCapabilities?.image === true;
+  const initializeMeta = (initialized as InitializeResponse & { _meta?: unknown })._meta;
+  const supportsSteering = isSteeringCapability(initializeMeta);
+  const sessionMeta = (initialized.agentCapabilities?.sessionCapabilities as { _meta?: Record<string, unknown> | null } | undefined)?._meta;
+  const supportsInitialConfigOptions = sessionMeta?.[INITIAL_CONFIG_OPTIONS_META] === true;
+  return {
+    supportsLoadSession,
+    supportsResumeSession,
+    supportsForkSession,
+    supportsImagePrompt,
+    supportsSteering,
+    supportsInitialConfigOptions,
+  };
+}
+
+async function reportReadyAdapterExit(
+  exit: { code: number | null; signal: string | null },
+  context: {
+    handle: AcpProcessHandle;
+    connectionScope: Scope;
+    stderrTail: ReturnType<typeof createStderrTail>;
+    logger: Logger;
+    connectionKey: string;
+    providerId: string;
+    onClosed: (exit: AdapterExit) => void;
+  },
+): Promise<void> {
+  const { handle, connectionScope, stderrTail, logger, connectionKey, providerId, onClosed } = context;
+  const closed = { kind: 'exit' as const, exitCode: exit.code, signal: exit.signal };
+  // @@@5405 先把这棵树收干净,再把「进程没了」报出去 —— 顺序本身就是合同的一部分。
+  // 报出去的下一步是宿主结算这一代平台额度(撤令牌 + 删那份 0600 settings 文档)。
+  // 适配器被 SIGKILL 时它没机会收自己拉起的引擎,引擎 reparent 到 PID1 继续跑完手上的工具
+  // 调用,然后拿一份刚被撤销的凭据打网关 —— 实测 401,而用户只看见一次没人解释得了的失败。
+  // ⇒ 收树在前、通知在后;❌ 不在网关那侧吞掉那个 401,那是把症状盖住而不是修顺序。
+  // 收树本身失败不能吞掉这条通知:会话永远停在 ready 比一个孤儿更糟 ⇒ 如实记 reapError。
+  let reaped: number | null = null;
+  let reapedPids: number[] = [];
+  let reapError: string | undefined;
+  try {
+    const result = await handle.reap();
+    reaped = result.reaped;
+    reapedPids = result.pids;
+  } catch (e) {
+    reapError = e instanceof Error ? e.message : String(e);
+  }
+  if (connectionScope.disposed) return;
+  // 适配器**意外**退出 —— 这条独占该进程的会话此刻失去运行时。
+  // 从前这里一行不记:退出码、信号、适配器最后说的话全部丢掉,于是「适配器为什么退」
+  // 在真机上无从回答(#5388:owner 那台 00:31:27 猝死,三个仪器都只能看见后果)。
+  // 哪条会话被带走由 SessionManager 那边报 —— 它才知道记录与 processKey 的绑定。
+  logger.error('session/acp-exit: adapter process exited unexpectedly', {
+    connectionKey,
+    providerId,
+    pid: typeof handle.pid === 'number' ? handle.pid : null,
+    exitCode: exitCodeFromClosed(closed),
+    signal: signalFromClosed(closed),
+    stderrTailLines: stderrTail.lineCount(),
+    stderrTail: stderrTail.text(),
+    // 收掉了几个:0 与「没收」不是同一件事,所以这一格必须出现在每条退出记录上。
+    reapedChildren: reaped,
+    reapedPids,
+    reapError,
+  });
+  onClosed({
+    exitCode: exitCodeFromClosed(closed),
+    signal: signalFromClosed(closed),
+    stderrTail: stderrTail.text(),
+  });
 }
 
 /**
@@ -554,4 +607,13 @@ function redactSecrets(text: string): string {
     // 末尾的 `(?![:/])` 把 scp 形式的 git 远端(`git@github.com:owner/repo`)排除在外:
     // 那不是一个邮箱地址,而是一条有用的 stderr。
     .replace(/\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b(?![:/])/g, '<redacted>@$1');
+}
+
+/** The harness's explanation travels as data (a catalog key the renderer translates), never spliced into the text. */
+export function withExplanation(cause: SerializedError, explanation: AcpErrorExplanation | undefined): SerializedError {
+  if (!explanation) return cause;
+  const data = cause.data && typeof cause.data === 'object' && !Array.isArray(cause.data)
+    ? (cause.data as Record<string, Serializable>)
+    : cause.data === undefined ? {} : { details: cause.data as Serializable };
+  return { ...cause, data: { ...data, explanation: { key: explanation.key, ...(explanation.params ? { params: explanation.params } : {}) } } };
 }

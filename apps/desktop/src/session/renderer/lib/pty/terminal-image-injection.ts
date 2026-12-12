@@ -4,8 +4,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { isHeicLikeFile, mustCopyRatherThanReference } from './terminal-image-paths';
 import { electronApi } from '../electron-api';
-
-const MAX_DROPPED_BLOB_BYTES = 50 * 1024 * 1024;
+import { MAX_DROPPED_BLOB_BYTES } from '@gugu/session-core/session-record/contract';
 
 export async function resolveDroppedFile(file: File, directory = false): Promise<string | null> {
   const originalPath = electronApi().getPathForFile(file).trim();

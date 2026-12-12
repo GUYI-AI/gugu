@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: { rpc }, getCurrentAuthUserId: async () => 'person-1' }))
 
-import { currentGroupWebhooks, groupWebhookUrl, pickableTargets, type GroupWebhook } from '../../../../apps/desktop/src/lib/groupWebhooks'
+import { currentGroupWebhooks, groupWebhookUrl, pickableTargets, type GroupWebhook } from '../../../../apps/desktop/src/lib/groups/groupWebhooks'
 import { isManagePage, webhookIdOf, webhookPage } from '../../../../apps/desktop/src/components/chat/useSettingsPages'
 import { parseSystemNotice } from '../../../../packages/core/src/shared/ui/systemNotice'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'

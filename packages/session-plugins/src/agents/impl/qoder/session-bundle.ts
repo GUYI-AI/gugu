@@ -17,6 +17,7 @@ import {
   join,
 } from 'node:path';
 import { sessionContextPrompt, sessionRunHome } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 
 const VERSION = '1.1.19';
 const unverified = (unit: string): Degradation => ({
@@ -345,9 +346,7 @@ export function materializeQoderSessionBundle(
   if (!qoderSessionBundleDescriptor.surfaces.includes(ctx.surface as never)) {
     throw new Error(`Qoder session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   // 自治级别两条腿都到得了：`QODER_PERMISSION_MODE` 走 spawnEnv，而 ACP 注入信封是有
   // `spawnEnv` 这一格的（缺的只是 argv）。
   const mode = permissionMode(bundle);
@@ -356,9 +355,7 @@ export function materializeQoderSessionBundle(
   if (ctx.surface === 'acp') {
     const mcpServers = sessionMcpProtocolServers(bundle, 'Qoder');
     const prompt = sessionContextPrompt(bundle.promptBlocks);
-    for (const server of bundle.mcpServers) {
-      if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-    }
+    dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
     // ⚠️ 这条腿上**不发** `QODER_MODEL`：那份定义模型的 settings 文档没有载体（见
     //    `acpModelHasNoCarrier`），只发 key 会让 qoder 报 `Invalid model "…"`。
     return {
@@ -373,9 +370,7 @@ export function materializeQoderSessionBundle(
   }
 
   env.QODER_MCP_CONFIG = processConfig(bundle);
-  for (const server of bundle.mcpServers) {
-    if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-  }
+  dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
 
   const entry = platformModelEntry(bundle);
   const argsAppend: string[] = [];

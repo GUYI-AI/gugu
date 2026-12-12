@@ -7,7 +7,7 @@ import { readOwnOnboardedAt } from './identityReadAdapter'
 
 const USER_SCOPE = 'user'
 
-export type FirstRunProgress = { stage: FirstRunStage; occupation: Occupation | null; harness: FirstRunHarness[] | null; terminalSeen: boolean }
+type FirstRunProgress = { stage: FirstRunStage; occupation: Occupation | null; harness: FirstRunHarness[] | null; terminalSeen: boolean }
 
 // 终端模式那一页按过「继续」:只记「看过」,开关的值在本机设置里(terminal.enabled),❌ 记进账号。
 // 中途退出再进,没看过就回到这一页(规范 7-7)。

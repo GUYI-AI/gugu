@@ -39,7 +39,7 @@ function toModeOption(raw: RawOption): ModeOption {
 function toModelChoice(raw: RawOption): ModelChoice {
   const opt: ModelChoice = { id: raw.value, name: raw.name };
   if (raw.description) opt.description = raw.description;
-  // features left undefined — not present in the current stream
+  if (raw._meta?.['gugu:fast-supported'] === true) opt.features = { fastSupported: true };
   return opt;
 }
 
@@ -57,6 +57,27 @@ function toModelChoice(raw: RawOption): ModelChoice {
  * Returns partial — only groups present in `options` are set; others stay null.
  * The runtime merges this partial into the existing SessionConfigState.
  */
+/**
+ * The thinking-depth and permission options, wherever a provider files them. ACP names the depth category
+ * `thought_level`; a provider may spell it `thinking_level`, or file its option under another category and declare that
+ * option's id instead (`liveSettings.effort.configId`). `mode` is the permission option unless the provider declares
+ * another one (`liveSettings.permission.configId`): its modes are then ways of working, not permission tiers.
+ * Normalising here keeps one notion of each for the catalog probe, the live session and the setting it sends.
+ */
+export function withDeclaredCategories<T extends { id?: unknown; category?: unknown }>(
+  options: readonly T[],
+  declared: { effort?: { configId?: string }; permission?: { configId?: string } } | undefined,
+): T[] {
+  const { effort, permission } = declared ?? {};
+  return options.map((option) => {
+    if (permission?.configId && option.id === permission.configId) return { ...option, category: 'mode' };
+    if (permission?.configId && option.category === 'mode') return { ...option, category: 'other' };
+    return option.category === 'thinking_level' || (effort?.configId && option.id === effort.configId)
+      ? { ...option, category: 'thought_level' }
+      : option;
+  });
+}
+
 export function deriveConfigGroups(
   options: ReadonlyArray<SessionConfigOption>
 ): Pick<SessionConfigState, 'modelOptions' | 'efforts' | 'modeOptions' | 'fastMode'> {
@@ -86,6 +107,7 @@ export function deriveConfigGroups(
         };
         break;
       case 'thought_level':
+      case 'thinking_level':
         efforts = {
           configId: opt.id,
           selected: rawSelected,

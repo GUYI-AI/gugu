@@ -21,9 +21,9 @@ export type DesktopPackage = {
   installSh: string
 }
 
-export class DesktopDownloadError extends Error {}
+class DesktopDownloadError extends Error {}
 
-export type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>
+type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>
 
 export async function downloadServerOnDesktop(options: {
   manifestUrl: string
@@ -59,7 +59,7 @@ export async function downloadServerOnDesktop(options: {
   } else {
     manifest = await readManifest(options.manifestUrl)
   }
-  const [version, sha256, url] = manifest.split(/\s+/)
+  const [version, sha256, url]: (string | undefined)[] = manifest.split(/\s+/)
   if (!version || !/^[0-9a-f]{64}$/.test(sha256 ?? '') || !url) throw new DesktopDownloadError(`版本清单格式不对:${manifest.slice(0, 200)}`)
   const installSh = await (await get(options.installUrl)).text()
   if (!installSh.startsWith('#!')) throw new DesktopDownloadError('安装脚本内容不对')

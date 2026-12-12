@@ -12,7 +12,7 @@
 // ── Row creation counter ──────────────────────────────────────────────────────
 // Row() increments this on every component instantiation.
 let rowCreations = 0;
-export function getRowCreations(): number {
+function getRowCreations(): number {
   return rowCreations;
 }
 export function resetRowCreations(): void {
@@ -47,7 +47,7 @@ function frameStats(deltas: number[]): FrameStats {
  * Run a constant-velocity scroll sweep from top to bottom of `scrollEl` over
  * `durationMs`, recording rAF inter-frame deltas. Returns frame stats.
  */
-export function sweepScroll(
+function sweepScroll(
   scrollEl: HTMLElement,
   durationMs = 2000
 ): Promise<{ frames: FrameStats; churn: ChurnStats }> {
@@ -97,7 +97,7 @@ export function sweepScroll(
 
 // ── DOM churn stats ───────────────────────────────────────────────────────────
 
-export type ChurnStats = {
+type ChurnStats = {
   totalMutations: number;
   totalNodes: number;
   avgNodesPerMutation: number;
@@ -115,7 +115,7 @@ function churnStats(samples: number[]): ChurnStats {
 
 // ── Combined run ──────────────────────────────────────────────────────────────
 
-export type PerfResult = {
+type PerfResult = {
   label: string;
   frames: FrameStats;
   churn: ChurnStats;

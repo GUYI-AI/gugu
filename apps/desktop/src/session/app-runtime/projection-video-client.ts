@@ -32,24 +32,23 @@ export async function projectionVideoClient(host: ProjectionHost, video: HTMLVid
   const invalidate = () => {
     decoded = null; targets.clear(); presentation.close();
     ready = false; painted = 0; paintEpoch++; options.frame(null); inputs.clear();
-    for (const sequence of pending.keys()) settle(sequence, { status: 'unknown', reason: PROJECTION_UNCONFIRMED });
+    for (const sequence of pending.keys()) settleUnknown(sequence);
   };
+  const settleUnknown = (sequence: number) => settle(sequence, { status: 'unknown', reason: PROJECTION_UNCONFIRMED });
   const inputs = new ProjectionInputQueue(async packet => {
     if (!ready || packet.generation !== generation || !media) throw new ProjectionInputNotSent('Projection video changed');
     const outcome = Promise.withResolvers<ProjectionInputOutcome>();
     // Only a missing execution receipt is uncertain; the intent is never retried.
-    const timer = setTimeout(() => {
-      settle(packet.sequence, { status: 'unknown', reason: PROJECTION_UNCONFIRMED });
-      invalidate();
-    }, 30_000);
+    const timer = setTimeout(() => { settleUnknown(packet.sequence); invalidate(); }, 30_000);
     pending.set(packet.sequence, { resolve: outcome.resolve, timer });
     try { await media.sendControl(JSON.stringify(packet)); }
-    catch { settle(packet.sequence, { status: 'unknown', reason: PROJECTION_UNCONFIRMED }); }
+    catch { settleUnknown(packet.sequence); }
     return outcome.promise;
   }, () => reset());
   const state = (value: 'connecting' | 'live' | 'closed', reason?: string) => { ready = value === 'live'; options.state?.(value, reason); };
+  const isCurrent = (current: number) => current === epoch && !closed;
   const disconnect = (current: number, error: unknown) => {
-    if (current !== epoch || closed) return;
+    if (!isCurrent(current)) return;
     invalidate(); state('closed', 'media-unavailable'); options.error?.(error);
   };
   async function open(): Promise<void> {
@@ -59,14 +58,14 @@ export async function projectionVideoClient(host: ProjectionHost, video: HTMLVid
     media?.close(); media = undefined;
     if (previous) await bridge!.close({ id: previous });
     const lease = await bridge!.open({ sourceId });
-    if (closed || current !== epoch) { await bridge!.close({ id: lease.id }); throw new Error('Projection viewer closed during startup'); }
+    if (!isCurrent(current)) { await bridge!.close({ id: lease.id }); throw new Error('Projection viewer closed during startup'); }
     viewerId = lease.id;
     try {
       const stream = await openProjectionVideo({ video, offer: lease.offer,
         answer: answer => bridge!.answer({ id: lease.id, answer }),
         prepareControl: data => bridge!.sign({ id: lease.id, data }),
         onControl: data => {
-          if (current !== epoch || closed) return;
+          if (!isCurrent(current)) return;
           const value = JSON.parse(data) as { type?: unknown; generation?: unknown; sequence?: unknown };
           if (value.type === 'projection-generation') {
             if (typeof value.generation !== 'string' || !value.generation || value.generation.length > 128) throw new Error('Invalid projection generation');
@@ -74,12 +73,12 @@ export async function projectionVideoClient(host: ProjectionHost, video: HTMLVid
           } else if (value.type === 'presentation') {
             try { presentation.receive(projectionPresentationPacket(value)); } catch { presentation.close(); }
           } else if (value.type === 'projection-target' && value.generation === generation) {
-            const target = value as unknown as { sequence: number; width: number; height: number; target: unknown };
+            const { sequence, width, height, target } = value as { sequence: number; width: number; height: number; target: unknown };
             try {
-              if (![target.sequence, target.width, target.height].every(n => Number.isSafeInteger(n) && n > 0)
-                || target.width > 8192 || target.height > 8192) throw new Error('Invalid projection target frame');
-              targets.set(target.sequence, { sequence: target.sequence, width: target.width, height: target.height,
-                ...(target.target === null ? {} : { target: projectionTarget(target.target) }) });
+              if (width > 8192 || height > 8192 || ![sequence, width, height].every(n => Number.isSafeInteger(n) && n > 0)) {
+                throw new Error('Invalid projection target frame');
+              }
+              targets.set(sequence, { sequence, width, height, ...(target === null ? {} : { target: projectionTarget(target) }) });
             } catch { presentation.close(); return; }
             if (targets.size > 64) targets.delete(targets.keys().next().value!);
             decorate();
@@ -88,20 +87,20 @@ export async function projectionVideoClient(host: ProjectionHost, video: HTMLVid
           }
         },
         onFrame: (frame, send) => {
-          if (current !== epoch || closed) return;
+          if (!isCurrent(current)) return;
           decoded = frame; decorate();
           const painting = ++paintEpoch;
           ready = false; painted = frame?.sequence ?? 0; options.frame(frame);
           if (!frame || !generation) { state('connecting'); return; }
           painted = frame.sequence;
           void Promise.resolve(send(JSON.stringify({ type: 'ack', generation, frame: frame.sequence }))).then(() => {
-            if (current === epoch && painting === paintEpoch && !closed) state('live');
-          }, error => disconnect(current, error));
+            if (isCurrent(current) && painting === paintEpoch) state('live');
+          }, (error: unknown) => disconnect(current, error));
         },
       });
-      if (closed || current !== epoch) { stream.close(); return; }
+      if (!isCurrent(current)) { stream.close(); return; }
       media = stream;
-      void stream.closed.catch(error => disconnect(current, error));
+      void stream.closed.catch((error: unknown) => disconnect(current, error));
     } catch (error) {
       if (viewerId === lease.id) viewerId = undefined;
       await bridge!.close({ id: lease.id }); throw error;
@@ -109,7 +108,7 @@ export async function projectionVideoClient(host: ProjectionHost, video: HTMLVid
   }
   function reset(): Promise<void> {
     if (closed) return Promise.reject(new Error('Projection is closed'));
-    resetting ??= open().catch(error => { state('closed', 'media-unavailable'); throw error; }).finally(() => { resetting = undefined; });
+    resetting ??= open().catch((error: unknown) => { state('closed', 'media-unavailable'); throw error; }).finally(() => { resetting = undefined; });
     return resetting;
   }
   try { await reset(); } catch (error) { closed = true; invalidate(); throw error; }

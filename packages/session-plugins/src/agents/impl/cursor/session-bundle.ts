@@ -11,9 +11,7 @@ import {
   sessionContextPrompt,
 } from '../../helpers/session-bundle';
 
-export const CURSOR_ACP_VERSION = '2026.08.31-4057e58';
-export const CURSOR_ACP_SOURCE =
-  'Cursor Agent 2026.08.31-4057e58 package (read on macOS): 6863.index.js:1 ./src/acp/cursor-acp-agent.ts (byte 46030) and ./src/acp/session-resources.ts (byte 80881); 8096.index.js:2 dispatcher (byte 2248118) accepts session/new and session/prompt; session/new.mcpServers is consumed per server, failures are caught and session creation continues.';
+const CURSOR_ACP_VERSION = '2026.08.31-4057e58';
 
 const unverified = (unit: string): Degradation => ({
   code: 'unverified',
@@ -144,7 +142,7 @@ export const cursorSessionBundleDescriptor = {
    */
 } satisfies SessionBundleDescriptor;
 
-export function materializeCursorSessionBundle(
+function materializeCursorSessionBundle(
   ctx: SessionMaterializationContext,
   bundle: SessionCapabilityBundle
 ): SessionMaterialization {

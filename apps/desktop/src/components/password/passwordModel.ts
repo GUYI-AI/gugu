@@ -1,14 +1,8 @@
 import { useCallback, useState } from 'react'
 import type { PasswordSyncRequest, PasswordSyncView, PasswordUiCommand, PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
 import { passwordVault } from '@/lib/passwordBetaNotifications'
-import { i18n } from '@/i18n'
-import '@/i18n/registerSettingsCatalog'
+import { passwordErrorText } from '@/lib/passwordErrorText'
 
-const ERROR_KEYS: Readonly<Record<string, string>> = {
-  SYSTEM_STORAGE_UNAVAILABLE: 'systemStorage', CANNOT_UNLOCK: 'cannotUnlock', INVALID_INPUT: 'invalidInput',
-  STALE_REFERENCE: 'stale', RECOVERY_INVALID: 'recoveryInvalid',
-}
-export const passwordErrorText = (code: string) => i18n.t(`passwords.errors.${ERROR_KEYS[code] ?? 'generic'}`, { ns: 'settings' })
 
 /** Which device requests this device should put in front of the person: not those opened on another device. */
 export const promptedRequests = (sync?: PasswordSyncView): PasswordSyncRequest[] =>

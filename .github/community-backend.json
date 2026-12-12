@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "38f13321dbd0dfa656695bdcc7f04370a7c8d798",
-  "status": "Backend #428 merged on dev (webhook agent delivery fix, #420): contains #425 (group webhooks), #426, #421 and every earlier dev commit; the same commit staging runs."
+  "ref": "8ad80d40eeac74088d195ad16eaf3c08df6b128c",
+  "status": "gugu-supabase#614 and #616 (sticker presentation is preserved for attachment messages and forwards, including device-kept attachments) are merged into dev and deployed to devdb."
 }

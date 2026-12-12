@@ -9,7 +9,7 @@ import {
   type ServerSshInstallStartResponse,
   type ServerSshInstallState,
   type SshConfigHost,
-} from '../../lib/serverSshInstall'
+} from '../../../shared/server-ssh-install'
 import { canOpenNewSessionOnDevice, openNewSessionOnDevice } from '../../lib/sessionpageNewSessionBridge'
 import { useDevicesStore } from '../../store/devicesContext'
 import { Button } from '../ui/Button'
@@ -116,7 +116,7 @@ export function AddServerPanel({
     if (!electron) return
     // 状态可能先于 start 的返回值到达:按 runId 全收着,展示时再按当前这次取。
     return electron.eventOn(SERVER_SSH_INSTALL_CHANNELS.state, (value) => {
-      const state = value as ServerSshInstallState
+      const state = value as ServerSshInstallState | null | undefined
       if (state?.runId) setStates((prev) => ({ ...prev, [state.runId]: state }))
     })
   }, [])
@@ -211,13 +211,14 @@ export function AddServerPanel({
     setRunId(null)
   }, [])
 
-  const problemText = inputProblem
+  const canSwitchToTunnel = (): boolean => REMOTE_TUNNEL_OPEN
+  const problemText = () => inputProblem
     ? inputProblem.key === 'unsupportedOption'
       ? t('devices.addServer.unsupportedOption', { option: inputProblem.option ?? '' })
       : t(`devices.addServer.${inputProblem.key}`)
     : null
 
-  return (
+  const panel = () => (
     <div
       ref={regionRef}
       tabIndex={-1}
@@ -238,9 +239,7 @@ export function AddServerPanel({
       </div>
       {method === 'tunnel' ? (
         <OneLineInstall
-          onAdded={(deviceId) => {
-            onAdded({ deviceId, name: null })
-          }}
+          onAdded={(deviceId) => onAdded({ deviceId, name: null })}
           onUpgrade={onUpgrade}
           onRemoveMachine={onClose}
         />
@@ -259,7 +258,7 @@ export function AddServerPanel({
             finish()
             if (deviceId) openNewSessionOnDevice(deviceId)
           }}
-          onSwitchToTunnel={REMOTE_TUNNEL_OPEN ? () => { backToInput(); onMethodChange('tunnel') } : undefined}
+          onSwitchToTunnel={canSwitchToTunnel() ? () => { backToInput(); onMethodChange('tunnel') } : undefined}
           onUpgrade={onUpgrade}
           onRemoveMachine={onClose}
         />
@@ -267,7 +266,7 @@ export function AddServerPanel({
         <SshTargetForm
           target={target}
           hosts={hosts}
-          problem={problemText}
+          problem={problemText()}
           onTargetChange={(value) => { setTarget(value); setInputProblem(null) }}
           onSubmit={(value) => { setTarget(value); void start(value) }}
           onClose={onClose}
@@ -275,6 +274,7 @@ export function AddServerPanel({
       )}
     </div>
   )
+  return panel()
 }
 
 /** 装好之后等多久还没上线,就改口说「还没上线,可以先关掉;一直不出现怎么查」。 */
@@ -284,7 +284,6 @@ export const LANDING_SLOW_MS = 30_000
 function hostAddress(host: SshConfigHost): string {
   return [host.user ? `${host.user}@` : '', host.hostname ?? '', host.port ? `:${host.port}` : ''].join('')
 }
-
 
 /**
  * 一个输入框 + 打字时出现的配置主机建议(照 VS Code Remote-SSH 的 quick pick):
@@ -321,14 +320,11 @@ function SshTargetForm({
 
   useEffect(() => {
     if (highlight < 0) return
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${highlight}"]`)?.scrollIntoView?.({ block: 'nearest' })
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${highlight}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [highlight])
 
-  const pick = (host: SshConfigHost) => {
-    setOpen(false)
-    setHighlight(-1)
-    onSubmit(host.alias)
-  }
+  const closeSuggestions = () => { setOpen(false); setHighlight(-1) }
+  const pick = (host: SshConfigHost) => { closeSuggestions(); onSubmit(host.alias) }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(event)) return
@@ -346,7 +342,7 @@ function SshTargetForm({
       // 只收起自己这一层,❌ 连设置窗口一起关掉。
       event.preventDefault()
       event.stopPropagation()
-      if (showList) { setOpen(false); setHighlight(-1) } else onClose()
+      if (showList) closeSuggestions(); else onClose()
     }
   }
 
@@ -382,10 +378,10 @@ function SshTargetForm({
               setHighlight(0)
             }}
             onKeyDown={onKeyDown}
-            onBlur={() => { setOpen(false); setHighlight(-1) }}
+            onBlur={closeSuggestions}
             data-testid="add-server-target"
           />
-          <Popover.Root open={showList} modal={false} onOpenChange={(next) => { if (!next) { setOpen(false); setHighlight(-1) } }}>
+          <Popover.Root open={showList} modal={false} onOpenChange={(next) => { if (!next) closeSuggestions() }}>
             <Popover.Portal>
               <Popover.Positioner
                 anchor={inputRef}

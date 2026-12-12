@@ -1,13 +1,16 @@
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { effectLines, exemptionProblems, handRetryLines, literalDefaultLines, reactQueryLines } from '../../../scripts/checks/effect-fetch-state.mts'
 
+const parse = (path: string, code: string) => ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+
 /**
  * @@@client-state-model hard rules (there is no baseline): each rule still catches what it is for (the cases below are
- * injected into it). That the source itself is clean is `node scripts/checks/effect-fetch-state.mts`, run by `pnpm
+ * injected into it). That the source itself is clean is `node scripts/checks/source-ast.mts`, run by `pnpm
  * lint:source` in the Source checks job; repeating its three whole-repo AST scans here cost 60–90 s per CI run.
  */
 describe('react-query past the replica (what counts)', () => {
-  const lines = (code: string, path = 'apps/desktop/src/a.tsx') => reactQueryLines(path, code)
+  const lines = (code: string, path = 'apps/desktop/src/a.tsx') => reactQueryLines(parse(path, code))
   it('anything imported from react-query but a write (whatever it is renamed to)', () => {
     for (const name of ['useQuery', 'useQueries', 'useInfiniteQuery', 'useSuspenseQuery', 'useIsFetching', 'useQueryClient', 'QueryObserver', 'QueryClient']) {
       expect(lines(`import { ${name} } from '@tanstack/react-query'`), name).toEqual([1])
@@ -43,7 +46,7 @@ describe('what counts', () => {
       useEffect(() => { ${effect} }, [])
       return value
     }`
-  const count = (code: string) => effectLines('a.tsx', code).length
+  const count = (code: string) => effectLines(parse('a.tsx', code)).length
   it('an effect that puts an asynchronous answer into state', () => {
     expect(count(component('read().then((v) => setValue(v))'))).toBe(1)
     expect(count(component('void (async () => { setValue(await read()) })()'))).toBe(1)
@@ -74,7 +77,7 @@ describe('what counts', () => {
 })
 
 describe('a reading collapsed to a literal default (@@@client-state-model)', () => {
-  const lines = (code: string) => literalDefaultLines('a.ts', code)
+  const lines = (code: string) => literalDefaultLines(parse('a.ts', code))
   it('counts the literal defaults', () => {
     expect(lines("const xs = r.state === 'value' ? r.value : []")).toHaveLength(1)
     expect(lines("const n = r.state === 'value' ? r.value.length : 0")).toHaveLength(1)
@@ -130,7 +133,7 @@ describe('the exemption list (per file and kind, one entry per finding)', () => 
 })
 
 describe('a reading\'s retry written by hand (what counts)', () => {
-  const at = (body: string) => handRetryLines('a.tsx', body)
+  const at = (body: string) => handRetryLines(parse('a.tsx', body))
   it('a retry prop that only refreshes a model, on any element', () => {
     expect(at('const a = <RefreshFailed error={e} onRetry={() => void model.refresh(1)} />')).toEqual([1])
     expect(at('const a = <ReadFailedLine message="x"\n  onRetry={() => { void model.refresh() }} />')).toEqual([2])

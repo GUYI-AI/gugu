@@ -13,6 +13,7 @@ import {
   sessionMcpStdioConfig,
 } from '../../helpers/session-mcp';
 import { sessionContextPrompt } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 
 const VERSION = '0.35.0';
 
@@ -171,12 +172,6 @@ export const auggieSessionBundleDescriptor = {
   },
 } satisfies SessionBundleDescriptor;
 
-function definedEnv(bundle: SessionCapabilityBundle): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
-}
-
 function tuiArgs(bundle: SessionCapabilityBundle): string[] {
   return bundle.mcpServers.flatMap((server) => {
     if (server.transport === 'stdio') {
@@ -228,13 +223,11 @@ export function materializeAuggieSessionBundle(
     throw new Error(`Auggie session adapter does not support surface '${ctx.surface}'`);
   }
 
-  const env = definedEnv(bundle);
+  const env = definedEnv(bundle.env);
   if (ctx.surface === 'acp') {
     const mcpServers = sessionMcpProtocolServers(bundle, 'Auggie');
     const prompt = sessionContextPrompt(bundle.promptBlocks);
-    for (const server of bundle.mcpServers) {
-      if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-    }
+    dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
     return {
       argsAppend: [],
       env,

@@ -27,7 +27,7 @@ export type SessionImportSource = {
   sessionView: 'code' | 'general';
 };
 
-export const localImportSource: SessionImportSource = {
+const localImportSource: SessionImportSource = {
   deviceId: LOCAL_IMPORT_DEVICE,
   isLocal: true,
   list: (params) => rpc.sessionImport.listLocalSessions(params),
@@ -40,7 +40,7 @@ export const localImportSource: SessionImportSource = {
  * 那台机器上的导入:与本机同一组 `sessionImport.*` 动词,rpc 送到那台机器(会话建在**那台机器**上:原件在哪台,会话就归哪台)。
  * 导入一律默认通用。directTerminal 只限定显式终端请求能不能用,不决定默认模式。
  */
-export function machineImportSource(deviceId: string, directTerminal: boolean): SessionImportSource {
+function machineImportSource(deviceId: string, directTerminal: boolean): SessionImportSource {
   const machine = rpcOn(deviceId).sessionImport;
   return {
     deviceId,

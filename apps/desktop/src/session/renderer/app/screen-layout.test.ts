@@ -9,6 +9,54 @@ const sessionsOn = (screen: ScreenLayoutStore) => screen.sessions.map((entry) =>
 const focusedSession = (screen: ScreenLayoutStore) => screen.focusedSession?.sessionId;
 
 describe('一屏几块(spec session-page,#7052)', () => {
+  it('discards retired sample blocks without dropping real groups or parked layouts', () => {
+    const screen = new ScreenLayoutStore();
+    const snapshot = {
+      layout: { split: 'horizontal', sizes: [50, 50], children: [{ pane: 'sample' }, { pane: 'real' }] },
+      blocks: { sample: { kind: 'sample-project' }, real: { kind: 'chat', chatId: 'converted-real-group' } },
+      focused: 'sample', entry: 'sample-project',
+      parked: [{ layout: { pane: 'parked' }, blocks: { parked: { kind: 'chat', chatId: 'other-group' } }, focused: 'parked', entry: 'chat:other-group' }],
+    } as unknown as Parameters<ScreenLayoutStore['restore']>[0];
+    screen.restore(snapshot);
+    expect([...screen.blocks.values()]).toEqual([{ kind: 'chat', chatId: 'converted-real-group' }]);
+    expect(screen.focusedBlockId).toBe('real');
+    expect(screen.entry).not.toBe('sample-project');
+    expect(screen.parked).toHaveLength(1);
+    expect(Object.values(screen.parked[0]!.blocks)).toEqual([{ kind: 'chat', chatId: 'other-group' }]);
+  });
+
+  it('keeps parked real groups when the retired sample was the only current block', () => {
+    const screen = new ScreenLayoutStore();
+    screen.restore({
+      layout: { pane: 'sample' }, blocks: { sample: { kind: 'sample-project' } }, focused: 'sample',
+      parked: [{ layout: { pane: 'real' }, blocks: { real: { kind: 'chat', chatId: 'real-group' } }, focused: 'real', entry: 'chat:real-group' }],
+    } as unknown as Parameters<ScreenLayoutStore['restore']>[0]);
+    expect([...screen.blocks.values()]).toEqual([{ kind: 'chat', chatId: 'real-group' }]);
+  });
+
+  it('keeps real parked groups parked when the saved screen was intentionally empty', () => {
+    const screen = new ScreenLayoutStore();
+    screen.restore({
+      layout: null, blocks: {}, focused: null,
+      parked: [{ layout: { pane: 'real' }, blocks: { real: { kind: 'chat', chatId: 'real-group' } }, focused: 'real', entry: 'chat:real-group' }],
+    });
+    expect(screen.order).toEqual([]);
+    expect(screen.snapshot).toMatchObject({ layout: null, parked: [{ entry: 'chat:real-group' }] });
+  });
+
+  it('keeps the real half of a parked split after dropping its sample companion', () => {
+    const screen = new ScreenLayoutStore();
+    screen.restore({
+      layout: { pane: 'current' }, blocks: { current: { kind: 'chat', chatId: 'current-group' } }, focused: 'current',
+      parked: [{
+        layout: { split: 'horizontal', sizes: [50, 50], children: [{ pane: 'sample' }, { pane: 'real' }] },
+        blocks: { sample: { kind: 'sample-project' }, real: { kind: 'chat', chatId: 'converted-real-group' } }, focused: 'sample',
+      }],
+    } as unknown as Parameters<ScreenLayoutStore['restore']>[0]);
+    expect(screen.parked).toHaveLength(1);
+    expect(Object.values(screen.parked[0]!.blocks)).toEqual([{ kind: 'chat', chatId: 'converted-real-group' }]);
+  });
+
   it('cold-restores a split with ordinary local and remote tasks unchanged while relocating only the migrated task', () => {
     const screen = new ScreenLayoutStore();
     screen.show({ sessionId: 'ordinary', projectId: 'user-project' });
@@ -252,17 +300,6 @@ describe('一屏几块(spec session-page,#7052)', () => {
     expect(sessionsOn(screen)).toEqual(['c']);
   });
 
-  it('角:只有左上那块让开展开侧栏的钮', () => {
-    const screen = new ScreenLayoutStore();
-    screen.show(s('a'));
-    const a = screen.blockOfSession('a')!;
-    screen.placeAt({ kind: 'session', ...s('b') }, a, 'right');
-    screen.placeAt({ kind: 'session', ...s('c') }, screen.blockOfSession('b')!, 'bottom');
-    expect(screen.corners(a)).toEqual({ topLeft: true });
-    expect(screen.corners(screen.blockOfSession('b')!)).toEqual({ topLeft: false });
-    expect(screen.corners(screen.blockOfSession('c')!)).toEqual({ topLeft: false });
-  });
-
   it('对半放不下(调用方量过):这一排一起均分', () => {
     const screen = new ScreenLayoutStore();
     screen.show(s('a'));
@@ -362,16 +399,6 @@ describe('一屏几块(spec session-page,#7052)', () => {
     screen.focus(screen.blockOfApp('x.clock')!);
     expect(screen.focusedSession).toBeUndefined();
     expect(screen.recentSession?.sessionId).toBe('a');
-  });
-
-  it('拿走之前记下它挨着谁、在哪边(放回来回到原处)', () => {
-    const screen = new ScreenLayoutStore();
-    screen.show(s('a'));
-    screen.showBeside(s('b'));
-    screen.placeAt({ kind: 'session', ...s('c') }, screen.blockOfSession('b')!, 'bottom');
-    expect(screen.originOf(screen.blockOfSession('b')!)).toEqual({ neighborId: screen.blockOfSession('c'), edge: 'top' });
-    expect(screen.originOf(screen.blockOfSession('c')!)).toEqual({ neighborId: screen.blockOfSession('b'), edge: 'bottom' });
-    expect(screen.originOf(screen.blockOfSession('a')!)).toEqual({ neighborId: screen.blockOfSession('b'), edge: 'left' });
   });
 });
 

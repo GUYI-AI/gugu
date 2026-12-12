@@ -3,7 +3,7 @@ import { page, userEvent } from 'vitest/browser'
 import { i18n } from '@/i18n'
 import { TeamProvider, TeamAccessGate } from '@/features/team/context'
 import { TeamInviteDialog } from '@/features/team/TeamInviteDialog'
-import { createTeamApi, type TeamTransport } from '@/features/team/api'
+import { createTeamApi, type TeamTransport } from '@/session/shared/team/api'
 import { createTeamInviteIntentStore } from '@/features/team/inviteIntentStore'
 import { mockTeamApi, teamInvitationFixture, teamInvitationCapability, teamUser, teamApiDouble } from '../../../../../../../tests/fixtures/teamEdition'
 vi.mock('@/features/team/runtime', async () => (await import('../../../../../../../tests/fixtures/teamEdition')).teamRuntimeDouble)
@@ -177,4 +177,17 @@ it.each([
   expect(popup.textContent).not.toContain('mail-operation-fixture')
   assertNoCapabilityOutsideMemory()
   if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ element: popup, path: `__screenshots__/team-invitation-delivery-${language}-${width}.png` })
+})
+
+it('shows a running request as running, never as an unconfirmed result', async () => {
+  let answer: (value: unknown) => void = () => {}
+  const transport = vi.fn<TeamTransport>().mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
+  await mount(transport)
+  await submit()
+  await until('the request is running', () => transport.mock.calls.length === 1)
+  expect(document.querySelector('.gg-team-dialog')?.textContent).not.toContain('邀请结果待确认')
+  expect([...document.querySelectorAll<HTMLButtonElement>('.gg-team-dialog-actions button')].map(button => [button.textContent, button.disabled]))
+    .toEqual([['关闭', true], ['发送邀请', true]])
+  answer({ ok: true, data: teamInvitationFixture() })
+  await until('the receipt is shown', () => document.querySelector('.gg-team-dialog [role=status]')?.textContent === '邮件服务器已接收，请向成员确认是否收到。')
 })

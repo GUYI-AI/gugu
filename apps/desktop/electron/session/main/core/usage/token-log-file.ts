@@ -41,13 +41,10 @@ export function packParsedLogFile(parsed: ParsedLogFile): string {
 
 /** 认不出的形状(老版本缓存 / 被截断)返回 null,调用方整份重读。 */
 export function unpackParsedLogFile(text: string): ParsedLogFile | null {
-  let packed: PackedLogFile;
-  try {
-    packed = JSON.parse(text) as PackedLogFile;
-  } catch {
-    return null;
-  }
-  if (![1, TOKEN_CACHE_VERSION].includes(packed?.v) || typeof packed.offset !== 'number' || !Array.isArray(packed.entries)) return null;
+  let packed: PackedLogFile | null;
+  try { packed = JSON.parse(text); }
+  catch { return null; }
+  if (!packed || ![1, TOKEN_CACHE_VERSION].includes(packed.v) || typeof packed.offset !== 'number' || !Array.isArray(packed.entries)) return null;
   const models = Array.isArray(packed.models) ? packed.models : [];
   return {
     v: packed.v,
@@ -69,6 +66,25 @@ export function unpackParsedLogFile(text: string): ParsedLogFile | null {
 }
 
 const NEWLINE = 0x0a;
+
+function recordCompleteLogLines(complete: Buffer, reader: TokenLogReader, state: ReaderState,
+  entries: TokenEntry[], context: { refreshSinceMs?: number }): void {
+  for (const line of complete.toString('utf8').split('\n')) {
+    if (!line || !reader.mayCarryUsage(line)) continue;
+    let parsed: unknown;
+    try { parsed = JSON.parse(line); }
+    catch { continue; }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+    const entry = reader.readLine(parsed as Record<string, unknown>, state);
+    if (entry) {
+      // Do not silently reclassify older history when a new file or cache version is read.
+      if (entry.ts < (context.refreshSinceMs ?? -Infinity)) {
+        const { quality: _quality, legacyKey, ...legacy } = entry;
+        entries.push({ ...legacy, key: legacyKey ?? entry.key });
+      } else entries.push(entry);
+    }
+  }
+}
 
 /**
  * 从 `resume.offset` 起流式读到文件尾(不整份读进内存:单份 claude 会话日志可以上百 MB),
@@ -101,24 +117,7 @@ export async function parseLogFile(
     const complete = pending.length > 0 ? Buffer.concat([...pending, head]) : head;
     pending = lastNewline + 1 < chunk.length ? [chunk.subarray(lastNewline + 1)] : [];
     consumed += complete.length;
-    for (const line of complete.toString('utf8').split('\n')) {
-      if (!line || !reader.mayCarryUsage(line)) continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
-      const entry = reader.readLine(parsed as Record<string, unknown>, state);
-      if (entry) {
-        // Do not silently reclassify older history when a new file or cache version is read.
-        if (entry.ts < (context.refreshSinceMs ?? -Infinity)) {
-          const { quality: _quality, legacyKey, ...legacy } = entry;
-          entries.push({ ...legacy, key: legacyKey ?? entry.key });
-        } else entries.push(entry);
-      }
-    }
+    recordCompleteLogLines(complete, reader, state, entries, context);
   }
   return { v: TOKEN_CACHE_VERSION, offset: start + consumed, state, entries };
 }

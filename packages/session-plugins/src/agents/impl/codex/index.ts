@@ -17,6 +17,7 @@ import {
   codexSessionBundleDescriptor,
   codexCredentialLifecycle,
   codexProjectTrustArgs,
+  codexThreadPermissionFor,
   GUGU_CODEX_MCP_CONFIG_ENV,
   GUGU_CODEX_NOTIFY_CONFIG_ENV,
   materializeCodexSessionBundle,
@@ -86,7 +87,7 @@ function codexAppServerPlatformArgs(platform: AcpPlatformInjection): string[] {
 
 const sessionBundle = codexSessionBundleDescriptor satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'codex',
     name: 'Codex',
@@ -112,11 +113,13 @@ export const plugin = definePlugin(
       kind: 'supported',
       // The native app-server bridge owns exactly one Codex thread per adapter process.
       maxSessionsPerProcess: 1,
+      // Mid-turn (#4846 matrix, codex 0.174.0, by effect): model, effort and permission are read back at once, but the
+      // running turn keeps the old ones; the next turn takes them. `fast` was not measured mid-turn and is sent at once
+      // as before.
       liveSettings: {
         fast: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           // Codex Fast uses twice the tokens (owner 2026-11-25).
@@ -125,7 +128,6 @@ export const plugin = definePlugin(
         model: {
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -135,7 +137,6 @@ export const plugin = definePlugin(
           // the thread/settings/updated notification and reports the selected profile back to ACP.
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
@@ -143,7 +144,6 @@ export const plugin = definePlugin(
         effort: {
           channel: 'provider-thread-settings',
           ack: 'ack-read-back',
-          busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -168,6 +168,7 @@ export const plugin = definePlugin(
           // 默认的 `login` 回跳 localhost:1455,浏览器在用户自己电脑上时回不到那台机器。
           // 出处:openai/codex `codex-rs/login/src/device_code_auth.rs`(run_device_code_login)。
           headlessArgs: ['login', '--device-auth'],
+          logoutArgs: ['logout'],
           description: 'Open the Codex CLI sign-in flow in a terminal.',
         },
         {
@@ -343,6 +344,11 @@ export const provider = registerPluginBehavior(plugin, {
     // `@agentclientprotocol/codex-acp` —— 那座桥没有 notify / 平台模型目录 / MCP 关闭集合这些通道,
     // 回落过去就是 #5050 那种静默的「探测与会话两个 adapter」。
     bridge: { kind: 'app-runtime', file: 'codex-app-server-acp.mjs' },
+    // The probe thread starts as a Gugu session does (Edit), not under the user's own config.toml default.
+    catalogProbeSessionMeta: (() => {
+      const { profile, threadStart } = codexThreadPermissionFor('edit');
+      return { guguCodex: { permissionProfile: profile, threadStart: { ...threadStart } } };
+    })(),
     buildSpawn: (ctx) => {
       const credentialLifecycle = codexCredentialLifecycle('app-server');
       if (
@@ -487,7 +493,6 @@ export const provider = registerPluginBehavior(plugin, {
 export {
   CODEX_GUGU_CAPABILITY_PACKAGE,
   CODEX_ACP_MINIMUM_VERSION,
-  codexSessionBundleDescriptor,
   materializeCodexSessionBundle,
 };
 

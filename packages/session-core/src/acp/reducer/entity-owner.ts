@@ -3,33 +3,34 @@ import { messageEntityId, makeThinkingId } from './ids';
 import { SESSION_PLAN_ID } from '../models/plan';
 import type { NormalizedEvent } from './normalized-event';
 
+type EntityEvent = Extract<NormalizedEvent, { kind: 'message' | 'thinking' | 'tool_call' | 'tool_update' | 'plan' }>;
+
 /** Entity identity, rather than whichever turn happens to be active, owns updates. */
 export function findEntityOwner(
   transcript: { active: TranscriptTurn | null; committed: readonly TranscriptTurn[] },
   event: NormalizedEvent,
 ): TranscriptTurn | undefined {
   if (event.kind !== 'message' && event.kind !== 'thinking' && event.kind !== 'tool_call' && event.kind !== 'tool_update' && event.kind !== 'plan') return;
-  const contains = (turn: TranscriptTurn): boolean => {
-    // 消息 / 思维要问的是「这个 id 在不在这回合里」,而那个 id 只由**回合 id 与事件**决定,与条目无关
-    // ⇒ 在遍历外算一次。原先它写在 `some` 里,于是每个条目都重建一个字符串再比 —— 而这条路是
-    // 「每来一个流式片段、每个条目走一次」(见 `reduce`,#1181)。
-    const wanted = event.kind === 'message'
-      ? event.messageId === null ? null : messageEntityId(turn.id, { ...event, messageId: event.messageId })
-      : event.kind === 'thinking'
-        ? event.messageId === null ? null : makeThinkingId(turn.id, event.messageId)
-        : null;
-    const visit = (items: readonly TranscriptItem[]): boolean => items.some(item => {
-      if (event.kind === 'message' || event.kind === 'thinking') return wanted !== null && item.id === wanted;
-      if (event.kind === 'plan') return item.kind === 'create-plan-tool-call' && item.planId === (event.planId ?? SESSION_PLAN_ID);
-      if ('toolCallId' in item && item.toolCallId === event.toolCallId && item.kind !== 'subagent-done-tool-call') return true;
-      return 'children' in item && item.children !== undefined && visit(item.children);
-    });
-    return visit(turn.items);
-  };
-  if (transcript.active && contains(transcript.active)) return transcript.active;
+  if (transcript.active && contains(transcript.active, event)) return transcript.active;
   const has = committedTest(event);
-  if (transcript.committed.length === 0 || !has(committedUnion(transcript.committed))) return;
+  if (transcript.committed.length === 0 || !has(syncUnion(transcript.committed).index)) return;
   for (let i = transcript.committed.length - 1; i >= 0; i--) if (has(entityIndex(transcript.committed[i]))) return transcript.committed[i];
+}
+
+function contains(turn: TranscriptTurn, event: EntityEvent): boolean {
+  // 流式片段的条目 ID 只由回合与事件决定，因此每次遍历前算一次（#1181）。
+  const wanted = event.kind === 'message'
+    ? event.messageId === null ? null : messageEntityId(turn.id, { ...event, messageId: event.messageId })
+    : event.kind === 'thinking'
+      ? event.messageId === null ? null : makeThinkingId(turn.id, event.messageId)
+      : null;
+  const visit = (items: readonly TranscriptItem[]): boolean => items.some(item => {
+    if (event.kind === 'message' || event.kind === 'thinking') return wanted !== null && item.id === wanted;
+    if (event.kind === 'plan') return item.kind === 'create-plan-tool-call' && item.planId === (event.planId ?? SESSION_PLAN_ID);
+    if ('toolCallId' in item && item.toolCallId === event.toolCallId && item.kind !== 'subagent-done-tool-call') return true;
+    return 'children' in item && item.children !== undefined && visit(item.children);
+  });
+  return visit(turn.items);
 }
 
 /**
@@ -38,20 +39,20 @@ export function findEntityOwner(
  * (a 277 MB Claude record took most of a minute). Turns are immutable, so a committed turn's ids are indexed once per
  * turn object and later lookups are set probes. Same answers as `contains` above.
  */
-export interface EntityIndex { ids: Set<string>; local: Set<string>; toolCallIds: Set<string>; planIds: Set<string> }
+interface EntityIndex { ids: Set<string>; local: Set<string>; toolCallIds: Set<string>; planIds: Set<string> }
 const indexes = new WeakMap<TranscriptTurn, EntityIndex>();
 
-export function entityIndex(turn: TranscriptTurn): EntityIndex {
-  let index = indexes.get(turn);
-  if (index) return index;
-  index = { ids: new Set(), local: new Set(), toolCallIds: new Set(), planIds: new Set() };
+function entityIndex(turn: TranscriptTurn): EntityIndex {
+  const known = indexes.get(turn);
+  if (known) return known;
+  const index: EntityIndex = { ids: new Set(), local: new Set(), toolCallIds: new Set(), planIds: new Set() };
   const prefix = `${turn.id}:`;
   const visit = (items: readonly TranscriptItem[]): void => {
     for (const item of items) {
-      index!.ids.add(item.id);
-      if (item.id.startsWith(prefix)) index!.local.add(item.id.slice(prefix.length));
-      if (item.kind === 'create-plan-tool-call') index!.planIds.add(item.planId);
-      if ('toolCallId' in item && item.kind !== 'subagent-done-tool-call') index!.toolCallIds.add(item.toolCallId);
+      index.ids.add(item.id);
+      if (item.id.startsWith(prefix)) index.local.add(item.id.slice(prefix.length));
+      if (item.kind === 'create-plan-tool-call') index.planIds.add(item.planId);
+      if ('toolCallId' in item && item.kind !== 'subagent-done-tool-call') index.toolCallIds.add(item.toolCallId);
       if ('children' in item && item.children !== undefined) visit(item.children);
     }
   };
@@ -70,10 +71,6 @@ export function entityIndex(turn: TranscriptTurn): EntityIndex {
 type Union = { index: EntityIndex; members: WeakSet<TranscriptTurn>; turnsOf: Map<string, number[]>; last: readonly TranscriptTurn[] };
 const unions = new WeakMap<TranscriptTurn, Union>();
 const synced = new WeakMap<readonly TranscriptTurn[], Union>();
-
-function committedUnion(committed: readonly TranscriptTurn[]): EntityIndex {
-  return syncUnion(committed).index;
-}
 
 function syncUnion(committed: readonly TranscriptTurn[]): Union {
   const known = synced.get(committed);
@@ -132,7 +129,7 @@ function slotOfSeq(committed: readonly TranscriptTurn[], seq: number): number {
 }
 
 /** `contains` for a committed turn, by its index. Message and thinking ids are `${turn.id}:<local>` unless a client id. */
-function committedTest(event: NormalizedEvent): (index: EntityIndex) => boolean {
+function committedTest(event: EntityEvent): (index: EntityIndex) => boolean {
   if (event.kind === 'message') {
     if (event.messageId === null) return () => false;
     const wanted = messageEntityId(LOCAL, { ...event, messageId: event.messageId });
@@ -149,7 +146,7 @@ function committedTest(event: NormalizedEvent): (index: EntityIndex) => boolean 
     const planId = event.planId ?? SESSION_PLAN_ID;
     return (index) => index.planIds.has(planId);
   }
-  const toolCallId = (event as { toolCallId: string }).toolCallId;
+  const { toolCallId } = event;
   return (index) => index.toolCallIds.has(toolCallId);
 }
 

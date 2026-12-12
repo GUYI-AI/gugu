@@ -13,6 +13,7 @@
 import { z } from 'zod'
 import { compareExtensionVersions } from '../manifest'
 import { semverCore, type MarketReleaseProof } from '../market'
+import { base64ToBytes, bytesToBase64 } from '../../lib/base64'
 import type { ReleaseTrustKey, SignedRelease, verifyReleaseSignature } from './release-contract.mjs'
 import shippedTable from './release-keys.json'
 
@@ -111,8 +112,8 @@ export function releaseChecks(verifyReleaseSignature: VerifyReleaseSignature): R
       let raw: Uint8Array
       let signature: Uint8Array
       try {
-        raw = bytesOfBase64(proof.manifest)
-        signature = bytesOfBase64(proof.signature)
+        raw = base64ToBytes(proof.manifest)
+        signature = base64ToBytes(proof.signature)
       } catch {
         throw new Error('its kept release proof is malformed')
       }
@@ -126,17 +127,10 @@ export function releaseChecks(verifyReleaseSignature: VerifyReleaseSignature): R
   }
 }
 
-/** Bytes as base64, and back (a proof, a kept copy): no Buffer in the page. */
-export const base64Of = (bytes: Uint8Array) => {
-  let text = ''
-  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000))
-  return btoa(text)
-}
-export const bytesOfBase64 = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0))
 
 /** The proof an install keeps, from the bytes that were verified. */
 export function releaseProof(keyId: string, raw: Uint8Array, signature: Uint8Array): MarketReleaseProof {
-  return { keyId, manifest: base64Of(raw), signature: base64Of(signature) }
+  return { keyId, manifest: bytesToBase64(raw), signature: bytesToBase64(signature) }
 }
 
 /** One file as the release lists it, and as it was found. */
@@ -172,12 +166,6 @@ export function signedFileProblems(found: ReadonlyMap<string, FileDigest>, relea
   }
   for (const relative of expected.keys()) if (!found.has(relative)) problems.push(`${relative} is missing`)
   return problems
-}
-
-/** SHA-256 of some bytes, hex: WebCrypto's, on the desktop and the phone alike. */
-export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 /** One line for a list of problems: the first, and how many more. */

@@ -4,7 +4,7 @@ import { decidePermission, type PermissionDecision, type PermissionOperation, ty
 import { PrivatePermissionRecords } from './private-records'
 import { filterPermissionResult } from './result-filter'
 
-export interface PermissionSnapshot { policy: PermissionPolicy | null; knownSecrets?: readonly string[] }
+interface PermissionSnapshot { policy: PermissionPolicy | null; knownSecrets?: readonly string[] }
 export interface PermissionAttempt {
   execute: boolean
   decision: PermissionDecision

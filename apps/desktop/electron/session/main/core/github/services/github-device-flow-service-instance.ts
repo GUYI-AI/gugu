@@ -14,7 +14,7 @@ function resolveDeviceFlowConfig(): GitHubDeviceFlowConfig {
   const method = plugin?.capabilities.auth.methods.find(
     (candidate) => candidate.kind === 'oauth-device'
   );
-  if (!method || method.kind !== 'oauth-device') {
+  if (!method) {
     throw new Error('GitHub integration plugin does not declare an oauth-device auth method.');
   }
   return { clientId: method.clientId, scopes: method.scopes };

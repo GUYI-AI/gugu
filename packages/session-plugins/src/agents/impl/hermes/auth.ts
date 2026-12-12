@@ -18,7 +18,7 @@ const KEY_ENVS = ['OPENROUTER_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', '
  *  · 其余(订阅、Key、自定义地址)→ 已登录。
  */
 export async function hermesAuthStatus(ctx: AgentAuthContext): Promise<AgentAuthStatus> {
-  if (KEY_ENVS.some((name) => ctx.env?.[name]?.trim())) return { kind: 'authenticated', credentialKind: 'api-key' };
+  if (KEY_ENVS.some((name) => ctx.env[name]?.trim())) return { kind: 'authenticated', credentialKind: 'api-key' };
   const plan = await readHermesPlan(ctx);
   switch (plan.payer) {
     case 'not-signed-in':

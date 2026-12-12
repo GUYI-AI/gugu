@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings, GroupJoinMode, UpdateGroupChatSettingsInput } from '@gugu/core/shared/types/chat'
 import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
 import { joinModeDescription } from './chatPresentation'
-import { isProjectGroupChat } from '../../lib/groupMemberPermissions'
 import { SettingsNavRow, SettingsToggleRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
 import {
@@ -50,15 +49,9 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
     void onUpdate({ max_members: next }).then((ok) => { if (!ok) setMaxMembersDraft(String(settings.max_members)) })
   }
 
-  const projectGroup = isProjectGroupChat(chatId)
   return (
     <>
       <div style={firstSectionLabelStyle}>{t('group.settings.sectionJoin')}</div>
-      {/* 项目群不拉人(gugu-dev#181):入群方式、成员邀请、邀请链接都不提供,说一句原因;agent 那几样照旧。 */}
-      {projectGroup ? (
-        <div data-testid="project-group-no-invite" style={settingsRowStyle}><div style={settingsRowSubtitleStyle}>{t('group.projectGroupNoInvite')}</div></div>
-      ) : (
-        <>
       <div style={settingsRowStyle}>
         <div>
           <div style={settingsRowTitleStyle}>{t('group.settings.joinMode')}</div>
@@ -82,8 +75,6 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
         checked={settings.allow_member_invite}
         onChange={(next) => { void onUpdate({ allow_member_invite: next }) }}
       />
-        </>
-      )}
       <SettingsToggleRow
         title={t('group.settings.agentApproval')}
         description={t('group.settings.agentApprovalDescription')}
@@ -92,8 +83,6 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
         onChange={(next) => { void onUpdate({ agent_join_approval: next }) }}
       />
 
-      {projectGroup ? null : (
-        <>
       <div style={settingsSectionLabelStyle}>{t('group.settings.sectionInvite')}</div>
       <SettingsToggleRow
         title={t('group.settings.inviteLink')}
@@ -103,8 +92,6 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
         onChange={(next) => { void onUpdate({ invite_link_enabled: next }) }}
       />
 
-        </>
-      )}
 
       <div style={settingsSectionLabelStyle}>{t('group.settings.sectionAgents')}</div>
       {/* @@@5856 / #5999 agent 数量线(含话题阈值)统一在群设置里管,❌ 回到成员面板。 */}
@@ -133,13 +120,6 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
         </div>
       </div>
       {limitInvalid ? <div role="alert" style={limitErrorStyle}>{t('group.settings.memberLimitError')}</div> : null}
-      <SettingsToggleRow
-        title={t('group.settings.hideHistory')}
-        description={t('group.settings.hideHistoryDescription')}
-        ariaLabel={t('group.settings.hideHistoryAria')}
-        checked={settings.hide_history}
-        onChange={(next) => { void onUpdate({ hide_history: next }) }}
-      />
     </>
   )
 }

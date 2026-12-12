@@ -28,12 +28,12 @@ export function pullRequestRepositoryScope(repositoryUrls: string[]): SQL {
     inArray(pullRequests.headRepositoryUrl, repositoryUrls)
   )!;
 }
-export type PrUserRow = typeof pullRequestUsers.$inferSelect;
-export type PrLabelRow = typeof pullRequestLabels.$inferSelect;
-export type PrCheckRow = typeof pullRequestChecks.$inferSelect;
+type PrUserRow = typeof pullRequestUsers.$inferSelect;
+type PrLabelRow = typeof pullRequestLabels.$inferSelect;
+type PrCheckRow = typeof pullRequestChecks.$inferSelect;
 
 /** Convert a raw DB pull_request_users row to the shared PullRequestUser type. */
-export function dbRowToUserRow(row: PrUserRow): PullRequestUser {
+function dbRowToUserRow(row: PrUserRow): PullRequestUser {
   return {
     userId: row.userId,
     userName: row.userName,
@@ -46,14 +46,14 @@ export function dbRowToUserRow(row: PrUserRow): PullRequestUser {
 }
 
 /** Convert a raw DB pull_request_checks row to the shared PullRequestCheck type. */
-export function dbRowToCheckRow(row: PrCheckRow): PullRequestCheck {
+function dbRowToCheckRow(row: PrCheckRow): PullRequestCheck {
   return {
     id: row.id,
     pullRequestUrl: row.pullRequestUrl,
     commitSha: row.commitSha,
     name: row.name,
     status: row.status,
-    conclusion: row.conclusion ?? null,
+    conclusion: row.conclusion,
     detailsUrl: row.detailsUrl ?? null,
     startedAt: row.startedAt ?? null,
     completedAt: row.completedAt ?? null,

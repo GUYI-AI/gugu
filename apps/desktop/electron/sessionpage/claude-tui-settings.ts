@@ -20,7 +20,7 @@ function splitSettings(args: readonly string[]): { args: string[]; last?: string
   let last: string | undefined
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--settings') {
-      if (args[i + 1] === undefined) throw new Error('Claude --settings has no value')
+      if (args.at(i + 1) === undefined) throw new Error('Claude --settings has no value')
       last = args[++i]
     } else if (args[i].startsWith('--settings=')) last = args[i].slice('--settings='.length)
     else rest.push(args[i])

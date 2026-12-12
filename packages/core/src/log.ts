@@ -24,8 +24,7 @@ export type CoreLoggerFactory = (scope: string) => CoreLogger
 const consoleFactory: CoreLoggerFactory = (scope) => {
   const emit = (level: 'debug' | 'info' | 'warn' | 'error') => (fields: CoreLogFields, msg: string) => {
     const method = level === 'debug' ? console.debug : level === 'info' ? console.info : level === 'warn' ? console.warn : console.error
-    const hasFields = fields && Object.keys(fields).length > 0
-    if (hasFields) method(`[${scope}] ${msg}`, fields)
+    if (Object.keys(fields).length > 0) method(`[${scope}] ${msg}`, fields)
     else method(`[${scope}] ${msg}`)
   }
   return { debug: emit('debug'), info: emit('info'), warn: emit('warn'), error: emit('error') }

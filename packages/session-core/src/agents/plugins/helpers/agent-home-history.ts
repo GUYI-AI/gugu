@@ -15,12 +15,12 @@ export type AgentHomeHistoryPlan = {
   skipped: { id: string; path: string; bytes: number }[];
   issues: AgentHomeImportIssue[];
 };
-/** Manual imports select native IDs through the same whole-session planner. */
+/** Manual imports and the carry of Gugu's chats select sessions by the id Gugu records (`providerSessionId ?? id`). */
 export type AgentHomeHistorySelection = {
-  sessionIds?: ReadonlySet<string>;
+  sessionIds?: { has(id: string): boolean };
   includeShared?: boolean;
 };
-type File = { path: string; bytes: number; active: number; session?: { id: string; primary: boolean } };
+type File = { path: string; bytes: number; active: number; session?: { id: string; primary: boolean; providerSessionId?: string } };
 
 /** A session is indivisible: primary transcript plus its declared auxiliary files. */
 export async function planAgentHomeHistory(home: ResolvedAgentHome, limit = AGENT_HISTORY_LIMIT, selection: AgentHomeHistorySelection = {}): Promise<AgentHomeHistoryPlan> {
@@ -47,7 +47,7 @@ export async function planAgentHomeHistory(home: ResolvedAgentHome, limit = AGEN
   for (const path of home.upgradeHistory ?? []) await visit(path.replace(/\/$/, ''));
   const sessions = new Map<string, { id: string; path: string; files: File[]; bytes: number; active: number }>();
   const selectedFiles = files.filter(file => file.session
-    ? !selection.sessionIds || selection.sessionIds.has(file.session.id)
+    ? !selection.sessionIds || selection.sessionIds.has(file.session.providerSessionId ?? file.session.id)
     : selection.includeShared !== false);
   for (const file of selectedFiles) if (file.session?.primary && !sessions.has(file.session.id)) {
     sessions.set(file.session.id, { id: file.session.id, path: file.path, files: [], bytes: 0, active: 0 });

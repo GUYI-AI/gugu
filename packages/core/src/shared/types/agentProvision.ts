@@ -14,7 +14,7 @@ export type AgentProvisionOperationPhase =
   | 'cleaning_up'
   | 'cancelled'
 
-export type AgentProvisionMemberPhase =
+type AgentProvisionMemberPhase =
   | 'queued'
   | 'preparing'
   | 'awaiting_terminal'

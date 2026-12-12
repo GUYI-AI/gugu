@@ -45,7 +45,7 @@ function diagnostics(): ImeHoldDiagnostics {
   return scope.__guguIme;
 }
 
-export interface ImeHold {
+interface ImeHold {
   /** Goes in the binding's compartment: releases early once CodeMirror has read the input. */
   readonly extension: Extension;
   /** CodeMirror edits through an EditContext here (Chrome Android): the patched window, no keyboard-session hold. */
@@ -118,8 +118,8 @@ export function imeHold(view: EditorView, holdRemote: () => () => void, options:
   };
 
   const check = () => {
-    timer = undefined;
     if (!release) return;
+    timer = undefined;
     if (composing && now() - lastComposition >= STALLED_COMPOSITION_MS) {
       composing = false;
       diag.stalled += 1;
@@ -150,12 +150,7 @@ export function imeHold(view: EditorView, holdRemote: () => () => void, options:
     schedule();
   };
 
-  const compositionStarted = () => {
-    composing = true;
-    lastComposition = now();
-    engage();
-  };
-  const compositionUpdated = () => {
+  const compositionChanged = () => {
     composing = true;
     lastComposition = now();
     engage();
@@ -193,7 +188,7 @@ export function imeHold(view: EditorView, holdRemote: () => () => void, options:
     if (up) {
       diag.sessions += 1;
       engage();
-    } else if (release) {
+    } else {
       check();
     }
   };
@@ -203,7 +198,7 @@ export function imeHold(view: EditorView, holdRemote: () => () => void, options:
     tallest = Math.max(tallest, window.innerHeight);
     if (!pinned || window.innerHeight < tallest * KEYBOARD_SHARE) return;
     pinned = false;
-    if (release) check();
+    check();
   };
   const pin = () => {
     if (diag.off) return;
@@ -219,8 +214,8 @@ export function imeHold(view: EditorView, holdRemote: () => () => void, options:
 
   // Bubble phase, after CodeMirror's own handlers on the same element: the arrangement L1 measured.
   const domListeners: [string, () => void][] = [
-    ['compositionstart', compositionStarted],
-    ['compositionupdate', compositionUpdated],
+    ['compositionstart', compositionChanged],
+    ['compositionupdate', compositionChanged],
     ['compositionend', compositionEnded],
     ['beforeinput', openReadWindow],
     ['blur', letEverythingGo],
@@ -228,20 +223,17 @@ export function imeHold(view: EditorView, holdRemote: () => () => void, options:
   if (keyboardSession) domListeners.push(['focus', viewportChanged]);
   for (const [type, listener] of domListeners) dom.addEventListener(type, listener);
   const contextListeners: [string, () => void][] = [
-    ['compositionstart', compositionStarted],
+    ['compositionstart', compositionChanged],
     ['compositionend', compositionEnded],
     ['textupdate', textUpdated],
   ];
   if (editContext) for (const [type, listener] of contextListeners) editContext.addEventListener(type, listener);
   document.addEventListener('visibilitychange', hidden);
   window.addEventListener('pagehide', letEverythingGo);
-  if (keyboardSession) {
-    window.addEventListener('resize', viewportChanged);
-    window.visualViewport?.addEventListener('resize', viewportChanged);
-  }
-  if (editContext) {
-    window.addEventListener('resize', pinnedViewport);
-    window.visualViewport?.addEventListener('resize', pinnedViewport);
+  const resizeListener = keyboardSession ? viewportChanged : editContext ? pinnedViewport : null;
+  if (resizeListener) {
+    window.addEventListener('resize', resizeListener);
+    window.visualViewport?.addEventListener('resize', resizeListener);
   }
 
   const extension = EditorView.updateListener.of((update) => {
@@ -270,13 +262,9 @@ export function imeHold(view: EditorView, holdRemote: () => () => void, options:
       if (editContext) for (const [type, listener] of contextListeners) editContext.removeEventListener(type, listener);
       document.removeEventListener('visibilitychange', hidden);
       window.removeEventListener('pagehide', letEverythingGo);
-      if (keyboardSession) {
-        window.removeEventListener('resize', viewportChanged);
-        window.visualViewport?.removeEventListener('resize', viewportChanged);
-      }
-      if (editContext) {
-        window.removeEventListener('resize', pinnedViewport);
-        window.visualViewport?.removeEventListener('resize', pinnedViewport);
+      if (resizeListener) {
+        window.removeEventListener('resize', resizeListener);
+        window.visualViewport?.removeEventListener('resize', resizeListener);
       }
       letEverythingGo();
     },

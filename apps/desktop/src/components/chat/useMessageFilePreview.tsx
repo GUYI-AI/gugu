@@ -13,6 +13,8 @@ import { MessageFilePreview, type PreviewFile } from './MessageFilePreview'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { TrackCut } from '@renderer/features/tabs/pane-track-cut'
 import { openAttachmentImage } from '../../lib/attachmentBytes'
+import { sendingFileItem } from '../../lib/messages/sendingFileItem'
+import { askedSince, asksSoFar } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 
 export type { PreviewFile } from './MessageFilePreview'
 
@@ -35,10 +37,6 @@ export function useMessageFilePreview({ mobile, visible, closeRightSurfaces, toa
   const [preview, setPreview] = useState<{ file: PreviewFile; message?: MessageItem; opening: number; closing?: true } | null>(null)
   const isOpen = preview !== null && !preview.closing
   const onTrack = !(host && 'target' in host) && !mobile
-  useEffect(() => {
-    onOpenChange?.(isOpen)
-    return () => onOpenChange?.(false)
-  }, [isOpen, onOpenChange])
   const opening = useRef(0)
   const restoreRef = useRef<(() => void) | null>(null)
   const open = useCallback((file: PreviewFile, message?: MessageItem, restore: () => void = () => {}) => {
@@ -46,9 +44,17 @@ export function useMessageFilePreview({ mobile, visible, closeRightSurfaces, toa
       openAttachmentImage(file.source, file.fileName, message ? { chatId: message.chat_id, messageId: message.id } : undefined)
       return
     }
-    // App-capable hosts use App-first; iOS keeps the built-in preview without a native App host.
-    if (!readOnly && !hosted && file.source.kind === 'item' && (platform.kind === 'electron' || platform.capabilities.mobileApps)) {
-      void openLinkTarget({ kind: 'file', itemId: file.source.itemId }, { message, restore, fileName: file.fileName }).catch((error) => {
+    // App-capable hosts use App-first; iOS keeps the built-in preview without a native App host. A chat file is opened
+    // by its folder item, one way whenever it is clicked: a file this device is still sending waits for the item its send
+    // commits (❌ the preview until then, the App after) — unless this chat was asked for something else meanwhile.
+    const sending = file.source.kind !== 'item' && message?.local_send_state === 'sending' ? message : null
+    if (!readOnly && !hosted && (file.source.kind === 'item' || sending) && (platform.kind === 'electron' || platform.capabilities.mobileApps)) {
+      const mark = asksSoFar()
+      const item = file.source.kind === 'item' ? Promise.resolve(file.source.itemId) : sendingFileItem(sending!.id)
+      void item.then((itemId) => {
+        if (sending && askedSince(sending.chat_id, mark)) return
+        return openLinkTarget({ kind: 'file', itemId }, { message, restore, fileName: file.fileName })
+      }).catch((error) => {
         if (error instanceof OpenSuperseded) return
         fileOpenLog.error({ error }, 'opening the group file failed')
         toast(downloadFailed, 'error', messageForUser(error))
@@ -56,7 +62,7 @@ export function useMessageFilePreview({ mobile, visible, closeRightSurfaces, toa
       return
     }
     closeRightSurfaces()
-    restoreRef.current = restore ?? null
+    restoreRef.current = restore
     setPreview({ file, message, opening: ++opening.current })
   }, [closeRightSurfaces, downloadFailed, hosted, toast, readOnly])
   const close = useCallback(() => {
@@ -69,6 +75,10 @@ export function useMessageFilePreview({ mobile, visible, closeRightSurfaces, toa
     restore?.()
   }, [close])
   const chatNavigation = host?.chatNavigation === true
+  useEffect(() => {
+    onOpenChange?.(isOpen)
+    return () => onOpenChange?.(false)
+  }, [isOpen, onOpenChange])
   const isTopLayer = useBackLayer(closeByUser, chatNavigation && isOpen)
   useEffect(() => {
     if (!chatNavigation || !isOpen) return
@@ -83,8 +93,7 @@ export function useMessageFilePreview({ mobile, visible, closeRightSurfaces, toa
   }, [chatNavigation, isOpen, isTopLayer, closeByUser])
   useEffect(() => { if (mobile && preview && !visible) close() }, [mobile, preview, visible, close])
   const body = preview && <MessageFilePreview key={preview.opening} readOnly={readOnly} fill={hosted || !mobile} onBack={chatNavigation ? closeByUser : undefined} mobile={mobile} file={preview.file} message={preview.message} onForward={readOnly ? undefined : onForward} onClose={closeByUser} />
-  /** `content` with the preview beside it: on the desktop a cut whose preview comes and goes on its track (its width as the
-   * side panel's was: 38% of the window, 380–520 px). */
+  // Desktop keeps the 380–520 px preview track until its close animation lands.
   const beside = (content: ReactNode) => host && 'target' in host ? <>{content}{host.target && preview ? createPortal(body, host.target) : null}</> : mobile ? (
     <>{content}{preview && <Sheet fullScreenMobile onClose={closeByUser} ariaLabel={preview.file.fileName} testId="message-file-preview-sheet">{body}</Sheet>}</>
   ) : (

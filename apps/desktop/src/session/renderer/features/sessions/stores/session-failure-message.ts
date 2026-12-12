@@ -26,24 +26,23 @@ export function describeSessionFailure(
     case 'raw':
       return failure.detail;
     case 'project-not-found':
-      return translate('taskError.projectNotFound');
+      return translate('sessionError.projectNotFound');
     // 两种原因指向相反的方向 —— 正在被替换的等一等就好,真没装的要去装。
     // ❌ 别合成一句「引擎不可用」:那正是本 bug 里把用户支去安装一个已经装着的东西的那句话。
     case 'harness-unavailable':
+      if (failure.reason === 'install-failed') return failure.detail;
       return failure.reason === 'updating'
-        ? translate('taskError.harnessUpdating', { harnessName: failure.harnessName })
-        : translate('taskError.harnessMissing', { harnessName: failure.harnessName });
+        ? translate('sessionError.harnessUpdating', { harnessName: failure.harnessName })
+        : translate('sessionError.harnessMissing', { harnessName: failure.harnessName });
     case 'provision-timeout':
-      return translate('taskError.provisionTimeout', { timeoutMs: failure.timeoutMs });
+      return translate('sessionError.provisionTimeout', { timeoutMs: failure.timeoutMs });
     case 'workspace-no-intent':
-      return translate('taskError.noIntent');
+      return translate('sessionError.noIntent');
     case 'workspace-missing':
-      return translate('taskError.missingWorkspace');
+      return translate('sessionError.missingWorkspace');
+    case 'workspace-folder-missing':
+      return translate('sessionImport.error.projectNotFound', { name: failure.path });
     case 'setup-step-failed':
-      return translate('taskError.setupStepFailed', {
-        stepKind: failure.stepKind,
-        stepErrorType: failure.stepErrorType,
-        detail: failure.detail ? `: ${failure.detail}` : '',
-      });
+      return translate('sessionError.setupStepFailed');
   }
 }

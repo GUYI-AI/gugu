@@ -12,7 +12,7 @@ import {
 import { createLifecycleScriptTerminalId } from '@shared/core/terminals/terminals';
 import type { LifecycleScriptExecutionResult } from '../workspaces/workspace-lifecycle-service';
 
-export type LifecycleScriptPolicy = {
+type LifecycleScriptPolicy = {
   exit?: boolean;
   waitForExit?: boolean;
   respawnAfterExit?: boolean;
@@ -22,7 +22,7 @@ export type LifecycleScriptPolicy = {
   continueOnFailure: boolean;
 };
 
-export type LifecycleScriptCoordinatorResult =
+type LifecycleScriptCoordinatorResult =
   | { kind: 'succeeded'; result: LifecycleScriptExecutionResult }
   | { kind: 'failed'; message: string; result?: LifecycleScriptExecutionResult }
   | { kind: 'stopped' }

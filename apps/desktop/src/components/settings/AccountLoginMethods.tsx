@@ -13,7 +13,6 @@ import { RefreshFailed } from '../ui/RefreshFailed'
 
 type Action = 'email' | 'link' | 'unlink'
 
-/** What the settings rows show of the account's sign-in methods: addresses and which methods are linked, nothing more. */
 type LoginMethodsView = { email: string; emailIdentity: boolean; google: boolean; googleEmail: string; provider: string | null; notice: LoginMethodNotice | null }
 
 function viewOf(user: User): LoginMethodsView {
@@ -41,7 +40,6 @@ export function AccountLoginMethods({ userId, onEmailChanged }: { userId: string
   const [stage, setStage] = useState<Stage>('idle')
   const [action, setAction] = useState<Action>('email')
   const [methodChoice, setMethod] = useState<'email' | 'google' | null>(null)
-  const method = methodChoice ?? (methods?.google && (!methods.emailIdentity || methods.provider === 'google') ? 'google' : 'email')
   const [code, setCode] = useState('')
   const [email, setEmail] = useState('')
   const [confirmation, setConfirmation] = useState<'new' | 'current'>('new')
@@ -50,10 +48,8 @@ export function AccountLoginMethods({ userId, onEmailChanged }: { userId: string
   const [googlePending, setGooglePending] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-
   useEffect(() => {
-    const controller = createAccountLinking(userId)
-    service.current = controller
+    const controller = service.current = createAccountLinking(userId)
     setStage(controller.hasPendingUnlink() ? 'signout' : 'idle')
     return () => { controller.dispose(); service.current = null; void cancelAccountGoogle() }
   }, [userId])
@@ -62,17 +58,16 @@ export function AccountLoginMethods({ userId, onEmailChanged }: { userId: string
     const controller = service.current
     if (!controller || busy) return
     setBusy(true); setError(''); setMessage('')
-    try { await work(controller) }
-    catch (reason) {
-      setError(reason instanceof AccountLinkingError ? t(`loginMethods.errors.${reason.code}`) : userVisibleAuthError(reason))
+    try { await work(controller) } catch (reason) {
+      setError(errorText(reason))
       if (reason instanceof AccountLinkingError && reason.code === 'verifyRequired') { setStage('verify'); setSent(false); setCode('') }
       // A successful server mutation followed by a failed notice/sign-out must remain visible.
       try { await loginMethodsModel.reread() } catch { /* Preserve the operation's actionable error. */ }
     } finally { setBusy(false) }
   }
-  async function refreshed(noticeSaved = true) {
+  async function refreshed(noticeSaved: boolean) {
     const latest = await loginMethodsModel.reread()
-    onEmailChanged(latest.email ?? '')
+    onEmailChanged(latest.email)
     setStage('idle'); setCode('')
     setMessage(t(noticeSaved ? 'loginMethods.saved' : 'loginMethods.noticeFailed'))
   }
@@ -82,38 +77,16 @@ export function AccountLoginMethods({ userId, onEmailChanged }: { userId: string
     if (action === 'link') {
       setGooglePending(true)
       try { await refreshed(await controller.linkGoogle()) } finally { setGooglePending(false) }
-    }
-    else setStage(action === 'email' ? 'email' : 'unlink')
+    } else setStage(action === 'email' ? 'email' : 'unlink')
   }
-  const verificationMethod = methods?.google && (method === 'google' || !methods.emailIdentity) ? 'google' : 'email'
-  const sameEmail = methods && methods.googleEmail && methods.email.toLowerCase() === methods.googleEmail.toLowerCase()
-  const cannotUnlink = !methods?.emailIdentity || !methods.email || !methods.googleEmail || Boolean(sameEmail)
-  const notice = methods?.notice ?? null
-  const readError = reading.state === 'error'
-    ? (reading.error instanceof AccountLinkingError ? t(`loginMethods.errors.${reading.error.code}`) : userVisibleAuthError(reading.error))
-    : ''
+  const errorText = (reason: unknown) => reason instanceof AccountLinkingError ? t(`loginMethods.errors.${reason.code}`) : userVisibleAuthError(reason)
+  const alert = error || (reading.state === 'error' ? errorText(reading.error) : '')
   const button = (label: string, onClick: () => void, disabled = false) => <Button type="button" variant="ghost" size="sm" disabled={busy || disabled} onClick={onClick}>{label}</Button>
 
-  return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')} note={t('loginMethods.intro')}
-    footer={<>
-      {(error || readError) && <SettingsNote role="alert" tone="danger">{error || readError}</SettingsNote>}
-      {message && <SettingsNote role="status">{message}</SettingsNote>}
-      {notice && <SettingsNote>{t(`loginMethods.notices.${notice.kind}`)}</SettingsNote>}
-      {busy && <SettingsNote role="status">{t('loginMethods.working')}</SettingsNote>}
-      {methods && reading.state === 'value' ? <RefreshFailed reading={reading} /> : null}
-    </>}>
-    {!methods ? (reading.state === 'error'
-      ? <SettingsRow title={t('loginMethods.email')} control={button(t('loginMethods.retry'), () => void reading.retry?.())} />
-      : <>
-        <SettingsRow title={t('loginMethods.email')} description={<Unknown className="w-40" />} />
-        <SettingsRow title="Google" description={<Unknown className="w-40" />} />
-      </>) : <>
-      <SettingsRow title={t('loginMethods.email')} description={methods.email} control={button(t('loginMethods.changeEmail'), () => begin('email'), stage !== 'idle')} />
-      <SettingsRow title="Google" description={methods.google ? methods.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
-        control={methods.google ? button(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
-          : accountGoogleAvailable() ? button(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />
-      {methods.google && sameEmail && <SettingsRow description={t('loginMethods.sameEmailNote')} />}
-      {stage === 'verify' && <SettingsRow layout="field" title={t('loginMethods.verifyTitle')} description={t('loginMethods.verifyNote')} control={<div className="flex w-full flex-col gap-2">
+  const verificationRow = (methods: LoginMethodsView) => {
+    const prefersGoogle = methodChoice === 'google' || methodChoice === null && methods.provider === 'google'
+    const verificationMethod = methods.google && (prefersGoogle || !methods.emailIdentity) ? 'google' : 'email'
+    return <SettingsRow layout="field" title={t('loginMethods.verifyTitle')} description={t('loginMethods.verifyNote')} control={<div className="flex w-full flex-col gap-2">
         <div className="flex flex-wrap gap-2">
           {methods.emailIdentity && button(t('loginMethods.byEmail'), () => { setMethod('email'); setSent(false); setCode('') }, verificationMethod === 'email')}
           {methods.google && accountGoogleAvailable() && button(t('loginMethods.byGoogle'), () => { setMethod('google'); setCode('') }, verificationMethod === 'google')}
@@ -129,7 +102,18 @@ export function AccountLoginMethods({ userId, onEmailChanged }: { userId: string
           setGooglePending(true)
           try { await controller.verifyGoogle(); await verified(controller) } finally { setGooglePending(false) }
         }) })}
-      </div>} />}
+      </div>} />
+  }
+  const linkedMethods = (current: LoginMethodsView) => {
+    const sameEmail = current.googleEmail && current.email.toLowerCase() === current.googleEmail.toLowerCase()
+    const cannotUnlink = !current.emailIdentity || !current.email || !current.googleEmail || Boolean(sameEmail)
+    return <>
+      <SettingsRow title={t('loginMethods.email')} description={current.email} control={button(t('loginMethods.changeEmail'), () => begin('email'), stage !== 'idle')} />
+      <SettingsRow title="Google" description={current.google ? current.googleEmail || t('loginMethods.errors.googleEmailUnavailable') : t('loginMethods.unlinked')}
+        control={current.google ? button(t('loginMethods.unlinkGoogle'), () => begin('unlink'), cannotUnlink || stage !== 'idle')
+          : accountGoogleAvailable() ? button(t('loginMethods.linkGoogle'), () => begin('link'), stage !== 'idle') : undefined} />
+      {current.google && sameEmail && <SettingsRow description={t('loginMethods.sameEmailNote')} />}
+      {stage === 'verify' && verificationRow(current)}
       {stage === 'email' && <SettingsRow layout="field" title={<label htmlFor="account-new-email">{t('loginMethods.newEmail')}</label>} control={<div className="flex w-full flex-col gap-2">
         <input id="account-new-email" type="email" autoComplete="email" className="gg-settings-input" value={email} onChange={event => setEmail(event.target.value)} />
         {button(t('loginMethods.sendCode'), () => { void run(async controller => {
@@ -143,11 +127,11 @@ export function AccountLoginMethods({ userId, onEmailChanged }: { userId: string
         <label htmlFor="account-code-source">{t('loginMethods.codeSource')}</label>
         <SettingsSelect id="account-code-source" value={confirmation} onChange={event => { setConfirmation(event.target.value as 'new' | 'current'); setCode('') }}>
           <option value="new">{t('loginMethods.newEmailSource', { email })}</option>
-          <option value="current">{t('loginMethods.currentEmailSource', { email: methods.email })}</option>
+          <option value="current">{t('loginMethods.currentEmailSource', { email: current.email })}</option>
         </SettingsSelect>
         <input id="account-email-code" className="gg-settings-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))} />
         {button(t('loginMethods.confirmEmail'), () => { void run(async controller => {
-          const result = await controller.confirmEmail(email, code, confirmation === 'new' ? email : methods.email)
+          const result = await controller.confirmEmail(email, code, confirmation === 'new' ? email : current.email)
           if (result.complete) await refreshed(result.noticeSaved)
           else { setCode(''); setConfirmation(confirmation === 'new' ? 'current' : 'new'); setMessage(t('loginMethods.secondCode')) }
         }) }, code.length !== 6)}
@@ -162,7 +146,22 @@ export function AccountLoginMethods({ userId, onEmailChanged }: { userId: string
         }) })} />}
       {stage !== 'idle' && stage !== 'signout' && <SettingsRow control={button(t('loginMethods.cancel'), () => { setStage('idle'); setCode(''); setError('') })} />}
       {googlePending && <Button type="button" variant="ghost" size="sm" onClick={() => { void cancelAccountGoogle() }}>{t('loginMethods.cancelGoogle')}</Button>}
-    </>}
+    </>
+  }
+
+  return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')} note={t('loginMethods.intro')}
+    footer={<>
+      {alert && <SettingsNote role="alert" tone="danger">{alert}</SettingsNote>}
+      {message && <SettingsNote role="status">{message}</SettingsNote>}
+      {methods?.notice && <SettingsNote>{t(`loginMethods.notices.${methods.notice.kind}`)}</SettingsNote>}
+      {busy && <SettingsNote role="status">{t('loginMethods.working')}</SettingsNote>}
+      {reading.state === 'value' && <RefreshFailed reading={reading} />}
+    </>}>
+    {!methods ? (reading.state === 'error'
+      ? <SettingsRow title={t('loginMethods.email')} control={button(t('loginMethods.retry'), () => void reading.retry?.())} />
+      : ['email', 'google'].map(method => (
+          <SettingsRow key={method} title={method === 'email' ? t('loginMethods.email') : 'Google'} description={<Unknown className="w-40" />} />
+        ))) : linkedMethods(methods)}
     {stage === 'signout' && <SettingsRow description={t('loginMethods.unlinkNote')} control={button(t('loginMethods.retrySignOut'), () => { void run(controller => controller.finishUnlink()) })} />}
   </SettingsGroup>
 }

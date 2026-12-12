@@ -1,9 +1,10 @@
 // #6264「会话页里的别的机器」:和别的机器的连接此刻处在哪一步,以及每一步给人看的那句话。
 // 侧栏机器名旁那颗点、聊天界面消息列表末尾那一行、真终端最后一行状态,都从这里取判据与措辞 ——
 // 三处说同一件事,❌ 各写一套。纯函数(翻译函数注入),每条判据都有单测。
-import type { SshLinkState } from '@/lib/sshLink';
+import type { SshLinkState } from '../../../../../shared/ssh-link';
 import type { RemoteHostDevice } from '../../../shared/remote-hosts';
 import { formatBytes, type ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
+import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion';
 import { cloudComputerFailureKindOf } from '@gugu/core/cloud/cloudComputer';
 import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
 import type { DirectTerminalReason } from '@shared/direct-terminal-link';
@@ -92,14 +93,14 @@ export function hostConnectionState(input: {
   if (input.cloudComputer === 'waking') return 'waking';
   if (input.wake === 'waking' && input.cloudComputer !== 'awake') return 'waking';
   if (input.cloudComputer === 'asleep') return 'asleep';
-  if (!input.online) return 'offline';
+  if (input.online === false) return 'offline';
   if (input.unreachable) return 'reconnecting';
   if (input.loading) return 'connecting';
   return 'connected';
 }
 
 export function hostStatusLabel(
-  state: HostConnectionState,
+  state: HostConnectionState | null,
   device: string,
   lastSeenAt: string | null | undefined,
   now: number,
@@ -133,6 +134,8 @@ export function hostStatusLabel(
       return translate('remoteHost.status.connected', { device });
     case 'reconnecting':
       return translate('remoteHost.status.reconnecting', { device });
+    case null:
+      return translate('remoteHost.status.unreachable', { device });
     case 'offline': {
       const ago = formatAgo(lastSeenAt, now, translate);
       return ago
@@ -182,31 +185,31 @@ export function machineUnavailableReason(
   /** 离线的原因是登录没了(见 RemoteHostDevice.signInExpiredAt)。 */
   signInExpiredAt?: string | null
 ): string {
-  const device = label ?? translate('task.deviceOffline');
+  const device = label ?? translate('session.remoteDevice');
   if (connection === 'offline' && signInExpiredAt !== undefined) return translate('remoteHost.status.signedOut', { device });
   if (isSshAttention(connection)) return translate(`remoteHost.ssh.${connection}`);
   switch (connection) {
     // 云电脑:休眠中 = 开始输入就叫醒它(看一眼不叫);正在醒 = 醒了发送键自己亮;❌ 说「离线」。
     case 'asleep':
-      return translate('task.remoteDeviceAsleep', { device });
+      return translate('session.remoteDeviceAsleep', { device });
     case 'waking':
-      return translate('task.remoteDeviceWaking', { device });
+      return translate('session.remoteDeviceWaking', { device });
     case 'wake-failed':
       return wakeFailure ?? translate('remoteHost.status.wakeFailed', { device });
     case 'sign-in':
-      return translate('task.remoteDeviceSignIn', { device });
+      return translate('session.remoteDeviceSignIn', { device });
     case 'updating':
-      return translate('task.remoteDeviceUpdating', { device });
+      return translate('session.remoteDeviceUpdating', { device });
     case 'update-failed':
-      return translate('task.remoteDeviceUpdateFailed', { device });
+      return translate('session.remoteDeviceUpdateFailed', { device });
     case 'outdated':
-      return translate('task.remoteDeviceTooOld', { device });
+      return translate('session.remoteDeviceTooOld', { device });
     case 'connecting':
       return translate('remoteHost.status.connecting', { device });
-    case 'reconnecting':
-      return translate('remoteHost.status.reconnecting', { device });
+    case 'offline':
+      return translate('session.remoteDeviceOffline', { device });
     default:
-      return translate('task.remoteDeviceOffline', { device });
+      return translate('remoteHost.status.unreachable', { device });
   }
 }
 
@@ -221,7 +224,7 @@ export function cloudWakeFailureText(
 ): string {
   switch (cloudComputerFailureKindOf(failure)) {
     case 'credits_exhausted':
-      return translate('remoteHost.wake.creditsExhausted', { device });
+      return creditExhaustionPrompt(translate).text;
     case 'membership_expired':
       return translate('remoteHost.wake.membershipExpired', { device });
     case 'timeout':
@@ -242,8 +245,6 @@ export function cloudWakeFailureText(
 /** 设备接口报的错误码里,「那台机器上的咕咕 server 太旧、不认这个接口」那一个。 */
 // server_outdated:远程 SSH 的机器上咕咕 server 太旧、还不认设备连接(src/lib/sshLink.ts)。
 export const TOO_OLD_CODES = new Set(['unknown_method', 'server_outdated']);
-/** 「那台机器上已经没有这条会话」。 */
-export const GONE_CODES = new Set(['record_not_found', 'not_found', 'conversation_not_found']);
 
 // ── 聊天界面:那台机器有件事要人知道 ─────────────────────────────────────────────
 
@@ -262,12 +263,9 @@ export function machineNoticeLabel(
   // only while the live connection still reports a version mismatch.
   if (options.protocolOnly && options.connection !== 'outdated') return null;
   if (notices?.some(notice => notice.kind === 'desktop-too-old')) return translate('remoteHost.notice.desktopTooOld', { device });
+  // Downloading, switching and failed are connection states of their own (machineConnectionState).
   const update = options.serverUpdate;
-  if (update) {
-    if (update.state === 'ready') return translate('remoteHost.notice.updateReady', { device, version: update.version });
-    if (update.state === 'downloading') return translate('remoteHost.status.updating', { device });
-    if (update.state === 'failed') return translate('remoteHost.status.updateFailed', { device });
-  }
+  if (update?.state === 'ready') return translate('remoteHost.notice.updateReady', { device, version: update.version });
   for (const notice of notices ?? []) {
     if (options.protocolOnly && (notice.kind === 'disk-low' || notice.kind === 'rolled-back')) continue;
     switch (notice.kind) {

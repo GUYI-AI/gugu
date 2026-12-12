@@ -25,7 +25,7 @@ export function unbindRemoteBrowser(browserId: string): void {
   bindings.delete(browserId);
 }
 
-export function remoteBrowserBinding(browserId: string): RemoteBrowserBinding | null {
+function remoteBrowserBinding(browserId: string): RemoteBrowserBinding | null {
   return bindings.get(browserId) ?? null;
 }
 
@@ -46,7 +46,7 @@ export function loopbackPortOf(url: string): number | null {
   return null;
 }
 
-export type LoopbackDecision = { pass: true } | { redirect: string } | { cancel: true };
+type LoopbackDecision = { pass: true } | { redirect: string } | { cancel: true };
 
 export type LoopbackDeps = {
   binding: (browserId: string) => RemoteBrowserBinding | null;

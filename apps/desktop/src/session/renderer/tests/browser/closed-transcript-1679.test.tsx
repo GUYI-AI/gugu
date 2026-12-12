@@ -23,6 +23,8 @@ Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
   eventOn: (channel: string, callback: (data: unknown) => void) => timeline.eventOn(channel, callback) ?? (() => {}),
 } });
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 const cleanup: Array<() => void> = [];
 afterEach(() => { for (const close of cleanup.splice(0).reverse()) close(); timeline.show([]); });
 function replica<T>(initial: T) {
@@ -81,7 +83,7 @@ it.each(['closed-first', 'active-null-first', 'late-persistence'] as const)('%s:
     frames.push(promptCards());
     if (frame === 2 && order === 'late-persistence') finish();
   }
-  await until('actual terminal outcome renders', () => host.textContent?.includes('Stopped') === true);
+  await until('actual terminal outcome renders', () => host.textContent?.includes('You stopped') === true);
   expect(host.textContent).not.toContain('Thinking and working');
   expect(frames).toEqual(Array(8).fill(1));
   expect(store.chatState.transcript.state.committedTurns).toHaveLength(1);

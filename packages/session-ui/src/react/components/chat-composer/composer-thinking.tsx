@@ -34,7 +34,6 @@ export function ComposerThinking({ effortItems: allEffortItems, selectedEffort, 
   const defaultEffortItem = defaultEffort
     ? (effortItems.find((e) => e.id === defaultEffort) ?? null)
     : null;
-  const resetEffortItem = defaultEffortItem;
   // The trigger and the Thinking row must describe the same effective level. A model default is
   // not an explicit user override, but it is still the level currently in effect when no override
   // exists; leaving it out of the radio value makes the trigger say one level while the panel says
@@ -58,6 +57,7 @@ export function ComposerThinking({ effortItems: allEffortItems, selectedEffort, 
    */
   const shownEffortItem =
     (draggingIndex !== null ? effortItems[draggingIndex] : undefined) ?? effectiveEffortItem;
+  const effortArmed = shownEffortItem ? 'true' : 'false';
   /** 拖动中的那一档就是用户正在选的 —— 与「显式覆盖」同样不压暗。 */
   const shownIsUserPick = draggingIndex !== null || !!selectedEffortItem;
   const effortIndex = shownEffortItem
@@ -82,6 +82,7 @@ export function ComposerThinking({ effortItems: allEffortItems, selectedEffort, 
   /** 目录里有没有说明文字 —— 决定读数下面那一行占不占位(见 modelEffortHint 抬头)。 */
   const effortHasHints =
     effortItems.some((e) => !!e.description) || effortLocked || !shownEffortItem;
+  const showInlineHint = effortHasHints && !effortLocked;
   /**
    * 读数下面那一行说什么 —— 锁住了先说为什么,其次说当前这一档是干嘛的,
    * 一档都没选时说"由引擎自己定"。`title` 与读屏器取的都是这一份,别再各写一遍。
@@ -92,9 +93,8 @@ export function ComposerThinking({ effortItems: allEffortItems, selectedEffort, 
       ? (shownEffortItem.description ?? '')
       : translate('composer.effortUnset');
   /** 复位钮只在「你改过、且改到了默认档之外」时出现 —— 见 modelEffortReset 那段。 */
-  const canResetEffort =
-    !effortLocked && !!onEffortChange && !!selectedEffortItem && !!resetEffortItem &&
-    selectedEffort !== resetEffortItem.id;
+  const resetEffortItem = !effortLocked && onEffortChange && selectedEffortItem && selectedEffort !== defaultEffortItem?.id
+    ? defaultEffortItem : null;
 
   return effortItems.length > 0 ? (
             <div
@@ -111,13 +111,9 @@ export function ComposerThinking({ effortItems: allEffortItems, selectedEffort, 
                   ?.querySelector<HTMLInputElement>('input:not([type="range"])');
                 // 目录一个模型都没有时搜索框不渲染 —— 那也不该让上下键掉到滑杆上去改档位
                 // (实测:空目录时按一下 ArrowDown 会直接改档并关掉面板)。拦下来,不转交。
-                if (!input) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  return;
-                }
                 e.preventDefault();
                 e.stopPropagation();
+                if (!input) return;
                 input.focus();
                 input.dispatchEvent(new KeyboardEvent('keydown', e.nativeEvent));
               }}
@@ -139,7 +135,7 @@ export function ComposerThinking({ effortItems: allEffortItems, selectedEffort, 
                   title={effortLocked ? effortLockedReason : shownEffortItem?.description}
                   // 没有覆盖时这是**模型自己的默认档**,压暗半档说明它不是你选的 ——
                   // 与触发器上那半档透明度是同一个说法(@@@composer-model-trigger-label)。
-                  data-armed={shownEffortItem ? 'true' : 'false'}
+                  data-armed={effortArmed}
                   style={{ opacity: shownIsUserPick || !shownEffortItem ? 1 : 0.6 }}
                 >
                   {shownEffortItem?.name ?? '—'}
@@ -149,14 +145,14 @@ export function ComposerThinking({ effortItems: allEffortItems, selectedEffort, 
                     锁住时这里空着,原因单独起一行写全(见下)。 */}
                 <span
                   className={styles.modelEffortHint}
-                  data-slot={effortHasHints && !effortLocked ? 'composer-effort-hint' : undefined}
-                  id={effortHasHints && !effortLocked ? effortHintId : undefined}
+                  data-slot={showInlineHint ? 'composer-effort-hint' : undefined}
+                  id={showInlineHint ? effortHintId : undefined}
                   // 一行装不下时省略号会把话吃掉 —— 悬停至少还能把整句读出来。
                   title={!effortLocked && effortHintText ? effortHintText : undefined}
                 >
-                  {effortHasHints && !effortLocked ? effortHintText : null}
+                  {showInlineHint ? effortHintText : null}
                 </span>
-                {canResetEffort && resetEffortItem && (
+                {resetEffortItem && (
                   <button
                     type="button"
                     className={styles.modelEffortReset}
@@ -189,11 +185,10 @@ export function ComposerThinking({ effortItems: allEffortItems, selectedEffort, 
               {/* ⚠️ **恰好一档时不画滑杆**:量程会被撑成 0→1,右半条轨道拖得动却永远弹回,
                   唯一那个刻点还压在圆钮底下 —— 一条拖不动的死轨道。Smashing 与 Microsoft
                   的指南都说选项太少时滑杆不如别的控件,这里取最保守的一刀:只留读数。 */}
-              {effortItems.length > 1 && (
-              <>
               {/* 离散滑杆:一档一格。`thumbAlignment="edge"` 让最小档时圆钮**左缘**贴住轨道左缘
                   (而不是圆心贴左缘),那正是上游那个控件的样子;刻点层跟着缩进半个圆钮,
                   于是刻点与圆心逐像素对齐(见 EFFORT_THUMB_HALF)。 */}
+              {effortItems.length > 1 && (
               <div className={styles.modelEffortAxis} data-fast-mode={fastMode !== undefined || undefined}>
               <Slider.Root
                 className={styles.modelEffortSlider}
@@ -206,7 +201,7 @@ export function ComposerThinking({ effortItems: allEffortItems, selectedEffort, 
                 // 一档都没生效时圆钮只能停在最左(滑杆没有"没有值"那个位置)——
                 // 见 modelEffortControl 里 data-armed 那段:压暗 + 读数写「默认」把这一态
                 // 与"你选了最低档"分开。
-                data-armed={shownEffortItem ? 'true' : 'false'}
+                data-armed={effortArmed}
                 value={effortIndex < 0 ? 0 : effortIndex}
                 onValueChange={(next: number | number[], details: { reason: string }) => {
                   const index = Array.isArray(next) ? next[0] : next;
@@ -283,10 +278,7 @@ export function ComposerThinking({ effortItems: allEffortItems, selectedEffort, 
                           style={{
                             // 逻辑属性:从右往左的语言里刻点要跟着滑杆一起翻面,
                             // 写死 `left` 会让刻点顺序与圆钮方向相反。
-                            insetInlineStart:
-                              effortItems.length > 1
-                                ? `${(index / (effortItems.length - 1)) * 100}%`
-                                : '0%',
+                            insetInlineStart: `${(index / (effortItems.length - 1)) * 100}%`,
                           }}
                         />
                       ))}
@@ -313,7 +305,6 @@ export function ComposerThinking({ effortItems: allEffortItems, selectedEffort, 
                   onChange={onFastModeChange} renderHint={renderFastModeHint} />
               )}
               </div>
-              </>
               )}
             </div>
   ) : null;

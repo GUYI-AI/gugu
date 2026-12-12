@@ -41,7 +41,7 @@ describe('Electron Fuses(#7195)', () => {
 
   test('runAsNode 的承重方还在;哪天它们都没了,这条先红,提醒你回来重判这个 fuse', () => {
     for (const rel of [
-      'apps/desktop/electron/engine-downloader.ts', // 用 Electron 当 node 跑随包的 npm
+      'apps/desktop/electron/foundation/engine-downloader.ts', // 用 Electron 当 node 跑随包的 npm
       'apps/desktop/electron/session-host-entry.ts', // 会话宿主进程
       'apps/desktop/electron/server/ssh-askpass.ts', // ssh askpass 小脚本
     ]) {

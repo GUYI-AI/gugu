@@ -6,11 +6,12 @@
  * 要么把整个预览导走(#5814 / #6156)。凡是**要离开这个预览**的链接,都在这里拦下来
  * postMessage 给宿主,由宿主去开:相对链接交给标签页管理器开文件,`http(s)` 交给浏览器面板。
  *
- * 页内锚点复用原 srcdoc 脚本的定位分支。没有 allow-same-origin 的 Blob 预览会拒绝
- * 原生片段导航(Not allowed to load local resource: blob:…#target),因此两种传输都直接
- * 定位文档内的目标,保持同一个脚本和 sandbox,不改变导航权限。
+ * 咕咕自己的链接(`gugu-chat://` / `gugu-file://`)和 `file:` 路径同样要离开预览,一样交给宿主;宿主开不了的
+ * 要说一声,❌ 静默(#1863)。只有 `javascript:` 留给页面自己。
  *
- * 其余协议(`javascript:` / `mailto:` / `data:`)一概不碰 —— 不拦,也不假装能开。
+ * 页内锚点交给浏览器自己的片段导航(`location.replace`,不多一条历史):滚到目标、`:target` 样式、`hashchange`
+ * 都是原生的。不交回默认点击:那样多一条历史,srcdoc 的 `#id` 还按宿主页的地址解析、把预览导走;所以地址按
+ * `location.href` 拼成绝对的。
  *
  * 链接脚本还顺带接**双指捏合缩放**(#6456):iframe 里的 wheel 只到得了 iframe 自己的文档,宿主
  * 接不到,所以只能在这里接。改的是文档的 CSS `zoom`(按比例重排,和浏览器的 Cmd± 一样),
@@ -24,6 +25,7 @@ export const PREVIEW_LINK_MESSAGE_TYPE = 'gugu-preview-link';
 export const PREVIEW_SCROLL_MESSAGE_TYPE = 'gugu-preview-scroll';
 export const PREVIEW_RESTORE_MESSAGE_TYPE = 'gugu-preview-restore-scroll';
 export const PREVIEW_RESTORED_MESSAGE_TYPE = 'gugu-preview-restored';
+export const PREVIEW_SELECTION_MESSAGE_TYPE = 'gugu-preview-selection';
 export const PREVIEW_ZOOM_MESSAGE_TYPE = 'gugu-preview-zoom';
 export const PREVIEW_SET_ZOOM_MESSAGE_TYPE = 'gugu-preview-set-zoom';
 
@@ -46,7 +48,7 @@ const PREVIEW_SCROLL_SCRIPT = `
     }
     if (data.type !== '${PREVIEW_RESTORE_MESSAGE_TYPE}') return;
     if (typeof data.anchor === 'string') {
-      // A link's #id: the element it names, as an in-page anchor goes there (above).
+      // A link's #id: the element it names (an id, else a name), the one a fragment navigation finds.
       var target = document.getElementById(data.anchor) || document.getElementsByName(data.anchor)[0];
       if (target && target.scrollIntoView) target.scrollIntoView({ block: 'start', behavior: 'instant' });
     } else if (Number.isFinite(data.x) && Number.isFinite(data.y)) {
@@ -77,26 +79,28 @@ const PREVIEW_PINCH_ZOOM = `
   }, true);
 `;
 
-export const PREVIEW_LINK_SCRIPT = `
-(function(){${PREVIEW_PINCH_ZOOM}${PREVIEW_SCROLL_SCRIPT}
+const PREVIEW_SELECTION_SCRIPT = `
+  document.addEventListener('selectionchange', function(){
+    var selection = window.getSelection();
+    var text = selection && !selection.isCollapsed && selection.rangeCount ? selection.toString() : '';
+    var rect = text && text.length <= 16384 ? selection.getRangeAt(0).getBoundingClientRect() : null;
+    parent.postMessage({ type: '${PREVIEW_SELECTION_MESSAGE_TYPE}', text: rect ? text : '', rect: rect && rect.toJSON() }, '*');
+  });
+`;
+
+const PREVIEW_LINK_SCRIPT = `
+(function(){${PREVIEW_PINCH_ZOOM}${PREVIEW_SCROLL_SCRIPT}${PREVIEW_SELECTION_SCRIPT}
   document.addEventListener('click', function(e){
     var a = e.target && e.target.closest && e.target.closest('a[href]');
     if (!a) return;
     var href = a.getAttribute('href');
     if (!href) return;
     if (href.charAt(0) === '#') {
-      // 复用原 srcdoc 分支:opaque sandbox 下的 Blob 也不能交回默认导航。
       e.preventDefault();
-      var id = href.slice(1);
-      if (!id) { window.scrollTo({ top: 0 }); return; }
-      var el = null;
-      try { el = document.getElementById(decodeURIComponent(id)); } catch (_) {}
-      if (!el) el = document.getElementById(id);
-      if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' });
+      location.replace(location.href.split('#')[0] + href);
       return;
     }
-    var scheme = /^([a-z][a-z0-9+.-]*):/i.exec(href);
-    if (scheme && !/^https?$/i.test(scheme[1])) return;
+    if (/^\\s*javascript:/i.test(href)) return;
     e.preventDefault();
     try { parent.postMessage({ type: ${JSON.stringify(PREVIEW_LINK_MESSAGE_TYPE)}, href: href }, '*'); } catch(_){}
   }, true);
@@ -115,14 +119,14 @@ export function toExternalUrl(href: string): string | null {
 }
 
 /** 群正文没有目录授权:只允许内嵌及 HTTPS 资源,不能借本地协议读取宿主文件。 */
-export const DOCUMENT_PREVIEW_CSP = [
+const DOCUMENT_PREVIEW_CSP = [
   "default-src data: blob: https: 'unsafe-inline' 'unsafe-eval'",
   "connect-src https: wss:",
   "form-action 'none'",
   "base-uri 'none'",
 ].join('; ');
 
-/** 正文和同一份链接/捏合脚本。纯正文的策略放在内容前,Blob 也有同样的边界。 */
+/** 正文和同一份链接/捏合脚本。纯正文的策略放在内容前,srcdoc 也有同样的边界。 */
 export function previewDocumentHtml(html: string, documentOnly = false): string {
   const policy = documentOnly
     ? '<!doctype html><meta http-equiv="Content-Security-Policy" content="' + DOCUMENT_PREVIEW_CSP + '">'

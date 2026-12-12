@@ -30,7 +30,7 @@ export function pageProtocolMaintenance(method: string, params: Record<string, u
   if (method === 'Emulation.setEmulatedMedia') {
     if (!hasOnly(params, ['media', 'features']) || params.media !== '' || !Array.isArray(params.features) || params.features.length > 4) return false;
     const seen = new Set<string>();
-    return params.features.every(feature => {
+    return params.features.every((feature: { name?: unknown; value?: unknown } | null) => {
       if (!feature || typeof feature !== 'object' || !hasOnly(feature, ['name', 'value'])
         || typeof feature.name !== 'string' || typeof feature.value !== 'string' || seen.has(feature.name)
         || !Object.hasOwn(preferences, feature.name) || !preferences[feature.name]!.includes(feature.value)) return false;

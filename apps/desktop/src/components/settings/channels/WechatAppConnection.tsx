@@ -1,8 +1,8 @@
-import '@/i18n/registerAssistantCatalog'
+import '@/lib/connection-copy'
 import '@/i18n/registerSettingsCatalog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AppConnectionHero } from '../../assistant/AppConnectionHero'
+import { AppConnectionHero } from '@/components/connections/AppConnectionHero'
 import { Button } from '../../ui/Button'
 import { SettingsNote } from '../SettingsPrimitives'
 import { ConnectedChannels } from './ChatChannelsPanel'
@@ -14,7 +14,7 @@ import { ChannelBrandIcon } from './ChannelBrandIcon'
 
 /** WeChat uses its existing authorization transport; the app detail has the same surface as every provider. */
 export function WechatAppConnection({ connectOnly = false }: { connectOnly?: boolean } = {}) {
-  const { t } = useTranslation('assistant')
+  const { t } = useTranslation('connections')
   const { client, reading, list, apply } = useChatChannels()
   const [connecting, setConnecting] = useState(false)
   // Unreadable, or a refresh failed over a list it keeps: said with a retry.

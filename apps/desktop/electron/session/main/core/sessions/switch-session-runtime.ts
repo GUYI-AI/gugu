@@ -1,5 +1,5 @@
 import { sessionLife } from './session-life';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { assertSessionSurfaceDeclared } from '@main/core/agents/session-runtime-compatibility';
 import { db } from '@main/db/client';
@@ -13,7 +13,7 @@ import {
   sessionpageLegOfView,
   type SessionRuntime,
 } from '@shared/core/sessions/sessions';
-import { dehydrateSession } from './dehydrateSession';
+import { sessionRowInProject } from './session-row-in-project';
 
 /**
  * 把**已经存在的这条会话**换成另一种展示重开(spec session-runtime-switch):
@@ -53,17 +53,7 @@ export async function switchSessionRuntime(
   sessionId: string,
   runtime: SessionRuntime
 ): Promise<void> {
-  const [row] = await db
-    .select()
-    .from(sessions)
-    .where(
-      and(
-        eq(sessions.id, sessionId),
-        eq(sessions.projectId, projectId),
-      )
-    )
-    .limit(1);
-  if (!row) throw new Error('Session not found');
+  const row = await sessionRowInProject(projectId, sessionId);
   if (!row.config) throw new Error(`Session has no config: ${sessionId}`);
 
   // 缺席按 pty 读 —— 与 `mapSessionRowToSession` 同一把尺子。
@@ -87,15 +77,10 @@ export async function switchSessionRuntime(
     descriptor: getPlugin(providerId).capabilities.sessionBundle,
   });
 
-  // 先停,再改记录。反过来的话,停的那一刻记录已经说自己是另一条腿了 —— dehydrate 会当场
-  // 提前返回(它对 acp 会话不做事),伪终端就留在那里活着,而界面已经切走。
-  if (current === 'acp') {
-    // session-life stops it without a barrier; with the record switched it is no longer a Life session.
-    await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' });
-    if (sessionLife().read(sessionId).kind === 'failed') throw new Error(`ACP session ${sessionId} could not be stopped for the runtime switch`);
-  } else {
-    await dehydrateSession(projectId, sessionId);
-  }
+  // 先停,再改记录:停的那一刻记录还说着旧的那条腿,停的就是正在跑的那个引擎。
+  // session-life stops it without a barrier; the next start runs the leg the switched record names.
+  await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' });
+  if (sessionLife().read(sessionId).kind === 'failed') throw new Error(`Session ${sessionId} could not be stopped for the runtime switch`);
 
   // 从通用模式搬走时,`session_id` 里那个 id 是 ACP 适配器铸的;编程腿续跑本来就只认 `session_id`
   // (`resolveAgentSessionCommandArgs`),不必另记来历。
@@ -124,12 +109,11 @@ export async function switchSessionRuntime(
  * 换腿之后这份 config 该长什么样。
  *
  * 共有的字段(模型、权限档、推理档、名字、谱系、首轮记录…)原样带走 —— 它们说的是**这条会话**,
- * 与它跑在哪条腿上无关。只丢**属于那条已经死掉的腿**的三类:
+ * 与它跑在哪条腿上无关。只丢**属于那条已经死掉的腿**的两类:
  *
  * - `initialPrompt` / `initialQueue`:首轮的投递载荷。会话早就跑起来了,带过去只会让新那条腿
  *   把第一句话**再投一次**(两边的首启判据都是 `session_id === null`,这里恒不为 null,
  *   所以今天投不出去 —— 但留着它就是给下一个人埋一颗「为什么它又说了一遍开场白」)。
- * - `providerSessionEndpoint`:宿主给**那个 TUI 进程**记的控制端点。进程都没了,端点是条死链。
  * - `mcpSessionServers`:那条 ACP 适配器**起进程那一刻**带上的几台(事实)。新进程还没起,
  *   这一格现在无人认领;缺席正是它定义好的「老会话」态 —— 面板退回只用意图算,下次重开自愈。
 
@@ -142,9 +126,8 @@ export async function switchSessionRuntime(
 function configForRuntime(config: SessionConfig, runtime: SessionRuntime): SessionConfig {
   const {
     initialPrompt: _initialPrompt,
-    providerSessionEndpoint: _endpoint,
     ...rest
-  } = config as SessionConfig & { initialPrompt?: string; providerSessionEndpoint?: string };
+  } = config as SessionConfig & { initialPrompt?: string };
   if (runtime === 'pty') {
     const {
       initialQueue: _initialQueue,

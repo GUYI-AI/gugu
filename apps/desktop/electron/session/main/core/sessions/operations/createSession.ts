@@ -1,5 +1,5 @@
 import { NEW_SESSION_PERMISSION_MODE } from '@gugu/session-core/acp';
-import { taskNameFor } from '../task-name';
+import { sessionNameFor } from '../session-name';
 import { mcpLibraryService } from '@main/core/mcp-library/service';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { err, ok, type Result } from '@gugu/session-shared';
@@ -8,11 +8,10 @@ import {
   recordSessionPlatformModel,
 } from '@main/core/sessions/platform-model-selection';
 import { buildSessionRow } from '@main/core/sessions/build-session-row';
+import { bindBirthIdentity } from '@main/core/sessions/session-birth-identity';
 import { sessionBorn } from '@main/core/sessions/session-born';
-import { rememberBirthGroup } from '@main/core/sessions/birth-groups';
 import {
   checkLocalHarnessAvailable,
-  type HarnessUnavailable,
 } from '@main/core/sessions/impl/harness-availability';
 import { resolveProjectFolder } from '@main/core/projects/operations/project-folders';
 import { projectManager } from '@main/core/projects/project-manager';
@@ -35,25 +34,39 @@ type ConvInsert = typeof sessions.$inferInsert;
  * 只对**本机**会话提问:判据用本机执行上下文,拿它去回答一个远端项目的问题会得到另一台机器的答案
  * (本机没装 = 挡掉一个在远端完全正常的会话)。远端项目维持既有行为。
  */
-async function preflightHarness(
-  ic: InitialSession
-): Promise<HarnessUnavailable | null> {
+async function preflightCreation(ic: InitialSession, codexPreflightPassed: boolean): Promise<CreateSessionError | undefined> {
+  if (ic.origin?.kind === 'import') return;
+  return await preflightCodex(ic, codexPreflightPassed) ?? await unavailableHarness(ic.provider);
+}
 
-  // 只管**新建**。导入是另一个动词:历史本来就在引擎那边,咕咕只是把它认领进来,这一刻不启动任何
-  // 会话 —— 拿引擎此刻起不起得来去挡它,会让「引擎装在别处 / 暂时不可用」变成导入不了历史,
-  // 而那是一条谁都没要求过的新限制。spec(session-resume)也把 fork 与导入排除在「新建」之外。
-  if (ic.origin?.kind === 'import') return null;
+async function unavailableHarness(provider: string): Promise<CreateSessionError | undefined> {
+  const unavailable = await checkLocalHarnessAvailable(provider);
+  if (unavailable) return { type: 'harness-unavailable', ...unavailable };
+}
 
-  // 与下面建会话同一个缺省(`runtime: ic.type ?? 'pty'`):问的是真会起的那条腿的程序(#6335)。
-  return checkLocalHarnessAvailable(ic.provider, ic.type === 'acp' ? 'acp' : 'tui');
+async function preflightCodex(ic: InitialSession, alreadyPassed: boolean): Promise<CreateSessionError | undefined> {
+  if (ic.provider !== 'codex' || alreadyPassed) return;
+  const [{ resolveLocalAgentRunContext }, { AgentInstallFailedError }] = await Promise.all([
+    import('../../agents/agent-run-context'), import('../../agents/ensure-agent-installed'),
+  ]);
+  try {
+    await resolveLocalAgentRunContext('codex', { role: ic.type === 'acp' ? 'acp' : 'tui', startRuntime: { preflightOnly: true } });
+  } catch (error) {
+    if (!(error instanceof AgentInstallFailedError)) throw error;
+    return { type: 'harness-unavailable', reason: 'install-failed', providerId: 'codex', harnessName: 'Codex', detail: error.message,
+      // The kind and its facts for the wording; the tool's own words (cause, output) stay in the log.
+      ...(!(error.cause instanceof Error) && { installError: JSON.parse(JSON.stringify(error.cause, (k, v) => k === 'cause' || k === 'output' ? undefined : v)) }) };
+  }
 }
 
 type InitialSession = NonNullable<CreateSessionParams['sessionConfig']['initialSession']>;
 
-export interface PreparedCreateSession {
+interface PreparedCreateSession {
   params: CreateSessionParams;
   workspaceId: string;
   convInsert: ConvInsert;
+  /** Created in a chat: the chat's answer (session-birth-identity.ts); null = created in no chat. */
+  admitted: Promise<void> | null;
 }
 
 /**
@@ -62,7 +75,7 @@ export interface PreparedCreateSession {
  * inside a Drizzle transaction via `commitCreateSession`.
  */
 export async function prepareCreateSession(
-  params: CreateSessionParams
+  params: CreateSessionParams, codexPreflightPassed = false
 ): Promise<Result<PreparedCreateSession, CreateSessionError>> {
   if (!projectManager.getProject(params.projectId)) {
     return err({ type: 'project-not-found' });
@@ -76,16 +89,8 @@ export async function prepareCreateSession(
   // 的事务里 —— 在这一步返回失败,库里一行都不会写,用户也就没有需要手动删的残骸。
   // 判据现场重跑,❌ 不读依赖探针那份启动时快照:快照回答的是「早些时候装没装」,而本 bug 正是
   // 运行中被换掉 —— 快照说可用,闸就放行了。
-  const unavailable = await preflightHarness(ic);
-  if (unavailable) {
-    return err({
-      type: 'harness-unavailable',
-      reason: unavailable.reason,
-      providerId: unavailable.providerId,
-      harnessName: unavailable.harnessName,
-      detail: unavailable.detail,
-    });
-  }
+  const unavailable = await preflightCreation(ic, codexPreflightPassed);
+  if (unavailable) return err(unavailable);
 
   const { workspaceId } = params.workspaceConfig.workspace;
   // #7341 会话只在这个项目自己的文件夹里开工:根目录,或挂在它下面的文件夹(会话就在那个文件夹的路径里跑,
@@ -97,6 +102,20 @@ export async function prepareCreateSession(
       type: 'provision-failed',
       message: `工作区 ${workspaceId} 不是项目 ${params.projectId} 的文件夹:既不是它的根目录,也没有挂在它下面`,
     });
+  }
+
+  const agentDisplayName = await sessionNameFor(ic.provider as AgentProviderId, ic.title);
+  // Created in a chat: its identity is bound now and the chat answers while the creation goes on (session-birth-identity.ts).
+  let admitted: Promise<void> | null = null;
+  if (params.birthGroup) {
+    try {
+      ({ admitted } = await bindBirthIdentity({
+        sessionId: ic.id, providerId: ic.provider, projectId: params.projectId, workspaceId,
+        displayName: agentDisplayName, runtime: ic.type ?? 'pty', birthGroup: params.birthGroup,
+      }));
+    } catch (error) {
+      return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   // @@@2503 composer 平台模型 — 首轮会话由 composer 拍板,选择记在会话上。写在事务之外、启动之前:
@@ -114,7 +133,7 @@ export async function prepareCreateSession(
     workspaceId,
     ...(params.sessionConfig.linkedIssue && { linkedIssue: params.sessionConfig.linkedIssue }),
     ...(params.automationRunId && { automationRunId: params.automationRunId }),
-    agentDisplayName: await taskNameFor(ic.provider as AgentProviderId, ic.title),
+    agentDisplayName,
     provider: ic.provider as AgentProviderId,
     runtime: ic.type ?? 'pty',
     origin: ic.origin,
@@ -130,13 +149,24 @@ export async function prepareCreateSession(
     startupOrigin: ic.startupOrigin,
     initialMessageId: ic.initialMessageId,
     taskChatId: ic.taskChatId,
-    ...(params.birthGroup && { birthChatId: params.birthGroup.chatId }),
+    ...(params.birthGroup && { birthGroup: params.birthGroup }),
+    ...(params.birthExpert && { birthExpert: params.birthExpert }),
     // 首启由 hydrateSession 做(工作区要先 provision 完),所以这一行落库时**不**认领
     // session_id —— 那把尺子留给 hydrate 用。
     claimsFirstSpawn: false,
   });
 
-  return ok({ params, workspaceId, convInsert });
+  return ok({ params, workspaceId, convInsert, admitted });
+}
+
+/** The chat's answer to a creation in it, as a create result: a refusal carries the chat's reason. */
+export async function creationAdmitted(prepared: PreparedCreateSession): Promise<Result<void, CreateSessionError>> {
+  try {
+    await prepared.admitted;
+    return ok(undefined);
+  } catch (error) {
+    return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 /**
@@ -158,8 +188,6 @@ export function finalizeCreateSession(
   prepared: PreparedCreateSession,
   convRow: SessionRow
 ): CreateSessionSuccess {
-  // Born in a group: its identity joins it when first minted (birth-groups.ts), the same as a spawned child.
-  if (prepared.params.birthGroup) rememberBirthGroup(convRow.id, prepared.params.birthGroup);
   // 出生排在这条会话的任何事件之前。新建带首轮 ⇒ 出生即 working,
   // ❌ 不再补发一条首句的 start:running 时 start 翻成空,它对读数从来不起作用。
   const session = sessionBorn(convRow, 'createSession');
@@ -167,16 +195,34 @@ export function finalizeCreateSession(
   return { session };
 }
 
+function commitPrepared(prepared: PreparedCreateSession): CreateSessionSuccess {
+  let convRow!: SessionRow;
+  db.transaction((tx) => {
+    convRow = commitCreateSession(prepared, tx);
+  });
+  return finalizeCreateSession(prepared, convRow);
+}
+
+/** A creation that writes its row only: nothing to overlap with the chat's answer, so it waits before writing. */
 export async function createSession(
   params: CreateSessionParams
 ): Promise<Result<CreateSessionSuccess, CreateSessionError>> {
   const prepared = await prepareCreateSession(params);
   if (!prepared.success) return prepared;
+  const admitted = await creationAdmitted(prepared.data);
+  if (!admitted.success) return admitted;
+  return ok(commitPrepared(prepared.data));
+}
 
-  let convRow!: SessionRow;
-  db.transaction((tx) => {
-    convRow = commitCreateSession(prepared.data, tx);
-  });
-
-  return ok(finalizeCreateSession(prepared.data, convRow));
+/**
+ * A creation whose caller starts it right away (createAndProvision): the row is written now, and the chat's answer is
+ * returned to await alongside the start. A refusal is the caller's to take back (withdrawRefusedCreation). In a chat its
+ * creator saw full the answer has come first (bindBirthIdentity), so a refusal never reaches here.
+ */
+export async function createSessionStartingNow(
+  params: CreateSessionParams
+): Promise<Result<{ created: CreateSessionSuccess; admitted: Promise<Result<void, CreateSessionError>> }, CreateSessionError>> {
+  const prepared = await prepareCreateSession(params);
+  if (!prepared.success) return prepared;
+  return ok({ created: commitPrepared(prepared.data), admitted: creationAdmitted(prepared.data) });
 }

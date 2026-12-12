@@ -4,7 +4,7 @@ import type { GuguMcpContext } from '../acp-engine-utils';
 export function guguMcpToolScope(context: GuguMcpContext): string {
   return (context.kind !== 'social' ? 'session-only'
     : context.forkOf !== undefined ? (context.runSessionAction ? 'runtime-fork+session' : 'runtime-fork')
-      : (context.runSessionAction ? 'gugu+session' : 'gugu')) + (context.personalAssistant ? ':assistant' : '');
+      : (context.runSessionAction ? 'gugu+session' : 'gugu'));
 }
 
 /** Metadata only, not a live permission fact or approval. The native bridge stamps sessionId;

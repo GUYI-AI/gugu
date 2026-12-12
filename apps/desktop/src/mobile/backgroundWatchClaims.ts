@@ -10,13 +10,13 @@ import { rendererLogger } from '../lib/log'
 
 const log = rendererLogger('mobile/background-watch')
 
-export type BackgroundWatchOwner = 'agentWatch' | 'phoneDevice' | 'chatNotifications'
+type BackgroundWatchOwner = 'agentWatch' | 'phoneDevice' | 'chatNotifications'
 
 /** 并排时的先后:看管机器在前(它是这条通知原本的用途),手机当设备在后。 */
 const ORDER: readonly BackgroundWatchOwner[] = ['agentWatch', 'phoneDevice', 'chatNotifications']
 
 /** 一家登记的那句:标题,以及(可选)它自己的正文。 */
-export interface BackgroundWatchClaim {
+interface BackgroundWatchClaim {
   label: string
   text?: string
 }

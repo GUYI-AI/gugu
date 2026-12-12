@@ -33,9 +33,9 @@ export type ServerAccount = {
  * 照 VS Code Tunnels / Tailscale:离线的机器要说清是「没开机」还是「登录没了」,后者告诉人去那台机器上重新登录。
  * `gugu-server status` 打出来,桌面经 SSH 读它;重新登录成功即删掉。
  */
-export type SignedOutMark = { reason: 'expired' | 'removed' | 'logout'; at: string }
+type SignedOutMark = { reason: 'expired' | 'removed' | 'logout'; at: string }
 
-export const SIGNED_OUT_FILE = 'signed-out.json'
+const SIGNED_OUT_FILE = 'signed-out.json'
 
 export function readSignedOutMark(dataDir: string): SignedOutMark | null {
   try {
@@ -65,9 +65,9 @@ export function serverHome(): string {
 }
 
 export const supervisorDataDir = (): string => path.join(serverHome(), 'data')
-export const accountDir = (): string => path.join(serverHome(), 'account')
+const accountDir = (): string => path.join(serverHome(), 'account')
 export const accountDataDir = (): string => path.join(accountDir(), 'data')
-export const accountHomeDir = (): string => path.join(accountDir(), 'home')
+const accountHomeDir = (): string => path.join(accountDir(), 'home')
 /** 登录态文件名与 server-auth.ts 的 sessionPath() 一致(那边按当前进程的 userData 拼)。 */
 export const SESSION_FILE = 'server-session.enc'
 

@@ -30,7 +30,6 @@ type Dependencies = {
   now: () => number;
 };
 
-/** The original source race stays the one owner of concurrent probes and stable ranking. */
 export type InstallSourceProbe = SourceFact & { order: number };
 
 export function rankInstallSources(probes: readonly InstallSourceProbe[], fallback?: string): string[] {

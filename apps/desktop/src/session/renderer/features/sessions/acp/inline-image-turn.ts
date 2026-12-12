@@ -1,23 +1,22 @@
 import { inlineImageParts } from '@gugu/session-ui/react/components';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
-
-/** The chips in the order the turn carries them: the pictures in the words first, in their order, then the rest. */
-export function inlineImageOrder(text: string, chipIds: readonly string[]): string[] {
-  const placed = inlineImageParts(text).flatMap((part) => 'imageId' in part && chipIds.includes(part.imageId) ? [part.imageId] : []);
-  return [...new Set(placed), ...chipIds.filter((id) => !placed.includes(id))];
-}
+import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 
 /**
- * The words as the agent and the transcript get them: each picture placed in them names its folder file at its place,
- * `![Image N](gugu-file://<id>?v=<n>)`, N counted in document order as the composer's chip shows it. The runtime puts the
- * picture there (session-runtime `inline-images.ts`); the transcript draws it above the words, as a chat draws one.
- * A picture the composer no longer holds leaves no trace.
+ * The words as the agent and the transcript get them, every attached file named by its folder file's link: each picture
+ * placed in them at its place, `![Image N](gugu-file://<id>)`, N counted in document order as the composer's chip shows
+ * it; every other chip a line after the words (`fileLinkLines`), in the chips' order. The transcript draws them all
+ * above the words, as a chat draws a message's files; the agent fetches each with download_file. A picture the composer
+ * no longer holds leaves no trace.
  */
-export function inlineImageTurnText(text: string, fileOf: (chipId: string) => TurnFileRef | undefined, label: string): string {
+export function composerTurnText(text: string, chipIds: readonly string[], fileOf: (chipId: string) => LinkedFolderFile | undefined, label: string): string {
   let n = 0;
-  return inlineImageParts(text).map((part) => {
+  const inline = new Set<string>();
+  const words = inlineImageParts(text).map((part) => {
     if ('text' in part) return part.text;
+    inline.add(part.imageId);
     const file = fileOf(part.imageId);
-    return file ? `![${label} ${++n}](gugu-file://${file.itemId}?v=${file.version})` : '';
+    return file ? `![${label} ${++n}](${groupFileLink(file.itemId)})` : '';
   }).join('');
+  return withFileLinkLines(words, chipIds.filter(id => !inline.has(id)).flatMap(id => fileOf(id) ?? []));
 }

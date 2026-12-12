@@ -29,7 +29,7 @@ const bucketOrder: Record<CheckRunBucket, number> = {
   cancel: 4,
 };
 
-export function BucketIcon({ bucket }: { bucket: CheckRunBucket }) {
+function BucketIcon({ bucket }: { bucket: CheckRunBucket }) {
   switch (bucket) {
     case 'pass':
       return <CheckCircle2 className="size-3.5 shrink-0 text-foreground-success" />;
@@ -43,7 +43,7 @@ export function BucketIcon({ bucket }: { bucket: CheckRunBucket }) {
   }
 }
 
-export function CheckRunItem({ check }: { check: CheckRun }) {
+function CheckRunItem({ check }: { check: CheckRun }) {
   const { translate } = useSessionMessages();
   const bucket = computeCheckBucket(check);
   const duration = formatCheckDuration(
@@ -89,7 +89,7 @@ export function CheckRunItem({ check }: { check: CheckRun }) {
   );
 }
 
-export function ChecksList({ checks }: { checks: CheckRun[] }) {
+function ChecksList({ checks }: { checks: CheckRun[] }) {
   const { translate } = useSessionMessages();
   const sorted = useMemo(
     () =>

@@ -20,6 +20,7 @@ import { edgeFirst } from '@renderer/features/tabs/pane-edge-drop';
 import { i18n } from '@/i18n';
 import '@renderer/index.css';
 import '@/styles/tokens.css';
+import '@/styles/desktop-shell.css';
 
 const provider = (kind: string, rename?: (name: string) => void, card?: boolean) => createTabProvider({
   kind,
@@ -90,12 +91,54 @@ async function mountWorkspace(rename?: (name: string) => void, card?: boolean) {
   return { inside, width, mode, chat, tool, neighbour, workspace, openWindow, draw };
 }
 
+// Observe the track's real width animation before sending the input. Waiting for
+// Playwright's click or the rendered mode first can miss the entire move.
+async function observePanelMove(
+  slot: () => Element | null | undefined, count: number, readFrame: () => void,
+  action: () => Promise<unknown>, name: string,
+) {
+  const animate = Element.prototype.animate;
+  let started = false;
+  let frame = 0;
+  let raf = 0;
+  let complete: () => void = () => {};
+  const sampled = new Promise<void>(resolve => { complete = resolve; });
+  let frameError: unknown;
+  const sample = () => {
+    try {
+      readFrame();
+      if (++frame === count) complete();
+      else raf = requestAnimationFrame(sample);
+    } catch (error) {
+      frameError = error;
+      complete();
+    }
+  };
+  const observe = vi.spyOn(Element.prototype, 'animate').mockImplementation(function (this: Element, frames, options) {
+    const animation = animate.call(this, frames, options);
+    if (!started && this === slot() && frames && Object.hasOwn(frames, 'width')) {
+      started = true;
+      raf = requestAnimationFrame(sample);
+    }
+    return animation;
+  });
+  try {
+    await action();
+    expect(started, `${name}: animation did not start`).toBe(true);
+    await sampled;
+    if (frameError !== undefined) throw frameError;
+  } finally {
+    cancelAnimationFrame(raf);
+    observe.mockRestore();
+  }
+}
+
 it('renames the standalone chat title on double-click only, and cancels with Escape', async () => {
   const rename = vi.fn();
   const { mode, inside } = await mountWorkspace(rename);
   await mode('empty');
   const title = page.getByText('聊天标题');
-  const input = page.getByRole('textbox', { name: 'Agent 名称' });
+  const input = page.getByRole('textbox', { name: '智能体名称' });
   await userEvent.click(title);
   expect(inside('input')).toBeNull();
   await userEvent.dblClick(title);
@@ -159,7 +202,7 @@ it('opens the first tool into a split, hides/restores it and expands only its ow
   const firstTool = tool();
   const chatWidth = width(chat());
 
-  await userEvent.click(page.getByRole('button', { name: '隐藏标签页' }));
+  const chatSlot = () => chat()?.closest('[data-panel-slot]');
   // The tool goes out on the track — live, ❌ blank at once or a picture of it — sliding with the edge, and the chat beside
   // it is laid out at every width it is drawn at. Its tabs above move with it on the same edge (@@@strip-on-track).
   const toolLefts = new Set<number>();
@@ -174,16 +217,17 @@ it('opens the first tool into a split, hides/restores it and expands only its ow
     const edge = chat()?.getBoundingClientRect().right ?? 0;
     if (column && tools && edge < header - 100 && Math.abs(column.getBoundingClientRect().right - edge) > 2) strayStrip.push(`chat ${Math.round(column.getBoundingClientRect().right)}≠${Math.round(edge)}`);
   };
-  for (let frame = 0; frame < 40; frame += 1) {
-    await new Promise(requestAnimationFrame);
+  await observePanelMove(chatSlot, 40, () => {
     if (firstTool && !firstTool.closest('[inert]')) toolLefts.add(Math.round(firstTool.getBoundingClientRect().left));
     chatWidths.add(Math.round(width(chat())));
     stripOnEdge();
-  }
-  expect(toolLefts.size, [...toolLefts].join(' ')).toBeGreaterThan(2);
-  expect(chatWidths.size, [...chatWidths].join(' ')).toBeGreaterThan(2);
+  }, async () => {
+    await userEvent.click(page.getByRole('button', { name: '隐藏标签页' }));
+    await mode('hidden');
+  }, 'hide tool');
+  expect(toolLefts.size, `hide tool: animation started, sampled too few positions: ${[...toolLefts].join(' ')}`).toBeGreaterThan(2);
+  expect(chatWidths.size, `hide tool: animation started, sampled too few chat widths: ${[...chatWidths].join(' ')}`).toBeGreaterThan(2);
   expect(strayStrip, 'the strip and the pages share the edge in every frame').toEqual([]);
-  await mode('hidden');
   const showButton = inside('button[aria-label="显示标签页"]')!;
   expect(showButton.getAttribute('aria-pressed')).toBe('false');
   expect(showButton.querySelector('svg')?.innerHTML).toBe(panelIcon);
@@ -195,17 +239,17 @@ it('opens the first tool into a split, hides/restores it and expands only its ow
   await until('the chat uses the full width of its own block', () => width(chat()), (size) => size === 800);
   // The tool goes out on the track and is out of reach once it lands.
   await until('the hidden tool is out of reach', () => !!firstTool?.closest('[inert]'));
-  await userEvent.click(page.getByRole('button', { name: '显示标签页' }));
-  await mode('split');
   // Shown again, the tool comes in on the track like a new one, ❌ in one frame, its tabs on the same edge.
   const shownLefts = new Set<number>();
-  for (let frame = 0; frame < 20; frame += 1) {
-    await new Promise(requestAnimationFrame);
+  await observePanelMove(chatSlot, 20, () => {
     shownLefts.add(Math.round(tool()?.getBoundingClientRect().left ?? -1));
     stripOnEdge();
-  }
+  }, async () => {
+    await userEvent.click(page.getByRole('button', { name: '显示标签页' }));
+    await mode('split');
+  }, 'restore tool');
   // Over several frames (how many a runner catches is the machine's).
-  expect(shownLefts.size, [...shownLefts].join(' ')).toBeGreaterThan(2);
+  expect(shownLefts.size, `restore tool: animation started, sampled too few positions: ${[...shownLefts].join(' ')}`).toBeGreaterThan(2);
   expect(strayStrip, 'the strip and the pages share the edge in every frame').toEqual([]);
   await until('the original split width is restored', () => width(chat()), (size) => size === chatWidth);
 
@@ -314,9 +358,15 @@ it('a move held back by a long frame goes on from where it was drawn, ❌ skippe
 });
 
 it('the conversation keeps its look through a move: a title, narrow or not by its width at rest, ❌ as drawn mid-move', async () => {
-  const { inside, width, mode, chat, tool } = await mountWorkspace();
+  const { inside, width, mode, chat, tool, draw } = await mountWorkspace();
   await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
   await mode('split');
+  await untilStable('the split comes to rest', () => width(chat()));
+  // Drawn again from nothing with the tools beside it (the way into a chat that has them open): the strip's host is put in its
+  // cell after the strip is mounted.
+  await act(() => draw(false));
+  await new Promise(requestAnimationFrame);
+  await act(() => draw());
   await untilStable('the split comes to rest', () => width(chat()));
   const bar = () => inside('[data-chat-workspace-chat-header] .session-tab-bar');
   // At rest beside the tools the conversation strip is narrow (under 600 px here), alone it is not.
@@ -325,18 +375,18 @@ it('the conversation keeps its look through a move: a title, narrow or not by it
     const seen = new Set<string>();
     for (let frame = 0; frame < 40; frame += 1) {
       await new Promise(requestAnimationFrame);
-      const look = `title=${!!inside('[data-chat-workspace-title]')}`;
+      const look = `title=${!!inside('[data-chat-workspace-title]')} tab=${!!inside('[data-chat-workspace-conversation-tab]')}`;
       if (tool() && !tool()!.closest('[inert]')) seen.add(`${look} narrow=${bar()?.hasAttribute('data-strip-narrow')}`);
     }
     return [...seen];
   };
   await userEvent.click(page.getByRole('button', { name: '隐藏标签页' }));
-  expect(await looks(), 'hiding: while the tools are on screen, one look').toEqual(['title=true narrow=true']);
+  expect(await looks(), 'hiding: while the tools are on screen, one look').toEqual(['title=true tab=false narrow=true']);
   await mode('hidden');
   await until('the hidden tool is out of reach', () => !!tool()?.closest('[inert]'));
   expect(bar()!.hasAttribute('data-strip-narrow')).toBe(false);
   await userEvent.click(page.getByRole('button', { name: '显示标签页' }));
-  expect(await looks(), 'showing: while the tools are on screen, one look').toEqual(['title=true narrow=true']);
+  expect(await looks(), 'showing: while the tools are on screen, one look').toEqual(['title=true tab=false narrow=true']);
 });
 
 it('dragging the divider reads the workspace\'s style once, ❌ on every move (each read restyled the page mid-frame)', async () => {
@@ -364,44 +414,33 @@ it('dragging the divider reads the workspace\'s style once, ❌ on every move (e
   }
 });
 
-it('full view: one page at a time, the capsule brings the conversation back; narrow: still two cards side by side', async () => {
+it('full view and narrow: one strip led by the conversation\'s own tab, one page at a time, both pages alive', async () => {
   const { inside, workspace, chat, tool, mode, width } = await mountWorkspace(undefined, true);
   await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
   await mode('split');
   const originalChat = chat(), originalTool = tool();
-  const capsule = () => inside('[data-chat-workspace-header] [data-chat-workspace-title]');
-  const card = () => document.querySelector('[data-chat-workspace-test-card]');
-  const away = async (why: string) => {
-    await userEvent.click(page.getByText('工具页签', { exact: true }));
-    await until(why, () => tool()?.closest('[inert]') === null && !!chat()?.closest('[inert]'));
-    expect(capsule()!.hasAttribute('data-tab-away')).toBe(true);
-    expect(inside('[data-chat-tool-strip] [data-chat-workspace-title]'), 'the strip holds only the tools').toBeNull();
-  };
-  const back = async (why: string) => {
-    // Away, a press on the capsule brings the conversation back, ❌ its card; showing, the next press opens the card.
-    await userEvent.click(page.getByRole('button', { name: '聊天标题', exact: true }));
-    await until(why, () => chat()?.closest('[inert]') === null);
-    expect(card()).toBeNull();
-    expect(capsule()!.hasAttribute('data-tab-away')).toBe(false);
-  };
   await act(() => workspace.setChatToolLayout('full'));
   await mode('full');
-  await away('full: the tool takes the page');
-  await back('full: the conversation returns');
-  await until('at the full width', () => width(chat()), value => value === 800);
+  await until('full: the tool takes the page', () => tool()?.closest('[inert]') === null);
+  expect(inside('[data-chat-workspace-chat-header]'), 'full: no capsule row over the strip').toBeNull();
+  const firstTab = () => inside('[data-chat-workspace-header] [data-tabid]');
+  // The conversation's tab itself (its chip), ❌ any button with its name: with a card, the card's trigger wraps the chip.
+  const conversationTab = () => inside('[data-chat-workspace-conversation-tab] [data-tab-label]')!;
+  expect(firstTab()?.hasAttribute('data-chat-workspace-conversation-tab'), 'full: the conversation\'s tab leads the strip').toBe(true);
+  // Its tab shows the conversation in the same single page, ❌ a page's own 「返回对话」.
+  await userEvent.click(conversationTab());
+  await until('the conversation occupies the single page', () => width(chat()), value => value === 800);
   expect(workspace.chatWorkspaceMode).toBe('full');
+  expect(chat()).toBe(originalChat);
+  await userEvent.click(page.getByText('工具页签', { exact: true }));
+  await until('the tool is back', () => tool()?.closest('[inert]') === null);
   await act(() => workspace.setChatToolLayout('split'));
+  // Too narrow for both pages: one at a time again, the conversation the first tab of the one strip, however narrow.
   await act(() => { inside('[data-chat-workspace-test-main]')!.style.width = '380px'; });
-  // Narrow is no special case: the two cards stay side by side, both pages live, each just narrower.
-  await until('narrow, both cards side by side', () => {
-    const chatBox = chat()?.getBoundingClientRect(), toolBox = tool()?.getBoundingClientRect();
-    return !!chatBox && !!toolBox && !chat()!.closest('[inert]') && !tool()!.closest('[inert]') && toolBox.left >= chatBox.right - 1
-      && chatBox.width > 0 && toolBox.width > 0 && toolBox.right <= 381;
-  });
-  expect(workspace.narrow).toBe(false);
-  expect(capsule()!.hasAttribute('data-tab-away'), 'both show: the capsule is not away').toBe(false);
-  await userEvent.click(page.getByRole('button', { name: '聊天标题', exact: true }));
-  await until('showing, the capsule opens its card', () => !!card());
+  await until('narrow: the conversation leads the one strip', () => firstTab()?.hasAttribute('data-chat-workspace-conversation-tab') ?? false);
+  expect(workspace.narrow).toBe(true);
+  await userEvent.click(conversationTab());
+  await until('narrow: the same conversation returns', () => chat()?.closest('[inert]') === null);
   expect(chat()).toBe(originalChat);
   expect(tool()).toBe(originalTool);
 });
@@ -569,8 +608,8 @@ it('resizes and previews each collapse before release, and restores the split on
   expect(workspace.paneSizes[0]).toBeCloseTo(324 / 799 * 100);
   await userEvent.click(page.getByRole('button', { name: '退出完整视图' }));
   await mode('split');
-  // Side by side the conversation is a card that gives its half of the 10px gutter (5px) out of its share.
-  await until('restoring yields the last usable chat width', () => width(chat()), (w) => Math.abs(w - (324 - 5)) < 2);
+  // Side by side the conversation is a card that gives its half of the gutter (the shell's 5px gap: 2.5px) out of its share.
+  await until('restoring yields the last usable chat width', () => width(chat()), (w) => Math.abs(w - (324 - 2.5)) < 1);
 
   await begin();
   await mouse('mouseMoved', 749, y, true);
@@ -580,8 +619,8 @@ it('resizes and previews each collapse before release, and restores the split on
   await mode('hidden');
   await userEvent.click(page.getByRole('button', { name: '显示标签页' }));
   await mode('split');
-  // (The conversation card is 5px inside its share: half the 10px gutter.)
-  await until('restoring yields the last usable tool width', () => width(chat()), (w) => Math.abs(w - (475 - 5)) < 2);
+  // (The conversation card is 2.5px inside its share: half the gutter.)
+  await until('restoring yields the last usable tool width', () => width(chat()), (w) => Math.abs(w - (475 - 2.5)) < 1);
   expect(document.documentElement.hasAttribute('data-gugu-dragging')).toBe(false);
 });
 
@@ -614,18 +653,31 @@ it('restores the conversation width after dragging it into a tab and closing eve
   expect(width(chat()), 'the sole conversation fills its block').toBe(800);
 });
 
+it('a narrow split keeps its one panel toggle at the end of the shared strip, and a wide split has exactly one too', async () => {
+  const { inside, workspace, mode } = await mountWorkspace(undefined, true);
+  await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
+  await mode('split');
+  const toggles = () => [...document.querySelectorAll('[data-chat-workspace-header] button[aria-pressed], [data-chat-tool-strip] button[aria-pressed], [data-chat-capsule-actions] button[aria-pressed]')]
+    .filter((button, index, all) => all.indexOf(button) === index);
+  await until('wide: one toggle', () => toggles().length, count => count === 1);
+  await act(() => { inside('[data-chat-workspace-test-main]')!.style.width = '380px'; });
+  await until('narrow: the one strip', () => workspace.narrow, narrow => narrow);
+  await until('narrow: still one toggle', () => toggles().length, count => count === 1);
+  await userEvent.click(toggles()[0] as HTMLElement);
+  await mode('hidden');
+});
+
 it('puts the view toggle on the header in the frame the tools are hidden, while they are still going off', async () => {
   const { inside, mode, workspace } = await mountWorkspace();
   await mode('empty');
   workspace.open('tool', { id: 'file' }, { from: null, intent: 'newTab' });
   await mode('split');
   await untilStable('the tools have landed', () => inside('[data-chat-tool-strip]')?.getBoundingClientRect().left);
+  // The capsule row's buttons float at the workspace's top right, over the heads of its cells.
   const onHeader = () => {
-    const header = inside('[data-chat-workspace-header]')!.getBoundingClientRect();
-    return [...inside('[data-chat-workspace-header]')!.querySelectorAll('button[aria-pressed]')].some((button) => {
-      const box = button.getBoundingClientRect();
-      return !button.closest('[data-chat-tool-strip]') && box.width > 0 && box.right <= header.right + 0.5;
-    });
+    const workspace = inside('[data-chat-tool-workspace]')!.getBoundingClientRect();
+    const box = inside('[data-chat-capsule-actions] button[aria-pressed]')?.getBoundingClientRect();
+    return !!box && box.width > 0 && box.right <= workspace.right + 0.5 && box.top < workspace.top + 56;
   };
   workspace.setChatToolLayout('hidden');
   // The first animation frame after hiding, before the tools' track lands: no gap without the toggle.
@@ -641,7 +693,7 @@ it('keeps the view toggle where it lands from the first frame the tools are hidd
   await untilStable('the tools have landed', () => inside('[data-chat-tool-strip]')?.getBoundingClientRect().left);
   const header = inside('[data-chat-workspace-header]')!;
   const toggle = () => {
-    const box = header.querySelector('button[aria-pressed]')!.getBoundingClientRect();
+    const box = inside('[data-chat-capsule-actions] button[aria-pressed]')!.getBoundingClientRect();
     return `${box.x},${box.y}`;
   };
   workspace.setChatToolLayout('hidden');

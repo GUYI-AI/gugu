@@ -112,13 +112,30 @@ export async function spawnRuntime<Defs extends ContractDefinitions>(
   }
 
   // One ack per turn of the parent's event loop: the worker's output pressure counts what is still unread here.
-  let received = 0;
+  let ack: { pid: number; count: number; timer: ReturnType<typeof setImmediate> } | undefined;
+  const cancelAck = (): void => {
+    if (ack) clearImmediate(ack.timer);
+    ack = undefined;
+  };
+  const unsubscribeAckExit = managed.onExit(cancelAck);
   const unsubscribeAck = managed.onMessage((message) => {
-    if (!isWireMessage(message) || received++ > 0) return;
-    setImmediate(() => {
-      managed.send({ kind: RUNTIME_SIGNAL_KIND, event: 'ack', count: received } satisfies RuntimeSignal);
-      received = 0;
-    });
+    if (!isWireMessage(message)) return;
+    const pid = managed.pid;
+    if (pid === undefined) return;
+    if (ack?.pid !== pid) cancelAck();
+    if (ack) { ack.count += 1; return; }
+    const batch = { pid, count: 1, timer: setImmediate(() => {
+      ack = undefined;
+      // Exit cleanup can yield before onExit fires. This credit belongs only to
+      // the worker that sent the messages, never to a replacement worker.
+      if (managed.pid !== batch.pid) return;
+      try {
+        managed.send({ kind: RUNTIME_SIGNAL_KIND, event: 'ack', count: batch.count } satisfies RuntimeSignal);
+      } catch (error) {
+        options.scope.log.warn('runtime acknowledgement failed', { error });
+      }
+    }) };
+    ack = batch;
   });
 
   const restartedEmitter = new Emitter<void>();
@@ -159,6 +176,8 @@ export async function spawnRuntime<Defs extends ContractDefinitions>(
       disposePromise = (async () => {
         unsubscribeReady();
         unsubscribeAck();
+        unsubscribeAckExit();
+        cancelAck();
         restartedEmitter.clear();
         reconnectListeners.clear();
         await managed.dispose();

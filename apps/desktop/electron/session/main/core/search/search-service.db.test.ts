@@ -73,3 +73,32 @@ describe('SearchService · retired SSH projects', () => {
     expect(searchService.search({ query: 'alpha' }).map(item => item.id)).toContain('proj-local');
   });
 });
+
+// A name is found by its folded key, the one @ matching uses: an IME types the full-width 「？」 of 「你好?」.
+describe('SearchService · folded names', () => {
+  beforeEach(async () => {
+    fixtureRef.current = await openFixture('empty');
+    await fixtureRef.current.db.insert(projects).values([
+      { id: 'proj-hello', name: '你好?', path: '/repo/你好?' as CanonicalPath, workspaceProvider: 'local' },
+      { id: 'proj-gpt', name: 'gpt-5.4 Notes', path: '/repo/fix/search-row' as CanonicalPath, workspaceProvider: 'local' },
+    ]);
+    searchService.initialize();
+  });
+
+  afterEach(() => {
+    fixtureRef.current?.close();
+    fixtureRef.current = undefined;
+  });
+
+  it.each(['你好？', '你好?', '你好'])('finds 你好? by %s', (query) => {
+    expect(searchService.search({ query }).map((item) => item.id)).toEqual(['proj-hello']);
+  });
+
+  it.each(['GPT-5.4', 'gpt54 notes', 'search-row'])('finds a name or path with punctuation by %s', (query) => {
+    expect(searchService.search({ query }).map((item) => item.id)).toEqual(['proj-gpt']);
+  });
+
+  it('shows the name as written', () => {
+    expect(searchService.search({ query: '你好？' })[0]).toMatchObject({ title: '你好?' });
+  });
+});

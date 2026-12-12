@@ -3,8 +3,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import type { IncomingShare, IncomingShareFailure, ShareToAppsPayload } from './types'
 import { rendererLogger } from '../lib/log'
-import { stageFileHandle, stageFileSource, FILE_CHUNK_BYTES, type FileHandle, type FileStageCommand } from '@gugu/core/shared/fileResolver'
-import { fileSha256 } from '@gugu/core/shared/fileCipher'
+import { stageFileSource, FILE_CHUNK_BYTES, type FileHandle, type FileStageCommand } from '@gugu/core/shared/fileResolver'
+import { fileSha256 } from '@gugu/core/shared/fileDigest'
 import { bytesToBase64 } from '../session/shared/lib/base64'
 
 const log = rendererLogger('mobile/share-with-apps')
@@ -44,7 +44,7 @@ export async function shareToApps(payload: ShareToAppsPayload): Promise<void> {
 }
 
 const sendStage = (command: FileStageCommand) => plugin.stage(command.op === 'chunk' ? { ...command, bytes: bytesToBase64(command.bytes) } : command)
-const stage = (file: FileHandle, name: string) => stageFileHandle(file, name, sendStage)
+const stage = (file: FileHandle, name: string) => stageFileSource(file, name, sendStage)
 export const openInApps = async (file: FileHandle, name: string): Promise<void> => plugin.open({ id: await stage(file, name), name })
 
 /** A generated Blob in the same bounded native staging a file takes. */
@@ -65,7 +65,7 @@ export async function saveToDevice(blob: Blob, name: string): Promise<{ saved: b
 }
 
 /** 浏览器分享网页常给「标题 + 链接」两段(EXTRA_SUBJECT / EXTRA_TEXT);标题已在正文里就不重复。 */
-export function incomingShareText(subject: string | null, text: string | null): string | null {
+function incomingShareText(subject: string | null, text: string | null): string | null {
   const body = text?.trim() ?? ''
   const title = subject?.trim() ?? ''
   if (!title) return body || null

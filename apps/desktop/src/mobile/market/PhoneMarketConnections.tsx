@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import '@/lib/connection-copy'
 import { UNKNOWN } from '@/lib/replica'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
-import { assistantConnectedApps, type AssistantConnectedApp } from '@/components/assistant/assistant-app-connections'
+import { connectedApps, type ConnectedApp } from '@/components/connections/connected-apps'
 import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon'
 import { builtinConnectionCatalog } from '@/components/connections/builtin-connection-catalog'
 import { ConnectionRouteBoundary } from '@/components/connections/ConnectionRouteBoundary'
@@ -12,6 +13,8 @@ import { useSettingsDetail } from '@/components/settings/SettingsDetailNavigatio
 import { SessionSettingsSection } from '@/components/sessionpage/SessionSettingsSection'
 import { PluginIcon } from '@/session/renderer/lib/components/plugin-icon'
 import { PhoneMarketConnectorCatalog, type PhoneConnectorCatalogMode } from './PhoneMarketConnectorCatalog'
+import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker'
+import { machineChoiceFromDevice } from '@renderer/features/remote-hosts/machine-choice'
 
 type Props = {
   mode: PhoneConnectorCatalogMode
@@ -26,25 +29,21 @@ export function PhoneMarketConnections(props: Props) {
 
 function OwnerMarketConnections({ route, mode, devices, installedDeviceId }: Props & { route: ConnectionRoute }) {
   const { t } = useTranslation('main')
-  const [selected, setSelected] = useState<AssistantConnectedApp | null>(null)
+  const [selected, setSelected] = useState<ConnectedApp | null>(null)
   const [target, setTarget] = useState<string | null>(null)
   const close = () => setSelected(null)
-  const open = (app: AssistantConnectedApp) => {
+  const open = (app: ConnectedApp) => {
     setTarget(devices.find(device => device.is_online)?.device_id ?? null)
     setSelected(app)
   }
   useSettingsDetail(selected ? `market-connector:${selected.id}` : null, selected?.name ?? t('phoneMarket.connectors'), close)
   const deviceId = mode === 'installed' ? installedDeviceId : selected ? target : null
   return <div className="phone-market">
-    {selected && mode === 'market' && devices.length > 0 && <label className="phone-market-device">
+    {selected && mode === 'market' && devices.length > 0 && <div className="phone-market-device">
       {t('phoneMarket.device')}
-      <select aria-label={t('phoneMarket.device')} value={target ?? ''} onChange={event => setTarget(event.currentTarget.value || null)}>
-        <option value="">{t('phoneMarket.accountConnections')}</option>
-        {devices.map(device => (
-          <option key={device.device_id} value={device.device_id} disabled={!device.is_online}>{device.label || device.hostname}</option>
-        ))}
-      </select>
-    </label>}
+      <MachinePicker selectedId={target ?? ''} onSelect={id => setTarget(id || null)} twoLineRows machines={devices.map(machineChoiceFromDevice)}
+        account={{ id: '', label: t('phoneMarket.accountConnections') }} />
+    </div>}
     <SessionSettingsSection section="connectors" key={JSON.stringify([selected?.id, deviceId])} context={{
       connectionRoute: route,
       connectionDeviceId: deviceId,
@@ -65,9 +64,9 @@ function LegacyMarketConnections({ mode }: Props) {
 
 function ReadOnlyConnectorCatalog() {
   const { t, i18n } = useTranslation('main')
-  const { t: assistant } = useTranslation('assistant')
+  const { t: assistant } = useTranslation('connections')
   const { t: settings } = useTranslation('settings')
-  const apps = assistantConnectedApps(builtinConnectionCatalog(i18n.language), UNKNOWN,
+  const apps = connectedApps(builtinConnectionCatalog(i18n.language), UNKNOWN,
     id => settings(`channels.${id}`), assistant('connectors.wechatDescription'))
   return <div className="phone-market">
     <SettingsNote role="status">{t('phoneMarket.assistantRequired')}</SettingsNote>

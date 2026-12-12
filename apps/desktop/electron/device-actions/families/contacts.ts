@@ -7,9 +7,8 @@
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
 import { MAC_PRIVACY, clampInt, num, ok, requestHelperPermission, str, type ActionDef, type ActionFamily, type ActionRunContext, type Args, type Outcome } from '../catalog'
 
-async function helper(ctx: ActionRunContext, method: string, params: Record<string, unknown>, timeoutMs = 60_000): Promise<Outcome> {
-  return ok(await ctx.deps.macHelper().call(method, params, { signal: ctx.signal, timeoutMs }))
-}
+const helper = async (ctx: ActionRunContext, method: string, params: Record<string, unknown>): Promise<Outcome> =>
+  ok(await ctx.deps.macHelper().call(method, params, { signal: ctx.signal, timeoutMs: 60_000 }))
 
 const confirmed = (args: Args) => args[DEVICE_ACTION_CONFIRMED_ARG] === true
 
@@ -66,29 +65,30 @@ const FIELD_SCHEMA: Record<(typeof EDIT_FIELDS)[number], Record<string, unknown>
   urls: labeledList('Absolute URL, e.g. https://…', 'homepage / home / work / other, or any custom label'),
 }
 
-const entriesOf = (args: Args, key: string): Record<string, unknown>[] => (Array.isArray(args[key]) ? (args[key] as Record<string, unknown>[]) : [])
+const entriesOf = (args: Args, key: string) => (args[key] ?? []) as Record<string, unknown>[]
 const valueOf = (entry: Record<string, unknown>) => (typeof entry.value === 'string' ? entry.value.trim() : '')
 
-/** create / update 共用的字段检查(助手里还会再判一遍,这里先把明显的错挡在开工前)。 */
-function checkFields(args: Args): string | null {
-  for (const key of STRING_FIELDS) {
-    if (args[key] !== undefined && typeof args[key] !== 'string') return `${key} must be a string`
-  }
+function contactFieldShapeProblem(args: Args): string | null {
+  const wrongString = STRING_FIELDS.find(key => args[key] !== undefined && typeof args[key] !== 'string')
+  if (wrongString) return `${wrongString} must be a string`
   for (const key of LIST_FIELDS) {
     const list = args[key]
     if (list === undefined) continue
     if (!Array.isArray(list)) return `${key} must be an array of objects`
     if (list.length > 50) return `${key}: at most 50 entries`
-    if (list.some((item) => !item || typeof item !== 'object' || Array.isArray(item))) return `${key}: every entry must be an object`
+    if (list.some((item: unknown) => !item || typeof item !== 'object' || Array.isArray(item))) return `${key}: every entry must be an object`
   }
+  return null
+}
+
+function contactFieldContentProblem(args: Args): string | null {
   const badEmail = entriesOf(args, 'emails').find((e) => !EMAIL.test(valueOf(e)))
   if (badEmail) return `emails: "${valueOf(badEmail)}" is not an email address`
   if (entriesOf(args, 'phones').some((e) => !/\d/.test(valueOf(e)))) return 'phones: every entry needs a value with digits'
   const badUrl = entriesOf(args, 'urls').find((e) => !URI.test(valueOf(e)))
   if (badUrl) return `urls: "${valueOf(badUrl)}" is not an absolute URL (e.g. https://…)`
-  if (entriesOf(args, 'addresses').some((e) => !['street', 'city', 'state', 'zip', 'country'].some((k) => typeof e[k] === 'string' && (e[k] as string).trim()))) {
+  if (entriesOf(args, 'addresses').some((e) => !['street', 'city', 'state', 'zip', 'country'].some((k) => typeof e[k] === 'string' && (e[k] as string).trim())))
     return 'addresses: every entry needs at least one of street, city, state, zip, country'
-  }
   const homePage = str(args, 'homePage')
   if (homePage && !URI.test(homePage)) return 'homePage must be an absolute URL (e.g. https://…), or "" to remove it'
   const birthday = str(args, 'birthday')
@@ -96,10 +96,10 @@ function checkFields(args: Args): string | null {
   return null
 }
 
-/** 只把认得的字段交给助手(❌ 原样转发 args)。 */
-function pickFields(args: Args, keys: readonly string[]): Record<string, unknown> {
-  return Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]))
-}
+// Check list shapes before reading their entries.
+const checkFields = (args: Args) => contactFieldShapeProblem(args) ?? contactFieldContentProblem(args)
+// Pass only recognized edit fields to the native helper.
+const contactEdits = (args: Args) => Object.fromEntries(EDIT_FIELDS.filter(key => args[key] !== undefined).map(key => [key, args[key]]))
 
 const idOrName = (args: Args) => (str(args, 'id') || str(args, 'name') ? null : 'Pass id (from contacts.list) or name')
 
@@ -183,7 +183,7 @@ const contactsCreate: ActionDef = {
   },
   run: (args, ctx) =>
     helper(ctx, 'contacts.create', {
-      ...pickFields(args, EDIT_FIELDS),
+      ...contactEdits(args),
       ...(typeof args.company === 'boolean' ? { company: args.company } : {}),
       confirmed: confirmed(args),
     }),
@@ -212,7 +212,7 @@ const contactsUpdate: ActionDef = {
     if (!EDIT_FIELDS.some((k) => args[k] !== undefined)) return `Nothing to change: pass at least one of ${EDIT_FIELDS.join(', ')}`
     return checkFields(args)
   },
-  run: (args, ctx) => helper(ctx, 'contacts.update', { id: str(args, 'id'), ...pickFields(args, EDIT_FIELDS), confirmed: confirmed(args) }),
+  run: (args, ctx) => helper(ctx, 'contacts.update', { id: str(args, 'id'), ...contactEdits(args), confirmed: confirmed(args) }),
 }
 
 const contactsDelete: ActionDef = {

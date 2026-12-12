@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SETTINGS_SECTIONS } from '../../../../packages/core/src/shared/enums/settingsSectionModels'
 import { SettingsNav } from '../../../../apps/desktop/src/components/settings/SettingsNav'
 import { platform } from '../../../../apps/desktop/src/platform'
@@ -37,5 +37,36 @@ describe('settings 「权限」 entry', () => {
   it('lists no rows on a host that cannot read system permission truth', () => {
     expect(platform.systemPermissions).toEqual([])
     expect(systemPermissionRows()).toEqual([])
+  })
+})
+
+describe('settings navigation input', () => {
+  it('selects a desktop row with Space and ignores keys from a descendant', async () => {
+    const onSelect = vi.fn()
+    await renderWithAppProviders(harness, createNode(SettingsNav, {
+      activeSection: 'general', sections: ['general', 'about'], user: null, onSelect,
+    }))
+    const general = harness.container.querySelector('[data-testid="settings-nav-general"]')!
+    const icon = general.querySelector('svg')!
+    const enterFromIcon = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    icon.dispatchEvent(enterFromIcon)
+    expect(enterFromIcon.defaultPrevented).toBe(false)
+    expect(onSelect).not.toHaveBeenCalled()
+
+    const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+    general.dispatchEvent(space)
+    expect(space.defaultPrevented).toBe(true)
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('general')
+    expect(general.getAttribute('aria-current')).toBe('page')
+  })
+
+  it('uses a back button and leaves mobile entries unselected', async () => {
+    const onBack = vi.fn()
+    await renderWithAppProviders(harness, createNode(SettingsNav, {
+      activeSection: 'general', sections: ['general'], user: null, mobile: true, onSelect: vi.fn(), onBack,
+    }))
+    expect(harness.container.querySelector('[data-testid="settings-nav-general"]')!.getAttribute('aria-current')).toBeNull()
+    harness.container.querySelector<HTMLButtonElement>('.gg-settings-nav-header button')!.click()
+    expect(onBack).toHaveBeenCalledOnce()
   })
 })

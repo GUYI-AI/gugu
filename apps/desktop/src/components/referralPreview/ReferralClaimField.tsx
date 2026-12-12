@@ -24,8 +24,7 @@ export function ReferralClaimField({ userId, claimOnContinue }: { userId: string
   const { t } = useTranslation('main')
   const { data, failed, reload } = useReferral(userId)
   const [initialDraft] = useState(() => {
-    try { return pendingPersonalReferral(userId) }
-    catch { return '' }
+    try { return pendingPersonalReferral(userId) } catch { return '' }
   })
   const [{ text: draft }, setDraft] = useViewState(referralDraftOf(userId), { text: initialDraft })
   const [busy, setBusy] = useState(false)
@@ -51,7 +50,7 @@ export function ReferralClaimField({ userId, claimOnContinue }: { userId: string
     finally { setBusy(false) }
   }
   // An empty field, or an account that has a source already or can no longer add one, has nothing to confirm.
-  const settled = !!data?.attribution || (!!data && !data.claim_available)
+  const settled = data && (data.attribution || !data.claim_available)
   if (claimOnContinue) claimOnContinue.current = () => settled || !draft.trim() ? Promise.resolve(true) : submit()
   if (data?.attribution) return <p role="status" className="m-0 text-[var(--muted-fg)]">{t('referrals.confirmedSource', { code: data.attribution.code })}</p>
   if (data && !data.claim_available) return <p className="m-0 text-[var(--muted-fg)]">{t('referrals.claimUnavailable')}</p>
@@ -68,7 +67,7 @@ export function ReferralClaimField({ userId, claimOnContinue }: { userId: string
       </div>
       <p id={`${fieldId}-note`} className="m-0 text-left text-[length:var(--font-caption)] text-[var(--muted-fg)]"
         role={status || failed ? 'alert' : undefined}>
-        {status ? t(`referrals.status.${status}`) : t(failed ? 'referrals.unavailable' : claimOnContinue ? 'referrals.continueNote' : 'referrals.optionalNote')}
+        {t(status ? `referrals.status.${status}` : failed ? 'referrals.unavailable' : claimOnContinue ? 'referrals.continueNote' : 'referrals.optionalNote')}
       </p>
       {failed && <Button variant="ghost" size="sm" onClick={reload}>{t('referrals.retry')}</Button>}
     </div>

@@ -1,10 +1,15 @@
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
-import type { TaskPageState } from '@shared/browser-task-page';
+import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import { defineEvent } from '@shared/lib/ipc/events';
 
 export const browserOpenInNewTabChannel = defineEvent<{
   sourceBrowserId: string;
   url: string;
+  /**
+   * The page opened itself (window.open / target=_blank): main already holds it under this browserId, with its
+   * opener kept. The new tab adopts that page instead of loading `url` again. Absent: a fresh page loads `url`.
+   */
+  browserId?: string;
 }>('browser:open-in-new-tab');
 
 /**
@@ -12,6 +17,13 @@ export const browserOpenInNewTabChannel = defineEvent<{
  * 只有主进程看得见 —— 两个网页并排时靠它让页签的焦点跟到点的那一边(spec session-page「并排」)。
  */
 export const browserFocusedChannel = defineEvent<{ browserId: string }>('browser:focused');
+
+/**
+ * Whether an Agent holds this browser page through a task-page lease, and whether one of its commands is running on it
+ * now. `idle`: no Agent holds the page. Pausing and continuing belong to the Agent's conversation, not to the page.
+ */
+export type BrowserAgentState = 'driving' | 'lent' | 'idle';
+export const browserAgentStateChannel = defineEvent<{ browserId: string; state: BrowserAgentState }>('browser:agent-state');
 
 /**
  * #7274 页签里那张网页此刻的导航状态,随每一条网页事件一起报(网页是主进程持有的 WebContentsView,页签那边
@@ -29,7 +41,10 @@ export type BrowserPageEventType =
   | 'page-title-updated'
   | 'page-favicon-updated'
   | 'focus'
-  | 'blur';
+  | 'blur'
+  | 'input-idle'
+  /** The page closed itself (window.close() in a page a site opened): its tab closes too. */
+  | 'closed';
 export type BrowserPageEvent = {
   browserId: string;
   type: BrowserPageEventType;
@@ -43,9 +58,9 @@ export const browserPageEventChannel = defineEvent<BrowserPageEvent>('browser:pa
  * #1607 node 5 — a task's page on another of the person's computers (a Gugu server's), shown in this tab as its live
  * picture: the packets of one watch (`rpc.browser.watchTaskPage`), with the projection protocol's shapes.
  */
-export const browserTaskPagePacketChannel = defineEvent<{ watchId: string; packet: ProjectionHostPacket }>('browser:task-page-packet');
+export const browserSessionAppPagePacketChannel = defineEvent<{ watchId: string; packet: ProjectionHostPacket }>('browser:task-page-packet');
 /** That page's toolbar state (address, title, loading, back / forward), whenever it changes there. */
-export const browserTaskPageStateChannel = defineEvent<{ watchId: string; state: TaskPageState }>('browser:task-page-state');
+export const browserSessionAppPageStateChannel = defineEvent<{ watchId: string; state: SessionAppPageState }>('browser:task-page-state');
 
 /**
  * #7274 页签里网页那一块此刻的样子:`shown` 露在屏上;`occluded` 页签在屏上、但咕咕自己的浮层(菜单、弹窗、

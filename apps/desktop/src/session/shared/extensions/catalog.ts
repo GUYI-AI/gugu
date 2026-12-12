@@ -3,7 +3,7 @@ import {
   type ExtensionCapability,
   type ExtensionManifest,
 } from './manifest';
-import { ASSISTANT_APP_ID } from './assistant-entry';
+import { ASSISTANT_APP_ID } from '@gugu/core/shared/retiredAssistant';
 import { queryScore, queryWords } from './query-score';
 
 /**
@@ -40,24 +40,10 @@ export const CAPABILITY_RISK = {
   'chat:draft': 'medium',
   // #1925 That conversation drawn by the host beside the App's page: the App sees none of it, only whether it is shown.
   'chat:surface': 'medium',
-  // The agent's records the person keeps with it (memory, files, profile, skills, voice notes) in that one conversation:
-  // reading is what the person told it; changing them changes what it knows of them.
-  'chat:resources': 'medium',
-  'chat:resources:write': 'high',
-  'chat:voice-notes:manage': 'high',
   // #1928 That conversation's agent, only when it is the person's own: its schedules seen, and changed — what a schedule
   // says reaches the agent when due, as a word to it would, so changing them reads as high.
   'chat:schedules': 'medium',
   'chat:schedules:control': 'high',
-  // That conversation's assistant, when it is the person's own (#1925): a snapshot of it; its host screens opened in a click.
-  'assistant:status': 'medium',
-  'assistant:open': 'medium',
-  'assistant:rename': 'medium',
-  // #1925 The work the person's own assistant handed out, and one task's conversation drawn by the host: the App sees titles
-  // and progress, never that conversation.
-  'chat:work': 'medium',
-  // The microphone, recording when the person clicks in the App (the host records; the App never gets the audio).
-  'chat:voice-notes:record': 'high',
   'agents:read': 'medium',
   // Every `:all` widens past the agents the App started — that widening is the whole point of
   // reading it as high, even for the ability that is medium in its narrow form.
@@ -71,6 +57,8 @@ export const CAPABILITY_RISK = {
   'agents:control:all-machines': 'high',
   // Runs a program of the extension's choosing on this machine, with the person's rights.
   'agents:tools': 'high',
+  // Code of an agent's writing, with the person's rights, on every machine they reach: each script is theirs to approve.
+  'scripts:run:all-machines': 'high',
   // Reads and rewrites the person's own prompts; a delete can be undone.
   'prompts': 'medium',
   // A banner under the extension's own name: noise at worst, bounded per minute.
@@ -108,36 +96,9 @@ export function declaredPermissions(manifest: ExtensionManifest): DeclaredPermis
  */
 export function permissionSide(permission: DeclaredPermission): 'see' | 'do' {
   if (permission.kind === 'network') return 'do';
-  return permission.key.startsWith('files:read') || permission.key.startsWith('agents:read') || permission.key.startsWith('agents:history') || (permission.key === 'chat:read' || permission.key === 'chat:unread' || permission.key === 'chat:files' || permission.key === 'chat:resources' || permission.key === 'chat:schedules' || permission.key === 'assistant:status')
+  return permission.key.startsWith('files:read') || permission.key.startsWith('agents:read') || permission.key.startsWith('agents:history') || (permission.key === 'chat:read' || permission.key === 'chat:unread' || permission.key === 'chat:files' || permission.key === 'chat:schedules')
     ? 'see'
     : 'do';
-}
-
-/**
- * Where an installed extension sits on the installed tab (#7059,原型「已安装按『有更新 / 已启用 / 未启用』分组」).
- *
- * `attention` comes first and only exists when something needs a decision — a directory on disk that cannot be read,
- * a version withdrawn, an App no longer maintained; the prototype had none of those, the real list does. A withdrawn
- * permission is not a group of its own: the App still runs, and its row says how many were taken back.
- */
-export type InstalledGroup = 'attention' | 'update' | 'active' | 'disabled';
-
-/**
- * 云端那口(`MarketUpdatesSummary`)对这一件装着的扩展要说的话,只挑一样(#5410)。
- * `yanked`/`deprecated` 比「有新版」更急 —— 前两者是「这一版不该再信」,后者只是
- * 「有个更新的」,所以同时命中时前者赢(见 `installedGroupOf`)。
- */
-export type InstalledUpdateFlag = 'update' | 'yanked' | 'deprecated' | null;
-
-export function installedGroupOf(enabled = true, flag: InstalledUpdateFlag = null): InstalledGroup {
-  // 撤回/弃用比其余一切都急 —— 即使这份扩展当前是关着的,「这一版不该再信」
-  // 这件事用户也该看得见,不因为它没在跑就被埋进「未启用」那组里。
-  if (flag === 'yanked' || flag === 'deprecated') return 'attention';
-  // Off outranks a plain "there's an update": a switched-off extension is not running, so whether a newer version
-  // exists is moot until it is switched back on.
-  if (!enabled) return 'disabled';
-  if (flag === 'update') return 'update';
-  return 'active';
 }
 
 /**
@@ -159,7 +120,7 @@ export function appSearchText(manifest: ExtensionManifest): string {
   ].join('\n');
 }
 
-export function matchesExtensionQuery(manifest: ExtensionManifest, query: string): boolean {
+export function matchesAppQuery(manifest: ExtensionManifest, query: string): boolean {
   return queryWords(query).length === 0 || queryScore(query, appSearchText(manifest)) > 0;
 }
 
@@ -170,7 +131,7 @@ export function matchesExtensionQuery(manifest: ExtensionManifest, query: string
  * emoji or a CJK character must not be cut in half. Falls back to the first
  * code point where `Intl.Segmenter` is unavailable.
  */
-export function extensionMonogram(name: string): string {
+export function appMonogram(name: string): string {
   const trimmed = name.trim();
   if (trimmed === '') return '?';
   if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
@@ -181,7 +142,7 @@ export function extensionMonogram(name: string): string {
   return [...trimmed][0]!.toUpperCase();
 }
 
-export type ShelfRelation =
+type ShelfRelation =
   | 'not-installed'
   /** The shelf carries exactly the installed version. */
   | 'installed-same'
@@ -248,6 +209,18 @@ export function localizedPromptText(
 ): { title: string; prompt: string } {
   const text = localizedEntry(manifest, locale)?.prompts?.[prompt.name];
   return { title: text?.title ?? prompt.title, prompt: text?.prompt ?? prompt.prompt };
+}
+
+/**
+ * 「这版改了什么」给 `locale` 的读者看哪一份:市场那一版有各语言的(索引仓 `store/whats-new.<tag>.md`,键同 `about`)
+ * 就挑这种语言的(先完整标签,再语言前缀),没有就是 `releaseNotes`(defaultLocale 那份;早于各语言那一键发布的版本只有它)。
+ */
+export function localizedReleaseNotes<Notes extends { releaseNotes?: string; releaseNotesLocalized?: Record<string, string> }>(
+  notes: Notes,
+  locale: string
+): Notes['releaseNotes'] | string {
+  const table = notes.releaseNotesLocalized ?? {};
+  return table[locale] ?? Object.entries(table).find(([tag]) => sameLanguage(tag, locale))?.[1] ?? notes.releaseNotes;
 }
 
 /**

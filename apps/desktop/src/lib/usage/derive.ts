@@ -55,7 +55,7 @@ const inRange = (day: string, range: { from: string; to: string }) => day >= ran
 
 // ── 总览 ──
 
-export type UsageTotals = {
+type UsageTotals = {
   sessions: number
   tokens: number
   /** tokens 里走咕咕自营模型(扣积分)的那部分。 */
@@ -71,13 +71,13 @@ export type UsageTotals = {
   peakConcurrency: number
 }
 
-export function sumValues(map: Readonly<Record<string, number>>): number {
+function sumValues(map: Readonly<Record<string, number>>): number {
   let sum = 0
   for (const value of Object.values(map)) sum += value
   return sum
 }
 
-export function tokensOf(row: Pick<UsageDay, 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'>): number {
+function tokensOf(row: Pick<UsageDay, 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'>): number {
   return row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens
 }
 
@@ -170,7 +170,7 @@ export function busiestDay(days: readonly UsageDay[], range: { from: string; to:
 
 // ── 按引擎 / 模型 / 钟点 ──
 
-export type EngineRow = InputTokenBuckets & { engine: string; sessions: number; tokens: number; guguTokens: number; byokTokens: number; runSeconds: number; share: number }
+type EngineRow = InputTokenBuckets & { engine: string; sessions: number; tokens: number; guguTokens: number; byokTokens: number; runSeconds: number; share: number }
 
 export function engineRows(days: readonly UsageDay[], range: { from: string; to: string }): EngineRow[] {
   const byEngine = new Map<string, EngineRow>()
@@ -219,7 +219,7 @@ export function peakHour(hours: readonly number[]): number | null {
 
 // ── 积分:每天(一年档按周)按模型堆叠 ──
 
-export const TOKEN_REFERENCES: Record<'zh' | 'en', readonly { key: string; tokens: number }[]> = {
+const TOKEN_REFERENCES: Record<'zh' | 'en', readonly { key: string; tokens: number }[]> = {
   zh: [
     { key: 'threeBody', tokens: 900_000 },
     { key: 'redChamber', tokens: 1_000_000 },

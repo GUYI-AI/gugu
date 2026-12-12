@@ -8,29 +8,33 @@ import { DEFAULT_FILE_STORAGE, type FileStorage } from '../../../../packages/cor
 import { FileStorageSection } from '../../../../apps/desktop/src/components/settings/FileStorageSection'
 import { devicesModel } from '../../../../apps/desktop/src/store/devicesCache'
 
-/** The account's machines as the devices replica holds them: each row with the projects the account records for it. */
-const machine = (projects: { localProjectId: string; chatId: string | null }[]) => devicesModel.set([], [{ device_id: 'mac', projects } as never])
+/** This desktop as the devices replica holds it (a desktop reports no connect_via). */
+const thisDevice = () => devicesModel.set([], [{ device_id: 'mac', label: 'Studio Mac', is_current_device: true, capabilities: {} } as never])
 
-const f = vi.hoisted(() => ({ stored: {} as Record<string, unknown>, write: vi.fn() }))
+const f = vi.hoisted(() => ({ stored: {} as Record<string, unknown>, devices: {} as Record<string, boolean>, write: vi.fn(), device: vi.fn() }))
+const row = () => ({ file_storage: f.stored, device_file_upload: f.devices })
 // The page reads file storage from the account's own settings row (lib/ownSettings); a write puts the saved row back.
-vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({ file_storage: f.stored }) }))
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => row() }))
 vi.mock('../../../../apps/desktop/src/lib/fileStorage', () => ({
   writeFileStorage: async (_user: string, change: Partial<FileStorage>) => {
     f.write(change); f.stored = { ...f.stored, ...change }
-    ;(await import('../../../../apps/desktop/src/lib/ownSettings')).ownSettings.set(['user'], { file_storage: f.stored })
+    ;(await import('../../../../apps/desktop/src/lib/ownSettings')).ownSettings.set(['user'], row())
     return f.stored
+  },
+  writeDeviceUpload: async (user: string, deviceId: string, upload: boolean) => {
+    f.device(user, deviceId, upload); f.devices = { ...f.devices, [deviceId]: upload }
+    ;(await import('../../../../apps/desktop/src/lib/ownSettings')).ownSettings.set(['user'], row())
   },
 }))
 vi.mock('../../../../apps/desktop/src/components/settings/FileStorageDashboard', () => ({ FileStorageDashboard: () => null }))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }))
-vi.mock('../../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [{ device_id: 'mac', label: 'Studio Mac' }] }) }))
 vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<object>(), useTranslation: () => ({ t: (key: string) => key }) }))
 
-describe('the one 「文件存储与读取」: other files are one choice', () => {
+describe('「文件存储与读取」: this device\'s files are one choice of its own', () => {
   let harness: ReturnType<typeof createReactHarness>
   beforeEach(() => { readModelNotify.setScheduler((callback) => { callback() }); queryClient.clear(); followRendererSession('SIGNED_IN', 'owner');
-    harness = createReactHarness(); vi.clearAllMocks(); f.stored = { ...DEFAULT_FILE_STORAGE }
-    machine([{ localProjectId: 'p', chatId: 'group' }])
+    harness = createReactHarness(); vi.clearAllMocks(); f.stored = { ...DEFAULT_FILE_STORAGE }; f.devices = {}
+    thisDevice()
   })
   afterEach(() => { harness.cleanup(); vi.unstubAllGlobals() })
   const $ = (id: string) => harness.container.querySelector<HTMLSelectElement>(`#${id}`)
@@ -38,22 +42,29 @@ describe('the one 「文件存储与读取」: other files are one choice', () =
     await act(async () => { const el = $(id)!; el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })) })
   }
 
-  it('keeps files on the machine with their temporary-copy retention, or uploads everything without either retention', async () => {
+  it('a desktop uploads by default; keeping files on it is its own choice, with no cloud copy to time', async () => {
     await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
-    await vi.waitFor(() => expect($('settings-file-mode')?.value).toBe('machine'))
-    expect($('settings-file-retention')).not.toBeNull()
+    await vi.waitFor(() => expect($('settings-file-mode')?.value).toBe('cloud'))
     expect($('settings-kept-retention')).not.toBeNull()
     // No separate switch can leave files on a machine where nobody else can read them.
     expect(harness.container.querySelector('button[role="switch"]')).toBeNull()
 
-    await choose('settings-file-mode', 'cloud')
-    expect(f.write).toHaveBeenLastCalledWith({ proactive_upload: true })
-    await vi.waitFor(() => expect($('settings-file-retention')).toBeNull())
-    expect(harness.container.textContent).toContain('fileStorage.filesCloudHint')
-
     await choose('settings-file-mode', 'machine')
-    expect(f.write).toHaveBeenLastCalledWith({ proactive_upload: false, temporary_transfer: true })
-    await vi.waitFor(() => expect($('settings-file-retention')).not.toBeNull())
+    expect(f.device).toHaveBeenLastCalledWith('owner', 'mac', false)
+    await vi.waitFor(() => expect(harness.container.textContent).toContain('fileStorage.filesMachineHint'))
+    // A kept file someone asks for is uploaded once and stays: there is no temporary copy and so no retention for it.
+    expect($('settings-file-retention')).toBeNull()
+
+    await choose('settings-file-mode', 'cloud')
+    expect(f.device).toHaveBeenLastCalledWith('owner', 'mac', true)
+    await vi.waitFor(() => expect(harness.container.textContent).toContain('fileStorage.filesCloudHint'))
+    expect(f.write).not.toHaveBeenCalled()
+  })
+
+  it('shows the choice recorded for this device', async () => {
+    f.devices = { mac: false, other: true }
+    await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
+    await vi.waitFor(() => expect($('settings-file-mode')?.value).toBe('machine'))
   })
 
   it('one control keeps temporary files', async () => {
@@ -64,17 +75,23 @@ describe('the one 「文件存储与读取」: other files are one choice', () =
     expect(f.write).toHaveBeenLastCalledWith({ temporary_retention: '1d' })
   })
 
-  it('shows only the ordinary rules to someone with no machine bound to a project', async () => {
-    machine([{ localProjectId: 'p', chatId: null }])
+  it('shows a refused retention save, then clears the error when a later save succeeds', async () => {
+    f.stored = { ...DEFAULT_FILE_STORAGE, temporary_retention: '30d' }
+    f.write.mockImplementationOnce(() => { throw new Error('Could not save file retention') })
     await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
-    await vi.waitFor(() => expect(harness.container.textContent).toContain('fileStorage.noMachine'))
-    expect($('settings-file-mode')).toBeNull()
-    // Temporary files hold in ordinary groups too: the one retention control is everyone's.
-    expect($('settings-kept-retention')).not.toBeNull()
-    expect(harness.container.textContent).toContain('fileStorage.ordinary')
+    await vi.waitFor(() => expect($('settings-kept-retention')?.value).toBe('30d'))
+
+    await choose('settings-kept-retention', '1d')
+    await vi.waitFor(() => expect(harness.container.textContent).toContain('Could not save file retention'))
+    expect($('settings-kept-retention')?.value).toBe('30d')
+
+    await choose('settings-kept-retention', '1d')
+    await vi.waitFor(() => expect($('settings-kept-retention')?.value).toBe('1d'))
+    expect(harness.container.textContent).not.toContain('Could not save file retention')
+    expect(f.write.mock.calls).toEqual([[{ temporary_retention: '1d' }], [{ temporary_retention: '1d' }]])
   })
 
-  it('the three phone sheets keep saved values and the same storage writes', async () => {
+  it('the two phone sheets keep saved values and the same storage writes', async () => {
     vi.stubGlobal('innerWidth', 390)
     await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
     await vi.waitFor(() => expect($('settings-file-mode')).not.toBeNull())
@@ -86,12 +103,9 @@ describe('the one 「文件存储与读取」: other files are one choice', () =
       expect(sheet.querySelector(`[data-option-value="${current}"]`)?.getAttribute('aria-checked')).toBe('true')
       await act(async () => { sheet.querySelector<HTMLButtonElement>(`[data-option-value="${next}"]`)!.click() })
     }
-    await pick('settings-file-retention', '7d', '1d')
-    expect(f.write).toHaveBeenLastCalledWith({ retention: '1d' })
     await pick('settings-kept-retention', '7d', '30d')
     expect(f.write).toHaveBeenLastCalledWith({ temporary_retention: '30d' })
-    await pick('settings-file-mode', 'machine', 'cloud')
-    expect(f.write).toHaveBeenLastCalledWith({ proactive_upload: true })
-    await vi.waitFor(() => expect($('settings-file-retention')).toBeNull())
+    await pick('settings-file-mode', 'cloud', 'machine')
+    expect(f.device).toHaveBeenLastCalledWith('owner', 'mac', false)
   })
 })

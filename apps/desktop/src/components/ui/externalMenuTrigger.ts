@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { isDom } from '@shared/dom-realm'
 
 /**
  * A menu opened by a button React does not own — the transcript's rows are drawn by the Solid tree, so their 「侧边栏 ▾」
@@ -20,7 +21,7 @@ export function useExternalMenuTrigger<T>() {
   }, [])
   const onOpenChange = useCallback((open: boolean, details?: { reason?: string; event?: Event }) => {
     const target = details?.event?.target
-    if (!open && details?.reason === 'outside-press' && target instanceof Node && state?.anchor.contains(target)) return
+    if (!open && details?.reason === 'outside-press' && isDom(target, 'Node') && state?.anchor.contains(target)) return
     setState((current) => current ? { ...current, open } : null)
   }, [state])
   const close = useCallback(() => setState((current) => current ? { ...current, open: false } : null), [])

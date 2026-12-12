@@ -3,28 +3,27 @@
 // 已开会话的草稿不在这里 —— 那一份跟着会话走(AcpChatStore → runtime 会话格)。
 import type { ComposerAttachmentDraft } from './composer-attachment-draft';
 import { action, makeAutoObservable, observable } from 'mobx';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
+import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import type { SessionFailure } from './stores/session-failure';
 import type { GuguPermissionMode } from '@gugu/session-core/acp/client';
 import type { SessionView } from '@shared/core/sessions/sessions';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
+import type { ComposerFolder } from './composer-device-folder-pickers';
 
 export interface PendingCreationMessage {
   projectId: string;
   sessionId: string;
-  clientMessageId: string;
   prompt: string;
   text: string;
-  files?: TurnFileRef[];
 }
 
 export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string };
 export type DraftContextSelection = { provider: AgentProviderId | null; choice: SessionContextChoice };
 
 /**
- * #2569 A first turn handed over from another box: the person already pressed send there (the sample project's box, before
- * the project existed). It carries context the agent gets and the person does not see, and what was picked in that box.
+ * #2569 A first turn handed over from another box: the person already pressed send there (the expert team box, before
+ * its new group existed). It carries context the agent gets and the person does not see, and what was picked in that box.
  * Kept until the task exists, so a retry carries it too.
  */
 export type ComposerHandoff = {
@@ -47,18 +46,30 @@ export class ComposerDraft {
   prompt = '';
   pending: ComposerAttachmentDraft['pending'] = [];
   creating = false;
+  failedCreationInput: string | null = null;
+  attachmentRevision = 0;
   pendingMessage: PendingCreationMessage | null = null;
   deliveryError: SessionFailure | null = null;
   handoff: ComposerHandoff | null = null;
   contextSelection: DraftContextSelection | undefined = undefined;
+  /** 「终端 | 通用」 and the folder picked in this box: they outlive the page like the words, so a failed send keeps them. */
+  sessionView: SessionView | null = null;
+  folderSelection: { deviceId: string | null; folder: ComposerFolder | null } | undefined = undefined;
+  /**
+   * The files a first turn landing as a card put into a chat's folder, by chat id, then by file: kept across a creation
+   * that failed, so the next send places only the files not in that chat yet (❌ these again).
+   */
+  private readonly cardFiles = new Map<string, Map<File, LinkedFolderFile>>();
 
   constructor() {
-    makeAutoObservable(this, {
+    makeAutoObservable<ComposerDraft, 'cardFiles'>(this, {
+      cardFiles: false,
       pending: observable.ref,
       pendingMessage: observable.ref,
       deliveryError: observable.ref,
       handoff: observable.ref,
       contextSelection: observable.ref,
+      folderSelection: observable.ref,
     }, { autoBind: true });
   }
 
@@ -68,25 +79,43 @@ export class ComposerDraft {
     const next = text.trim() ? text : '';
     if (next === this.prompt) return;
     this.prompt = next;
+    this.failedCreationInput = null;
     this.deliveryError = null;
     if (this.handoff?.sendWhenReady) this.handoff = { ...this.handoff, sendWhenReady: false };
     this.clearEmptyRetry();
   }
   setPending(pending: ComposerAttachmentDraft['pending']): void {
+    if (pending.length !== this.pending.length || pending.some(({ chip, file }, i) =>
+      chip.id !== this.pending[i]?.chip.id || file !== this.pending[i]?.file)) {
+      this.attachmentRevision++;
+      this.failedCreationInput = null;
+    }
     this.pending = pending;
     this.deliveryError = null;
     this.clearEmptyRetry();
   }
+  setFailedCreationInput(input: string | null): void { this.failedCreationInput = input; }
   setCreating(creating: boolean): void { this.creating = creating; }
   setPendingMessage(message: PendingCreationMessage | null): void { this.pendingMessage = message; }
   setDeliveryError(error: SessionFailure | null): void { this.deliveryError = error; }
   setHandoff(handoff: ComposerHandoff | null): void { this.handoff = handoff; }
   setContextSelection(selection: DraftContextSelection): void { this.contextSelection = selection; }
+  setSessionView(view: SessionView): void { this.sessionView = view; }
+  setFolderSelection(selection: ComposerDraft['folderSelection']): void { this.folderSelection = selection; }
   clearSubmittedContextSelection(selection: DraftContextSelection): void {
     if (this.contextSelection === selection) this.contextSelection = undefined;
   }
-  /** The task this draft became exists: the handed-over turn is done. */
-  completeHandoff(): void { this.handoff = null; }
+  /** The files already in this chat's folder for a card; a placement records each one there as it goes in. */
+  cardFilesIn(chatId: string): Map<File, LinkedFolderFile> {
+    let files = this.cardFiles.get(chatId);
+    if (!files) { files = new Map(); this.cardFiles.set(chatId, files); }
+    return files;
+  }
+  /**
+   * The task this draft became exists: the handed-over turn, its picks and its card's files went with it. A new box opens
+   * on 通用 and on the default folder, which is checked against what is usable now (a picked one is not re-checked).
+   */
+  completeHandoff(): void { this.handoff = null; this.sessionView = null; this.folderSelection = undefined; this.cardFiles.clear(); }
 
   private clearEmptyRetry(): void {
     if (!this.creating && !this.prompt && !this.pending.length) this.pendingMessage = null;
@@ -103,16 +132,26 @@ export class ComposerDraft {
     this.prompt = [submitted.prompt, this.prompt].filter(Boolean).join('\n');
     if (withFiles) this.pending = [...submitted.pending, ...this.pending];
   }
+
+  /** Undo only what restore put back. Editing a chip can replace its wrapper, and a new file can reuse its id. */
+  confirmRestored(submitted: SubmittedComposerDraft): void {
+    if (this.prompt === submitted.prompt) this.setPrompt('');
+    else if (this.prompt.startsWith(submitted.prompt + '\n')) this.setPrompt(this.prompt.slice(submitted.prompt.length + 1));
+    const files = new Map(submitted.pending.map(({ chip, file }) => [chip.id, file]));
+    this.setPending(this.pending.filter(({ chip, file }) => {
+      if (files.get(chip.id) !== file) return true;
+      if (chip.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(chip.previewUrl);
+      return false;
+    }));
+    this.failedCreationInput = null;
+    this.completeHandoff();
+  }
 }
 
 const drafts = observable.map<string, ComposerDraft>({}, { deep: false });
 
 /** 新建会话页(home / new-task 两个视图、手机全屏新建)共用一格:换机器、换项目都带着走。 */
 export const NEW_SESSION_DRAFT_KEY = 'new-session';
-
-export function projectDraftKey(projectId: string): string {
-  return `project:${projectId}`;
-}
 
 const forKey = action((key: string): ComposerDraft => {
   let draft = drafts.get(key);
@@ -135,6 +174,10 @@ export const composerDrafts = {
     drafts.delete(key);
   }),
   get: (key: string): string => drafts.get(key)?.prompt ?? '',
+  /** Unsent words or files are in this box. */
+  hasInput: (key: string): boolean => Boolean(drafts.get(key)?.prompt || drafts.get(key)?.pending.length),
+  /** Whether the draft under this key is being sent; reading it never makes one. */
+  creating: (key: string): boolean => drafts.get(key)?.creating ?? false,
   set(key: string, text: string): void { forKey(key).setPrompt(text); },
   /** Move the object itself: a running request keeps the same lock, retry and error destination. */
   moveToEmpty: action((from: string, to: string): void => {

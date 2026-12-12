@@ -33,7 +33,7 @@ export function createAttachmentUploadHost(deps: {
           return (await fresh.endpoint()).token
         } }
       },
-      copyOf: sha => localCopy(account.home, sha, true), warn: deps.warn,
+      copyOf: async sha => (await localCopy(account.home, sha, true))?.blob ?? null, warn: deps.warn,
       progress: (messageId, progress) => {
         if (current?.id !== account.id) return
         const previous = latest.get(messageId)

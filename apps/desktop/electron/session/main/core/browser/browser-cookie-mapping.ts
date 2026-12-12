@@ -100,7 +100,7 @@ export function lastUsedChromiumProfile(localStateJson: string): string | null {
 }
 
 /** sweet-cookie 读出来的一条(只列这里用到的字段)。 */
-export interface ReadCookie {
+interface ReadCookie {
   name: string;
   value: string;
   domain?: string;
@@ -113,7 +113,7 @@ export interface ReadCookie {
 }
 
 /** Electron `CookiesSetDetails` 里这里会填的那些。 */
-export interface ElectronCookieDetails {
+interface ElectronCookieDetails {
   url: string;
   name: string;
   value: string;

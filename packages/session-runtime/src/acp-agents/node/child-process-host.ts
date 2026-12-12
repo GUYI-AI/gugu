@@ -84,6 +84,17 @@ class ChildProcessHandle implements AcpProcessHandle {
     signalEngineTree(this.owned, signal ?? 'SIGTERM', defaultEngineTreeOps());
   }
 
+  /**
+   * The signal path first (escaped descendants are read before the group is signalled), then the owned stop's grace
+   * and escalation. An unreadable process table does not skip the escalation; it is reported after it.
+   */
+  async stop(): Promise<void> {
+    let signalFailure: unknown;
+    try { this.kill('SIGTERM'); } catch (error) { signalFailure = error; }
+    await this.owned.stop();
+    if (signalFailure !== undefined) throw signalFailure;
+  }
+
   /** @@@5405 退出边上收树 —— 契约见 `AcpProcessHandle.reap`。 */
   reap(): Promise<{ reaped: number; pids: number[] }> {
     return reapEngineTree(this.child.pid).then(({ reaped, pids }) => ({ reaped, pids }));
@@ -168,7 +179,7 @@ export class ChildAcpProcessHost implements AcpRuntimeProcessHost {
   private trackOutput(child: ChildProcess, terminal = false): void {
     // Provider stderr is diagnostic; a host terminal's stderr is command output.
     for (const source of [child.stdout, ...(terminal ? [child.stderr] : [])]) {
-      if (!source) continue;
+      if (!source || child.pid === undefined) continue;
       const gate = outputPressureGate(source);
       this.outputSources.add(gate);
       child.once('exit', () => this.outputSources.delete(gate));

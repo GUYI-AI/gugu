@@ -2,13 +2,13 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 import { log } from '@main/lib/logger';
-import { quoteCshArg } from '@main/utils/shellEscape';
+import { quoteCshArg } from '../../../../foundation/shell-escape';
 import {
   diskWindowsShimReader,
   resolveWindowsHandoffLaunch,
   resolveWindowsNodeScriptLaunch,
 } from '@gugu/session-core/exec';
-import { getWindowsEnvValue } from '@main/utils/windows-env';
+import { getWindowsEnvValue } from '../../../../foundation/windows-env';
 import {
   buildTmuxShellLine,
   getConfiguredTmuxBinary,
@@ -38,9 +38,9 @@ export type PtySpawnIntent =
       tmuxSessionName?: string;
     };
 
-export type LocalPtySpawnWarning = 'shell_setup_ignored_on_windows' | 'tmux_unsupported_on_windows';
+type LocalPtySpawnWarning = 'shell_setup_ignored_on_windows' | 'tmux_unsupported_on_windows';
 
-export type ResolvedLocalPtySpawn = {
+type ResolvedLocalPtySpawn = {
   command: string;
   args: string[];
   cwd: string;
@@ -257,6 +257,22 @@ function powerShellFileArgs(suppressProfile: boolean): string[] {
   return [suppressProfile ? '-NoProfile' : '-NoLogo', '-ExecutionPolicy', 'Bypass', '-File'];
 }
 
+function windowsPowerShellSpawn(
+  intent: PtySpawnIntent,
+  resolvedCommand: string,
+  args: string[],
+  warnings: LocalPtySpawnWarning[],
+): ResolvedLocalPtySpawn {
+  const selectedPowerShell =
+    intent.shellProfile?.family === 'powershell' ? intent.shellProfile : undefined;
+  return {
+    command: selectedPowerShell?.executable ?? 'powershell.exe',
+    args: [...powerShellFileArgs(selectedPowerShell === undefined), resolvedCommand, ...args],
+    cwd: intent.cwd,
+    warnings,
+  };
+}
+
 function resolveWindowsSpawn(
   intent: PtySpawnIntent,
   env: NodeJS.ProcessEnv,
@@ -307,67 +323,11 @@ function resolveWindowsSpawn(
   const ext = path.win32.extname(resolvedCommand).toLowerCase();
 
   if (ext === '.cmd' || ext === '.bat') {
-    // 直接起这个壳,**不经过任何 shell** —— 既不拼 `cmd.exe /d /s /c "<命令行>"`,
-    // 也不走 `pwsh -Command "& <行>"`(用户把默认终端设成 PowerShell 时走的就是后者)。
-    //
-    // 经过 shell 的那两版都会把**带双引号的参数**送坏,而咕咕自己就在发这样的参数
-    // (codex 那条腿的 `-c features.code_mode.direct_only_tool_namespaces=["gugu"]`)。
-    // 2026-09-18 Windows 真机、用一个回显自己 argv 的 `.cmd` 当仪器量到:
-    //
-    //   want   ["-c","features.code_mode.direct_only_tool_namespaces=[\"gugu\"]", …]
-    //   pwsh   ["-c","features.code_mode.direct_only_tool_namespaces=[gugu]",     …]  ← 引号被 PowerShell 吃掉
-    //   cmd    ["-c","features.code_mode.direct_only_tool_namespaces=[^gugu]",    …]  ← 引号没了、脱字符留下
-    //   直接起 ["-c","features.code_mode.direct_only_tool_namespaces=[\"gugu\"]", …]  ← 逐字节正确
-    //
-    // codex 于是拒绝加载配置(`data did not match any variant of untagged enum FeatureToml
-    // in features.code_mode`),整条 Code/TUI 会话当场死。
-    //
-    // ⇒ 对一条 **argv** 形态的 run-command,shell 在这里**什么也没做**:Windows 上
-    //   `shellSetup` 本来就被忽略(见 windowsWarnings)、tmux 不支持,而 `.exe` 那一支
-    //   从来就是直接起的。留着它只是多一层各自不同的引号规矩,而两层都是错的。
-    //   ❌ 不要「换一种拼法」:两条 spawn 机制(node-pty / ProcessStartInfo)各自都会按
-    //   Windows 的规矩把 argv 编码一次,交给它们做就对了。
-    // 壳只是去跑一个真可执行文件时,**直接跑那一个**。
-    //
-    // 理由是一条硬上限:`.cmd` 无论谁来起,最终都由 cmd.exe 执行,而 cmd.exe 的命令行上限是
-    // **8191** 字符。这条 argv 上坐着用户的首句话(≤16,384 字符才落盘,见 spill-large-prompt)
-    // ⇒ 过壳会炸,而 cmd.exe 只回一句 `The command line is too long.` —— 终端里就这么一行,
-    // 看不出是谁太长。直接起壳里那个 `.exe` 走的是 CreateProcess 的 **32767** 上限。
-    // (claude 的 13.5 KB 系统提示曾经也在这条 argv 上 —— 2026-09-18 真机实测整条 14052 字符;
-    //  它现在走提示档、argv 上只有路径,见 claude/session-bundle.ts 的 `tuiPromptFile`。)
-    //
-    // 壳里跑的是 `node "<脚本>" %*`(npm / pnpm / aube 装的 JS 包,包括咕咕托管装的那些)时,直接起
-    // `node.exe <脚本> <原参数…>`,同样走 32767:读壳的规矩与认不全就返回 null 的理由见 windows-node-entry.ts。
-    // 两样都认不出来就照旧起壳:❌ 不猜一个。
-    // 壳在调程序前设的变量(用户手写的 `set CODEX_HOME=…`)随 handoff.env 一起带上,见 resolveWindowsHandoffLaunch。
-    const handoff = resolveWindowsHandoffLaunch(resolvedCommand, { platform: 'win32', exists: fileExists, env: childEnv });
-    if (handoff) {
-      const shimEnv = Object.keys(handoff.env).length > 0 ? { env: handoff.env } : {};
-      return { command: handoff.program, args, cwd: intent.cwd, warnings, ...shimEnv };
-    }
-    const script = resolveWindowsNodeScriptLaunch(resolvedCommand, {
-      platform: 'win32',
-      reader: { readShim: diskWindowsShimReader.readShim, exists: fileExists },
-    });
-    // 壳选了 PATH 上的 `node`:照 cmd.exe 的找法(当前目录、PATH、PATHEXT)解析,只接受真可执行文件。
-    const node = script && (path.win32.isAbsolute(script.node)
-      ? script.node
-      : resolveWindowsCommandPath({ command: script.node, cwd: intent.cwd, env, fileExists }));
-    if (script && node && /\.(?:exe|com)$/i.test(node)) {
-      return { command: node, args: [script.entry, ...args], cwd: intent.cwd, warnings, env: script.env };
-    }
-    return { command: resolvedCommand, args, cwd: intent.cwd, warnings };
+    return windowsBatchSpawn(intent, resolvedCommand, args, warnings, env, fileExists, childEnv);
   }
 
   if (ext === '.ps1') {
-    const selectedPowerShell =
-      intent.shellProfile?.family === 'powershell' ? intent.shellProfile : undefined;
-    return {
-      command: selectedPowerShell?.executable ?? 'powershell.exe',
-      args: [...powerShellFileArgs(selectedPowerShell === undefined), resolvedCommand, ...args],
-      cwd: intent.cwd,
-      warnings,
-    };
+    return windowsPowerShellSpawn(intent, resolvedCommand, args, warnings);
   }
 
   if (!ext) {
@@ -396,6 +356,67 @@ function resolveWindowsSpawn(
   return { command: resolvedCommand, args, cwd: intent.cwd, warnings };
 }
 
+function windowsBatchSpawn(
+  intent: PtySpawnIntent,
+  resolvedCommand: string,
+  args: string[],
+  warnings: LocalPtySpawnWarning[],
+  env: NodeJS.ProcessEnv,
+  fileExists: FileExists,
+  childEnv: NodeJS.ProcessEnv
+): ResolvedLocalPtySpawn {
+  // 直接起这个壳,**不经过任何 shell** —— 既不拼 `cmd.exe /d /s /c "<命令行>"`,
+  // 也不走 `pwsh -Command "& <行>"`(用户把默认终端设成 PowerShell 时走的就是后者)。
+  //
+  // 经过 shell 的那两版都会把**带双引号的参数**送坏,而咕咕自己就在发这样的参数
+  // (codex 那条腿的 `-c features.code_mode.direct_only_tool_namespaces=["gugu"]`)。
+  // 2026-09-18 Windows 真机、用一个回显自己 argv 的 `.cmd` 当仪器量到:
+  //
+  //   want   ["-c","features.code_mode.direct_only_tool_namespaces=[\"gugu\"]", …]
+  //   pwsh   ["-c","features.code_mode.direct_only_tool_namespaces=[gugu]",     …]  ← 引号被 PowerShell 吃掉
+  //   cmd    ["-c","features.code_mode.direct_only_tool_namespaces=[^gugu]",    …]  ← 引号没了、脱字符留下
+  //   直接起 ["-c","features.code_mode.direct_only_tool_namespaces=[\"gugu\"]", …]  ← 逐字节正确
+  //
+  // codex 于是拒绝加载配置(`data did not match any variant of untagged enum FeatureToml
+  // in features.code_mode`),整条 Code/TUI 会话当场死。
+  //
+  // ⇒ 对一条 **argv** 形态的 run-command,shell 在这里**什么也没做**:Windows 上
+  //   `shellSetup` 本来就被忽略(见 windowsWarnings)、tmux 不支持,而 `.exe` 那一支
+  //   从来就是直接起的。留着它只是多一层各自不同的引号规矩,而两层都是错的。
+  //   ❌ 不要「换一种拼法」:两条 spawn 机制(node-pty / ProcessStartInfo)各自都会按
+  //   Windows 的规矩把 argv 编码一次,交给它们做就对了。
+  // 壳只是去跑一个真可执行文件时,**直接跑那一个**。
+  //
+  // 理由是一条硬上限:`.cmd` 无论谁来起,最终都由 cmd.exe 执行,而 cmd.exe 的命令行上限是
+  // **8191** 字符。这条 argv 上坐着用户的首句话(≤16,384 字符才落盘,见 spill-large-prompt)
+  // ⇒ 过壳会炸,而 cmd.exe 只回一句 `The command line is too long.` —— 终端里就这么一行,
+  // 看不出是谁太长。直接起壳里那个 `.exe` 走的是 CreateProcess 的 **32767** 上限。
+  // (claude 的 13.5 KB 系统提示曾经也在这条 argv 上 —— 2026-09-18 真机实测整条 14052 字符;
+  //  它现在走提示档、argv 上只有路径,见 claude/session-bundle.ts 的 `tuiPromptFile`。)
+  //
+  // 壳里跑的是 `node "<脚本>" %*`(npm / pnpm / aube 装的 JS 包,包括咕咕托管装的那些)时,直接起
+  // `node.exe <脚本> <原参数…>`,同样走 32767:读壳的规矩与认不全就返回 null 的理由见 windows-node-entry.ts。
+  // 两样都认不出来就照旧起壳:❌ 不猜一个。
+  // 壳在调程序前设的变量(用户手写的 `set CODEX_HOME=…`)随 handoff.env 一起带上,见 resolveWindowsHandoffLaunch。
+  const handoff = resolveWindowsHandoffLaunch(resolvedCommand, { platform: 'win32', exists: fileExists, env: childEnv });
+  if (handoff) {
+    const shimEnv = Object.keys(handoff.env).length > 0 ? { env: handoff.env } : {};
+    return { command: handoff.program, args, cwd: intent.cwd, warnings, ...shimEnv };
+  }
+  const script = resolveWindowsNodeScriptLaunch(resolvedCommand, {
+    platform: 'win32',
+    reader: { readShim: diskWindowsShimReader.readShim, exists: fileExists },
+  });
+  // 壳选了 PATH 上的 `node`:照 cmd.exe 的找法(当前目录、PATH、PATHEXT)解析,只接受真可执行文件。
+  const node = script && (path.win32.isAbsolute(script.node)
+    ? script.node
+    : resolveWindowsCommandPath({ command: script.node, cwd: intent.cwd, env, fileExists }));
+  if (script && node && /\.(?:exe|com)$/i.test(node)) {
+    return { command: node, args: [script.entry, ...args], cwd: intent.cwd, warnings, env: script.env };
+  }
+  return { command: resolvedCommand, args, cwd: intent.cwd, warnings };
+}
+
 function resolvePosixSpawn(intent: PtySpawnIntent, env: NodeJS.ProcessEnv): ResolvedLocalPtySpawn {
   if (intent.tmuxEnabled && !intent.tmuxSessionName) {
     log.warn('PTY spawn requested tmux but no session name was generated; spawning without tmux', {
@@ -410,39 +431,19 @@ function resolvePosixSpawn(intent: PtySpawnIntent, env: NodeJS.ProcessEnv): Reso
   const interactiveArgs = getInteractiveArgs(intent);
   const commandArgs = getCommandArgs(intent);
   const setupWrapperArgs = getSetupWrapperArgs(intent);
+  const spawn = (args: string[]): ResolvedLocalPtySpawn => ({ command: shell, args, cwd: intent.cwd, warnings: [] });
+  const wrapTmux = (commandLine: string) => intent.tmuxSessionName
+    ? buildTmuxShellLine(intent.tmuxSessionName, commandLine, {
+        binary: getConfiguredTmuxBinary(),
+        socketLabel: getConfiguredTmuxSocketLabel(),
+      })
+    : commandLine;
+  const withSetup = (commandLine: string) => intent.shellSetup ? `${intent.shellSetup} && ${commandLine}` : commandLine;
 
   if (intent.kind === 'interactive-shell') {
-    if (intent.tmuxSessionName) {
-      const commandLine = intent.shellSetup
-        ? `${intent.shellSetup} && exec ${quotePosixArg(shell)} ${interactiveArgs.join(' ')}`
-        : `exec ${quotePosixArg(shell)} ${interactiveArgs.join(' ')}`;
-      return {
-        command: shell,
-        args: [
-          ...(intent.shellSetup ? setupWrapperArgs : commandArgs),
-          buildTmuxShellLine(intent.tmuxSessionName, commandLine, {
-            binary: getConfiguredTmuxBinary(),
-            socketLabel: getConfiguredTmuxSocketLabel(),
-          }),
-        ],
-        cwd: intent.cwd,
-        warnings: [],
-      };
-    }
-
-    if (intent.shellSetup) {
-      return {
-        command: shell,
-        args: [
-          ...setupWrapperArgs,
-          `${intent.shellSetup} && exec ${quotePosixArg(shell)} ${interactiveArgs.join(' ')}`,
-        ],
-        cwd: intent.cwd,
-        warnings: [],
-      };
-    }
-
-    return { command: shell, args: interactiveArgs, cwd: intent.cwd, warnings: [] };
+    if (!intent.tmuxSessionName && !intent.shellSetup) return spawn(interactiveArgs);
+    const execLine = `exec ${quotePosixArg(shell)} ${interactiveArgs.join(' ')}`;
+    return spawn([...(intent.shellSetup ? setupWrapperArgs : commandArgs), wrapTmux(withSetup(execLine))]);
   }
 
   if (
@@ -459,31 +460,7 @@ function resolvePosixSpawn(intent: PtySpawnIntent, env: NodeJS.ProcessEnv): Reso
     intent.command.kind === 'shell-line'
       ? intent.command.commandLine
       : argvToPosixShellLine(intent, intent.command.command, intent.command.args);
-  const fullCommandLine = intent.shellSetup
-    ? `${intent.shellSetup} && ${commandLine}`
-    : commandLine;
-
-  if (intent.tmuxSessionName) {
-    return {
-      command: shell,
-      args: [
-        ...commandArgs,
-        buildTmuxShellLine(intent.tmuxSessionName, fullCommandLine, {
-          binary: getConfiguredTmuxBinary(),
-          socketLabel: getConfiguredTmuxSocketLabel(),
-        }),
-      ],
-      cwd: intent.cwd,
-      warnings: [],
-    };
-  }
-
-  return {
-    command: shell,
-    args: [...commandArgs, fullCommandLine],
-    cwd: intent.cwd,
-    warnings: [],
-  };
+  return spawn([...commandArgs, wrapTmux(withSetup(commandLine))]);
 }
 
 export function resolveLocalPtySpawn({

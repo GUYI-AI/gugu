@@ -1,4 +1,4 @@
-import { deviceVersionLabel } from '@/lib/deviceVersionLabel'
+import { deviceVersionLabel } from '../../lib/devices/deviceVersionLabel'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { boundAgentsBlock, type BoundAgentsState, type DeviceRowModel } from '../../lib/deviceRowModel'
@@ -14,7 +14,7 @@ import { Sheet } from '../ui/Sheet'
 const body = 'text-[length:var(--font-body)] leading-[1.5]'
 
 /** Show which agents are bound to the device before removing it. */
-export function BoundAgentsConfirm({
+function BoundAgentsConfirm({
   state,
   onCascadeChange,
   removesVersion = false,

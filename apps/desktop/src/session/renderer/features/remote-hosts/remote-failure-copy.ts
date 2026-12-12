@@ -9,26 +9,3 @@ export function remoteErrorCode(error: unknown): string | null {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === 'string' && code ? code : null;
 }
-
-export type RemoteStartCondition = {
-  code: 'start-failed' | 'auth-required' | 'harness-missing';
-  label: string;
-  /** 悬停看的:原因码(排查用)。 */
-  detail: string;
-  /** 这一行带不带「再试一次」。 */
-  retry: boolean;
-  /**
-   * 这一行句子里那段「在这里登录」(#6264 在那台机器上登录这家):有就由面板接到登录窗口上。
-   * `restart` = 登上之后顺手把这条没开起来的会话再开一次(人要的本来就是它开起来)。
-   */
-  signIn?: { label: string; restart: boolean };
-};
-
-/**
- * 这一家在那台机器上能不能从这里登录(面板按插件声明与宿主能力算好传进来):
- *  · `here` —— 声明了不靠回跳的登录,在咕咕里就能登;
- *  · `instructions` —— 这家有登录命令但只能到那台机器的终端里敲,点开看怎么登;
- *  · `null` —— 产品里没有这家的登录动作(或宿主给不了),只说事实。
- */
-export type RemoteSignInReach = 'here' | 'instructions' | null;
-

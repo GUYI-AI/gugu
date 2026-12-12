@@ -92,11 +92,23 @@ describe('gugu in a program', () => {
     const { gugu } = await program();
     expect(typeof gugu.files.open).toBe('function');
     expect(typeof gugu.files.list).toBe('function');
+    // API 75: a headless server's App watches agents from its program (no background page there without Chrome).
+    expect(typeof gugu.listAgents).toBe('function');
     expect(gugu.codemirror).toBeUndefined();
     expect(gugu.bind).toBeUndefined();
     expect(gugu.program).toBeUndefined(); // a host flag, not part of the API
     expect(gugu.onProjection).toBeUndefined();
     expect(gugu.onProjectionSource).toBeUndefined();
+  });
+
+  it('lists agents over its channel, as a page asks', async () => {
+    const { gugu, sent, deliver, nextCall } = await program();
+    const before = sent.length;
+    const listing = (gugu.listAgents as (o: { report: boolean }) => Promise<unknown>)({ report: true });
+    const call = await nextCall(before);
+    expect(call).toMatchObject({ m: APP_FRAME_MARKER, method: 'listAgents', args: { report: true } });
+    deliver({ m: APP_FRAME_MARKER, t: 'result', id: call.id, ok: true, value: { agents: [], unreached: [], devices: [], checkedAt: 'now' } });
+    await expect(listing).resolves.toMatchObject({ agents: [] });
   });
 
   it('asks main over its channel, and main’s answer settles the call', async () => {

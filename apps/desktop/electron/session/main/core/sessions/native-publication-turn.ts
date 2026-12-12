@@ -1,11 +1,13 @@
 import type { TranscriptMessage, TranscriptTurn } from '@gugu/session-core/acp';
 import { randomUUID } from 'node:crypto';
+import { nativePublicationRecordKey } from '@gugu/session-core/acp/native-prompt';
+import { nativePublicationAliasesChanged } from './native-publication-host';
 import { personalConversationMessages } from '@gugu/session-core/session-record/personal-conversation';
-import { nativeInputPublication, queueNativePublication, readPublicationValue, writePublicationValue, type NativePublicationContext, type PublicationDb } from './native-publication-journal';
+import { bindNativePublicationMessage, nativeInputPublication, queueNativePublication, readPublicationValue, writePublicationValue, type NativePublicationContext, type PublicationDb } from './native-publication-journal';
 
 type TurnJournal = { context: NativePublicationContext | null; messages: Record<string, { id: string; at: string; context: NativePublicationContext }> };
 const visible = (item: TranscriptMessage) => item.text.trim() !== '[NO_REPLY]'
-  && Boolean(item.text.trim() || item.attachments?.length || item.files?.length || item.annotations?.length || item.ownerNotification?.files?.length);
+  && Boolean(item.text.trim() || item.attachments?.length || item.annotations?.length || item.ownerNotification?.files?.length);
 
 /**
  * A UUID is generated once at durable live admission. The immutable turn reference and reducer item
@@ -26,6 +28,7 @@ export function prepareNativePublicationTurn(input: TurnInput, source: Publicati
   if (!before && input.source !== 'live') return { turn: input.turn, commit() {} };
   const journal: TurnJournal = before ?? { context: input.context, messages: {} };
   const admissions: Array<{ id: string; at: string; context: NativePublicationContext }> = [];
+  const messageAliases = new Map<string, string[]>();
   let context = journal.context;
   const personal = new Set(personalConversationMessages(input.turn));
   const items = input.turn.items.map(item => {
@@ -52,11 +55,17 @@ export function prepareNativePublicationTurn(input: TurnInput, source: Publicati
         admissions.push(publication);
       }
     }
-    return publication ? { ...item, _meta: { ...item._meta, guguPublicationId: publication.id, guguPublicationAt: publication.at } } : item;
+    if (!publication) return item;
+    const recordKey = nativePublicationRecordKey(item);
+    messageAliases.set(publication.id, recordKey === undefined ? [item.id] : [item.id, recordKey]);
+    return { ...item, _meta: { ...item._meta, guguPublicationId: publication.id, guguPublicationAt: publication.at } };
   });
   return { turn: { ...input.turn, items }, commit(transaction) {
     for (const entry of admissions) queueNativePublication(entry.context, input.sessionId, entry.at, transaction, entry.id);
     writePublicationValue(key, journal, transaction);
+    for (const [id, aliases] of messageAliases) {
+      if (bindNativePublicationMessage(id, aliases, transaction)) queueMicrotask(() => nativePublicationAliasesChanged(id));
+    }
   } };
 }
 

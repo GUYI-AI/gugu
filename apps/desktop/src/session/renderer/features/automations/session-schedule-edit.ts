@@ -9,11 +9,11 @@ export function toLocalInputValue(at: number): string {
   return toLocalDateTimeInput(at);
 }
 
-/** 反过来;读不出 = null(输入框被清空)。 */
+/** 反过来;读不出或当地没有这一刻 = null。 */
 export function fromLocalInputValue(value: string): number | null {
   if (!value) return null;
   const at = new Date(value).getTime();
-  return Number.isNaN(at) ? null : at;
+  return Number.isNaN(at) || toLocalInputValue(at) !== value ? null : at;
 }
 
 /**
@@ -48,8 +48,8 @@ export function cronTrigger(trigger: TriggerConfig, expr: string): TriggerConfig
 }
 
 /** 明早 9 点(本地):快捷键之一。 */
-export function tomorrowNine(now = Date.now()): number {
-  const date = new Date(now);
+export function tomorrowNine(): number {
+  const date = new Date(Date.now());
   date.setDate(date.getDate() + 1);
   date.setHours(9, 0, 0, 0);
   return date.getTime();

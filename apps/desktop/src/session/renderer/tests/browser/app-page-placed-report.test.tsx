@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ExtensionPage } from '@renderer/features/extensions/extension-view-layer'
-import { extensionViewStore, residentPageKey, residentPlace } from '@renderer/features/extensions/extension-view-store'
+import { AppPage } from '@renderer/features/apps/app-view-layer'
+import { appViewStore, residentPageKey, residentPlace } from '@renderer/features/apps/app-view-store'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
@@ -15,7 +15,7 @@ type Reported = { x: number; y: number; width: number; height: number; visible: 
 let harness: ReturnType<typeof createReactHarness>, slot: HTMLElement
 afterEach(() => {
   harness?.cleanup()
-  act(() => extensionViewStore.forgetOpened('placed.main'))
+  act(() => appViewStore.forgetOpened('placed.main'))
   slot?.remove()
   vi.unstubAllGlobals()
 })
@@ -38,9 +38,9 @@ it('reports the page and its clip where they are drawn, placed and as the slot m
     if (channel === 'log:write') return { success: true }
     throw new Error(`Unexpected bridge call: ${channel}`)
   } })
-  act(() => { extensionViewStore.claim('placed.main', { chatId: 'chat', tabId: 'placed-tab', element: slot }) })
+  act(() => { appViewStore.claim('placed.main', { chatId: 'chat', tabId: 'placed-tab', element: slot }) })
   const key = residentPageKey('placed.main', residentPlace({ chatId: 'chat', tabId: 'placed-tab' }))
-  await harness.render(<ExtensionPage extensionId="placed" kind="placed.main" pageKey={key} layerRef={{ current: harness.container }} />)
+  await harness.render(<AppPage extensionId="placed" kind="placed.main" pageKey={key} layerRef={{ current: harness.container }} />)
   await until('the resident guest host is mounted', () => !!harness.container.querySelector('webview'))
   const guest = harness.container.querySelector('webview')!
   Object.assign(guest, { getWebContentsId: () => 654 })

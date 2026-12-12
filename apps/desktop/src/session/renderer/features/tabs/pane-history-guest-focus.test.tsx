@@ -8,35 +8,39 @@ import type { TabContentProps } from './core/tab-provider';
 import { PaneContent } from './pane-content';
 import { PaneContext } from './pane-context';
 import { PaneLayoutStore } from './pane-layout-store';
-import { ExtensionSharedSlot } from '../extensions/extension-shared-slot';
-import { ExtensionPage } from '../extensions/extension-view-layer';
-import { extensionViewStore } from '../extensions/extension-view-store';
+import { AppSharedSlot } from '../apps/app-shared-slot';
+import { AppPage } from '../apps/app-view-layer';
+import { appViewStore } from '../apps/app-view-store';
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { rpc } from '@renderer/lib/ipc';
 
-const native = vi.hoisted(() => ({ guest: null as HTMLElement | null, focusHost: vi.fn() }));
+const native = vi.hoisted(() => ({
+  guest: null as HTMLElement | null,
+  focusHost: vi.fn(),
+  activate: vi.fn<() => Promise<{ success: true; data: { partition: string; entryUrl: string } } | { success: false; error?: string }>>(),
+}));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: {
   browser: { focusHost: native.focusHost },
   extensions: {
-    activate: async () => ({ success: true, data: { partition: 'test', entryUrl: 'about:blank' } }),
+    activate: native.activate,
     bindSurface: vi.fn(async () => ({ success: true })), retargetSurface: vi.fn(async () => ({ success: true })),
     reportLayout: async () => ({ success: true }),
   },
 } }));
-vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({}) } });
+vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({ 'app.navigateBack': 'Mod+[', 'app.navigateForward': 'Mod+]' }) } });
 vi.mock('@tanstack/react-hotkeys', async (original) => ({ ...await original<typeof import('@tanstack/react-hotkeys')>(), detectPlatform: () => 'mac' }));
-vi.mock('../extensions/extension-surface-store', () => ({ extensionSurfaceStore: { setWebContentsId() {}, forgetShared() {} } }));
-vi.mock('../extensions/app-settings-page', () => ({ AppSettingsPage: () => null }));
-vi.mock('../extensions/extension-tab-toolbar', () => ({ ExtensionTabToolbar: () => null }));
-vi.mock('@/lib/taskConversation', () => ({ useTaskConversation: () => null, useTaskProjectChat: () => null }));
+vi.mock('../apps/app-surface-store', () => ({ appSurfaceStore: { setWebContentsId() {}, forgetShared() {} } }));
+vi.mock('../apps/app-settings-page', () => ({ AppSettingsPage: () => null }));
+vi.mock('../apps/app-tab-toolbar', () => ({ AppTabToolbar: () => null }));
+vi.mock('@/lib/sessionConversation', () => ({ useSessionConversation: () => null, useAgentFolderChat: () => null }));
 vi.mock('@/components/appSlot/AppPeekSlot', () => ({ AppPeekSlot: ({ children }: { children: React.ReactNode }) => children }));
 
 const kind = 'workspace.main';
 const Folder = observer(({ host }: TabContentProps) => {
   const tab = host.resolvedTabs.find(tab => tab.isActive && tab.kind === kind);
   const history = tab && host.navigationOf(tab.tabId);
-  return tab ? <ExtensionSharedSlot tabKind={kind} sessionId="focus-history" tabId={tab.tabId}
+  return tab ? <AppSharedSlot tabKind={kind} sessionId="focus-history" tabId={tab.tabId}
     viewState={history?.pages[history.index]?.viewState}
     navigation={{ canBack: history!.index > 0, canForward: history!.index < history!.pages.length - 1 }} /> : null;
 });
@@ -49,9 +53,9 @@ let nextGuestId: number;
 const globalBack = vi.fn();
 const globalForward = vi.fn();
 let removeGlobal: () => void;
-const Guests = observer(() => <>{[...extensionViewStore.residentPages.values()].filter(page => page.kind === kind).map(page => {
+const Guests = observer(() => <>{[...appViewStore.residentPages.values()].filter(page => page.kind === kind).map(page => {
   const ref = createRef<HTMLDivElement>(); ref.current = mount;
-  return <ExtensionPage key={page.key} kind={kind} extensionId="workspace" layerRef={ref} pageKey={page.key} />;
+  return <AppPage key={page.key} kind={kind} extensionId="workspace" layerRef={ref} pageKey={page.key} />;
 })}</>);
 
 beforeEach(() => {
@@ -59,6 +63,7 @@ beforeEach(() => {
   document.elementFromPoint = () => null;
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  native.activate.mockReset().mockResolvedValue({ success: true, data: { partition: 'test', entryUrl: 'about:blank' } });
   frames = []; nextGuestId = 40; native.guest = null;
   native.focusHost.mockReset().mockImplementation(async () => { native.guest = null; return { success: true }; });
   globalBack.mockReset(); globalForward.mockReset();
@@ -78,7 +83,7 @@ beforeEach(() => {
   ] });
 });
 afterEach(() => {
-  act(() => { root.unmount(); layout.dispose(); extensionViewStore.forgetOpened(kind); removeGlobal(); });
+  act(() => { root.unmount(); layout.dispose(); appViewStore.forgetOpened(kind); removeGlobal(); });
   mount.remove(); commandRegistry.setContext(document.body); vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 async function settle() { await act(async () => { for (const frame of frames.splice(0)) frame(0); }); }
@@ -97,8 +102,8 @@ async function readyGuest() {
     Object.defineProperty(guest, 'setZoomFactor', { configurable: true, value: () => {} });
     await act(async () => guest.dispatchEvent(new Event('dom-ready')));
   }
-  const claim = [...extensionViewStore.claims.values()].find(claim => claim.element.isConnected)!;
-  expect(extensionViewStore.surfaceFor(claim.token), 'the actual bindSurface route is bound').toBe((guest as HTMLElement & { getWebContentsId(): number }).getWebContentsId());
+  const claim = [...appViewStore.claims.values()].find(claim => claim.element.isConnected)!;
+  expect(appViewStore.surfaceFor(claim.token), 'the actual bindSurface route is bound').toBe((guest as HTMLElement & { getWebContentsId(): number }).getWebContentsId());
   return guest;
 }
 async function clickFile(guest: HTMLElement, tabId: string) {
@@ -124,7 +129,7 @@ async function press(key: '[' | ']', tabId: string, page: string) {
     expect(globalBack).not.toHaveBeenCalled(); expect(globalForward).not.toHaveBeenCalled();
   } finally { document.removeEventListener('keydown', received, true); }
 }
-it('keeps host key routing, tab identity and forward history through four keys and a close/reopen cycle', async () => {
+it('keeps custom history key routing, tab identity and forward history through four keys and a close/reopen cycle', async () => {
   let tabId = layout.open(kind, { id: 'folder' }, { from: null, intent: 'newTab' })!;
   await render();
   let guest = await readyGuest();
@@ -136,11 +141,11 @@ it('keeps host key routing, tab identity and forward history through four keys a
   guest = restoredGuest;
   native.guest = guest; guest.focus();
   expect(document.activeElement, 'the visible folder guest before closing').toBe(guest);
-  expect(extensionViewStore.claims.size, 'one visible folder claim before closing').toBe(1);
+  expect(appViewStore.claims.size, 'one visible folder claim before closing').toBe(1);
   await act(async () => layout.focusedPane.requestCloseTab(tabId)); await settle();
   expect(native.guest).toBeNull();
   expect(document.activeElement?.tagName, 'closed guest cannot own host focus').not.toBe('WEBVIEW');
-  expect(extensionViewStore.claims.size).toBe(0);
+  expect(appViewStore.claims.size).toBe(0);
   expect(guest.closest<HTMLElement>('[data-extension-view]')?.style.visibility).toBe('hidden');
   const closed = tabId;
   await act(async () => { tabId = layout.open(kind, { id: 'folder' }, { from: null, intent: 'newTab' })!; });
@@ -223,6 +228,17 @@ it.each(['forward', 'close'] as const)('returns host activeElement to the owning
     expect(layout.focusedPane.navigationOf(id)?.index).toBe(1);
   } else {
     expect(layout.focusedPane.entries.has(id)).toBe(false);
-    expect(extensionViewStore.claims.size).toBe(0);
+    expect(appViewStore.claims.size).toBe(0);
   }
+});
+
+it('says a resident App tab could not start, without the host error', async () => {
+  native.activate.mockResolvedValueOnce({ success: false, error: 'ENOENT: main.html' });
+  layout.open(kind, { id: 'folder' }, { from: null, intent: 'newTab' });
+  await render();
+  const page = mount.querySelector<HTMLElement>('[data-extension-view]');
+  expect(page?.style.visibility).toBe('visible');
+  expect(page?.querySelector('webview')).toBeNull();
+  expect(page?.textContent).toBe('This App could not be started');
+  expect(page?.querySelector('[data-testid="page-loading"]')).toBeNull();
 });

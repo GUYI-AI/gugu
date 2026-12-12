@@ -1,0 +1,58 @@
+import { app } from 'electron'
+import { resolveGuguHome } from '@gugu/core'
+import { reapResidualEngineGroupsOnce, createReapDeps, describeReapSummary } from './enginePidReap'
+import { createLogger } from './lib/logger'
+import { removeLegacyBrowserLogins } from './lib/remove-legacy-browser-logins'
+import { removeLegacyAssistantPanelState } from './lib/remove-legacy-assistant-panel-state'
+import { removeRetiredCodexCapabilityRuns } from './sessionpage/codex-app-server-transport'
+import { sweepStalePlatformSettingsFiles } from './sessionpage/sessionpage-platform-model'
+import { startTmuxBackendStartupSweep } from './sessionpage/tmux-backend'
+
+type StartupMaintenanceLog = { log: (message: string) => void; error(message: string, ...details: unknown[]): void }
+
+export async function reapDesktopStartupEngines(log: StartupMaintenanceLog): Promise<void> {
+  // @@@2125/@@@2146 Reap before spawning to avoid races. Ownership and endpoint checks protect live hosts; failures leave startup running.
+  try {
+    const { info, warning } = describeReapSummary(await reapResidualEngineGroupsOnce(createReapDeps()))
+    if (info) log.log(info)
+    // #6264 Sweep tmux once and leave surviving terminal sessions available for reconnect.
+    startTmuxBackendStartupSweep()
+    if (warning) log.error(warning)
+  } catch (error) {
+    createLogger('engine-reap').error({ err: error }, '启动回收自身失败,残留留待下轮')
+  }
+}
+
+export async function removeRetiredDesktopCodexRuns(log: StartupMaintenanceLog): Promise<void> {
+  try {
+    const retired = await removeRetiredCodexCapabilityRuns(process.env)
+    if (retired.found > 0) log.log(`[codex-app-server] retired capability runs removed=${retired.removed}/${retired.found}`)
+  } catch (error) {
+    log.error('[codex-app-server] retired capability run cleanup failed:', error)
+  }
+}
+
+export function sweepDesktopStartupSettings(reportError: StartupMaintenanceLog['error']): void {
+  // @@@2503 Remove abandoned settings files asynchronously; live writers' settings stay in place.
+  // A hard-killed process can leave a relay credential in 0600 settings. Another process of the same user can still read it until expiry.
+  void sweepStalePlatformSettingsFiles().catch(err => reportError('[sessionpage] stale settings sweep failed:', err))
+}
+
+export function acquireDesktopInstance(serverMode: boolean): boolean {
+  if (!app.requestSingleInstanceLock()) {
+    if (serverMode) process.stderr.write(`[server] 这个数据目录上已经有一个咕咕 server 在跑(${app.getPath('userData')})\n`)
+    app.quit()
+    return false
+  }
+  const migrationLog = createLogger('browser/saved-login-migration')
+  removeLegacyBrowserLogins(app.getPath('userData'), {
+    info: (message, fields) => migrationLog.info(fields ?? {}, message),
+    warn: (message, fields) => migrationLog.warn(fields ?? {}, message),
+  })
+  const panelMigrationLog = createLogger('assistant-panel/migration')
+  removeLegacyAssistantPanelState(resolveGuguHome(process.env), {
+    info: (message, fields) => panelMigrationLog.info(fields ?? {}, message),
+    warn: (message, fields) => panelMigrationLog.warn(fields ?? {}, message),
+  })
+  return true
+}

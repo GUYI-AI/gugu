@@ -48,8 +48,8 @@ export const TERMINAL_PADDING_PX = 8;
  * 几十上百像素,上屏后还停在那里。clip 不可滚,浏览器无从滚它。拼音浮层本身怎么摆见 composition-fit.ts。
  */
 export const TERMINAL_CONTAINER_OVERFLOW = 'clip';
-export const TERMINAL_LINE_HEIGHT = 1.2;
-export const TERMINAL_LETTER_SPACING = 0;
+const TERMINAL_LINE_HEIGHT = 1.2;
+const TERMINAL_LETTER_SPACING = 0;
 
 /**
  * 字色与底色太接近时,xterm 把字自动调深/调浅到这个对比度(WCAG 公式,1 = 不调)。
@@ -97,7 +97,7 @@ export function readXtermCssVars(): ITerminalOptions['theme'] {
   };
 }
 
-export function buildTheme(theme?: SessionTheme): ITerminalOptions['theme'] {
+function buildTheme(theme?: SessionTheme): ITerminalOptions['theme'] {
   const resolved = readXtermCssVars();
   for (const [key, cssVarName] of Object.entries(theme?.override ?? {})) {
     (resolved as Record<string, string>)[key] = cssColorToHex(cssVar(cssVarName));
@@ -330,7 +330,7 @@ export class FrontendPty {
 
       void rpc.app.clipboardWriteText(text).catch((error) => {
         log.error('FrontendPty: failed to write OSC 52 clipboard payload', { error });
-        toast({ title: translateSessionMessage('task.copyFailed'), description: messageForUser(error), tier: 'error' });
+        toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' });
       });
       return true;
     });

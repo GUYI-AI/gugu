@@ -16,8 +16,7 @@ export function useReferralActivity(userId: string | undefined) {
   }
   const loading = !active || readings.some(reading => reading.state === 'unknown')
   const failed = readings.some(reading => reading.state === 'error' || (reading.state === 'value' && !!reading.error))
-  const last = readings.at(-1)
-  const next = last?.state === 'value' ? last.value.next_cursor : null
+  const last = readings.at(-1), next = last?.state === 'value' ? last.value.next_cursor : null
   return {
     items, loading, failed,
     more: !loading && !failed && next !== null,
@@ -26,7 +25,7 @@ export function useReferralActivity(userId: string | undefined) {
       if (active) void personalReferralActivity.refresh(null)
     },
     loadMore: () => {
-      if (!active || loading) return
+      if (loading) return
       if (failed) { void personalReferralActivity.refresh(); return }
       if (next !== null && !cursors.includes(next)) setShown({ userId, cursors: [...cursors, next] })
     },

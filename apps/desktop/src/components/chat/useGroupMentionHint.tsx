@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent, type RefObject } from 'react'
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 import { ArrowRight } from '@/lib/icons'
 import { useGroupMentionRecall } from '@/lib/groupMentionRecall'
+import { isImeComposing } from '@/lib/platform/ime'
 import type { MentionCandidate } from '@/lib/mention'
 import { mentionMatchScore } from '@/lib/mentionMatch'
 
@@ -13,15 +14,13 @@ export function useGroupMentionHint({ accountId, chatId, members, text, enabled,
   const targetId = useGroupMentionRecall(enabled ? accountId : null, chatId)
   const [composing, setComposing] = useState(false)
   const target = enabled && text === '' && !composing ? members.find((member) => member.id === targetId && member.type === 'agent' && mentionMatchScore(member, '') > 0) : undefined
-  const accept = () => {
-    if (!target || !editor.current?.isEmpty() || input.current?.getAttribute('aria-expanded') === 'true') return false
-    editor.current.insertMention({ id: target.id, label: target.name, name: target.name, role: 'agent', kind: 'custom' })
-    return true
-  }
   const onKeyDownCapture = (event: KeyboardEvent) => {
-    if (event.target !== input.current || event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229
-      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !['ArrowRight', 'Tab'].includes(event.key)) return
-    if (accept()) { event.preventDefault(); event.stopPropagation() }
+    if (event.target !== input.current || event.defaultPrevented || isImeComposing(event)
+      || [event.altKey, event.ctrlKey, event.metaKey, event.shiftKey].some(Boolean) || !['ArrowRight', 'Tab'].includes(event.key)) return
+    if (!target || !editor.current?.isEmpty() || input.current?.getAttribute('aria-expanded') === 'true') return
+    editor.current.insertMention({ id: target.id, label: target.name, name: target.name, role: 'agent', kind: 'custom' })
+    event.preventDefault()
+    event.stopPropagation()
   }
   return {
     onKeyDownCapture,

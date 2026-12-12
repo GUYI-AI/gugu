@@ -1,7 +1,7 @@
 import { AgentMarkGlyph } from './AgentMarkGlyph'
 import { agentPresenceReadable } from '../lib/agentPresenceStore'
 import { useReplica } from '../lib/replica'
-import { runtimeCapabilityPolicy } from '../lib/runtimeCapabilityPolicy'
+import { runtimeCapabilityPolicy } from '../lib/devices/runtimeCapabilityPolicy'
 import { useSelect } from '../lib/selectStore'
 import { useTranslation } from 'react-i18next'
 
@@ -36,7 +36,7 @@ export function AgentHostStaleBadge({
       {/* owner 11-24:「主机旧」也用需要你的那个三角。 */}
       <AgentMarkGlyph kind="warn" size={size} />
       {/* @@@1370 行内短文案：让含义一眼可读（不靠 hover），且明确指「主机」非账号 → 打消「改号」误解。 */}
-      <span style={{ fontSize: Math.max(10, size - 2), lineHeight: 1, color: 'var(--text-tertiary)' }}>{label}</span>
+      <span style={{ fontSize: Math.max(10, size - 2), lineHeight: 1, color: 'var(--text-secondary)' }}>{label}</span>
     </span>
   )
 }

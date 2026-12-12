@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core'
-import lockfile from './session/main/lib/proper-lockfile'
+import { lockLocalFile } from './sessionpage/host-api/lockfile'
 import { TeamFundingError } from './team-model-funding'
 
 export interface TeamIssueSlot {
@@ -28,7 +28,7 @@ export interface TeamIssueBody {
   task_id: string
   expected_membership_revision: number
 }
-export interface TeamIssueIntent { version: 1; fingerprint: string; idempotency_key: string; auth_session_id: string; body: TeamIssueBody }
+interface TeamIssueIntent { version: 1; fingerprint: string; idempotency_key: string; auth_session_id: string; body: TeamIssueBody }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const bodyKeys = new Set(['action', 'agent_user_id', 'engine_id', 'model_id', 'protocol', 'provider_session_id', 'keep_from_session_id',
   'team_id', 'member_identity_id', 'task_id', 'expected_membership_revision'])
@@ -38,8 +38,8 @@ function fingerprint(slot: TeamIssueSlot) {
 }
 function validate(intent: TeamIssueIntent, slot: TeamIssueSlot): TeamIssueIntent {
   if (typeof intent?.auth_session_id !== 'string' || !intent.auth_session_id) throw new TeamFundingError('team_task_auth_session_changed')
-  const b = intent?.body
-  if (intent?.version !== 1 || intent.fingerprint !== fingerprint(slot) || !uuid.test(intent.idempotency_key) || !b
+  const b = intent.body
+  if (intent.version !== 1 || intent.fingerprint !== fingerprint(slot) || !uuid.test(intent.idempotency_key) || !b
     || b.action !== 'issue' || b.agent_user_id !== slot.agentUserId || b.engine_id !== slot.engineId || b.model_id !== slot.modelId
     || b.protocol !== slot.protocol || b.provider_session_id !== slot.providerSessionId
     || (b.keep_from_session_id ?? null) !== slot.keepFromAccessSessionId || b.member_identity_id !== slot.actorUserId
@@ -60,8 +60,7 @@ export function createTeamIssueIntentStore(home: string) {
   async function locked<T>(slot: TeamIssueSlot, work: (assertOwned: () => void) => Promise<T>): Promise<T> {
     await mkdir(directory, { recursive: true, mode: 0o700 })
     let compromised: Error | undefined
-    const release = await lockfile.lock(path(slot), { realpath: false, stale: 30_000, update: 10_000,
-      retries: { retries: 80, factor: 1, minTimeout: 50, maxTimeout: 50 }, onCompromised: error => { compromised = error } })
+    const release = await lockLocalFile(path(slot), 'teamIntent', error => { compromised = error })
     try { return await work(() => { if (compromised) throw compromised }) }
     finally { await release() }
   }

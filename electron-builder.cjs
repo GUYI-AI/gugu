@@ -116,13 +116,8 @@ if (!isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'tmux-bundle', 'tm
 if (isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'psmux-bundle', 'tmux.exe'))) {
   extraResources.push({ from: 'psmux-bundle', to: 'psmux-bundle', filter: ['**/*'] })
 }
-// #1931 The assistant App's rules at the version pinned in scripts/assistant-rules-seed.json (scripts/build/assistant-rules-seed.ts):
-// a person upgrading offline starts with them (electron/assistant-rules-root.ts). Absent while no version is pinned.
-if (fs.existsSync(path.join(__dirname, 'assistant-rules-seed', 'seed.json'))) {
-  extraResources.push({ from: 'assistant-rules-seed', to: 'assistant-rules-seed', filter: ['**/*'] })
-}
 // L3 preinstalled Apps (工作区 first): apps/desktop/preinstalled-apps/<id>/ ships as Resources/preinstalled-apps/,
-// and gugu installs it from there at every start (electron/session/main/core/extensions/preinstalled-apps.ts).
+// and gugu installs it from there at every start (electron/session/main/core/apps/preinstalled-apps.ts).
 extraResources.push({ from: 'apps/desktop/preinstalled-apps', to: 'preinstalled-apps', filter: ['**/*', '!README.md'] })
 // The optional legacy full bundle contains only codex-acp. Claude's JavaScript bridge is a
 // production dependency; its CLI always comes from the host's harness installation.
@@ -337,11 +332,20 @@ module.exports = {
     // std::terminate kills the Electron main process. Hide implementation symbols at compile time while the
     // N-API module registration entry remains exported. MSVC does not consume this POSIX compiler flag.
     const nativeBuildEnv = createNativeAddonBuildEnv(context.electronPlatformName, process.env)
-    console.log(`[native-abi-owner] electron-rebuild --arch ${arch} --build-from-source (per-arch native rebuild before pack)`)
-    execSync(`pnpm exec electron-rebuild --arch ${arch} --build-from-source -f --only better-sqlite3,node-pty`, {
-      stdio: 'inherit',
-      cwd: __dirname,
-      env: nativeBuildEnv,
+    const { cachedNativeRebuild } = require('./scripts/build/rebuild-native.cjs')
+    cachedNativeRebuild({
+      root: __dirname,
+      platform: context.electronPlatformName,
+      arch,
+      env: process.env,
+      rebuild: () => {
+        console.log(`[native-abi-owner] electron-rebuild --arch ${arch} --build-from-source (per-arch native rebuild before pack)`)
+        execSync(`pnpm exec electron-rebuild --arch ${arch} --build-from-source -f --only better-sqlite3,node-pty`, {
+          stdio: 'inherit',
+          cwd: __dirname,
+          env: nativeBuildEnv,
+        })
+      },
     })
     // @@@conpty-payload — 与 scripts/build/rebuild-native.cjs 同一条:electron-rebuild 重建了整个
     // `build/Release`,node-pty 随包的 `conpty/`(自带 ConPTY,Windows 的 pty 靠它转发终端查询)
@@ -432,7 +436,7 @@ module.exports = {
   //  · engine-downloader 用 Electron 内嵌 node 跑的 npm CLI;
   //  · rollup 没能内联、产物里仍有运行时 require 的(@supabase/* drizzle-orm @modelcontextprotocol/sdk)。
   // 「运行时真要从磁盘加载」的判据不是猜的:把真包 dist-electron 全部 js 里残留的 require/import 裸包名
-  // 扫一遍(0.2.40-beta.643.1),出现的留、没出现的挪 —— 被 rollup 内联的 SDK(@team-plain/graphql、
+  // 扫一遍(0.2.40-beta.643.1),出现的留、没出现的挪 —— 被 rollup 内联的 SDK(
   // @octokit/*、pino、ssh2 …)一个都没出现,已全部挪走。ssh2 挪走连带它 optional 的
   // cpu-features 出包:那份本就没编译出 .node(ignoredBuiltDependencies),ssh2 早就在 try/catch 里降级。
   // ❌ 别回到「逐包写排除规则」:@@@2143 曾在这里排 mermaid/emoji-mart 本体,但排除一个包不会排除它的
@@ -478,6 +482,9 @@ module.exports = {
     // ❌ Never as a mac/win/linux `files` list: a platform list of only `!` patterns makes electron-builder
     // add `**/*` and pack the whole checkout (0.3.1 betas shipped the repo and the CD overlay that way).
     '!**/node_modules/node-pty/prebuilds/!(${platform}-${arch})/**',
+    // classic-level publishes one universal Mac N-API binary. Never ship a local source build or Android binaries.
+    '!**/node_modules/classic-level/build/**',
+    '!**/node_modules/classic-level/prebuilds/android-*/**',
     // SQLite 13 prefers our verified per-arch Release build; do not ship eight unused npm prebuilds.
     '!**/node_modules/better-sqlite3/prebuilds/**',
     '!**/node_modules/@parcel/watcher-!(${platform}-${arch}*)/**',
@@ -541,7 +548,7 @@ module.exports = {
       NSContactsUsageDescription: '你的助理要查找、管理你的联系人(只在你于 咕咕 → 设置 → 设备 里连上「通讯录」之后)。',
       NSLocationUsageDescription: '你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 设备 里连上「位置」之后)。',
       NSLocationWhenInUseUsageDescription: '你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 设备 里连上「位置」之后)。',
-      NSMicrophoneUsageDescription: '录语音笔记要用麦克风(只在你于助理的聊天框「+」里开始录音之后)。',
+      NSMicrophoneUsageDescription: '用于语音输入，把你说的话转成文字；也用于你主动录制的语音笔记。',
       NSAppleEventsUsageDescription: 'Allow your agents and installed Apps to communicate with desktop applications when you ask them to.'
     },
     ...macSigning

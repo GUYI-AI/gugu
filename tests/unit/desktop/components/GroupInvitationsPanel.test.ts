@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GroupInvitationsPanel } from '../../../../apps/desktop/src/components/contacts/GroupInvitationsPanel'
 import { NewFriendsPanel } from '../../../../apps/desktop/src/components/NewFriendsPanel'
@@ -21,11 +22,32 @@ describe('group invitation owner consent', () => {
     await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
       contacts: { groupInvitations: [invitation], refreshRequests },
     })
-    expect(harness.container.textContent).toContain('你和这个 Agent 将一同加入')
+    expect(harness.container.textContent).toContain('你和这个智能体将一同加入')
     expect(harness.container.textContent).toContain('审稿助手')
     await clickElement(harness.container.querySelector('[data-testid="group-invitation-accept"]') as HTMLButtonElement)
     expect(decideGroupInvitation).toHaveBeenCalledWith('invite-1', true)
     expect(refreshRequests).toHaveBeenCalledOnce()
+  })
+  it('serializes the decision and refreshes chats before refreshing the request list', async () => {
+    const order: string[] = []
+    const decision = Promise.withResolvers<void>()
+    const refreshChats = vi.fn(async () => { order.push('chats') })
+    const refreshRequests = vi.fn(async () => { order.push('requests') })
+    vi.mocked(decideGroupInvitation).mockReturnValueOnce(decision.promise)
+    await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
+      chat: { refreshChats },
+      contacts: { groupInvitations: [invitation], refreshRequests },
+    })
+    const accept = harness.container.querySelector<HTMLButtonElement>('[data-testid="group-invitation-accept"]')!
+    const reject = harness.container.querySelector<HTMLButtonElement>('[data-testid="group-invitation-reject"]')!
+    await act(async () => { accept.click(); reject.click() })
+    expect(decideGroupInvitation).toHaveBeenCalledExactlyOnceWith('invite-1', true)
+    expect(accept.disabled).toBe(true)
+    expect(reject.disabled).toBe(true)
+    expect(order).toEqual([])
+    await act(async () => decision.resolve())
+    expect(order).toEqual(['chats', 'requests'])
+    expect(accept.disabled).toBe(false)
   })
   it('shows the inviter\'s own note, not the one written for them when they gave none', async () => {
     await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
@@ -52,7 +74,7 @@ describe('group invitation owner consent', () => {
       contacts: { groupInvitations: [{ ...invitation, status: 'rejected' as const }] },
     })
     expect(harness.container.textContent).toContain('已拒绝')
-    expect(harness.container.textContent).not.toContain('你和这个 Agent 将一同加入')
+    expect(harness.container.textContent).not.toContain('你和这个智能体将一同加入')
     expect(harness.container.querySelector('[data-testid="group-invitation-accept"]')).toBeNull()
   })
   it('declines without refreshing the joined conversation list', async () => {

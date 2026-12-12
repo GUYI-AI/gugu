@@ -1,10 +1,8 @@
 import { codexStartupKind, isCodexProviderStartupKind, type CodexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { AcpStartError } from '@renderer/lib/acp/acp-live-session';
-import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
 import { isCodexRefreshTokenRevoked } from '@gugu/session-core/acp/client';
 
 export type AcpLoadError =
-  | { kind: 'agent_home_import'; message: string }
   | { kind: 'auth_required'; message: string; signInReason?: 'revoked' }
   | { kind: 'adapter_lost'; message: string }
   | { kind: 'history_unavailable'; message: string }
@@ -13,9 +11,9 @@ export type AcpLoadError =
   /**
    * #5173 — the harness is on disk but mid-replacement (a self-update or reinstall), so
    * `which` refuses it for the few seconds the package manager needs. Unlike
-   * `harness_not_installed` this **is** retryable: nothing is missing and no user action
-   * repairs it faster than waiting. Keeping the two apart is the whole point — the install
-   * prompt is the wrong instruction for a harness that is already installed.
+   * `harness_not_installed` nothing is missing and no user action repairs it faster than
+   * waiting. Keeping the two apart is the whole point — the install prompt is the wrong
+   * instruction for a harness that is already installed.
    */
   | { kind: 'harness_updating'; message: string }
   /**
@@ -25,7 +23,7 @@ export type AcpLoadError =
    * model the provider can run (the Gugu-provided group), so the panel keeps this out of the
    * generic "failed to load" copy.
    */
-  | { kind: 'model_unavailable'; message: string }
+  | { kind: 'model_unavailable'; message: string; explanation?: AcpErrorExplanation }
   /**
    * 这一家的版本低于这一版客户端要的下界(#6341 的同一件事,聊天腿)。两个数由运行时原样带过来
    * (`source.ts` 把它们放在 spawn_failed 的 `cause.data`);界面照终端腿那份提示说,给更新入口与重试。
@@ -37,20 +35,24 @@ export type AcpLoadError =
    * 线一通就自己再开一次(acp-chat-store `_watchMachineLink`)。只认别的机器上的会话:本机会话没有这条线。
    */
   | { kind: 'connection_lost'; message: string; deviceId: string }
-  | { kind: 'generic'; message: string; startupReason?: CodexStartupKind };
+  | { kind: 'generic'; message: string; startupReason?: CodexStartupKind; explanation?: AcpErrorExplanation };
 
 /**
- * 这些失败重试也没用：装不上的 harness 要用户先装。retry() 与 remount 之类的通用重试调用方
- * 都必须在它们面前停住，否则就是把一次失败变成一轮 respawn 风暴。
- * （#4277 曾在这里多一格「会话属于别的账号」；主修后会话不带账号，那条错在启动路径上无处触发。）
- *
- * ⚠️ @@@5173 `harness_updating` **不**在此列。这个判定原本写的是「引擎缺失不可能自愈」，
- * 而正在被替换的那一种十秒后就自愈了 —— 分类过宽,把一个暂时态判成了终态,于是聊天腿上
- * 那条会话永远点不开。判据是引擎**还在不在盘上**,不是它此刻能不能跑。
+ * What the harness says a failure means (`IAcpBehavior.explainError`): a key of the session catalog and its
+ * parameters, carried on the failure's `data.explanation`. The panel shows it in the UI's language.
  */
-export function isTerminalLoadError(error: AcpLoadError | null | undefined): boolean {
-  if (!error) return false;
-  return error.kind === 'harness_not_installed';
+export type AcpErrorExplanation = { key: string; params?: Record<string, string> };
+
+function explanationOf(error: unknown): AcpErrorExplanation | undefined {
+  const cause = error instanceof AcpStartError ? error.runtimeError.cause : undefined;
+  const data = cause && typeof cause === 'object' ? (cause as { data?: unknown }).data : undefined;
+  const raw = data && typeof data === 'object' ? (data as { explanation?: unknown }).explanation : undefined;
+  if (!raw || typeof raw !== 'object' || typeof (raw as { key?: unknown }).key !== 'string') return undefined;
+  const params = (raw as { params?: unknown }).params;
+  const stringParams = params && typeof params === 'object'
+    ? Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    : undefined;
+  return { key: (raw as { key: string }).key, ...(stringParams ? { params: stringParams } : {}) };
 }
 
 // @@@fail-loud error text (#4657) — 任何到达用户的错误文案都必须携带可归因的真因。
@@ -116,13 +118,11 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
   if (isCodexProviderStartupKind(providerReason)) {
     return { kind: 'generic', message, startupReason: providerReason };
   }
+  const explanation = explanationOf(error);
   if (error instanceof AcpStartError && error.errorType === 'set_config_failed') {
-    return { kind: 'model_unavailable', message };
+    return { kind: 'model_unavailable', message, ...(explanation ? { explanation } : {}) };
   }
   const cause = error instanceof AcpStartError ? error.runtimeError.cause : undefined;
-  if (cause && typeof cause === 'object' && 'code' in cause && isAgentHomeImportCode(cause.code)) {
-    return { kind: 'agent_home_import', message };
-  }
   const upgrade = cause && typeof cause === 'object' && (cause as { code?: unknown }).code === 'runtime-version-unsupported'
     ? (cause as { data?: { installedVersion?: unknown; supportedFloor?: unknown } }).data
     : undefined;
@@ -132,33 +132,27 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
     && typeof upgrade?.installedVersion === 'string'
     && typeof upgrade.supportedFloor === 'string'
   ) {
-    return { kind: 'runtime_upgrade', message, installedVersion: upgrade.installedVersion, supportedFloor: upgrade.supportedFloor };
+    return {
+      kind: 'runtime_upgrade', message, installedVersion: upgrade.installedVersion, supportedFloor: upgrade.supportedFloor,
+    };
   }
-  if (
-    error instanceof AcpStartError
-    && error.errorType === 'spawn_failed'
-    && cause
-    && typeof cause === 'object'
-    && (
-      (cause as { name?: unknown }).name === 'HarnessUpdatingError'
-      // `name` does not survive the runtime re-wrap on the way here, so the minted message is
-      // the arm that actually fires. It must stay in step with HarnessUpdatingError's prefix.
-      || /\bis updating:/i.test((cause as { message?: unknown }).message as string ?? '')
-    )
-  ) {
-    return { kind: 'harness_updating', message };
+  if (error instanceof AcpStartError && error.errorType === 'spawn_failed' && cause && typeof cause === 'object' && 'code' in cause) {
+    if (cause.code === 'harness-updating') return { kind: 'harness_updating', message };
+    if (cause.code === 'harness-not-installed') return { kind: 'harness_not_installed', message };
   }
-  if (
-    error instanceof AcpStartError
-    && error.errorType === 'spawn_failed'
-    && cause
-    && typeof cause === 'object'
-    && (
-      (cause as { name?: unknown }).name === 'HarnessNotInstalledError'
-      || /\bnot installed:/i.test((cause as { message?: unknown }).message as string ?? '')
-    )
-  ) {
-    return { kind: 'harness_not_installed', message };
-  }
-  return { kind: 'generic', message, ...(codexStartupKind(error) ? { startupReason: codexStartupKind(error)! } : {}) };
+  return {
+    kind: 'generic', message,
+    ...(codexStartupKind(error) ? { startupReason: codexStartupKind(error)! } : {}),
+    ...(explanation ? { explanation } : {}),
+  };
+}
+
+export function initialAuthAction(
+  error: AcpLoadError, providerId: string | null | undefined, hasSignIn: boolean,
+): 'sign-in' | 'model-settings' | null {
+  if (error.kind !== 'auth_required') return null;
+  if (hasSignIn) return 'sign-in';
+  // Qwen has no standalone sign-in; Pi needs a provider and uses a managed ACP profile.
+  if (!error.signInReason && (providerId === 'qwen' || providerId === 'pi')) return 'model-settings';
+  return null;
 }

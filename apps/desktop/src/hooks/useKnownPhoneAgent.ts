@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAvatarIdentity } from '../lib/avatarIdentity'
-import { directoryDevices, subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryDevices, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 /** A Pi engine alone does not establish a phone host; only the account's known device does.
  *  Every agent avatar reads this, so it selects one boolean from the identity and device directories — a device

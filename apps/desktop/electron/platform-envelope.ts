@@ -30,7 +30,7 @@ import {
  * 不回答「这一格该用哪种」。反过来问会把 claude/codex 也吸进 adapter-env(它们的凭据 sink
  * 声明不同,第一道闸会拦住,但❌ 别把正确性寄托在另一个函数的实现细节上)。
  */
-export type PlatformEnvelopeKind = 'session-meta' | 'adapter-spawn' | 'adapter-env'
+type PlatformEnvelopeKind = 'session-meta' | 'adapter-spawn' | 'adapter-env'
 
 export function platformEnvelopeKind(
   contract: EngineInjectionContract,

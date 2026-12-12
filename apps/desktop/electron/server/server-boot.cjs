@@ -75,10 +75,11 @@ function syncAccountAlias(home, id) {
   try {
     const stat = fs.lstatSync(alias)
     if (!stat.isSymbolicLink()) throw new Error(`Refusing to replace account data: ${alias}`)
-    if (fs.readlinkSync(alias) === '../account') return
+    if (path.resolve(legacy, fs.readlinkSync(alias)) === path.join(home, 'account')) return
     fs.unlinkSync(alias)
   } catch (error) { if (error.code !== 'ENOENT') throw error }
-  fs.symlinkSync('../account', alias)
+  if (process.platform === 'win32') fs.symlinkSync(path.join(home, 'account'), alias, 'junction')
+  else fs.symlinkSync('../account', alias)
 }
 function assertSingleAccount(home, candidates) {
   const signedIn = candidates.filter(account => account.signedIn)
@@ -131,13 +132,29 @@ function prepareAccountLogin(home, id) {
   }
   syncAccountAlias(home, id)
 }
-function pointCurrent(home, directory) {
+// Windows cannot atomically replace a directory junction. Keep the selected version
+// in a regular file and replace that file in the same directory on both switch and rollback.
+function currentDirectory(home, platform = process.platform) {
+  const pointer = path.join(home, 'current')
+  if (platform !== 'win32') return fs.realpathSync(pointer)
+  const name = fs.readFileSync(pointer, 'utf8').trim()
+  if (!version(name)) throw new Error('Invalid Windows server version pointer')
+  const versions = fs.realpathSync(path.join(home, 'versions'))
+  const target = fs.realpathSync(path.join(versions, name))
+  if (path.dirname(target) !== versions || path.basename(target) !== name) throw new Error('Invalid Windows server package path')
+  return target
+}
+function pointCurrent(home, directory, platform = process.platform) {
   const versions = fs.realpathSync(path.join(home, 'versions'))
   const target = fs.realpathSync(directory)
   if (path.dirname(target) !== versions) throw new Error('Version is outside the managed versions directory')
   const temporary = path.join(home, `current.boot-${process.pid}`)
   fs.rmSync(temporary, { force: true })
-  fs.symlinkSync(path.relative(home, target), temporary)
+  if (platform === 'win32') {
+    const name = path.basename(target)
+    if (!version(name)) throw new Error('Invalid Windows server version pointer')
+    fs.writeFileSync(temporary, name + '\n', { flag: 'wx' })
+  } else fs.symlinkSync(path.relative(fs.realpathSync(home), target), temporary)
   fs.renameSync(temporary, path.join(home, 'current'))
 }
 function live(pid) {
@@ -175,7 +192,22 @@ function lockInfo(home, name = file(home, 'server.lock')) {
 function lockLive(info, alive) {
   const id = bootId()
   if (id && info.proof?.pid === info.pid && typeof info.proof.bootId === 'string' && info.proof.bootId && info.proof.bootId !== id) return false
-  return alive(info.pid)
+  if (!alive(info.pid)) return false
+  return process.platform !== 'win32' || windowsLockOwner(info.pid, info.stat.mtimeMs)
+}
+function windowsLockOwner(pid, modified) {
+  // A reboot can recycle a PID while the previous process's lock is still on disk.
+  const { execFileSync } = require('node:child_process')
+  const shell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  // A worker may exit between kill(pid, 0) and Get-Process. Windows PowerShell
+  // exits with status 1 even with SilentlyContinue unless the missing case is explicit.
+  const result = execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command',
+    `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if (!$p) { exit 0 }; `
+      + '$ErrorActionPreference = "Stop"; ([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds()'],
+    { windowsHide: true, encoding: 'utf8', timeout: 10000 }).trim()
+  if (!result) return live(pid)
+  if (!/^\d+$/.test(result)) throw new Error('Could not verify Windows process creation time')
+  return Number(result) <= modified
 }
 function homeLockHolder(home, alive = live) {
   try {
@@ -222,6 +254,21 @@ function claimHomeLock(home) {
     } catch { /* Already released. */ }
   }
 }
+function tryPublishHomeLock(home, lock) {
+  const candidate = `${lock}.candidate-${process.pid}-${process.hrtime.bigint()}`
+  const fd = fs.openSync(candidate, 'wx', 0o600)
+  const proof = proofFile(home, fs.fstatSync(fd))
+  try {
+    fs.writeFileSync(fd, String(process.pid))
+    writeJson(proof, { pid: process.pid, bootId: bootId() })
+    try { fs.linkSync(candidate, lock); return true }
+    catch (error) { if (error.code === 'EEXIST') return false; throw error }
+  } finally {
+    fs.closeSync(fd)
+    removeLock(home, candidate)
+    fs.rmSync(`${proof}.${process.pid}.tmp`, { force: true })
+  }
+}
 function acquireHomeLock(home, alive = live) {
   const lock = file(home, 'server.lock')
   fs.mkdirSync(path.dirname(lock), { recursive: true })
@@ -230,22 +277,7 @@ function acquireHomeLock(home, alive = live) {
     const current = lockInfo(home)
     if (!Number.isSafeInteger(current.pid) || current.pid <= 0 || lockLive(current, alive)) return null
   } catch (error) { if (error.code !== 'ENOENT') throw error }
-  const acquire = () => {
-    const candidate = `${lock}.candidate-${process.pid}-${process.hrtime.bigint()}`
-    const fd = fs.openSync(candidate, 'wx', 0o600)
-    const proof = proofFile(home, fs.fstatSync(fd))
-    try {
-      fs.writeFileSync(fd, String(process.pid))
-      writeJson(proof, { pid: process.pid, bootId: bootId() })
-      try { fs.linkSync(candidate, lock); return true }
-      catch (error) { if (error.code === 'EEXIST') return false; throw error }
-    } finally {
-      fs.closeSync(fd)
-      removeLock(home, candidate)
-      fs.rmSync(`${proof}.${process.pid}.tmp`, { force: true })
-    }
-  }
-  if (!acquire()) {
+  if (!tryPublishHomeLock(home, lock)) {
     const original = lockInfo(home)
     const holder = original.pid
     // Invalid/empty content can belong to a writer between open(wx) and its PID write.
@@ -260,7 +292,7 @@ function acquireHomeLock(home, alive = live) {
         try { fs.linkSync(stale, lock) } catch (error) { if (error.code !== 'EEXIST') throw error }
         return null
       }
-      if (!acquire()) return null
+      if (!tryPublishHomeLock(home, lock)) return null
     } finally { removeLock(home, stale) }
   }
   return claimHomeLock(home)
@@ -336,7 +368,7 @@ function checkPendingBoot(home) {
   const record = { state: 'idle', version: pending.from, at,
     lastOutcome: { kind: 'rolledBack', bad: pending.to, back: pending.from, at,
       ...(pending.request !== undefined ? { request: pending.request } : {}) } }
-  const current = fs.realpathSync(path.join(home, 'current'))
+  const current = currentDirectory(home)
   pointCurrent(home, previous)
   // Retain this package's retry path: an older rollback package cannot repair our pin.
   try { writeVersionPin(home, record) }
@@ -351,7 +383,7 @@ function checkPendingBoot(home) {
   return true
 }
 
-module.exports = { acquireHomeLock, claimHomeLock, ownsHomeLock, homeLockHolder, readPendingVerify, writePendingVerify, markServerReady, writeJson, pointCurrent, readBadVersions, legacyGuardActive, migrateAccountLayout, prepareAccountLogin, readCurrentAccount, inspectAccountLayout, assertAccountLayoutReady }
+module.exports = { windowsLockOwner, acquireHomeLock, claimHomeLock, ownsHomeLock, homeLockHolder, readPendingVerify, writePendingVerify, markServerReady, writeJson, pointCurrent, currentDirectory, readBadVersions, legacyGuardActive, migrateAccountLayout, prepareAccountLogin, readCurrentAccount, inspectAccountLayout, assertAccountLayoutReady }
 
 // Importing these same helpers from a bundle never counts another attempt.
 if (process.argv[2] === 'run' && process.execArgv.some((arg, i) => arg === '--require' && process.execArgv[i + 1] === __filename)) {

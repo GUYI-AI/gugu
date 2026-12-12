@@ -1,4 +1,5 @@
 import { Writable } from 'node:stream';
+import type { SerializedError } from '@gugu/session-shared';
 import { createAcpWorkSlice } from './acp-work-slice';
 import { ClientSideConnection, ndJsonStream } from '@agentclientprotocol/sdk';
 import { decodePermissionRequest, decodeSessionUpdate } from '@gugu/session-core/acp';
@@ -25,8 +26,9 @@ const LEGACY_SESSION_UPDATES = new Set([
   'compaction_summary_chunk', 'notice',
 ]);
 
-export type NativeAcpOptions = {
-  interruptAtToolBoundary?: boolean;
+type NativeAcpOptions = {
+  /** Vendor prompt errors normalized before they reach the transcript or diagnostics. */
+  normalizePromptError?: (cause: SerializedError) => SerializedError;
   /**
    * Answers a vendor permission request that needs no person: Gugu's own tools, for a harness with no way to declare
    * them approved up front (Claude's `allowedTools`, Codex's `default_tools_approval_mode`). Returns the option to select.
@@ -34,7 +36,7 @@ export type NativeAcpOptions = {
   preApprove?: (request: RequestPermissionRequest) => string | undefined;
 };
 
-export function routeSessionUpdates(
+function routeSessionUpdates(
   source: ReadableStream<Uint8Array>,
   deliver: (notification: SessionNotification) => void,
 ): ReadableStream<Uint8Array> {
@@ -86,8 +88,8 @@ export function connectStdioAcp(io: AcpProcessIo, toClient: AcpClientFactory, op
   let boundary: ReturnType<typeof createRequestActivity>;
   const deliver = (params: SessionNotification): void => {
     const event = decodeSessionUpdate(params.update);
-    // Admission and tool boundaries both read the provider's own events, before the client does.
-    boundary.observe(params.sessionId, event);
+    // Admission reads the provider's own events, before the client does.
+    boundary.observe(params.sessionId);
     client.sessionEvent({ sessionId: params.sessionId, event, trace: params.update });
   };
   const stream = ndJsonStream(
@@ -95,7 +97,7 @@ export function connectStdioAcp(io: AcpProcessIo, toClient: AcpClientFactory, op
     routeSessionUpdates(nodeReadableToWeb(io.stdout), deliver),
   );
   new ClientSideConnection((agent) => {
-    boundary = createRequestActivity(agent as ClientSideConnection, params => client.sessionEvent(params), options);
+    boundary = createRequestActivity(agent as ClientSideConnection, params => client.sessionEvent(params), options.normalizePromptError);
     client = toClient(boundary.agent);
     return { ...client, sessionUpdate: () => { throw new Error('Session update bypassed ingress decoding'); }, requestPermission: async params => {
       const optionId = options.preApprove?.(params);
@@ -177,6 +179,7 @@ export function createNativeAcpBehavior(
         command: spawn.command ?? ctx.cli,
         args: spawn.args,
         env: spawn.env,
+        ...(spawn.release ? { release: spawn.release } : {}),
       };
     },
     connect: (io, toClient) => connectStdioAcp(io, toClient, options),

@@ -61,7 +61,7 @@ export class EventStreamSource<Event = unknown> {
   subscribe(cb: (update: LiveUpdate) => void): Unsubscribe {
     const wasEmpty = this.emitter.size === 0;
     const unsubscribe = this.emitter.subscribe(cb);
-    if (wasEmpty && this.emitter.size > 0) this.onFirst?.();
+    if (wasEmpty) this.onFirst?.();
     let active = true;
     return () => {
       if (!active) return;

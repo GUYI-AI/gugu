@@ -180,8 +180,9 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
     options: CallOptions = {}
   ): Promise<unknown> {
     const context = requestContext(message);
-    const callStart = message.kind === 'call' ? performanceNow() : undefined;
-    if (message.kind === 'call') {
+    const isCall = message.kind === 'call';
+    const callStart = isCall ? performanceNow() : 0;
+    if (isCall) {
       instrumentation?.callStart?.({
         callId: message.id,
         path: message.path,
@@ -190,22 +191,23 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
       });
     }
     return new Promise((resolve, reject) => {
-      if (options.signal?.aborted) {
-        if (message.kind === 'call') {
+      const cancel = (durationMs: () => number): void => {
+        const errorMessage = 'Wire call cancelled';
+        if (isCall) {
           instrumentation?.cancel?.({ callId: message.id, side: 'client' });
           instrumentation?.callEnd?.({
             callId: message.id,
             path: message.path,
             side: 'client',
-            durationMs: 0,
+            durationMs: durationMs(),
             ok: false,
             errorCode: 'CANCELLED',
-            errorMessage: 'Wire call cancelled',
+            errorMessage,
           });
         }
-        reject(new WireError('CANCELLED', 'Wire call cancelled', { context }));
-        return;
-      }
+        reject(new WireError('CANCELLED', errorMessage, { context }));
+      };
+      if (options.signal?.aborted) return cancel(() => 0);
 
       const onAbort = (): void => {
         const pendingCall = pending.get(message.id);
@@ -217,19 +219,7 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
         } catch {
           // The peer may already be gone; the local call is still cancelled.
         }
-        if (message.kind === 'call') {
-          instrumentation?.cancel?.({ callId: message.id, side: 'client' });
-          instrumentation?.callEnd?.({
-            callId: message.id,
-            path: message.path,
-            side: 'client',
-            durationMs: performanceNow() - (callStart ?? performanceNow()),
-            ok: false,
-            errorCode: 'CANCELLED',
-            errorMessage: 'Wire call cancelled',
-          });
-        }
-        reject(new WireError('CANCELLED', 'Wire call cancelled', { context }));
+        cancel(() => performanceNow() - callStart);
       };
       const cleanup = (): void => options.signal?.removeEventListener('abort', onAbort);
       options.signal?.addEventListener('abort', onAbort, { once: true });
@@ -318,25 +308,23 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
       entry.pushes.add(push);
       if (attachOptions.onReattach) entry.onReattach.add(attachOptions.onReattach);
       if (attachOptions.onReattachError) entry.onReattachError.add(attachOptions.onReattachError);
+      const removeListeners = () => {
+        entry.pushes.delete(push);
+        if (attachOptions.onReattach) entry.onReattach.delete(attachOptions.onReattach);
+        if (attachOptions.onReattachError) entry.onReattachError.delete(attachOptions.onReattachError);
+      };
 
       try {
         await entry.established;
       } catch (error) {
-        entry.pushes.delete(push);
-        if (attachOptions.onReattach) entry.onReattach.delete(attachOptions.onReattach);
-        if (attachOptions.onReattachError)
-          entry.onReattachError.delete(attachOptions.onReattachError);
+        removeListeners();
         throw error;
       }
 
       return () => {
-        const current = attachments.get(topic);
-        if (current !== entry) return;
-        current.pushes.delete(push);
-        if (attachOptions.onReattach) current.onReattach.delete(attachOptions.onReattach);
-        if (attachOptions.onReattachError)
-          current.onReattachError.delete(attachOptions.onReattachError);
-        if (current.pushes.size > 0) return;
+        if (attachments.get(topic) !== entry) return;
+        removeListeners();
+        if (entry.pushes.size > 0) return;
         attachments.delete(topic);
         try {
           transport.post({ kind: 'detach', topic });
@@ -433,7 +421,7 @@ function createRequestId(): string {
 function requestContext(message: RequestMessage): WireErrorContext {
   const context: WireErrorContext = {
     callId: message.id,
-    operation: message.kind === 'call' ? 'call' : message.kind === 'snapshot' ? 'snapshot' : 'attach',
+    operation: message.kind,
     ...(message.kind === 'call' ? { path: message.path } : { topic: message.topic }),
   };
   if (message.kind !== 'call' || !isRecord(message.input)) return context;

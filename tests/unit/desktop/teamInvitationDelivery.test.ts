@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createTeamApi, type TeamRequest } from '../../../apps/desktop/src/features/team/api'
-import { invitationFailure, readInvitationReceipt } from '../../../apps/desktop/src/features/team/invitation-receipt'
+import { createTeamApi, type TeamRequest } from '../../../apps/desktop/src/session/shared/team/api'
+import { invitationFailure, invitationSettled, readInvitationReceipt } from '../../../apps/desktop/src/session/shared/team/invitation-receipt'
+import { TeamApiError } from '../../../apps/desktop/src/session/shared/team/errors'
 import { createTeamInviteIntentStore } from '../../../apps/desktop/src/features/team/inviteIntentStore'
 import { teamInvitationFixture, teamInvitationCapability } from '../../fixtures/teamEdition'
-import type { TeamInvitationReceipt } from '../../../apps/desktop/src/features/team/types'
+import type { TeamInvitationReceipt } from '../../../apps/desktop/src/session/shared/team/types'
 
 const key = '00000000-0000-4000-8000-000000000001'
 function memory() {
@@ -94,6 +95,24 @@ describe('durable identity-scoped invitation commands', () => {
       : { ...unknown, invitation_created, delivery: { ...unknown.delivery, state: 'pending', reason_code: 'rate_limited' } })
     expect(store.active()).toBeNull(); expect(storage.values.size).toBe(0)
     expect(store.prepare('member@example.test').idempotency_key).not.toBe(key)
+  })
+  it.each([
+    ['400 from a backend without the action', new TeamApiError('invalid_request', 400), true],
+    ['401 after the session expired', new TeamApiError('unauthenticated', 401), true],
+    ['403 after the role changed', new TeamApiError('forbidden', 403), true],
+    ['409 refusal', new TeamApiError('version_conflict', 409), true],
+    ['429 without a receipt', new TeamApiError('rate_limited', 429), true],
+    ['no response', new TeamApiError('dependency_unavailable'), false],
+    ['408', new TeamApiError('request_timeout', 408), false],
+    ['503 without a receipt', new TeamApiError('dependency_unavailable', 503), false],
+    ['a non-team error', new Error('synthetic response loss'), false],
+  ] as const)('a refusal without a receipt (%s) settles the command: %s', (_name, error, settled) => {
+    const storage = memory(), keys = [key, '00000000-0000-4000-8000-000000000002'], newKey = vi.fn(() => keys.shift()!)
+    const store = createTeamInviteIntentStore(storage, 'team-a', 'actor-a', newKey)
+    store.prepare('member@example.test', { member_id: 'seat-a', expected_revision: 3 })
+    expect(invitationSettled(null, error)).toBe(settled)
+    store.noteRefusal('member@example.test', key, error)
+    expect(store.prepare('member@example.test').idempotency_key === key).toBe(!settled)
   })
   it('keeps the original key while the outcome is unknown', () => {
     const storage = memory(), newKey = vi.fn(() => key), store = createTeamInviteIntentStore(storage, 'team-a', 'actor-a', newKey)

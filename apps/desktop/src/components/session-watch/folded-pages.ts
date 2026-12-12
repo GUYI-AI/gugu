@@ -7,13 +7,19 @@ import { turnHeld } from '@gugu/session-core/session-record/held-turn'
  * (transport-trim `@@@folded-form`: what the conversation view keeps behind a fold is left out and the item marked
  * `held`) and reads a held turn back whole when a row of it comes on screen from behind a fold (`onHeldShown`).
  * Pages are a snapshot, an older page, and the snapshot a reset answer to a subscribe / after carries (the stream
- * passes its `lean` on all of them); the batches pushed as the conversation moves go whole.
- * Both conversation views of a remote timeline read through it: the session stream the phone, the peek view and the
- * desktop session page share (`useTimelineSession` with `folded`, `RemoteTimelineFeed`). Readers that draw no folds
- * (reply progress, question cards) ask for whole pages. A host that does not know `lean` sends whole pages, which hold
- * nothing back, so nothing is read again.
+ * passes its line's `lean` on all of them); the batches pushed as the conversation moves go whole.
+ * Every reader of a remote session reads through the session's stream (`session-stream`), so every one reads the folded
+ * form its line names (`TimelinePages`): a folded page keeps what reply progress and question cards read. A host that
+ * does not know `lean` sends whole pages, which hold nothing back, so nothing is read again.
  */
 export const FOLDED: LeanPage = 'folded'
+
+/**
+ * How a line's pages come, the same for every reader of a session over it: how many turns the first page and an older
+ * page hold (absent: what the host gives), and their form (`lean`; absent: whole). It belongs to the line, ❌ to the
+ * view that happens to open the session first: one session's stream is one copy, read one way.
+ */
+export type TimelinePages = { readonly first?: number; readonly older?: number; readonly lean?: LeanPage }
 
 /** How a reader asks its machine for a page, whole (never folded): the newest turns, or the turns before one. */
 export type WholePages = {
@@ -28,7 +34,7 @@ const heldTurnOf = (turns: readonly TranscriptTurn[], itemId: string) =>
 /** One turn whole: the turn before the one after it, or the newest page's last turn. Null when it is no longer there. */
 async function wholeTurn(pages: WholePages, turns: readonly TranscriptTurn[], id: string): Promise<TranscriptTurn | null> {
   const at = turns.findIndex((turn) => turn.id === id)
-  const next = turns[at + 1]
+  const next = turns.at(at + 1)
   const page = next ? await pages.older(next.id, 1) : await pages.snapshot(1)
   const turn = page.turns.at(-1)
   return turn?.id === id ? turn : null

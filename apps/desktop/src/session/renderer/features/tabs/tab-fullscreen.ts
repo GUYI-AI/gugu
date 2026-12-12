@@ -9,14 +9,14 @@ import { escapeIsFree } from '@shared/escape-is-free';
  *
  * 只认格子本身(PaneStore 实例)和页签 id:哪一格在画它,哪一格就把自己整个铺到工作区上(pane-content)。
  */
-export type TabFullscreenPane = {
+type TabFullscreenPane = {
   readonly entries: { has(tabId: string): boolean };
   readonly resolvedActiveTabId: string | null | undefined;
   /** Whether this pane holds the focus of its layout. */
   readonly isFocused: boolean;
 };
 
-export type TabFullscreenTarget = { pane: TabFullscreenPane; tabId: string };
+type TabFullscreenTarget = { pane: TabFullscreenPane; tabId: string };
 
 /** 工作区的锚点名:ScreenFrame(这一屏的骨架)挂着它,全屏的那一格贴到它的四条边上。 */
 export const WORKSPACE_ANCHOR = '--gg-workspace';

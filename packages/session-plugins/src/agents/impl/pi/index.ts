@@ -1,3 +1,4 @@
+import { standardEffortLabels } from '../../helpers/reasoning-effort-labels';
 import { platformModel } from './platform-model';
 import {
   definePlugin,
@@ -15,7 +16,7 @@ import {
 import { connectStdioAcp } from '../../helpers/acp-stdio';
 import { requireBridgeEntry } from '../../helpers/acp-bridge-entry';
 import { NODE_WITH_IMPORT_ATTRIBUTES, resolveNodeInterpreter } from '../../helpers/node-interpreter';
-import { parsePiHookEvent } from './hooks';
+import { parseEventModuleHook } from '../../helpers/event-module-hook-events';
 import { PI_EXTENSION_CONTENT } from './plugin-file';
 import { buildPiTrustBehavior } from './trust';
 import {
@@ -28,7 +29,7 @@ import {
 import { icon } from './icon';
 import { piSubscription } from './subscription';
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'pi',
     name: 'Pi',
@@ -47,10 +48,7 @@ export const plugin = definePlugin(
       effortOptions: {
         off: { name: '关闭', description: '这一轮不做额外推理' },
         minimal: { name: '最低', description: '只做必要的简短推理' },
-        low: { name: '低', description: '快速回应，推理较浅' },
-        medium: { name: '中', description: '兼顾速度与推理深度，适合日常任务' },
-        high: { name: '高', description: '更深的推理，适合复杂问题' },
-        xhigh: { name: '极高', description: '超高推理深度，适合疑难问题' },
+        ...standardEffortLabels,
       },
     },
     acp: {
@@ -99,11 +97,12 @@ export const plugin = definePlugin(
        * 同一台装置实测:按新模型重写 settings → `session/load` → 下一轮仍是 `glm-5.3`。
        * 这正是 #6182 里「确认重启后账本仍是旧模型」的机制。⇒ ❌ 别把这一维改回 `reload-session`。
        */
+      // Mid-turn (#4846 matrix, pi 1.8.0 + pi-acp 1.3.0, by effect): model, thinking level and effort all reach the
+      // running turn's next request ⇒ `apply`.
       liveSettings: {
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -122,14 +121,12 @@ export const plugin = definePlugin(
           // pi 侧的确认是:未知档位它当场 `invalidParams` 抛(`isThinkingLevel` 校验),
           // 调用成功即已应用;read-back 随后以 `config_option_update` 广播过来。
           ack: 'ack',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
         effort: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
-          busy: 'reject',
           reloadRequired: false,
           recovery: 'none',
         },
@@ -178,7 +175,7 @@ export const plugin = definePlugin(
      * 键名与出处见 `plugin-file.ts` 里 `pi.on('agent_start')` 那一段(逐字取自 pi 自己的
      * 事件清单,❌ 不凭记忆:拼错的键 pi 不报错、永不触发,而代码看起来是修好的)。
      */
-    // 失败 / 等 ctx.ui 提示的边由同一个事件模块报(#6448;字段见 `hooks.ts` 的 parsePiHookEvent)。
+    // 失败 / 等 ctx.ui 提示的边由同一个事件模块报(#6448;字段见 parseEventModuleHook)。
     hooks: {
       kind: 'plugin',
       scope: 'workspace',
@@ -270,6 +267,7 @@ export const provider = registerPluginBehavior(plugin, {
         // provider/id"). Without it the pick was never delivered and pi ran its own default. Platform
         // sessions carry no `config.model` and get `--provider gugu-platform --model` from the bundle.
         modelFlag: '--model',
+        effortChoice: { flag: '--thinking', levels: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] },
         resumeFlag: '--session',
         cliSessionIdFlag: '--session',
         cliSessionIdOnResumeOnly: true,
@@ -278,7 +276,7 @@ export const provider = registerPluginBehavior(plugin, {
       }),
   },
   // 事件模块 POST 的 body 由咕咕自己定义(stop 的 outcome、wait 的 waitKind / waitId),按那份协议读回。
-  hooks: { parseHookEvent: parsePiHookEvent },
+  hooks: { parseHookEvent: parseEventModuleHook },
   plugins: createFileDropPlugin({
     relativePath: PI_GUGU_EVENT_MODULE_PATH,
     content: PI_EXTENSION_CONTENT,
@@ -287,13 +285,4 @@ export const provider = registerPluginBehavior(plugin, {
   trust: buildPiTrustBehavior(),
 });
 
-export {
-  materializePiSessionBundle,
-  PI_GUGU_CAPABILITY_PACKAGE,
-  PI_GUGU_EVENT_MODULE_PATH,
-  PI_GUGU_PACKAGE_ID,
-  PI_GUGU_PACKAGE_VERSION,
-  piSessionBundleDescriptor,
-} from './session-bundle';
-
-export { PI_TRUST_ARGS, buildPiTrustBehavior } from './trust';
+export { PI_GUGU_CAPABILITY_PACKAGE } from './session-bundle';

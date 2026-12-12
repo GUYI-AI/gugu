@@ -21,7 +21,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   /** 有了才画群的邀请链接 / 二维码(groupInviteLinkFor 判定)。 */
   settings: GroupChatSettings | null
   canInviteHumans: boolean
-  /** 不能邀请人类时那一页说的话;不给 = 权限不够那一句(项目群有自己的原因)。 */
+  /** 不能邀请人类时那一页说的话;不给 = 权限不够那一句。 */
   humanDeniedHint?: string
   initialSelectedIds?: readonly string[]
   onClose: () => void
@@ -33,7 +33,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const inviteLink = useMemo(() => groupInviteLinkFor(chatId, settings), [chatId, settings])
+  const inviteLink = useMemo(() => groupInviteLinkFor(settings), [settings])
   const reloadRequests = () => myAgentJoinRequests.refresh(chatId)
 
   const add = async (ids: string[]): Promise<string[] | void> => {

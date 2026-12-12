@@ -6,9 +6,12 @@ import { desktopIpc } from '@/platform/desktopIpc'
 type Layer = { win: Window; root: HTMLElement }
 let layer: Layer | null = null
 
-/** The window's one layer document (electron/host-layer.ts), opened on first use and kept; reopened after it was closed. */
-function hostLayer(): Layer {
-  if (layer && !layer.win.closed) return layer
+/**
+ * The window's one layer document (electron/host-layer.ts), opened as the window's UI starts and kept for the life of
+ * this document. ❌ Open it when the first menu needs it: that moment can fall while a native dialog of this window (a
+ * file chooser) is up, and then every window.open of this window returns null (Linux, dev 8384cf82).
+ */
+function openHostLayer(): Layer {
   const win = window.open('about:blank', hostLayerWindowName())
   if (!win) throw new Error('The host layer could not be opened')
   const doc = win.document
@@ -17,8 +20,7 @@ function hostLayer(): Layer {
   doc.body.style.cssText = 'margin:0;background:transparent;overflow:hidden'
   const root = doc.createElement('div')
   doc.body.append(root)
-  layer = { win, root }
-  return layer
+  return { win, root }
 }
 
 /**
@@ -31,9 +33,12 @@ export function useHostLayer(active: boolean): HTMLElement | null | undefined {
   const native = desktopIpc() !== null
   const [root, setRoot] = useState<HTMLElement | null>(null)
   useLayoutEffect(() => {
+    if (native) layer ??= openHostLayer()
+  }, [native])
+  useLayoutEffect(() => {
     const ipc = active ? desktopIpc() : null
-    if (!ipc) return
-    setRoot(hostLayer().root)
+    if (!ipc || !layer) return
+    setRoot(layer.root)
     void ipc.invoke(HOST_LAYER_SHOW, true)
     return () => {
       void ipc.invoke(HOST_LAYER_SHOW, false)

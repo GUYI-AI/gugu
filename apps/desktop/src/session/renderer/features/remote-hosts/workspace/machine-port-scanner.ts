@@ -7,15 +7,15 @@
 // 比如 Claude `/mcp` 里打出来的 127.0.0.1:35979)不是用户的服务,丢掉。每台机器每个端口只核一次(头回见到时);
 // 核不了(旧版 server / 不是 Linux / 调用失败)照报。
 import { parsePtySessionId } from '@shared/core/pty/ptySessionId';
-import { createPortDetector, findLoopbackPorts } from '@shared/remote-port-detect';
+import { createPortDetector, findLoopbackPorts } from '@renderer/lib/remote-port-detect';
 import type { SessionTarget } from '@renderer/lib/session-output-observers';
 
 export type PortReport = { deviceId: string; sessionId: string; ports: number[]; source: 'terminal' | 'agent' };
 
 /** 同时记着几条终端的尾巴(一条输出流一个探测器);再多就丢最早的那条。 */
-export const MAX_TRACKED_PTYS = 64;
+const MAX_TRACKED_PTYS = 64;
 /** 核实过的「机器 × 端口」记几条;再多就丢最早的(丢了下回见到再核一次)。 */
-export const MAX_VERIFIED_PORTS = 256;
+const MAX_VERIFIED_PORTS = 256;
 
 export function createMachinePortScanner(deps: {
   /** 这个 id(项目 / pty 会话 id)在哪台机器上;null = 本机。 */

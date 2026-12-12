@@ -1,12 +1,11 @@
 import { useContext, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useInstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { LISTED_HOST } from './hereHost'
-import { extensionViewStore } from '../../session/renderer/features/extensions/extension-view-store'
+import { appViewStore } from '../../session/renderer/features/apps/app-view-store'
 import { PeekCovered } from './peekCovered'
 import type { PreparedChatFile } from '../../session/shared/extensions/app-runtime-protocol'
 import { isElementVisible } from '@/lib/elementVisibility'
-
 
 /** What in an ancestor can hide the slot without moving or resizing it (`RETAINED_SURFACE_HIDDEN_STYLE`). */
 const HIDING_ATTRIBUTES = ['style', 'class', 'hidden', 'inert']
@@ -39,19 +38,13 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, takeOp
     if (!element) return
     // The same store the session page's slots claim (one module, two React roots): the root layer draws the page here.
     let token: number | null = null
-    const visible = () => {
-      if (!element.isConnected || !isElementVisible(element, { opacity: true })) return false
-      const box = element.getBoundingClientRect()
-      return box.width > 0 && box.height > 0
-    }
     const sync = () => {
-      const want = visible()
+      const want = isClaimedPageVisible(element)
       if (want === (token !== null) || (!want && coveredRef.current)) return
       if (want) {
-        token = extensionViewStore.claim(kind, { tabId: slotId, chatId, resourceChat, viewState, navigation: navigationRef.current, element, ...(itemId ? { itemId } : {}), takeOpening: () => openingRef.current?.() })
-      }
-      else if (token !== null) {
-        extensionViewStore.release(kind, token)
+        token = appViewStore.claim(kind, { tabId: slotId, chatId, resourceChat, viewState, navigation: navigationRef.current, element, ...(itemId ? { itemId } : {}), takeOpening: () => openingRef.current?.() })
+      } else if (token !== null) {
+        appViewStore.release(kind, token)
         token = null
       }
     }
@@ -68,22 +61,24 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, takeOp
     })
     resized.observe(element)
     const restyled = new MutationObserver(sync)
-    for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+    for (let node: HTMLElement | null = element; node; node = node.parentElement)
       restyled.observe(node, { attributes: true, attributeFilter: HIDING_ATTRIBUTES })
-    }
     return () => {
       resized.disconnect()
       restyled.disconnect()
-      if (token !== null) extensionViewStore.release(kind, token)
+      if (token !== null) appViewStore.release(kind, token)
     }
   }, [chatId, resourceChat, kind, itemId, slotId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation])
-  return (
-    <div ref={boxRef} className="min-h-0 flex-1">
-      {noPage ? (
-        <p className="!p-4 text-[length:var(--font-body)] text-[var(--text-secondary)]" data-testid="group-app-slot-no-page">
-          {t('chatArea.openWith.unavailable')}
-        </p>
-      ) : null}
-    </div>
-  )
+  return <div ref={boxRef} className="min-h-0 flex-1">
+    {noPage ? <p className="!p-4 text-[length:var(--font-body)] text-[var(--text-secondary)]" data-testid="group-app-slot-no-page">
+      {t('chatArea.openWith.unavailable')}
+    </p> : null}
+  </div>
+}
+
+function isClaimedPageVisible(element: HTMLElement): boolean {
+  // faded is still its place: its opacity is the layer's to follow
+  if (!element.isConnected || !isElementVisible(element)) return false
+  const box = element.getBoundingClientRect()
+  return box.width > 0 && box.height > 0
 }

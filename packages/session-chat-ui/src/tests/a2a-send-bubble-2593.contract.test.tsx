@@ -21,7 +21,7 @@ const delivery = (id: string): ChatItem => ({ kind: 'message', id, seq: 0, role:
   `<gugu_delivery route="chat" from="d3" from_id="${peer}" from_type="agent" chat="group" chat_kind="group" msg="msg:${id}"><![CDATA[Please open the PR]]></gugu_delivery>` });
 const said: ChatItem = { kind: 'message', id: 'said', seq: 1, role: 'assistant', text: 'Committing and opening the PR now.' };
 const command = (id: string, status: 'done' | 'error'): ChatItem => ({ kind: 'execute-tool-call', id, seq: 2, toolCallId: id, title: id, command: id, status });
-const send: ChatItem = { kind: 'mcp-tool-call', id: 'send', seq: 3, toolCallId: 'send', title: 'Send', server: 'plugin_gugu-product_gugu', tool: 'message_send',
+const send: ChatItem = { kind: 'mcp-tool-call', id: 'send', seq: 3, toolCallId: 'send', title: 'Send', server: 'gugu', tool: 'message_send',
   status: 'done', rawInput: JSON.stringify({ chat_id: 'group', to_user_ids: [peer], text: 'Real reply content' }),
   outputText: 'sent (id=msg:6417511d-8f36-4cbc-8cbb-81ce9f97df73)' };
 const turn = (id: string, items: ChatItem[]): TranscriptTurn => ({ id, seq: 0, initiator: 'user', outcome: { kind: 'done' }, items: items as TranscriptTurn['items'] });

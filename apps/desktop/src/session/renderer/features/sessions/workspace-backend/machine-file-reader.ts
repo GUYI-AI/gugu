@@ -2,7 +2,7 @@ import { base64ToBytes } from '@shared/lib/base64';
 import { rpc } from '@renderer/lib/ipc';
 import { machineCodec } from '@renderer/lib/machine-routing';
 
-export type MachineChunk = { size: number; etag: string; bytes: Uint8Array };
+type MachineChunk = { size: number; etag: string; bytes: Uint8Array };
 
 /**
  * @@@machine-file-reader - the window's one way to read a file of a workspace on another machine, whoever reads it (the

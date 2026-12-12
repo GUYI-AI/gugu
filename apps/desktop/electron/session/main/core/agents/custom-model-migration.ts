@@ -3,6 +3,7 @@ import { eq, like } from 'drizzle-orm';
 import type { AppDb } from '@main/db/client';
 import { providerAccounts, sessions, automations, kv, appSettings } from '@main/db/schema';
 import { customModelOptionId, customModelRefFromOption, type ModelProtocol } from '@gugu/session-core/models/custom-model';
+import type { NewSessionMemory } from '@shared/core/app-settings';
 
 /** The released connection declarations, retained only to interpret old records. */
 const legacyEndpoints: Record<string, { protocol: ModelProtocol; baseUrl?: string }> = {
@@ -31,7 +32,7 @@ function legacyModelId(model: string | undefined, listed: readonly string[], har
   return name && listed.includes(name) ? name : model;
 }
 
-export type CustomModelMigration = {
+type CustomModelMigration = {
   namespace: string; from: string;
   /** `models:custom/<id>` a former API connection moved to; absent when only its vendor-key marker was set. */
   to?: string; sessions: number; automations: number;
@@ -64,22 +65,20 @@ export function migrateCustomModels(database: AppDb, vendorKeyProviders: Readonl
     const automationRows = tx.select().from(automations).all();
     const sessionRows = tx.select().from(sessions).all();
     for (const row of legacyRows) {
-      const old = row.meta?.harnessConnection;
-      if (old?.kind !== 'api-key') continue;
+      const old = row.meta!.harnessConnection!;
       const providerId = row.providerId.slice('harness:'.length);
       const harnessDefault = harnessDefaults.get(providerId);
       if (vendorKeyProviders.has(providerId)) {
-        if (row.meta?.credentialSource !== 'vendor-key') {
-          tx.update(providerAccounts).set({ meta: { ...row.meta!, credentialSource: 'vendor-key' } })
-            .where(eq(providerAccounts.id, row.id)).run();
-          migrated.push({ namespace: row.providerId, from: row.accountId, sessions: 0, automations: 0 });
-        }
+        tx.update(providerAccounts).set({ meta: { ...row.meta!, credentialSource: 'vendor-key' } })
+          .where(eq(providerAccounts.id, row.id)).run();
+        migrated.push({ namespace: row.providerId, from: row.accountId, sessions: 0, automations: 0 });
         continue;
       }
       const legacy = legacyEndpoints[providerId];
       if (!legacy) throw new Error(`Cannot migrate the API connection for unknown harness ${providerId}`);
       const baseUrl = old.endpoint ?? legacy.baseUrl;
       if (!baseUrl) throw new Error(`The saved ${providerId} connection has no API address`);
+      const listed = old.models?.length ? old.models : old.model ? [old.model] : [];
       let id = byRef.get(row.credentialRef);
       if (!id) {
         id = randomUUID();
@@ -92,7 +91,7 @@ export function migrateCustomModels(database: AppDb, vendorKeyProviders: Readonl
             customModel: {
               preset: null,
               endpoints: [{ protocol: old.protocol ?? legacy.protocol, baseUrl }],
-              models: (old.models?.length ? old.models : old.model ? [old.model] : []).map((modelId) => ({ id: modelId })),
+              models: listed.map((modelId) => ({ id: modelId })),
               ...(old.removed ? { removed: true } : {}),
             },
           },
@@ -100,7 +99,6 @@ export function migrateCustomModels(database: AppDb, vendorKeyProviders: Readonl
         }).run();
         byRef.set(row.credentialRef, id);
       }
-      const listed = old.models?.length ? old.models : old.model ? [old.model] : [];
       if (old.migratedTo === id) continue;
       tx.update(providerAccounts).set({ meta: { ...row.meta!, harnessConnection: { ...old, migratedTo: id } } })
         .where(eq(providerAccounts.id, row.id)).run();
@@ -128,10 +126,10 @@ export function migrateCustomModels(database: AppDb, vendorKeyProviders: Readonl
         }
         const memory = tx.select().from(appSettings).where(eq(appSettings.key, 'newSessionMemory')).get();
         if (memory) {
-          const value = JSON.parse(memory.value);
+          const value: Pick<NewSessionMemory, 'lastStarted'> = JSON.parse(memory.value);
           const last = value.lastStarted;
           if (last?.provider === providerId && !last.platformModel && !customModelRefFromOption(last.model)) {
-            value.lastStarted.model = customModelOptionId({ connectionId: id, modelId: legacyModelId(last.model, listed, harnessDefault) });
+            value.lastStarted!.model = customModelOptionId({ connectionId: id, modelId: legacyModelId(last.model, listed, harnessDefault) });
             tx.update(appSettings).set({ value: JSON.stringify(value) }).where(eq(appSettings.key, memory.key)).run();
           }
         }
@@ -147,7 +145,7 @@ export function migrateCustomModels(database: AppDb, vendorKeyProviders: Readonl
       if (model) tx.update(automations).set({ agentConfig: { ...automation.agentConfig!, model } }).where(eq(automations.id, automation.id)).run();
     }
     const memory = tx.select().from(appSettings).where(eq(appSettings.key, 'newSessionMemory')).get();
-    const value = memory && JSON.parse(memory.value);
+    const value: Pick<NewSessionMemory, 'lastStarted'> = memory && JSON.parse(memory.value);
     const model = misread.get(value?.lastStarted?.model ?? '');
     if (model) tx.update(appSettings).set({ value: JSON.stringify({ ...value, lastStarted: { ...value.lastStarted, model } }) }).where(eq(appSettings.key, 'newSessionMemory')).run();
   });

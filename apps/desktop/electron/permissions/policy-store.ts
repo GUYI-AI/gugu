@@ -3,7 +3,7 @@ import { defaultPermissionPolicy, parsePermissionPolicy, type PermissionPolicy }
 import { requirePermissionOwner, type PersonPrincipal } from './private-records'
 import { beginPermissionPolicyWrite } from './policy-write-lifetime'
 
-export const SERVICE_PERMISSION_SETTINGS_KEY = 'service_permissions'
+const SERVICE_PERMISSION_SETTINGS_KEY = 'service_permissions'
 
 /** Reuses account settings' RLS and compare-and-set, rather than a second synchronization protocol. No allow cache. */
 export class ServicePermissionPolicyStore {

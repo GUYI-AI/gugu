@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { execFile } from '@gugu/core/local/childProcess'
 import type { SshTarget } from './ssh-install/logic'
 import { hostForKnownHosts } from './ssh-install/logic'
-import type { ServerSshInstallFailure } from '../../src/lib/serverSshInstall'
+import type { ServerSshInstallFailure } from '../../shared/server-ssh-install'
 
 type Conflict = NonNullable<ServerSshInstallFailure['hostKey']>
 const run = promisify(execFile)

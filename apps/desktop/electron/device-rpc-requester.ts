@@ -37,7 +37,7 @@ export async function openSshDeviceRpcPipe(links: SharedSshLinks, deviceId: stri
 }
 
 /** File reads may only borrow a link that is already held; this never opens a connection. */
-export function attachSshDeviceRpcPipe(links: Pick<SharedSshLinks, 'tap' | 'send'>, deviceId: string, handlers: DeviceRpcPipeHandlers): DeviceRpcPipe {
+function attachSshDeviceRpcPipe(links: Pick<SharedSshLinks, 'tap' | 'send'>, deviceId: string, handlers: DeviceRpcPipeHandlers): DeviceRpcPipe {
   const untap = links.tap(deviceId, {
     onMessage: (message) => handlers.onMessage(message),
     onClosed: (reason) => handlers.onClosed(new DeviceRpcChannelError(`device channel closed: ${reason}`, 'closed')),
@@ -61,7 +61,7 @@ type BroadcastChannel = ElectronManagedRealtimeChannel & {
   send: (message: unknown) => Promise<unknown>
 }
 
-export const CLOUD_PIPE_SUBSCRIBE_TIMEOUT_MS = 10_000
+const CLOUD_PIPE_SUBSCRIBE_TIMEOUT_MS = 10_000
 
 /** 主进程这一个请求方的发问端 id(#7233):整个进程一个,报到后它的请求、回包都走 `gugu:<dev>:rpc:<asker>`。 */
 const MAIN_PROCESS_ASKER = globalThis.crypto.randomUUID().replace(/-/g, '')

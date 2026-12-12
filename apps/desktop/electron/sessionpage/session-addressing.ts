@@ -1,5 +1,6 @@
 import { agentsForOwner } from '@gugu/core/local/state/agentOwner'
 import type { LocalAgentRecord } from '@gugu/core'
+import { SESSIONPAGE_DIRECT_CHAT_CACHE_KEY, SESSIONPAGE_SESSION_CACHE_KEY } from '@main/core/sessionpage/sessionpage-session-agent'
 import type {
   EmdashAgentRegistration,
   LocalSessionFacts,
@@ -7,23 +8,20 @@ import type {
   LocalSessionPeerIdentity,
 } from './emdash-agent-registry'
 
-const SESSION_CACHE_KEY = 'emdash_session_id'
-const DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
-
 function cachedString(agent: Pick<LocalAgentRecord, 'cache'>, key: string): string {
   const value = agent.cache?.[key]
   return typeof value === 'string' ? value : ''
 }
 
-export type SessionpageRosterReader = () => Promise<readonly LocalAgentRecord[]>
+type SessionpageRosterReader = () => Promise<readonly LocalAgentRecord[]>
 
-export interface SessionpageSenderBinding {
+interface SessionpageSenderBinding {
   guguAgentUserId: string
   sessionId: string
   chatId: string | null
 }
 
-export interface SessionpageSenderBindingDeps {
+interface SessionpageSenderBindingDeps {
   listRoster: SessionpageRosterReader
   ownerUserId: string | null
 }
@@ -34,25 +32,24 @@ export async function resolveSessionpageSenderBinding(
   deps: SessionpageSenderBindingDeps,
 ): Promise<SessionpageSenderBinding> {
   const roster = agentsForOwner(await deps.listRoster(), deps.ownerUserId)
-  const candidates = roster.filter((agent) => cachedString(agent, SESSION_CACHE_KEY) === sessionId)
-  const owned = candidates
+  const owned = roster.filter((agent) => cachedString(agent, SESSIONPAGE_SESSION_CACHE_KEY) === sessionId)
   if (owned.length > 1) {
     throw new Error(
       `session-page identity lookup: session ${sessionId} maps to ${owned.length} canonical identities`,
     )
   }
-  const agent = owned[0]
+  const agent = owned.at(0)
   if (!agent?.gugu_user_id) {
     throw new Error(`local direct sender ${sessionId} resolved to 0 identity binding(s); expected exactly one`)
   }
   return {
     guguAgentUserId: agent.gugu_user_id,
     sessionId,
-    chatId: cachedString(agent, DIRECT_CHAT_CACHE_KEY) || null,
+    chatId: cachedString(agent, SESSIONPAGE_DIRECT_CHAT_CACHE_KEY) || null,
   }
 }
 
-export interface SessionpageSessionPeersDeps {
+interface SessionpageSessionPeersDeps {
   sessionId?: string
   listRoster: SessionpageRosterReader
   ownerUserId: string | null
@@ -74,7 +71,7 @@ export async function resolveSessionpageSessionPeers(
     .filter((agent) => Boolean(agent.gugu_user_id))
     .map((agent) => ({
       guguAgentUserId: agent.gugu_user_id,
-      sessionId: cachedString(agent, SESSION_CACHE_KEY),
+      sessionId: cachedString(agent, SESSIONPAGE_SESSION_CACHE_KEY),
       engine: agent.agent_type,
     }))
     .filter((binding) => Boolean(binding.sessionId) && (!deps.sessionId || binding.sessionId === deps.sessionId))

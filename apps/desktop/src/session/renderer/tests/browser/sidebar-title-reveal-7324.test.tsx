@@ -42,10 +42,10 @@ async function mount(title = LONG_TITLE) {
   root.render(
     <SessionLocalizationProvider>
       <SessionRowShell
-        sessionId="title-reveal" rowVariant="tree" depth={0} hasChildren={false} expanded={false}
+        sessionId="title-reveal" depth={0} hasChildren={false} expanded={false}
         title={title} harness={null} presentation={presentAgentStatus({ reading: { status: 'idle', detail: null } })} lastInteractedAt={new Date().toISOString()}
         doneUnread={false} isActive={false} isCursor={false} isPendingArchive={false}
-        quickActions={{ isPinned: false, onSetPinned: () => {}, archiveLabel: 'Archive', onArchive: () => {} }}
+        quickActions={{ isPinned: false, onSetPinned: () => {}, end: { label: 'Archive', icon: null, onClick: () => {} } }}
         onOpen={onOpen}
         rowProps={{ draggable: true, onDragStart }}
       />

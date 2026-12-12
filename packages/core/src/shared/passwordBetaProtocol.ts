@@ -1,5 +1,5 @@
 /** Trusted desktop UI protocol. Never register these methods as Agent tools. */
-export interface PasswordReference { id: string; version: number; epoch: string }
+interface PasswordReference { id: string; version: number; epoch: string }
 export interface PasswordGrant { subject: string; level: 'read' | 'write' }
 /** One credential: a website and named values. Values marked non-secret are included (`account`, a field's `value`);
  * secret ones never are. `sites`: other websites it may be filled into, besides its own. */
@@ -33,7 +33,7 @@ export interface PasswordSaveRequest { kind: 'save'; requestId: string; origin: 
   /** What the Agent says to enter and where to get it ("A GitHub fine-grained token: Pull requests read/write"), and an
    * https page that makes one. Shown on the card; never a value. */
   hint?: string; help?: string }
-export interface PasswordSaveInput { key: string; name: string; secret: boolean }
+interface PasswordSaveInput { key: string; name: string; secret: boolean }
 export type PasswordRequestView = PasswordApproval | PasswordSaveRequest
 /** What the Agent proposed. Shown only in the person's own add/edit form, never in a message. */
 export interface PasswordSaveDraft { origin: string; name?: string; account: string; accountSecret?: boolean; password: string; fields: PasswordField[]; credentialId?: string; agentName: string }
@@ -50,10 +50,10 @@ export function passwordAskOf(origin: { source: string; payload?: unknown } | un
   return view && typeof view.requestId === 'string' && typeof view.origin === 'string' && typeof view.sessionId === 'string' && typeof view.agent === 'string'
     ? view as PasswordRequestView : null
 }
-export interface PasswordGrantCandidate { subject: string; name: string; kind: 'agent' | 'project'; project?: string }
+export interface PasswordGrantCandidate { subject: string; name: string }
 /** Cross-device sync (#2481). joining: this device waits for approval on another device, `code` once both sides are
  * ready · blocked: this device joined before with a key it no longer has · ready: the account's devices and requests. */
-export interface PasswordSyncDevice { deviceId: string; label: string; platform: string; current: boolean }
+interface PasswordSyncDevice { deviceId: string; label: string; platform: string; current: boolean }
 export interface PasswordSyncRequest extends PasswordSyncDevice { stage: 'new' | 'elsewhere' | 'waiting' | 'compare' | 'mismatch'; code?: string }
 export type PasswordSyncView = { state: 'off' } | { state: 'joining'; code?: string; recovery?: boolean } | { state: 'blocked'; recovery?: boolean }
   | { state: 'refused'; recovery?: boolean }
@@ -109,7 +109,7 @@ export function takePasswordFill(): string | undefined {
   delete scope[FILL_KEY]
   return typeof value === 'string' ? value : undefined
 }
-/** The strongest level any of the caller's subjects (its Agent, its project) holds on a credential. */
+/** The strongest level any of the caller's subjects (its Agent) holds on a credential. */
 export function passwordGrantLevel(grants: readonly PasswordGrant[], subjects: readonly string[]): 'read' | 'write' | undefined {
   let level: 'read' | 'write' | undefined
   for (const grant of grants) if (subjects.includes(grant.subject)) level = level === 'write' ? 'write' : grant.level

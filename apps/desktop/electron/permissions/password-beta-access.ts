@@ -1,6 +1,6 @@
 import type { GuguMcpContext } from '../acp-engine-utils'
 import { anySignal } from '@gugu/core/shared/anySignal'
-import type { CredentialUseBinding } from '../session/main/core/browser/credential-use-contract'
+import type { CredentialUseBinding } from '../password-vault/credential/credential-use-contract'
 import { canonicalJson } from './operation'
 import { PasswordFactWindow, PasswordPermissionError, passwordUnavailable } from './password-facts'
 import type { PasswordPermissionCheck, PasswordPermissionGuard, PasswordPermissionPort, PasswordPermissionTarget } from './password-execution'

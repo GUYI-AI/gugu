@@ -65,7 +65,7 @@ export type SessionHostWsServer = {
   close(): Promise<void>;
 };
 
-export type SessionHostWsServerOptions = {
+type SessionHostWsServerOptions = {
   host?: string;
   port?: number;
   token?: string;

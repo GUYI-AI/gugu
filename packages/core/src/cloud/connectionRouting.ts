@@ -2,7 +2,7 @@ import { ConnectionError,type ConnectionAuthority,type ConnectionClient } from '
 
 /** Normalized client routing value; the transport maps the server contract. */
 export type ConnectionRoute = Readonly<Omit<ConnectionAuthority,'version'>>
-export type ConnectionRouteBinding = Readonly<ConnectionRoute & { ownerId: string; key: string; assertCurrent(): Promise<void> }>
+type ConnectionRouteBinding = Readonly<ConnectionRoute & { ownerId: string; key: string; assertCurrent(): Promise<void> }>
 
 /** Errors are never mode probes. A captured action cannot switch its source
  * after a late result, account switch or server authority change. */

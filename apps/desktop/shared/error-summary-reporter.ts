@@ -1,7 +1,7 @@
 import { sanitizeErrorSummary, type ErrorSummary } from './error-summary'
 
-export interface ReportingContext { eligible: boolean; allowed: boolean; scope: string | undefined }
-export interface PendingErrorSummary { scope: string; summary: ErrorSummary }
+interface ReportingContext { eligible: boolean; allowed: boolean; scope: string | undefined }
+interface PendingErrorSummary { scope: string; summary: ErrorSummary }
 
 /** Sanitized before persistence, then rebuilt from the allowlist immediately before send. */
 export function createErrorSummaryReporter(deps: {

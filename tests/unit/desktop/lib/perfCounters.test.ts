@@ -22,7 +22,7 @@ describe('source performance counters', () => {
   })
 
   it('answers only valid main requests through the existing bridge, and disposes', async () => {
-    const { installPerfCounterResponder } = await import('../../../../apps/desktop/src/lib/perfCounterResponder')
+    const { installPerfCounterResponder } = await import('../../../../apps/desktop/src/lib/platform/perfCounterResponder')
     const { recordImTransaction } = await import('../../../../apps/desktop/src/lib/perfCounters')
     const bus = new EventEmitter()
     const eventSend = vi.fn()

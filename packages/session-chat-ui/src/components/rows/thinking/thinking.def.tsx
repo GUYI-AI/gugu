@@ -20,7 +20,7 @@ import {
 import { thinkingSummary } from './thinking-summary';
 import { sx } from '@session-chat/styles/sprinkles.css';
 
-export type ThinkingVars = {
+type ThinkingVars = {
   /** Measure-only: vertical padding baked into the body block-stack layout. */
   padY: number;
   /** Measure-only: preview window height during active thinking. */
@@ -107,7 +107,7 @@ function ThinkingHeader(props: {
       active={props.item.status === 'thinking'}
       height={props.headerH}
       trailing={
-        <Show when={summary()}>
+        <Show when={!props.expanded && summary()}>
           {(text) => <span class={thinkingSummaryText}>{text()}</span>}
         </Show>
       }

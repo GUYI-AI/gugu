@@ -22,6 +22,7 @@ import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { FileMark, IconError } from '@session-chat/components/primitives/icons';
 import { genericFileIcon } from '@session-chat/components/primitives/icons.css';
 import { Show } from 'solid-js';
+import { Dynamic } from 'solid-js/web';
 import type { ChatResourceLink, ResourceTarget } from '@session-chat/model';
 import {
   iconWrap,
@@ -36,7 +37,7 @@ import { useChatTranslator } from '@session-chat/localization';
 
 // ── Secondary label ─────────────────────────────────────────────────────────
 
-export function secondaryLabel(uri: string, target: ResourceTarget): string {
+function secondaryLabel(uri: string, target: ResourceTarget): string {
   if (target.kind === 'workspace-file') {
     return target.path;
   }
@@ -53,7 +54,7 @@ export function secondaryLabel(uri: string, target: ResourceTarget): string {
 
 // ── Size formatting ─────────────────────────────────────────────────────────
 
-export function formatSize(bytes: number): string {
+function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -71,7 +72,7 @@ export function resourceLinkLayout(item: ChatResourceLink, ctx: MeasureCtx) {
   return { title, path, available, height: Math.max(32, wrappedRowHeight(parts, ctx.width, 8, 4)) };
 }
 
-export type ResourceLinkProps = {
+type ResourceLinkProps = {
   item: ChatResourceLink;
   measureCtx: () => MeasureCtx;
 };
@@ -97,16 +98,17 @@ export function ResourceLink(props: ResourceLinkProps) {
   };
 
   return (
-    <div
+    <Dynamic
+      component={isClickable() ? 'button' : 'div'}
+      type={isClickable() ? 'button' : undefined}
       class={isClickable() ? rowClickable : rowStatic}
       data-pane-opener=""
       style={{ height: '100%' }}
       onClick={isClickable() ? handleClick : undefined}
-      role={isClickable() ? 'button' : undefined}
     >
-      <div class={iconWrap}>
+      <span class={iconWrap}>
         <FileMark name={props.item.name} size={12} class={genericFileIcon} />
-      </div>
+      </span>
       <span class={titleText} style={{ width: `${Math.min(layout().available, layout().title.width)}px`, flex: 'none' }}>{layout().title.text}</span>
       <span class={pathText} style={{ width: `${Math.min(layout().available, layout().path.width)}px`, flex: 'none' }}>{layout().path.text}</span>
       <Show when={props.item.size !== undefined}>
@@ -121,6 +123,6 @@ export function ResourceLink(props: ResourceLinkProps) {
           <IconError />
         </span>
       </Show>
-    </div>
+    </Dynamic>
   );
 }

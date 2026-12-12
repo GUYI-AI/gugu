@@ -5,10 +5,11 @@ import type { FlowListHandle, ListLanding } from '../../lib/flowList'
 import { clearViewState, readViewState, showConversation, writeViewState, type ViewPanel } from '../../lib/viewStateTable'
 import type { UnreadLocatorCommit } from '../../lib/chatUnreadLocatorWindow'
 import { afterPaint } from '../../lib/afterPaint'
+import { isDom } from '@shared/dom-realm'
 
 const log = rendererLogger('conversation-scroll')
 
-export type ConversationViewportPosition =
+type ConversationViewportPosition =
   | { atBottom: true }
   | { atBottom: false; messageId: string; offset: number }
 
@@ -26,37 +27,6 @@ const positions = {
     if (JSON.stringify(readViewState<Reading>(panel).position) !== JSON.stringify(position)) writeViewState<Reading>(panel, { position })
   },
   delete: (positionKey: string) => clearViewState(readingOf(positionKey)),
-}
-
-export interface ViewportRowGeometry {
-  id: string
-  top: number
-  bottom: number
-}
-
-export function isConversationViewportAtBottom(
-  viewport: { scrollHeight: number; scrollTop: number; clientHeight: number },
-  threshold: number,
-): boolean {
-  return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= threshold
-}
-
-export function selectConversationViewportAnchor(
-  viewport: { top: number; bottom: number },
-  rows: ReadonlyArray<ViewportRowGeometry>,
-): { messageId: string; offset: number } | null {
-  const row = rows.find((candidate) => candidate.bottom > viewport.top && candidate.top < viewport.bottom)
-  return row ? { messageId: row.id, offset: row.top - viewport.top } : null
-}
-
-export function resolveConversationRestoreLocation(
-  position: ConversationViewportPosition,
-  messageIds: ReadonlyArray<string>,
-): { index: number; offset: number } | null {
-  if (position.atBottom) return null
-  const dataIndex = messageIds.indexOf(position.messageId)
-  if (dataIndex < 0) return null
-  return { index: dataIndex, offset: -position.offset }
 }
 
 interface UseConversationScrollMemoryOptions {
@@ -85,6 +55,80 @@ const REVEAL_VIEWPORT_FRACTION = 0.35
 // The scroller does not exist yet when a conversation opens onto a message, so this one is a fixed distance.
 const LAND_ON_OFFSET = 120
 
+type RestoreDeadline = { activationKey: string; expiresAt: number }
+type SavedMessagePosition = Extract<ConversationViewportPosition, { atBottom: false }>
+type PendingReveal = {
+  messageId: string
+  commit?: UnreadLocatorCommit
+  resolve: () => void
+  reject: (error: Error) => void
+}
+
+interface ReadingViewportOwner {
+  key: string
+  element: HTMLElement
+  captureEnabled: boolean
+}
+
+function captureReadingPosition(owner: ReadingViewportOwner) {
+  // Hidden (a retained tab behind another): nothing to read, and hiding is not leaving — what was saved stays.
+  if (!owner.captureEnabled) return
+  const { scrollHeight, scrollTop, clientHeight } = owner.element
+  if (scrollHeight <= 0 || clientHeight <= 0) return
+  if (scrollHeight - scrollTop - clientHeight <= AT_BOTTOM_THRESHOLD) {
+    positions.set(owner.key, { atBottom: true })
+    return
+  }
+
+  const viewport = owner.element.getBoundingClientRect()
+  let first: SavedMessagePosition | undefined
+  let retainedInView = false
+  for (const row of owner.element.querySelectorAll<HTMLElement>('[data-msg-id]')) {
+    const { top, bottom } = row.getBoundingClientRect()
+    if (bottom <= viewport.top || top >= viewport.bottom) continue
+    const retained = row.getAttribute('aria-posinset') !== '1'
+    retainedInView ||= retained
+    const messageId = row.dataset.msgId
+    if (!messageId) continue
+    const position: SavedMessagePosition = { atBottom: false, messageId, offset: top - viewport.top }
+    if (retained) return positions.set(owner.key, position)
+    first ??= position
+  }
+  if (!retainedInView && first) positions.set(owner.key, first)
+}
+
+function useCaptureReadingPosition(
+  scrollerEl: HTMLElement | null,
+  scrollerRef: RefObject<HTMLElement | null>,
+  scrollerOwnerRef: RefObject<ReadingViewportOwner | null>,
+  isPreservingPosition: () => boolean,
+) {
+  // The read waits for the paint and records whoever owns the viewport then (nobody once the scroller has left), so a
+  // re-subscription in between (the ref callback changes when tail following is withdrawn) leaves it pending.
+  const preservingRef = useRef(isPreservingPosition)
+  preservingRef.current = isPreservingPosition
+  useEffect(() => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const remember = afterPaint(() => {
+      const owner = scrollerOwnerRef.current
+      if (owner && !preservingRef.current()) captureReadingPosition(owner)
+    })
+    scroller.addEventListener('scroll', remember.schedule, { passive: true })
+    return () => scroller.removeEventListener('scroll', remember.schedule)
+  }, [scrollerEl, scrollerRef, scrollerOwnerRef])
+}
+
+function useStableMessageIds(messageIds: ReadonlyArray<string>) {
+  // Callers hand over a new array on every render. Restart the restore when the rows change so it can count
+  // stable frames even when the panel re-renders.
+  const stableIds = useRef(messageIds)
+  if (stableIds.current.length !== messageIds.length || stableIds.current.some((id, index) => id !== messageIds[index])) {
+    stableIds.current = messageIds
+  }
+  return stableIds.current
+}
+
 export function useConversationScrollMemory({
   listRef,
   chatId,
@@ -108,21 +152,12 @@ export function useConversationScrollMemory({
   openLocation: () => ListLanding | null
   revealMessage: (messageId: string, commit?: UnreadLocatorCommit) => Promise<void>
 } {
-  // Callers hand over a new array on every render. The restore below restarts when the rows change, not when the panel
-  // re-renders: restarted every frame it never counts its stable frames and holds the list for its whole deadline.
-  const messageIdsRef = useRef(currentMessageIds)
-  if (messageIdsRef.current.length !== currentMessageIds.length || messageIdsRef.current.some((id, index) => id !== currentMessageIds[index])) messageIdsRef.current = currentMessageIds
-  const messageIds = messageIdsRef.current
+  const messageIds = useStableMessageIds(currentMessageIds)
   const positionKey = JSON.stringify([viewportKey, chatId])
-  const scrollerOwnerRef = useRef<{
-    chatId: string
-    key: string
-    element: HTMLElement
-    captureEnabled: boolean
-  } | null>(null)
+  const scrollerOwnerRef = useRef<ReadingViewportOwner | null>(null)
   const completedActivationRef = useRef<string | null>(null)
   const restoringActivationRef = useRef<string | null>(null)
-  const restoreDeadlineRef = useRef<{ activationKey: string; expiresAt: number } | null>(null)
+  const restoreDeadlineRef = useRef<RestoreDeadline | null>(null)
   const lastActivationRef = useRef<string | null>(null)
   const requestedAnchorRef = useRef<string | null>(null)
   // @@@scroller-out-of-closures — 滚动容器元素**只**以 state 的身份出现在依赖数组与返回值里;闭包一律读
@@ -135,9 +170,9 @@ export function useConversationScrollMemory({
   // useFollowingTail 按列表电平重算跟尾。从前落定时硬写「不跟尾」,落定在最底(偏移摆不下被夹住)时电平一直是
   // 「在底部」不再翻转,跟尾就再也回不来:画面贴着底,每条新消息却都记进「N 条新消息」。
   const [restoreEnds, restoreEnded] = useReducer((n: number) => n + 1, 0)
-  // revealMessage: a message someone asked to see (#1708 来源消息). It travels the restore path below, and this
-  // settles with it: resolved when the row has settled in place, rejected when it cannot be loaded or never settles.
-  const revealRef = useRef<{ chatId: string; messageId: string; commit?: UnreadLocatorCommit; resolve: () => void; reject: (error: Error) => void } | null>(null)
+  // A requested message follows the restore path. Its promise settles when the row reaches its position or the
+  // restore fails or is interrupted.
+  const revealRef = useRef<PendingReveal | null>(null)
   const [revealRequest, setRevealRequest] = useState(0)
   const settleReveal = useCallback((messageId: string, error?: Error) => {
     const reveal = revealRef.current
@@ -149,8 +184,8 @@ export function useConversationScrollMemory({
 
   if (lastActivationRef.current !== activationKey) {
     lastActivationRef.current = activationKey
-    if (landOn && chatId) positions.set(positionKey, { atBottom: false, messageId: landOn, offset: LAND_ON_OFFSET })
-    else if (discardSaved && chatId) positions.delete(positionKey)
+    if (chatId && landOn) positions.set(positionKey, { atBottom: false, messageId: landOn, offset: LAND_ON_OFFSET })
+    else if (chatId && discardSaved) positions.delete(positionKey)
     completedActivationRef.current = null
     restoreDeadlineRef.current = null
     requestedAnchorRef.current = null
@@ -161,30 +196,9 @@ export function useConversationScrollMemory({
     }
   }
 
-  const capturePosition = useCallback((owner: NonNullable<typeof scrollerOwnerRef.current>) => {
-    // Hidden (a retained tab behind another): nothing to read, and hiding is not leaving — what was saved stays.
-    if (!owner.captureEnabled) return
-    if (owner.element.scrollHeight <= 0 || owner.element.clientHeight <= 0) return
-    if (isConversationViewportAtBottom(owner.element, AT_BOTTOM_THRESHOLD)) {
-      positions.set(owner.key, { atBottom: true })
-      return
-    }
-
-    const viewportRect = owner.element.getBoundingClientRect()
-    const elements = Array.from(owner.element.querySelectorAll<HTMLElement>('[data-msg-id]'))
-    const retained = elements.filter((row) => row.getAttribute('aria-posinset') !== '1')
-    const rows = (retained.some((row) => row.getBoundingClientRect().bottom > viewportRect.top && row.getBoundingClientRect().top < viewportRect.bottom) ? retained : elements)
-      .flatMap((row) => row.dataset.msgId
-        ? [{ id: row.dataset.msgId, top: row.getBoundingClientRect().top, bottom: row.getBoundingClientRect().bottom }]
-        : [])
-    const anchor = selectConversationViewportAnchor(viewportRect, rows)
-    if (!anchor) return
-    positions.set(owner.key, { atBottom: false, ...anchor })
-  }, [])
-
   // Capture before React replaces this viewport's rows; another surface selecting a chat is irrelevant.
   if (scrollerOwnerRef.current && scrollerOwnerRef.current.key !== positionKey) {
-    capturePosition(scrollerOwnerRef.current)
+    captureReadingPosition(scrollerOwnerRef.current)
     scrollerOwnerRef.current = null
   }
 
@@ -198,33 +212,6 @@ export function useConversationScrollMemory({
     completedActivationRef.current !== activationKey && hasSavedOffBottomPosition()
   // eslint-disable-next-line react-hooks/exhaustive-deps -- restoreEnds is the gate opening (@@@restore-ends)
   ), [activationKey, hasSavedOffBottomPosition, restoreEnds])
-
-  const setScrollerRef = useCallback((value: HTMLElement | Window | null) => {
-    const element = value instanceof HTMLElement ? value : null
-    if (element && chatId) showConversation(chatId)
-    // A keyed window replacement must keep its requested landing, not capture the departing tail.
-    if (!element && scrollerOwnerRef.current && !isPreservingPosition()) capturePosition(scrollerOwnerRef.current)
-    scrollerOwnerRef.current = element && chatId
-      ? { chatId, key: positionKey, element, captureEnabled: enabled }
-      : null
-    scrollerRef.current = element
-    setScrollerEl(element)
-  }, [chatId, positionKey, enabled, capturePosition, isPreservingPosition])
-
-  // The read waits for the paint and records whoever owns the viewport then (nobody once the scroller has left), so a
-  // re-subscription in between (the ref callback changes when tail following is withdrawn) leaves it pending.
-  const rememberRef = useRef({ capturePosition, isPreservingPosition })
-  rememberRef.current = { capturePosition, isPreservingPosition }
-  useEffect(() => {
-    const scroller = scrollerRef.current
-    if (!scroller) return
-    const remember = afterPaint(() => {
-      const owner = scrollerOwnerRef.current
-      if (owner && !rememberRef.current.isPreservingPosition()) rememberRef.current.capturePosition(owner)
-    })
-    scroller.addEventListener('scroll', remember.schedule, { passive: true })
-    return () => scroller.removeEventListener('scroll', remember.schedule)
-  }, [scrollerEl])
 
   const openLocation = useCallback(() => {
     const position = chatId && enabled && completedActivationRef.current !== activationKey ? positions.get(positionKey) : undefined
@@ -247,6 +234,20 @@ export function useConversationScrollMemory({
     if (ending) restoreEnded() // every pin to the bottom forgets; only the first one ends this opening's restore
   }, [activationKey, chatId, positionKey])
 
+  const setScrollerRef = useCallback((value: HTMLElement | Window | null) => {
+    const element = isDom(value, 'HTMLElement') ? value : null
+    if (element && chatId) showConversation(chatId)
+    // A keyed window replacement must keep its requested landing, not capture the departing tail.
+    if (!element && scrollerOwnerRef.current && !isPreservingPosition()) captureReadingPosition(scrollerOwnerRef.current)
+    scrollerOwnerRef.current = element && chatId
+      ? { key: positionKey, element, captureEnabled: enabled }
+      : null
+    scrollerRef.current = element
+    setScrollerEl(element)
+  }, [chatId, positionKey, enabled, isPreservingPosition])
+
+  useCaptureReadingPosition(scrollerEl, scrollerRef, scrollerOwnerRef, isPreservingPosition)
+
   // Show one message of this conversation, loaded or not: it becomes the position to restore, so a window
   // loaded around it (loadMessageAnchor) remounts the list landing on it, and the settle loop holds it there
   // against whatever else moves the list meanwhile. A one-shot scroll does not survive that remount.
@@ -256,7 +257,7 @@ export function useConversationScrollMemory({
       return
     }
     revealRef.current?.reject(new Error('Superseded by another message to show'))
-    revealRef.current = { chatId, messageId, commit, resolve, reject }
+    revealRef.current = { messageId, commit, resolve, reject }
     const height = scrollerRef.current?.clientHeight ?? 0
     positions.set(positionKey, { atBottom: false, messageId, offset: Math.round(height * REVEAL_VIEWPORT_FRACTION) })
     completedActivationRef.current = null
@@ -283,8 +284,7 @@ export function useConversationScrollMemory({
       if (restoreDeadlineRef.current?.activationKey === activationKey) restoreDeadlineRef.current = null
       restoreEnded() // 列表可能正按 openLocation() === null 藏着等锚点;放弃了就重算一次,露出最新处
     }
-    const location = resolveConversationRestoreLocation(position, messageIds)
-    if (!location) {
+    const waitForRestoreAnchor = () => {
       if (loadMessageAnchor && requestedAnchorRef.current !== activationKey) {
         requestedAnchorRef.current = activationKey
         const commit = revealRef.current?.commit
@@ -300,81 +300,74 @@ export function useConversationScrollMemory({
       return () => window.clearTimeout(timeout)
     }
 
-    restoringActivationRef.current = activationKey
-    isAtBottomRef.current = false
-    setFollowingTail(false)
+    const reconcileRestoredAnchor = (index: number, scroller: HTMLElement) => {
+      restoringActivationRef.current = activationKey
+      isAtBottomRef.current = false
+      setFollowingTail(false)
 
-    let frame = 0
-    let stableFrames = 0
-    const mountedRow = () => Array.from(scroller.querySelectorAll<HTMLElement>('[data-msg-id]'))
-      .find((candidate) => candidate.dataset.msgId === position.messageId)
-    const settle = (now: number) => {
-      if (restoringActivationRef.current !== activationKey) return
-      // @@@6595 列表挂载时在第一次绘制之前就落在这一行(openLocation;锚点后载进来时整列表重挂),这里只核对偏移。
-      const row = mountedRow()
-      if (row) {
-        const actualOffset = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
-        const delta = actualOffset - position.offset
-        const destination = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, scroller.scrollTop + delta))
-        if (Math.abs(destination - scroller.scrollTop) <= RESTORE_OFFSET_TOLERANCE) {
-          stableFrames += 1
-          if (stableFrames >= RESTORE_STABLE_FRAMES) {
-            completedActivationRef.current = activationKey
-            restoringActivationRef.current = null
-            restoreDeadlineRef.current = null
-            restoreEnded()
-            settleReveal(position.messageId)
-            return
-          }
-        } else {
-          stableFrames = 0
-          scroller.scrollTop = destination
-        }
-      }
-
-      if (now >= deadline.expiresAt) {
+      let frame = 0
+      let stableFrames = 0
+      const mountedRow = () => Array.from(scroller.querySelectorAll<HTMLElement>('[data-msg-id]'))
+        .find((candidate) => candidate.dataset.msgId === position.messageId)
+      const finish = () => {
+        completedActivationRef.current = activationKey
         restoringActivationRef.current = null
-        abandon('did not settle')
-        return
+        restoreDeadlineRef.current = null
+        restoreEnded()
+        settleReveal(position.messageId)
       }
-      frame = requestAnimationFrame(settle)
+      const settle = (now: number) => {
+        if (restoringActivationRef.current !== activationKey) return
+        // @@@6595 列表挂载时在第一次绘制之前就落在这一行(openLocation;锚点后载进来时整列表重挂),这里只核对偏移。
+        const row = mountedRow()
+        if (row) {
+          const actualOffset = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+          const delta = actualOffset - position.offset
+          const destination = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, scroller.scrollTop + delta))
+          if (Math.abs(destination - scroller.scrollTop) <= RESTORE_OFFSET_TOLERANCE) {
+            stableFrames += 1
+            if (stableFrames >= RESTORE_STABLE_FRAMES) {
+              finish()
+              return
+            }
+          } else {
+            stableFrames = 0
+            scroller.scrollTop = destination
+          }
+        }
+
+        if (now >= deadline.expiresAt) {
+          restoringActivationRef.current = null
+          abandon('did not settle')
+          return
+        }
+        frame = requestAnimationFrame(settle)
+      }
+      // The restore holds the row against late layout, never against the reader: their own input ends it where they are
+      // (as in useHistoryPageAnchor). Without this a wheel is undone every frame until the row has been still for three.
+      const yieldToReader = () => {
+        if (restoringActivationRef.current !== activationKey) return
+        cancelAnimationFrame(frame)
+        finish()
+      }
+      const inputs = ['wheel', 'touchstart', 'pointerdown'] as const
+      for (const type of inputs) scroller.addEventListener(type, yieldToReader, { passive: true })
+      // 已加载但尚未挂载的行也沿同一个 FlowList 句柄补挂;不为恢复再维护一份切片或位置。
+      if (!mountedRow()) listRef.current?.scrollToIndex({ index, align: 'start', offset: -position.offset })
+      // An already loaded target also moves before paint; a window replacement uses openLocation above.
+      settle(performance.now())
+      return () => {
+        cancelAnimationFrame(frame)
+        for (const type of inputs) scroller.removeEventListener(type, yieldToReader)
+        if (restoringActivationRef.current === activationKey) restoringActivationRef.current = null
+      }
     }
-    // The restore holds the row against late layout, never against the reader: their own input ends it where they are
-    // (as in useHistoryPageAnchor). Without this a wheel is undone every frame until the row has been still for three.
-    const yieldToReader = () => {
-      if (restoringActivationRef.current !== activationKey) return
-      cancelAnimationFrame(frame)
-      completedActivationRef.current = activationKey
-      restoringActivationRef.current = null
-      restoreDeadlineRef.current = null
-      restoreEnded()
-      settleReveal(position.messageId)
-    }
-    const inputs = ['wheel', 'touchstart', 'pointerdown'] as const
-    for (const type of inputs) scroller.addEventListener(type, yieldToReader, { passive: true })
-    // 已加载但尚未挂载的行也沿同一个 FlowList 句柄补挂;不为恢复再维护一份切片或位置。
-    if (!mountedRow()) listRef.current?.scrollToIndex({ index: location.index, align: 'start', offset: location.offset })
-    // An already loaded target also moves before paint; a window replacement uses openLocation above.
-    settle(performance.now())
-    return () => {
-      cancelAnimationFrame(frame)
-      for (const type of inputs) scroller.removeEventListener(type, yieldToReader)
-      if (restoringActivationRef.current === activationKey) restoringActivationRef.current = null
-    }
+
+    const index = messageIds.indexOf(position.messageId)
+    return index < 0 ? waitForRestoreAnchor() : reconcileRestoredAnchor(index, scroller)
   }, [
-    activationKey,
-    chatId,
-    enabled,
-    listRef,
-    isAtBottomRef,
-    messageIds,
-    scrollerEl,
-    setFollowingTail,
-    loadMessageAnchor,
-    forgetSavedPosition,
-    settleReveal,
-    revealRequest,
-    positionKey,
+    activationKey, chatId, enabled, listRef, isAtBottomRef, messageIds, scrollerEl, setFollowingTail, loadMessageAnchor,
+    forgetSavedPosition, settleReveal, revealRequest, positionKey,
   ])
 
   return { scrollerEl, scrollerRef, setScrollerRef, hasSavedOffBottomPosition, prepareForSavedPosition, isPreservingPosition, forgetSavedPosition, openLocation, revealMessage }

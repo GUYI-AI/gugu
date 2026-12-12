@@ -1,12 +1,13 @@
 import { err, ok, type Result } from '@gugu/session-shared';
 import { parseCredentials } from '../../helpers/credentials';
 import { toIntegrationError } from '../../helpers/error';
+import { fetchJson, type JsonRequest } from '../../helpers/http';
 import type { IntegrationCredentials } from '../../host';
 import type { IntegrationError } from '../../types';
 import {
-  type PlaneClient,
   type PlaneCredentials,
   planeCredentialsSchema,
+  type PlaneUser,
   type PlaneVerifiedConnection,
 } from './types';
 
@@ -16,12 +17,15 @@ export function readPlaneCredentials(
   return parseCredentials(planeCredentialsSchema, credentials);
 }
 
-// SDK 按需加载:只有连了这个集成才需要它,❌ 静态 import(那会把整个 SDK 拉进主进程启动路径,见 plain/sdk.ts)。
-export async function createPlaneClient(credentials: PlaneCredentials): Promise<PlaneClient> {
-  const { PlaneClient: PlaneSdkClient } = await import('@makeplane/plane-node-sdk');
-  return new PlaneSdkClient({
-    baseUrl: credentials.apiBaseUrl,
-    apiKey: credentials.apiKey,
+/** GET `path` under the workspace's API (`<apiBaseUrl>/api/v1`), authenticated by the API key. */
+export function planeGet<T>(
+  credentials: PlaneCredentials,
+  path: string,
+  query?: JsonRequest['query']
+): Promise<T> {
+  return fetchJson<T>(`${credentials.apiBaseUrl}/api/v1${path}`, {
+    headers: { 'X-API-Key': credentials.apiKey },
+    query,
   });
 }
 
@@ -31,11 +35,10 @@ export async function verifyPlaneCredentials(
   const credentials = readPlaneCredentials(rawCredentials);
   if (!credentials.success) return err(credentials.error);
 
-  const client = await createPlaneClient(credentials.data);
   const { workspaceSlug, apiBaseUrl } = credentials.data;
   try {
-    const user = await client.users.me();
-    await client.projects.list(workspaceSlug, { limit: 1 });
+    const user = await planeGet<PlaneUser>(credentials.data, '/users/me/');
+    await planeGet(credentials.data, `/workspaces/${encodeURIComponent(workspaceSlug)}/projects/`, { limit: 1 });
 
     const fullName = [user.first_name?.trim(), user.last_name?.trim()].filter(Boolean).join(' ');
     return ok({

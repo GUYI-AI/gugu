@@ -15,7 +15,6 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { CommandProvider } from './command-provider';
 import type { HtmlBlock, MathBlock } from './document';
 import { blockPlainText } from './plain-text';
 import type { MentionProvider } from './mention-provider';
@@ -37,11 +36,10 @@ function htmlBlocks(blocks: ReturnType<typeof parseMarkdownToBlocks>): HtmlBlock
 /** The painted markup of every text run, in one element. `null` = no mention provider at all. */
 function rendered(
   text: string,
-  mentionProvider: MentionProvider | null = echoProvider,
-  commandProvider?: CommandProvider
+  mentionProvider: MentionProvider | null = echoProvider
 ): HTMLElement {
   const root = document.createElement('div');
-  root.innerHTML = htmlBlocks(parseMarkdownToBlocks('t', text, mentionProvider ?? undefined, commandProvider))
+  root.innerHTML = htmlBlocks(parseMarkdownToBlocks('t', text, mentionProvider ?? undefined))
     .map((block) => block.html)
     .join('');
   return root;
@@ -216,27 +214,12 @@ describe('links retain their parsed inline meaning', () => {
   });
 });
 
-// ── /command slash tokens ─────────────────────────────────────────────────
+// ── /commands ────────────────────────────────────────────────────────────────
 
-describe('/command slash tokens', () => {
-  it('resolves /review at start of line', () => {
-    const commandProvider: CommandProvider = {
-      resolve: (name) => (name === 'review' ? { name: 'review' } : null),
-    };
-    const found = chips(rendered('/review the changes', null, commandProvider));
-    expect(found).toHaveLength(1);
-    expect(found[0]!.textContent).toBe('/review');
-    expect(found[0]!.dataset.mentionTone).toBe('command');
-  });
-
-  it('does not match a slash in the middle of a path', () => {
-    const commandProvider: CommandProvider = {
-      resolve: (name) => ({ name }),
-    };
-    // Bare text — the slash in "path/to" is NOT at line start or after whitespace
-    // so SLASH_PATTERN should not match it.
-    expect(chips(rendered('See path/to/file', null, commandProvider))).toHaveLength(0);
-  });
+it('leaves a /command as the words it is', () => {
+  const root = rendered('/review the changes, then /compact');
+  expect(chips(root)).toHaveLength(0);
+  expect(root.textContent).toBe('/review the changes, then /compact');
 });
 
 // ── Which nodes share a text run ─────────────────────────────────────────────
@@ -259,38 +242,63 @@ describe('text runs', () => {
     expect(root.textContent?.trim()).toBe(text.replaceAll('> ', ''));
   });
 
-  it('gives code, display math, mermaid and svg blocks of their own, ids in document order', () => {
+  it('keeps code in the run around it, and gives display math, a diagram and a figure blocks of their own, ids in document order', () => {
     const blocks = parseMarkdownToBlocks('t', 'a\n\n```ts\nx\n```\n\nb\n\n$$\ny\n$$\n\n```mermaid\ngraph TD\n```\n\nc\n\n```svg\n<svg/>\n```');
-    expect(blocks.map((block) => `${block.kind}:${block.id}`)).toEqual([
+    expect(blocks.map((block) => `${block.kind}${block.kind === 'html' && block.figure ? `(${block.figure.kind})` : ''}:${block.id}`)).toEqual([
       'html:t#0',
-      'code:t#1',
-      'html:t#2',
-      'math:t#3',
-      'mermaid:t#4',
-      'html:t#5',
-      'svg:t#6',
+      'math:t#1',
+      'html(mermaid):t#2',
+      'html:t#3',
+      'html(svg):t#4',
     ]);
-    expect(blockPlainText(blocks[6]!)).toBe('<svg/>');
+    const run = document.createElement('div');
+    run.innerHTML = htmlBlocks(blocks)[0]!.html;
+    expect([...run.children].map((child) => child.className || child.tagName)).toEqual(['P', 'gg-md-code', 'P']);
+    expect(run.querySelector('.gg-md-code-head > span')?.textContent).toBe('ts');
+    expect(htmlBlocks(blocks)[1]).toMatchObject({ figure: { kind: 'mermaid', source: 'graph TD' } });
+    expect(blockPlainText(blocks[4]!)).toBe('<svg/>');
   });
 
   it('gives a closed html-render fence a page block, and keeps one still streaming as code', () => {
     const closed = parseMarkdownToBlocks('t', 'a\n\n```html-render\n<div>bars</div>\n```');
-    expect(closed.map((block) => block.kind)).toEqual(['html', 'html-render']);
+    expect(htmlBlocks(closed).map((block) => block.figure)).toEqual([undefined, { kind: 'html-render', source: '<div>bars</div>' }]);
     expect(blockPlainText(closed[1]!)).toBe('<div>bars</div>');
-    const streaming = parseMarkdownToBlocks('t', 'a\n\n```html-render\n<div>ba');
-    expect(streaming.map((block) => block.kind)).toEqual(['html', 'code']);
+    const streaming = htmlBlocks(parseMarkdownToBlocks('t', 'a\n\n```html-render\n<div>ba'));
+    expect(streaming.map((block) => block.figure)).toEqual([undefined]);
+    const run = document.createElement('div');
+    run.innerHTML = streaming[0]!.html;
+    expect(run.querySelector('.gg-md-code pre > code.language-html')?.textContent).toBe('<div>ba\n');
   });
 
   it('reads the height an html-render fence header declares, clamped, and none when it names none', () => {
     const height = (header: string) => {
-      const block = parseMarkdownToBlocks('t', `\`\`\`html-render${header}\n<div>bars</div>\n\`\`\``)[0]!;
-      return block.kind === 'html-render' ? block.height : 'not a page';
+      const block = htmlBlocks(parseMarkdownToBlocks('t', `\`\`\`html-render${header}\n<div>bars</div>\n\`\`\``))[0]!;
+      if (block.figure?.kind !== 'html-render') return 'not a page';
+      const box = document.createElement('div');
+      box.innerHTML = block.html;
+      return box.querySelector<HTMLElement>('[data-gg-figure="html-render"]')!.dataset.declared;
     };
-    expect(height(' height=320')).toBe(320);
-    expect(height(' height=5')).toBe(80);
-    expect(height(' height=99999')).toBe(2000);
+    expect(height(' height=320')).toBe('320');
+    expect(height(' height=5')).toBe('80');
+    expect(height(' height=99999')).toBe('2000');
     expect(height('')).toBeUndefined();
-    expect(height(' height=abc')).toBeUndefined();
+    expect(height(' height=abc')).toBe('not a page');
+  });
+
+  it.each([
+    ['', ''],
+    ['', 'This is plain English.'],
+    ['', '<!-- an empty document -->'],
+    [' for a chart', '<div>bars</div>'],
+    [' height=320 extra', '<div>bars</div>'],
+    [' height=320 height=640', '<div>bars</div>'],
+  ])('keeps invalid html-render fences as source code (%s, %s)', (meta, source) => {
+    const block = htmlBlocks(parseMarkdownToBlocks('t', `\`\`\`html-render${meta}\n${source}\n\`\`\``))[0]!;
+    expect(block.figure).toBeUndefined();
+    const run = document.createElement('div');
+    run.innerHTML = block.html;
+    expect(run.querySelector('.gg-md-code-head > span')?.textContent).toBe('text');
+    expect(run.querySelector('.gg-md-code pre > code')?.textContent).toBe(`html-render${meta}\n${source}\n`);
   });
 
   it('leads a web link with its site icon, GitHub with its mark and a private address with the globe, neither requested', () => {
@@ -321,7 +329,7 @@ describe('text runs', () => {
   });
 
   it('continues ids from startN (streaming tails)', () => {
-    expect(parseMarkdownToBlocks('t', 'a\n\n```\nx\n```', undefined, undefined, 7).map((block) => block.id)).toEqual([
+    expect(parseMarkdownToBlocks('t', 'a\n\n$$\nx\n$$', undefined, 7).map((block) => block.id)).toEqual([
       't#7',
       't#8',
     ]);
@@ -373,7 +381,7 @@ describe('LaTeX reaches the document model as math, not as text', () => {
     expect(Array.from(root.querySelectorAll('code')).map((code) => code.textContent)).toEqual(['\\(x\\)']);
 
     const fenced = parseMarkdownToBlocks('t', '```\n\\[ x \\]\n```');
-    expect(fenced.map((block) => block.kind)).toEqual(['code']);
+    expect(htmlBlocks(fenced)[0]!.html).toContain('<pre><code>\\[ x \\]\n</code></pre>');
   });
 
   it('carries the source into the plain-text mirror rather than dropping it', () => {
@@ -383,11 +391,15 @@ describe('LaTeX reaches the document model as math, not as text', () => {
 });
 
 describe('documentToHtml: a whole document\'s code blocks', () => {
-  it('a code block gets a head with its language; a diagram and display math keep none (they are drawn in place)', () => {
+  it('a code block gets a head with its language; a diagram is the box it is drawn in and display math keeps none', () => {
     const html = documentToHtml('```bash\nx\n```\n\n```mermaid\ngraph TD\n```\n\n$$\nx^2\n$$', { trust: 'chat' });
     const box = document.createElement('div');
     box.innerHTML = html;
     expect([...box.querySelectorAll('.gg-md-code-head > span')].map((span) => span.textContent)).toEqual(['bash']);
     expect(box.querySelector('pre > code.language-mermaid')?.closest('.gg-md-code')).toBeNull();
+    expect(box.querySelector('.gg-md-figure.gg-md-mermaid[data-gg-figure="mermaid"] > pre > code')?.textContent).toBe('graph TD\n');
+    // A page that draws diagrams only keeps the other fences as the code they are.
+    box.innerHTML = documentToHtml('```svg\n<svg/>\n```\n\n```mermaid\ngraph TD\n```', { trust: 'chat', figures: ['mermaid'] });
+    expect([...box.children].map((child) => child.className)).toEqual(['gg-md-code', 'gg-md-figure gg-md-mermaid']);
   });
 });

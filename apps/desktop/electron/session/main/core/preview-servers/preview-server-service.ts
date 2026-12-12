@@ -8,7 +8,7 @@ import type {
 } from '@shared/core/preview-servers/types';
 import type { DetectedPreviewUrl, PreviewSourceClosed } from './terminal-url-detector';
 
-export type RegisterDetectedPreviewTarget = {
+type RegisterDetectedPreviewTarget = {
   projectId: string;
   workspaceId: string;
   source: PreviewServerSource;
@@ -18,7 +18,7 @@ export type RegisterDetectedPreviewTarget = {
   urlPath: string;
 };
 
-export type TerminalSourceClosedInput = {
+type TerminalSourceClosedInput = {
   projectId: string;
   workspaceId: string;
   terminalId: string;
@@ -77,7 +77,6 @@ export class PreviewServerService {
         (server) =>
           server.projectId === input.projectId &&
           server.workspaceId === input.workspaceId &&
-          server.source.kind === 'terminal-output' &&
           server.source.terminalId === input.terminalId &&
           matchesDetectedServer(server, input.server)
       )

@@ -1,14 +1,16 @@
 import z from 'zod';
-import type { MondayClient } from '../../../integrations/impl/monday/types';
+import type { MondayCredentials } from '../../../integrations/impl/monday/types';
 import { extractDescription } from './mapper';
 import type { MondayColumnValue, MondayItemWithContext, MondayUpdate } from './queries';
 import { exportMondayDocMarkdown } from './queries';
-import { COLUMN_TYPE_DOC } from './sdk-values';
 
-export async function getMondayIssueContext(client: MondayClient, item: MondayItemWithContext) {
+export async function getMondayIssueContext(
+  credentials: MondayCredentials,
+  item: MondayItemWithContext
+) {
   const description =
     extractDescription(item.column_values) ??
-    (await fetchDocDescription(client, item.column_values));
+    (await fetchDocDescription(credentials, item.column_values));
   const context = formatMondayContext(item);
   return { description, context };
 }
@@ -28,8 +30,6 @@ function formatUpdates(updates: MondayUpdate[]): string | undefined {
     })
     .join('\n\n');
 }
-
-const DIRECT_DOC_COLUMN_TYPE = 'direct_doc';
 
 const docColumnValueSchema = z
   .string()
@@ -53,14 +53,14 @@ const docColumnValueSchema = z
   );
 
 async function fetchDocDescription(
-  client: MondayClient,
+  credentials: MondayCredentials,
   columnValues: MondayColumnValue[]
 ): Promise<string | undefined> {
   const objectId = extractDocObjectId(columnValues);
   if (!objectId) return undefined;
 
   try {
-    return await exportMondayDocMarkdown(client, objectId);
+    return await exportMondayDocMarkdown(credentials, objectId);
   } catch {
     return undefined;
   }
@@ -68,7 +68,7 @@ async function fetchDocDescription(
 
 function extractDocObjectId(columnValues: MondayColumnValue[]): string | undefined {
   const docColumn = columnValues.find(
-    (column) => column.type === COLUMN_TYPE_DOC || String(column.type) === DIRECT_DOC_COLUMN_TYPE
+    (column) => column.type === 'doc' || column.type === 'direct_doc'
   );
   const parsed = docColumnValueSchema.safeParse(docColumn?.value);
   if (!parsed.success) return undefined;

@@ -156,49 +156,6 @@ describe('one submitted user identity through native admission', () => {
       expect(users(p.cell.history())).toHaveLength(2);
     } finally { p.cell.dispose(); }
   });
-
-  it('withholds the first late echo after the local watchdog wins while the native RPC and close still run', async () => {
-    const p = fixture();
-    const native = Promise.withResolvers<SessionPromptReceipt>();
-    const watchdog = Promise.withResolvers<never>();
-    const close = Promise.withResolvers<void>();
-    p.prompt.mockImplementationOnce(() => Promise.race([native.promise, watchdog.promise]));
-    p.closeSession.mockImplementationOnce(() => close.promise);
-    try {
-      const sent = p.cell.promptDetached({ text: 'identical body', clientMessageId: 'timeout-client' });
-      await vi.waitFor(() => expect(p.prompt).toHaveBeenCalledTimes(1));
-      const queued = p.cell.promptDetached({ text: 'waiting', origin: 'manual', clientMessageId: 'queued-client' });
-      expect(await queued.admission).toMatchObject({ success: true, data: { queued: true } });
-      watchdog.reject(Object.assign(new Error('Native prompt admission timed out'), { code: 'prompt_admission_timeout' }));
-      expect(await sent.completion).toMatchObject({ success: false, error: { cause: { code: 'prompt_admission_timeout' } } });
-      p.echo('late-native');
-      p.cell.push({ kind: 'message', role: 'user', messageId: null, text: 'late unaddressed input' });
-      expect(users(p.cell.history())).toMatchObject([{ id: 'timeout-client' }]);
-      const next = p.cell.promptDetached({ text: 'next', clientMessageId: 'next-client' });
-      expect(await next.admission).toMatchObject({ success: false, error: { type: 'session_busy' } });
-      expect(p.prompt).toHaveBeenCalledTimes(1);
-      expect(p.cell.sessionState.queuedPrompts).toMatchObject([{ clientMessageId: 'queued-client' }]);
-      const closing = p.cell.closeSession();
-      p.echo('late-native');
-      native.resolve({ status: 'accepted', requestId: 'late', messageId: 'late-native' });
-      await flush();
-      expect(p.snapshots.every(snapshot => users(snapshot).length === 1)).toBe(true);
-      expect(users(p.cell.history())[0]!._meta).not.toHaveProperty('guguNativeMessageId');
-      close.resolve(); await closing;
-      p.cell.processClosed({ exitCode: 0, signal: null, stderrTail: '' });
-    } finally { close.resolve(); p.cell.dispose(); }
-    const resumed = fixture();
-    try {
-      const retry = resumed.cell.promptDetached({ text: 'identical body', clientMessageId: 'timeout-client' });
-      await vi.waitFor(() => expect(resumed.prompt).toHaveBeenCalledTimes(1));
-      resumed.echo('retry-native');
-      resumed.receipts[0]!.resolve({ status: 'accepted', requestId: 'retry', messageId: 'retry-native' });
-      await flush(); resumed.idle(); await retry.completion;
-      expect(users(resumed.cell.history())).toMatchObject([{ id: 'timeout-client', _meta: { guguNativeMessageId: 'retry-native' } }]);
-      resumed.echo('unrelated-after-resume');
-      expect(users(resumed.cell.history())).toHaveLength(2);
-    } finally { resumed.cell.dispose(); }
-  });
 });
 
 it.each(['prompt', 'promptDetached', 'queued'] as const)('retains native admission ownership through the %s runtime entry', async entry => {
@@ -221,7 +178,7 @@ it.each(['prompt', 'promptDetached', 'queued'] as const)('retains native admissi
       await h.client().sessionEvent({ sessionId: 'session-1', event: { kind: 'agent_state', source: 'agent', state: 'running' } });
     }
     h.agent.prompt.mockImplementationOnce(() => native.promise);
-    const input = { text: 'identical body', origin: 'communication' as const, clientMessageId: 'timeout-client' };
+    const input = { text: 'identical body', origin: 'communication' as const, clientMessageId: 'late-client' };
     const admission = entry === 'prompt' ? runtime.sendPrompt('conv-1', input) : (() => {
       const sent = runtime.promptDetached('conv-1', input);
       if (!sent.success) throw new Error('Detached prompt did not start');
@@ -232,31 +189,19 @@ it.each(['prompt', 'promptDetached', 'queued'] as const)('retains native admissi
       await h.client().sessionEvent({ sessionId: 'session-1', event: { kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'end_turn' } });
     }
     await h.agent.called('prompt', entry === 'queued' ? 2 : 1);
-    await vi.advanceTimersByTimeAsync(60_001);
-    if (entry === 'queued') {
-      // Already queued inputs have no new local admission deadline. Preserve that existing policy.
-      expect(h.agent.closeSession).not.toHaveBeenCalled();
-      await h.client().sessionEvent({ sessionId: 'session-1', event: { kind: 'message', role: 'user', messageId: 'late-native', text: input.text } });
-      native.resolve({ status: 'accepted', requestId: 'queued', messageId: 'late-native' });
-      await vi.advanceTimersByTimeAsync(150);
-      await h.client().sessionEvent({ sessionId: 'session-1', event: { kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'end_turn' } });
-      const history = runtime.getHistory('conv-1');
-      if (!history.success) throw new Error('Queued history unavailable');
-      expect(users({ committed: history.data.turns, active: null })).toMatchObject([{ id: 'first-client' }, { id: 'timeout-client' }]);
-      return;
-    }
-    expect(await admission).toMatchObject({ success: false, error: { cause: { code: 'prompt_admission_timeout' } } });
-    expect(h.agent.closeSession).toHaveBeenCalledTimes(1);
-    expect(runtime.adapterProvenance('conv-1')).toMatchObject({ closing: true });
+    await vi.advanceTimersByTimeAsync(180_000);
+    // A receipt minutes late is still this input's admission: the runtime neither cancels nor stops the agent.
+    expect(h.agent.cancel).not.toHaveBeenCalled();
+    expect(h.agent.closeSession).not.toHaveBeenCalled();
     await h.client().sessionEvent({ sessionId: 'session-1', event: { kind: 'message', role: 'user', messageId: 'late-native', text: input.text } });
-    native.resolve({ status: 'accepted', requestId: 'abandoned', messageId: 'late-native' });
+    native.resolve({ status: 'accepted', requestId: 'late', messageId: 'late-native' });
     await vi.advanceTimersByTimeAsync(150);
+    expect(await admission).toMatchObject({ success: true });
+    await h.client().sessionEvent({ sessionId: 'session-1', event: { kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'end_turn' } });
     const history = runtime.getHistory('conv-1');
-    if (!history.success) throw new Error('Closing history unavailable');
-    const active = runtime.sessionLiveModels('conv-1')?.states.activeTurn.snapshot().data;
-    expect(users({ committed: history.data.turns, active: active ?? null })).toMatchObject([{ id: 'timeout-client' }]);
-    close.resolve({}); await vi.advanceTimersByTimeAsync(1);
-    expect(h.lastChild.kill).toHaveBeenCalled();
+    if (!history.success) throw new Error('History unavailable');
+    expect(users({ committed: history.data.turns, active: null }))
+      .toMatchObject(entry === 'queued' ? [{ id: 'first-client' }, { id: 'late-client' }] : [{ id: 'late-client' }]);
   } finally { close.resolve({}); vi.useRealTimers(); await runtime.dispose(); }
 });
 

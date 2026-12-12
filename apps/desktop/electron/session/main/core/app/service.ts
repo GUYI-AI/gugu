@@ -1,17 +1,18 @@
 import { exec } from '@gugu/core/local/childProcess';
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { availableParallelism, homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import { app, clipboard, dialog, shell } from 'electron';
-import { getMainWindow } from '@main/app/window';
-import { showContentContextMenu } from '../../../../content-context-menu';
+import { dialogWindowFor, getMainWindow } from '@main/app/window';
+import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
+import { defaultDownloadPath } from '@main/core/download-path';
 import { textContextMenuItems } from '@shared/text-context-menu';
 import { isWebLink, linkMenuEntries } from '@shared/link-menu';
 import { sessionHostCopy } from '@main/core/host-copy';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import { buildExternalToolEnv } from '@main/utils/childProcessEnv';
+import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
 import {
   appPasteChannel,
   appRedoChannel,
@@ -42,10 +43,36 @@ import {
   resolveWindowsVsProductPath,
   spawnDetachedCommand,
 } from './utils';
+import { mapWithConcurrency } from '@gugu/session-plugins/integrations';
 import { systemSettingsUrl } from '../../../../../shared/system-settings-urls';
 
 const FONT_CACHE_TTL_MS = 5 * 60 * 1_000;
 const INSTALLED_APPS_FRESH_MS = 5 * 60 * 1_000;
+/**
+ * Programs checked at once, each with its own probe processes (`mdfind`, `osascript`, `where`). One after another a scan
+ * took 2.7-11 s on a Mac; all 28 at once ran 52 processes and ~430% CPU. Four at once: ~1 s, at most 8 processes, ~250%.
+ * Half the cores on a smaller machine, where four would be most of it.
+ */
+const INSTALLED_APP_CHECKS_AT_ONCE = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
+
+async function anyInstalledProbe(
+  values: string[], check: (value: string) => Promise<boolean>,
+): Promise<boolean> {
+  for (const value of values) {
+    if (await check(value)) return true;
+  }
+  return false;
+}
+
+async function checkPlatformApp(config: PlatformConfig | undefined, platform: PlatformKey): Promise<boolean> {
+  if (config?.bundleIds && await anyInstalledProbe(config.bundleIds, checkMacApp)) return true;
+  if (config?.appNames && await anyInstalledProbe(config.appNames, checkMacAppByName)) return true;
+  if (config?.checkCommands && await anyInstalledProbe(config.checkCommands, checkCommand)) return true;
+  if (config?.mdfindQuery && platform === 'darwin' && await checkMacMdfindQuery(config.mdfindQuery)) return true;
+  if (config?.winVswhere && platform === 'win32') return checkWindowsVisualStudio();
+  return false;
+}
+
 /**
  * @@@electron44-clipboard (#4394) — electron 44 起 clipboard.writeText 返回 Promise。
  * 原生菜单的 click 回调是同步的、返回值没人看,所以这里确实是 fire-and-forget;
@@ -193,58 +220,17 @@ class AppService implements IInitializable, IDisposable {
 
   private async scanInstalledApps(): Promise<Record<string, boolean>> {
     const platform = process.platform as PlatformKey;
-    const availability: Record<string, boolean> = {};
-
-    for (const openInApp of Object.values(OPEN_IN_APPS)) {
+    return Object.fromEntries(await mapWithConcurrency(Object.values(OPEN_IN_APPS), INSTALLED_APP_CHECKS_AT_ONCE, async (openInApp): Promise<[string, boolean]> => {
       const platformConfig = openInApp.platforms[platform];
-      if (!platformConfig && !openInApp.alwaysAvailable) {
-        availability[openInApp.id] = false;
-        continue;
-      }
-      if (openInApp.alwaysAvailable) {
-        availability[openInApp.id] = true;
-        continue;
-      }
+      if (openInApp.alwaysAvailable) return [openInApp.id, true];
+      if (!platformConfig) return [openInApp.id, false];
       try {
-        let isAvailable = false;
-        if (platformConfig?.bundleIds) {
-          for (const bundleId of platformConfig.bundleIds) {
-            if (await checkMacApp(bundleId)) {
-              isAvailable = true;
-              break;
-            }
-          }
-        }
-        if (!isAvailable && platformConfig?.appNames) {
-          for (const appName of platformConfig.appNames) {
-            if (await checkMacAppByName(appName)) {
-              isAvailable = true;
-              break;
-            }
-          }
-        }
-        if (!isAvailable && platformConfig?.checkCommands) {
-          for (const cmd of platformConfig.checkCommands) {
-            if (await checkCommand(cmd)) {
-              isAvailable = true;
-              break;
-            }
-          }
-        }
-        if (!isAvailable && platformConfig?.mdfindQuery && platform === 'darwin') {
-          isAvailable = await checkMacMdfindQuery(platformConfig.mdfindQuery);
-        }
-        if (!isAvailable && platformConfig?.winVswhere && platform === 'win32') {
-          isAvailable = await checkWindowsVisualStudio();
-        }
-        availability[openInApp.id] = isAvailable;
+        return [openInApp.id, await checkPlatformApp(platformConfig, platform)];
       } catch (error) {
         log.error(`Error checking installed app ${openInApp.id}:`, error);
-        availability[openInApp.id] = false;
+        return [openInApp.id, false];
       }
-    }
-
-    return availability;
+    }));
   }
 
   async openExternal(url: string): Promise<void> {
@@ -362,7 +348,7 @@ class AppService implements IInitializable, IDisposable {
       // Gugu's browser opens beside the terminal: the renderer that asked knows its pane.
       else emitAction('open-link');
     }) : []), {
-      window: getMainWindow() ?? undefined,
+      window: dialogWindowFor(getMainWindow()) ?? undefined,
       x: Math.round(args.x),
       y: Math.round(args.y),
     });
@@ -516,7 +502,7 @@ class AppService implements IInitializable, IDisposable {
     if (process.env.GUGU_SESSION_TEST_HOOKS === '1' && process.env.GUGU_SELECT_DIRECTORY_PATH) {
       return process.env.GUGU_SELECT_DIRECTORY_PATH;
     }
-    const result = await dialog.showOpenDialog(getMainWindow()!, {
+    const result = await dialog.showOpenDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
       properties: ['openDirectory'],
       message: args.message,
@@ -531,9 +517,9 @@ class AppService implements IInitializable, IDisposable {
     defaultPath: string;
     content: string | AsyncIterable<string>;
   }): Promise<string | undefined> {
-    const result = await dialog.showSaveDialog(getMainWindow()!, {
+    const result = await dialog.showSaveDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
-      defaultPath: args.defaultPath,
+      defaultPath: defaultDownloadPath(args.defaultPath),
       filters: [
         { name: 'JSON', extensions: ['json'] },
         { name: 'All files', extensions: ['*'] },

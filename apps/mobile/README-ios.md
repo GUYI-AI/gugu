@@ -30,10 +30,10 @@ These command-line settings are not in Release or TestFlight configuration. A fu
 
 `GuguAuthStorage` stores authentication data in the app's Keychain access group, with `WhenUnlockedThisDeviceOnly` protection and serialized operations. It supports `sb-main`, `sb-main-code-verifier`, and `sb-main-oauth-pending`; only temporary keys can be removed. Session retirement remains an explicit envelope write. Storage errors reject the operation; there is no plaintext fallback.
 
-The iOS adapter exposes only implemented foreground capabilities. Android's local agent, phone tools, downloadable Apps, APK updates, background watch, native sharing, scanning, and notifications are unavailable. Google login remains unavailable until its callback and browser flow are implemented for iOS. File input uses the system WebView picker.
+The iOS adapter exposes only implemented foreground capabilities. Android's local agent, phone tools, downloadable Apps, APK updates, background watch, scanning, and notifications are unavailable. Google login remains unavailable until its callback and browser flow are implemented for iOS. File input uses the system WebView picker. Sharing to other apps uses `GuguShare.share`: files are staged and verified the same way a save stages them, shown in the system share sheet, and removed when the sheet closes.
 
 The project adopts UIKit's scene lifecycle, required by the iOS 27 SDK. The WebView is contained inside the safe area so the shared renderer's controls remain outside system bars.
 
 ## Device declaration
 
-`TARGETED_DEVICE_FAMILY = 1` declares an iPhone app, usable in iPad compatibility mode. `UIRequiredDeviceCapabilities` is absent: there is no telephony or SMS requirement. The deployment target is iOS 15; runtime verification is reported separately from this declaration.
+`TARGETED_DEVICE_FAMILY = "1,2"` declares a native iPhone and iPad app; `UISupportedInterfaceOrientations~ipad` allows all four iPad orientations. `UIRequiredDeviceCapabilities` is absent: there is no telephony or SMS requirement. The deployment target is iOS 15; runtime verification is reported separately from this declaration.

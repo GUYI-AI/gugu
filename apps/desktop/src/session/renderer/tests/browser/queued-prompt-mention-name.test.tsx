@@ -12,7 +12,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
-import { QueuedPromptsBand } from '@gugu/session-ui/react/components'
+import { QueuedPromptsBand, type QueuedPromptsBandProps } from '@gugu/session-ui/react/components'
 import {
   clearLocalSessionMentions,
   registerLocalSessionMentions,
@@ -46,7 +46,10 @@ afterEach(() => {
   clearLocalSessionMentions(URI)
 })
 
-function mount(text: string) {
+function mount(text: string, {
+  locked = false,
+  renderPromptText = (value) => queuedPromptView(value, URI),
+}: Pick<QueuedPromptsBandProps, 'renderPromptText'> & { locked?: boolean } = {}) {
   registerLocalSessionMentions(URI, [
     { id: 'd24d4986-40c5-479a-90be-cbc66cbd35e8', name: 'Claude 1' },
   ])
@@ -57,8 +60,8 @@ function mount(text: string) {
   root.render(
     <SessionLocalizationProvider>
       <QueuedPromptsBand
-        prompts={[{ id: 'q1', text, origin: 'typed' }]}
-        renderPromptText={(value) => queuedPromptView(value, URI)}
+        prompts={[{ id: 'q1', text, origin: 'typed', locked }]}
+        renderPromptText={renderPromptText}
         onEdit={(_id, value) => { editedText = value }}
         onDelete={() => {}}
         onReorder={() => {}}
@@ -92,6 +95,14 @@ test('点进去编辑,看到的仍是原文', async () => {
   expect(editedText).toBe(`@[Claude 1](${ADDRESS}) 你联系一下他`)
 })
 
+test.each([false, true])('uses the image-only label for whitespace with locked=%s', async (locked) => {
+  const renderPromptText = vi.fn(() => 'unexpected rendered text')
+  mount(' \t ', { locked, renderPromptText })
+  const imageOnly = page.getByText(/^(仅图片提示|Image-only prompt)$/)
+  await expect.element(imageOnly).toBeVisible()
+  expect(renderPromptText).not.toHaveBeenCalled()
+})
+
 test('改名之前发出去的老写法(裸 @user:<id>)照样显示成名字', async () => {
   mount(`@${LEGACY_ADDRESS} 你联系一下他`)
   await until('你联系一下他 is in the document', () => page.getByText('你联系一下他', { exact: false }).query() != null)
@@ -100,7 +111,7 @@ test('改名之前发出去的老写法(裸 @user:<id>)照样显示成名字', a
 })
 
 test('words with pictures placed in them show each picture as its chip, not its file link', async () => {
-  const text = 'First: ![Image 1](gugu-file://44d49788-0000-4000-8000-000000000001?v=1) then: ![Image 2](gugu-file://5b0c1d2e-0000-4000-8000-000000000002?v=2) ok'
+  const text = 'First: ![Image 1](gugu-file://44d49788-0000-4000-8000-000000000001) then: ![Image 2](gugu-file://5b0c1d2e-0000-4000-8000-000000000002) ok'
   mount(text)
   await until('the chips are in the document', () => host!.querySelectorAll('[data-label]').length === 2)
   await until('the first chip shows its picture', () => host!.querySelector('[data-label] img')?.getAttribute('src') === PIXEL)
@@ -114,5 +125,15 @@ test('words with pictures placed in them show each picture as its chip, not its 
   expect(host!.innerText).toContain('First:')
   expect(host!.innerText).toContain('then:')
   await userEvent.click(page.getByText('First:', { exact: false }))
+  expect(editedText).toBe(text)
+})
+
+test('files linked after the words show by their names, never their file links', async () => {
+  const text = 'Name the attached file.\n\n[notes.txt](gugu-file://5b0c1d2e-0000-4000-8000-000000000003)'
+  mount(text)
+  await until('the file name is in the document', () => host!.innerText.includes('notes.txt'))
+  expect(host!.innerText).toContain('Name the attached file.')
+  expect(host!.innerText).not.toContain('gugu-file://')
+  await userEvent.click(page.getByText('notes.txt', { exact: false }))
   expect(editedText).toBe(text)
 })

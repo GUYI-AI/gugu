@@ -1,28 +1,15 @@
+// Fixtures follow Plain's GraphQL API reference (core-api.uk.plain.com/graphql/v1); they were not recorded from a
+// live workspace.
 import type { Logger } from '@gugu/session-shared/logger';
-import type * as PlainSdk from '@team-plain/graphql';
-import { AuthenticationError } from '@team-plain/graphql';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { replayFetch } from '../../../../tooling/fixtures/http/replay-fetch';
 import type { IntegrationHostContext } from '../../host';
+import graphqlError from './fixtures/graphql-error.json';
+import threads from './fixtures/threads.json';
+import unauthorized from './fixtures/unauthorized.json';
 import { provider } from './index';
 
-const plainSdk = vi.hoisted(() => ({
-  constructor: vi.fn(),
-  threads: vi.fn(),
-}));
-
-vi.mock('@team-plain/graphql', async (importOriginal) => {
-  const actual = await importOriginal<typeof PlainSdk>();
-  return {
-    ...actual,
-    PlainClient: class {
-      query = { threads: plainSdk.threads };
-
-      constructor(config: unknown) {
-        plainSdk.constructor(config);
-      }
-    },
-  };
-});
+const PLAIN_API = 'https://core-api.uk.plain.com/graphql/v1';
 
 const logger: Logger = {
   level: 'error',
@@ -39,13 +26,12 @@ if (!auth) throw new Error('Plain auth behavior is not registered.');
 const host: IntegrationHostContext = { log: logger };
 
 afterEach(() => {
-  plainSdk.constructor.mockReset();
-  plainSdk.threads.mockReset();
+  vi.restoreAllMocks();
 });
 
 describe('plain integration verify', () => {
   it('validates the API key against threads and returns normalized credentials', async () => {
-    plainSdk.threads.mockResolvedValueOnce({ nodes: [] });
+    const replay = replayFetch([{ method: 'POST', url: PLAIN_API, response: threads }]);
 
     const result = await auth.verify(host, { apiKey: 'plain_api_key' });
 
@@ -53,30 +39,45 @@ describe('plain integration verify', () => {
       connected: true,
       credentials: { apiKey: 'plain_api_key' },
     });
-    expect(plainSdk.constructor).toHaveBeenCalledWith({ apiKey: 'plain_api_key' });
-    expect(plainSdk.threads).toHaveBeenCalledWith({ first: 1 });
+    replay.expectAllReplayed();
+    const [request] = replay.requests;
+    expect(request?.headers.get('authorization')).toBe('Bearer plain_api_key');
+    expect(request?.body).toEqual({
+      query: expect.stringContaining('threads(first: $first)'),
+      variables: { first: 1 },
+    });
   });
 
   it('returns an error for an empty API key', async () => {
+    const replay = replayFetch([]);
     const result = await auth.verify(host, { apiKey: '  ' });
 
     expect(result).toEqual({
       connected: false,
       error: expect.objectContaining({ message: 'Plain API key cannot be empty.' }),
     });
-    expect(plainSdk.constructor).not.toHaveBeenCalled();
+    expect(replay.requests).toEqual([]);
   });
 
-  it('surfaces the API error message when Plain rejects the key', async () => {
-    plainSdk.threads.mockRejectedValueOnce(
-      new AuthenticationError('Authentication error: invalid API key')
-    );
+  it('reports a rejected key as an authentication failure', async () => {
+    replayFetch([{ method: 'POST', url: PLAIN_API, status: 401, response: unauthorized }]);
 
     const result = await auth.verify(host, { apiKey: 'bad-key' });
 
     expect(result).toEqual({
       connected: false,
-      error: expect.objectContaining({ message: 'Authentication error: invalid API key' }),
+      error: { type: 'auth_failed', message: 'Plain authentication failed. Check your API key.' },
+    });
+  });
+
+  it('surfaces GraphQL errors as their message', async () => {
+    replayFetch([{ method: 'POST', url: PLAIN_API, response: graphqlError }]);
+
+    const result = await auth.verify(host, { apiKey: 'plain_api_key' });
+
+    expect(result).toEqual({
+      connected: false,
+      error: { type: 'generic', message: 'Variable "$searchQuery" got invalid value { term: 1 }.' },
     });
   });
 });

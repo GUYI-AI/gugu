@@ -1,7 +1,7 @@
 import { batch, createSignal } from 'solid-js';
-import { clearedHistoryTurns } from '@gugu/session-core/session-record/conversation-history-clear';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import type { ChatItem, TranscriptTurn } from '@session-chat/model';
+import { isStoredPictureSize, STORED_PICTURE_SIZES, upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 
 /**
  * Global turn lifecycle status.
@@ -66,8 +66,10 @@ export type ActiveTurn = {
 
 // ── TranscriptApi ──────────────────────────────────────────────────────────────
 
+type PictureSize = { width: number; height: number };
+
 export type TranscriptApi = {
-  setHistoryFloor?(floor: string | null): void;
+  folderFileSize(itemId: string): PictureSize | undefined;
   /** Imperative history write surface (seed / prepend / append). */
   history: ChatHistory;
   /** Controlled active-turn write surface (set / commit). */
@@ -135,10 +137,55 @@ function assertOrderedItems(turn: TranscriptTurn): void {
   }
 }
 
+function rebuildTranscriptItemMap(itemMap: Map<string, ChatItem>, turns: readonly TranscriptTurn[]): void {
+  itemMap.clear();
+  for (const turn of turns) {
+    assertOrderedItems(turn);
+    for (const item of turn.items) {
+      if (import.meta.env.DEV && itemMap.has(item.id)) {
+        console.error(
+          `[chat-ui] duplicate ChatItem id "${item.id}" in turn "${turn.id}" — ` +
+            'item ids must be unique across the entire transcript. ' +
+            'This will corrupt id-keyed lookups (heightmap, scroll anchor, reconcile).'
+        );
+      }
+      itemMap.set(item.id, item as ChatItem);
+    }
+  }
+}
+
 // ── Factory ───────────────────────────────────────────────────────────────────
 
-export function createTranscript(): TranscriptApi {
-  const [historyFloor, setHistoryFloor] = createSignal<string | null>(null);
+export function createTranscript(readSize?: (id: string) => PictureSize | undefined): TranscriptApi {
+  // A mounted transcript keeps the box it first gave each picture. Later reads warm the device cache for the next view.
+  const pictureSizes = new Map<string, PictureSize | undefined>();
+  // A stored turn of the older record format (a person's files beside their words, `files`) reads as a turn written
+  // today, its files linked in the words (`upgradeStoredTurnFiles`): every host's stored turns (the runtime's, the
+  // journal's, a renderer's cached rows, a phone's) come into the transcript here. The same upgraded turn for the same
+  // stored turn, and the very array when none needed it, so identity-keyed readers see nothing change.
+  let upgradedTurns = new WeakMap<TranscriptTurn, TranscriptTurn>();
+  function upgradeStoredTurn(turn: TranscriptTurn): TranscriptTurn {
+    const known = upgradedTurns.get(turn);
+    if (known) return known;
+    let changed = false;
+    const remember = (id: string, size: PictureSize) => { if (!pictureSizes.has(id)) pictureSizes.set(id, size); };
+    for (const item of turn.items) {
+      if (item.kind !== 'message') continue;
+      const sizes = item._meta?.[STORED_PICTURE_SIZES];
+      if (sizes && typeof sizes === 'object') {
+        for (const [id, size] of Object.entries(sizes)) if (isStoredPictureSize(size)) remember(id, size);
+      }
+      if ('files' in item) changed = true;
+    }
+    const upgraded = changed ? { ...turn, items: turn.items.map(item => item.kind === 'message' ? upgradeStoredTurnFiles(item, remember) : item) } : turn;
+    upgradedTurns.set(turn, upgraded);
+    return upgraded;
+  }
+  function upgradeStoredTurns(turns: readonly TranscriptTurn[]): readonly TranscriptTurn[] {
+    const upgraded = turns.map(upgradeStoredTurn);
+    return upgraded.some((turn, at) => turn !== turns[at]) ? upgraded : turns;
+  }
+
   // Committed items are immutable after placement — only ever swapped as a whole
   // array identity (seed/prepend/append). A plain signal gives coarse tracking
   // with zero store-proxy overhead on the hot measure/render path.
@@ -157,17 +204,12 @@ export function createTranscript(): TranscriptApi {
   // Expose the TranscriptState shape via getters. committed() is read in the
   // getter so createMemo/createEffect readers re-run on identity changes.
   // live.activeTurn/live.turnStatus retain fine-grained reactivity.
-  let masked: { input: readonly TranscriptTurn[]; floor: string; turns: TranscriptTurn[] } | undefined;
   const state: TranscriptState = {
     get committedTurns() {
-      const input = committed(), floor = historyFloor();
-      if (!floor) return input;
-      if (masked?.input !== input || masked.floor !== floor) masked = { input, floor, turns: clearedHistoryTurns([...input], floor) };
-      return masked.turns;
+      return committed();
     },
     get activeTurnSnapshot() {
-      const active = live.activeTurn, floor = historyFloor();
-      return active && floor ? clearedHistoryTurns([active], floor)[0] ?? null : active;
+      return live.activeTurn;
     },
     get turnStatus() {
       return live.turnStatus;
@@ -177,23 +219,6 @@ export function createTranscript(): TranscriptApi {
   // item id → committed item map; rebuilt on history mutations.
   const itemMap = new Map<string, ChatItem>();
 
-  const rebuildItemMap = (turns: readonly TranscriptTurn[]): void => {
-    itemMap.clear();
-    for (const turn of turns) {
-      assertOrderedItems(turn);
-      for (const item of turn.items) {
-        if (import.meta.env.DEV && itemMap.has(item.id)) {
-          console.error(
-            `[chat-ui] duplicate ChatItem id "${item.id}" in turn "${turn.id}" — ` +
-              'item ids must be unique across the entire transcript. ' +
-              'This will corrupt id-keyed lookups (heightmap, scroll anchor, reconcile).'
-          );
-        }
-        itemMap.set(item.id, item as ChatItem);
-      }
-    }
-  };
-
   // ── history ─────────────────────────────────────────────────────────────────
 
   const history: ChatHistory = {
@@ -201,33 +226,36 @@ export function createTranscript(): TranscriptApi {
       return committed();
     },
 
-    seed(turns) {
+    seed(stored) {
+      const turns = upgradeStoredTurns(stored);
       assertOrderedTurns(turns, 'history.seed');
       batch(() => {
         setCommitted(turns);
         setLive({ activeTurn: null, turnStatus: 'done' });
       });
-      rebuildItemMap(turns);
+      rebuildTranscriptItemMap(itemMap, turns);
     },
 
-    prepend(turns) {
-      if (turns.length === 0) return;
+    prepend(stored) {
+      if (stored.length === 0) return;
+      const turns = upgradeStoredTurns(stored);
       setCommitted((prev) => {
         const next = [...turns, ...prev];
         assertOrderedTurns(next, 'history.prepend');
         return next;
       });
-      rebuildItemMap(committed());
+      rebuildTranscriptItemMap(itemMap, committed());
     },
 
-    append(turns) {
-      if (turns.length === 0) return;
+    append(stored) {
+      if (stored.length === 0) return;
+      const turns = upgradeStoredTurns(stored);
       setCommitted((prev) => {
         const next = [...prev, ...turns];
         assertOrderedTurns(next, 'history.append');
         return next;
       });
-      rebuildItemMap(committed());
+      rebuildTranscriptItemMap(itemMap, committed());
     },
   };
 
@@ -245,7 +273,7 @@ export function createTranscript(): TranscriptApi {
         } else {
           assertOrderedItems(turn);
           setLive('turnStatus', status ?? 'generating');
-          setLive('activeTurn', reconcile(copyActiveTurnData(turn), { key: 'id' }));
+          setLive('activeTurn', reconcile(copyActiveTurnData(upgradeStoredTurn(turn)), { key: 'id' }));
         }
       });
     },
@@ -268,13 +296,15 @@ export function createTranscript(): TranscriptApi {
   };
 
   return {
-    setHistoryFloor,
+    folderFileSize(id) {
+      if (!pictureSizes.has(id)) pictureSizes.set(id, readSize?.(id));
+      return pictureSizes.get(id);
+    },
     history,
     activeTurn: activeTurnApi,
     state,
 
     findItemById(id) {
-      if (historyFloor()) return [...state.committedTurns, ...(state.activeTurnSnapshot ? [state.activeTurnSnapshot] : [])].flatMap(turn => turn.items).find(item => item.id === id) as ChatItem | undefined;
       const committedItem = itemMap.get(id);
       if (committedItem) return committedItem;
       const at = live.activeTurn;
@@ -287,6 +317,8 @@ export function createTranscript(): TranscriptApi {
     },
 
     reset() {
+      pictureSizes.clear();
+      upgradedTurns = new WeakMap();
       batch(() => {
         setCommitted([]);
         setLive({ activeTurn: null, turnStatus: 'done' });

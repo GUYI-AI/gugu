@@ -1,6 +1,7 @@
 import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
 import type { PluginFs } from '../../runtime/fs';
+import { subscriptionPlanReadingSchema, type SubscriptionPlanReading } from './subscription';
 
 const cliLoginMethodSchema = z.object({
   kind: z.literal('cli-login'),
@@ -21,6 +22,19 @@ const cliLoginMethodSchema = z.object({
   headlessArgs: z.array(z.string()).optional(),
   /** 只加在登录进程上的环境变量(两种 `args` 都带)。 */
   env: z.record(z.string(), z.string()).optional(),
+  /**
+   * 从这个版本起 `args` 跑不通(OpenCode 2.x 删了 `auth login -p`,换成要方向键选的菜单,咕咕的登录窗口没有终端)。
+   * 读到的 CLI 版本在它及以上时，登录窗口不起这条命令，改说「这里登不了」并给出 `manualArgs`,让人在自己的终端里登。
+   * 版本用这一家已有的安装读数(`AgentInstallationStatus.version`),❌ 为登录再探一次。
+   */
+  unsupportedFrom: z.string().optional(),
+  /** 版本在 `unsupportedFrom` 及以上时，让人自己在终端里敲的那条命令的参数(相对这家 CLI)。 */
+  manualArgs: z.array(z.string()).optional(),
+  /**
+   * The CLI's own sign-out (relative to the CLI), run where `args` signs in. Removing the CLI's own sign-in in Gugu
+   * runs it, so the terminal is signed out too. Absent: that sign-in cannot be removed here.
+   */
+  logoutArgs: z.array(z.string()).optional(),
 });
 
 const apiKeyEnvVarSchema = z.object({
@@ -40,7 +54,7 @@ const apiKeyMethodSchema = z.object({
  * 走 harness **自己的协议**登录:咕咕起它的 ACP 进程,发 `initialize` 再发 `authenticate {methodId}`
  * (ACP 规范里的 agent 型登录方法 —— 由 agent 自己完成登录,客户端只负责发起并等它返回)。
  *
- * 用于没有任何登录子命令、只接受协议登录的家(antigravity 的 `agy_acp_server`,#6335):
+ * 用于没有任何登录子命令、只接受协议登录的家(codebuddy):
  * 它收到 `authenticate` 后自己拉起系统浏览器、阻塞到本地 OAuth 回调为止。`cli-login` 对它无从谈起 ——
  * 没有 `<cli> login` 可跑,起一个终端只会是空终端。
  *
@@ -61,22 +75,6 @@ const authMethodSchema = z.discriminatedUnion('kind', [
   acpAuthenticateMethodSchema,
 ]);
 
-/**
- * 伴随程序**自己**的登录(#6335)—— 键是伴随程序的依赖 id(`hostDependency.companions[].id`)。
- *
- * 一家的两条腿可以是 Google 分开发行的两个程序(Antigravity:聊天面板 `agy_acp_server`、终端 `agy`),
- * 而两个程序**不共享登录**(钥匙串里是两条不同的条目,见 impl/antigravity)。所以登录入口与登录状态
- * 按**程序**分,❌ 不按插件合成一份:只报主程序的状态,终端腿会在「已登录」的界面下弹出厂商的登录页;
- * 合成「都登了才算登」,已经登好聊天面板的人又会被告知「没登录」。
- *
- * 顶层 `methods` 仍属主程序(没被伴随程序认领的那几条腿)。这里只放**声明了自己登录**的伴随程序,
- * 没声明的伴随程序没有登录一说(与没声明 auth 的家同一个语义)。
- * 每个键都必须有 `behavior.auth.programs[同一个键]`(宿主在读数/登录时响亮失败,❌ 不回落主程序的判据)。
- */
-const programAuthSchema = z.object({
-  methods: z.array(authMethodSchema).min(1),
-});
-
 export const agentAuthDescriptorSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('none'),
@@ -91,13 +89,11 @@ export const agentAuthDescriptorSchema = z.discriminatedUnion('kind', [
       envVars: z.array(z.string().min(1)).min(1),
       unsetEnv: z.array(z.string().min(1)),
     }).optional(),
-    programs: z.record(z.string(), programAuthSchema).optional(),
   }),
 ]);
 
 export type AgentAuthMethod = z.infer<typeof authMethodSchema>;
 export type AgentAuthDescriptor = z.infer<typeof agentAuthDescriptorSchema>;
-export type AgentProgramAuthDescriptor = z.infer<typeof programAuthSchema>;
 
 export const agentAuthStatusSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -107,6 +103,11 @@ export const agentAuthStatusSchema = z.discriminatedUnion('kind', [
     credentialKind: z.enum(['subscription', 'api-key']).optional(),
     /** Proven origin only; absent when the CLI cannot distinguish it. */
     credentialSource: z.enum(['environment', 'config-file']).optional(),
+    /**
+     * Who pays and which plan, when the same sign-in check already says it (Claude's `auth status`). The plan
+     * reader takes it from here instead of running the CLI a second time (gugu-dev#1874).
+     */
+    plan: subscriptionPlanReadingSchema.optional(),
   }),
   z.object({
     kind: z.literal('unauthenticated'),
@@ -124,12 +125,18 @@ export const agentAuthStatusSchema = z.discriminatedUnion('kind', [
 ]);
 
 export type AgentAuthStatus =
-  | { kind: 'authenticated'; account?: string; credentialKind?: 'subscription' | 'api-key'; credentialSource?: 'environment' | 'config-file' }
+  | { kind: 'authenticated'; account?: string; credentialKind?: 'subscription' | 'api-key'; credentialSource?: 'environment' | 'config-file'; plan?: SubscriptionPlanReading }
   | { kind: 'unauthenticated'; message?: string; reason?: 'expired' }
   | { kind: 'unknown'; message?: string };
 
 export type AgentAuthContext = {
   cli: string;
+  /**
+   * The version of `cli` as the session-start version gate reads it (the same reading and cache), for a harness
+   * whose commands differ by version (OpenCode 2.x needs `--standalone`, 1.x rejects it). null when the harness
+   * declares no version requirement or the version could not be read.
+   */
+  cliVersion?: string | null;
   exec: (
     command: string,
     args?: string[],
@@ -156,24 +163,15 @@ export type AgentAuthContext = {
   fsFollowsConfigRoot?: boolean;
 };
 
-/** 一个程序的登录行为:状态怎么判、登录命令怎么起。主程序与伴随程序同一个形状。 */
-export type IAgentProgramAuthBehavior = {
+export type IAgentAuthBehavior = {
   checkStatus(ctx: AgentAuthContext): Promise<AgentAuthStatus>;
-  /**
-   * `cli-login` 的命令改写。`ctx.cli` 是**这个程序**的可执行文件(宿主按它服务的那条腿解析,
-   * 伴随程序就是伴随程序那一份),❌ 不是主程序的。
-   */
+  /** `cli-login` 的命令改写。`ctx.cli` 是宿主为这一家解析出的可执行文件。 */
   buildLoginCommand?(
     ctx: { cli: string; env?: Record<string, string> },
     methodId: string
   ): { command: string; args: string[] } | null;
   /** Opt-in override for a CLI whose headless sign-in also needs its selected config root. */
-  buildHeadlessLoginCommand?: IAgentProgramAuthBehavior['buildLoginCommand'];
-};
-
-export type IAgentAuthBehavior = IAgentProgramAuthBehavior & {
-  /** 伴随程序各自的登录行为 —— 键与 descriptor 的 `programs` 一一对应(见 `programAuthSchema`)。 */
-  programs?: Record<string, IAgentProgramAuthBehavior>;
+  buildHeadlessLoginCommand?: IAgentAuthBehavior['buildLoginCommand'];
   /**
    * 这家 harness 自报的某个**自家模型**(如 ACP `session/new` 的 `selected`),它所属 provider
    * 在本机有没有可用凭据。product spec「模型来源与 UI」的默认预选规则消费它:

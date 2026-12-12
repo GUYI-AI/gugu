@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 
-import type { SessionRecordResume, SessionRecordLocator, SessionRecordSource, SessionRecordSourceEvents } from '../contract';
+import type { SessionRecordLocator, SessionRecordSource, SessionRecordSourceEvents } from '../contract';
 import {
   SessionRecordNotFoundError,
   pollInterval,
@@ -22,10 +22,13 @@ export function openSessionDb(input: {
   /** 写进报错里的那一家。 */
   name: string;
   dbPaths: string[];
-  /** 会话表名(opencode 是 `session`,hermes 是 `sessions`)。 */
-  table: string;
+  /**
+   * 会话表名，按顺序认第一张装着这个会话的(hermes 是 `sessions`;opencode 是 `session_v2` 再 `session`:
+   * 1.x 升到 2.x 的库两张都在，旧会话只在 `session` 里)。
+   */
+  tables: readonly string[];
   sessionId: string;
-}): { db: Database.Database; dbPath: string } {
+}): { db: Database.Database; dbPath: string; table: string } {
   const opened: string[] = [];
   for (const dbPath of input.dbPaths) {
     let db: Database.Database;
@@ -35,10 +38,12 @@ export function openSessionDb(input: {
       continue; // 这一份不在(没装过 / 没挪过来),换下一个候选
     }
     opened.push(dbPath);
-    try {
-      if (db.prepare(`select id from ${input.table} where id = ?`).get(input.sessionId)) return { db, dbPath };
-    } catch {
-      // 库在但表结构不对(版本太老 / 被别的东西占了这个文件名)—— 当这一份没有，继续找。
+    for (const table of input.tables) {
+      try {
+        if (db.prepare(`select id from ${table} where id = ?`).get(input.sessionId)) return { db, dbPath, table };
+      } catch {
+        // 库在但没有这张表(另一代的库 / 被别的东西占了这个文件名)—— 当这张表里没有，继续找。
+      }
     }
     db.close();
   }
@@ -78,17 +83,16 @@ export abstract class SqlitePollSource<L extends SessionRecordLocator> implement
   /** 读一趟。`first` = 开库后的整份首读。 */
   protected abstract read(first: boolean): void;
 
-  /** resume-tail: continue after a position a subclass understands (`startingAt`). Unset = read from the start. */
-  protected restore?(resume: SessionRecordResume): void;
-
-  async start(events: SessionRecordSourceEvents, resume?: SessionRecordResume): Promise<void> {
+  async start(events: SessionRecordSourceEvents): Promise<void> {
     this.events = events;
     const opened = this.open();
     this.db = opened.db;
     this.dbPath = opened.dbPath;
-    if (resume) this.restore?.(resume);
     this.read(true);
-    this.timer = setInterval(() => this.poll(), pollInterval(this.options));
+    // 0: the owner drives the reads (`tailDriver: 'external'`), as for a JSONL record (`TailReader.start`).
+    const interval = pollInterval(this.options);
+    if (!interval) return;
+    this.timer = setInterval(() => this.poll(), interval);
     this.timer.unref?.();
   }
 

@@ -28,5 +28,3 @@ const surfaceKeys = Object.fromEntries(allSurfaceVarNames().map((v) => [toCamel(
 export const vars = createGlobalThemeContract({ ...semanticKeys, ...surfaceKeys }, (name) =>
   nsName(name ?? '')
 );
-
-export type Vars = typeof vars;

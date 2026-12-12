@@ -1,3 +1,4 @@
+import { MachineConnectionEmpty } from '@/components/connection/MachineConnectionNotice';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useState } from 'react';
@@ -21,7 +22,7 @@ const SECTION_MIN_PX = 150;
 const SECTIONS = ['unstaged', 'staged', 'pullRequests'] as const;
 
 /** A folded section takes its header, the open ones share the rest evenly; with all folded the rest is the spacer's. */
-export function sectionShares(expanded: ExpandedSections, span: number): number[] {
+function sectionShares(expanded: ExpandedSections, span: number): number[] {
   const header = span > 0 ? (SECTION_HEADER_PX / span) * 100 : 0;
   const open = SECTIONS.filter((key) => expanded[key]).length;
   const rest = 100 - header * (SECTIONS.length - open);
@@ -88,7 +89,10 @@ const ChangesPanelState = observer(function ChangesPanelState() {
   const surface = useWorkspaceSurface();
   const git = useWorkspace().gitWorktree;
   const problem = git.problem;
-  if (surface.unreachableLabel) return <EmptyState label={surface.unreachableLabel} />;
+  if (surface.unreachableLabel) return <MachineConnectionEmpty reason={surface.unreachableLabel} onRetry={async () => {
+    await git.resync();
+    return !surface.unreachableLabel;
+  }} />;
   if (problem?.kind === 'too-many-files') return <EmptyState label={translate('changes.tooManyChanges')} />;
   if (problem?.kind === 'failed') {
     return (
@@ -104,7 +108,7 @@ const ChangesPanelState = observer(function ChangesPanelState() {
   }
   return (
     <div className="flex h-full items-center justify-center">
-      <LoadingIndicator ariaLabel={translate('task.loading')} label={translate('task.loading')} />
+      <LoadingIndicator ariaLabel={translate('session.loading')} label={translate('session.loading')} />
     </div>
   );
 });

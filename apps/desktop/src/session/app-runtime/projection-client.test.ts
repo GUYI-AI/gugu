@@ -182,6 +182,35 @@ it('over a slow link, input on a painted picture waits for its ACK, and the next
   await client.close();
 });
 
+it('input still waiting for its picture\'s ACK is not overtaken by the next picture\'s ACK', async () => {
+  const h = host();
+  const sent: string[] = [];
+  const replies = new Map<string, () => void>();
+  vi.mocked(h.projection.send).mockImplementation(({ packet }) => {
+    const label = packet.type === 'ack' ? `ack ${packet.frame}` : `input ${packet.frame}`;
+    sent.push(label);
+    return new Promise<void>(resolve => replies.set(label, resolve));
+  });
+  const client = await projectionClient(h, 'source', { paint: async () => {} });
+  h.emit({ type: 'state', generation: 'a', state: 'connecting' });
+  h.emit({ type: 'frame', generation: 'a', frame });
+  await flush();
+  const typed = client.input({ kind: 'text', text: '中文', source: 'ime' });
+  // A watched source sends picture 2 as soon as picture 1 is acknowledged; it can be painted before that ACK's reply.
+  h.emit({ type: 'frame', generation: 'a', frame: { ...frame, sequence: 2 } });
+  await flush();
+  expect(sent).toEqual(['ack 1']);
+  replies.get('ack 1')!();
+  await flush();
+  expect(sent).toEqual(['ack 1', 'input 1']);
+  replies.get('input 1')!();
+  await flush();
+  expect(sent).toEqual(['ack 1', 'input 1', 'ack 2']);
+  expect(await typed).toEqual({ status: 'applied' });
+  replies.get('ack 2')!();
+  await client.close();
+});
+
 it('reports only the painted generation and lets a new picture pass a stalled old ACK', async () => {
   const h = host(), oldPaint = Promise.withResolvers<void>(), oldAck = Promise.withResolvers<void>();
   const painted = vi.fn();

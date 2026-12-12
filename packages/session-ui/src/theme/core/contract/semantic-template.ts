@@ -129,7 +129,7 @@ export const SEMANTIC_TEMPLATE = {
   'foreground-conflict': 'orange.11',
   'foreground-merged': 'purple.9',
 } as const;
-export type SemanticVar = string;
+type SemanticVar = string;
 
 import { nsName } from './namespace';
 

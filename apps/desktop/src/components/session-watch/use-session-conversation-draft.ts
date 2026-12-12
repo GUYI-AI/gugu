@@ -21,14 +21,11 @@ export function useSessionConversationDraft(deviceId: string, sessionId: string,
     return registerDraftEditor(chatId, () => editor?.current ?? null)
   }, [nativeOffline, account, chatId, registerDraftEditor, editor])
   useLayoutEffect(() => {
-    if (!nativeOffline || !account) return
-    // Consume an older desktop timeline draft once, so ACP cannot leave a stale second copy behind.
+    if (!nativeOffline || !account || !chatText) return
+    // Migrate the desktop copy once so ACP cannot reopen stale text.
     const stored = readNativeOfflineDraft(deviceId, sessionId)
-    const text = chatText ? appendToDraft(stored, chatText) : stored
-    if (chatText) {
-      writeNativeOfflineDraft(deviceId, sessionId, text)
-      setChatText(''); flushChat()
-    }
+    writeNativeOfflineDraft(deviceId, sessionId, appendToDraft(stored, chatText))
+    setChatText(''); flushChat()
   }, [nativeOffline, account, deviceId, sessionId, chatText, setChatText, flushChat])
   const setText = useCallback((update: SetStateAction<string>) => {
     markEdited()
@@ -39,7 +36,7 @@ export function useSessionConversationDraft(deviceId: string, sessionId: string,
   const committed = useCallback((submitted: string) => {
     const own = sessionInputs()
     if (!account || own.accountId !== account || !own.valid()) return
-    if (nativeOffline && account) {
+    if (nativeOffline) {
       if (readNativeOfflineDraft(deviceId, sessionId) === submitted) writeNativeOfflineDraft(deviceId, sessionId, '')
     } else writeDraft(chatId, { clearIf: submitted })
   }, [nativeOffline, account, deviceId, sessionId, chatId, writeDraft])

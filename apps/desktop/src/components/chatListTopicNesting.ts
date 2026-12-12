@@ -11,7 +11,7 @@
 //   ③ 沉降:`isSunkTopic` 只对 kind==='topic' 为真,而话题永不占顶层 ⇒ 顶层那一段沉降列表恒空。
 //      沉降只能发生在**子行这一层**(见 splitSunkTopics),❌ 不是列表底部那个「更早」分段。
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { comparePinnedFirst } from '@gugu/core/shared/ui/chatModels'
+import { chatHasUnread, comparePinnedFirst } from '@gugu/core/shared/ui/chatModels'
 
 export function isTopicRow(chat: Pick<ChatItem, 'kind'>): boolean {
   return chat.kind === 'topic'
@@ -90,6 +90,6 @@ export function splitSunkTopics(
   const sunk: ChatItem[] = []
   for (const topic of topics) (isSunk(topic) ? sunk : fresh).push(topic)
   // 有未读的不受条数上限,与「有未读不沉」(isSunkTopic)是同一条:角标在数它,列表就得让人点得到它(#6433)。
-  const live = fresh.filter((topic, index) => index < limit || topic.unread_count > 0)
+  const live = fresh.filter((topic, index) => index < limit || chatHasUnread(topic))
   return { live, sunk: [...fresh.filter((topic) => !live.includes(topic)), ...sunk] }
 }

@@ -3,8 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
 
-/** A failed or interrupted explicit authorization cannot be republished as an
- * ordinary observation after restart. Only that provider is held. */
+/** Hold a provider's failed or interrupted authorization out of observations across restarts. */
 export function createConnectionObservationHolds(input: { guguHome: string; ownerId: string; deviceId: string; assertCurrent(): Promise<void> }) {
   const key = createHash('sha256').update(JSON.stringify([input.ownerId,input.deviceId])).digest('hex')
   const path = join(input.guguHome,'connection-operations',`${key}.observations.json`)
@@ -15,7 +14,7 @@ export function createConnectionObservationHolds(input: { guguHome: string; owne
     let text: string
     try { text = await readFile(path,'utf8') }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return holds = {}; throw error }
-    const value = JSON.parse(text)
+    const value: Record<string, unknown> = JSON.parse(text)
     if (value.version !== 1 || value.ownerId !== input.ownerId || value.deviceId !== input.deviceId || !value.holds || typeof value.holds !== 'object'
       || Array.isArray(value.holds) || Object.entries(value.holds).some(([provider,id]) => !provider || typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)))
       throw new Error('CONNECTION_OBSERVATION_HOLD_INVALID')

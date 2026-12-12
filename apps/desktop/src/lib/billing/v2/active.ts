@@ -1,8 +1,9 @@
 import type { QuotaWindows } from '@gugu/core/billing'
 import { CreditReadContractError, priceState, sameCreditMeta, type CreditRead, type CreditUnitMeta } from './contract'
-import type { createCreditV2Reader, QuotaWindowsV2 } from './readers'
+import type { createCreditV2Reader, MembershipV2, QuotaWindowsV2 } from './readers'
 
-export type CreditV2State = 'not-active' | 'unknown' | 'account-changed' | 'not-installed' | 'inconsistent'
+type CreditV2State = 'not-active' | 'unknown' | 'account-changed' | 'not-installed' | 'inconsistent'
+type SettledRead<T> = { status: 'fulfilled'; value: T } | { status: 'rejected'; reason: unknown }
 
 export class CreditV2StateError extends Error {
   constructor(readonly state: CreditV2State, cause?: unknown) {
@@ -16,7 +17,7 @@ function requireActive(meta: CreditUnitMeta | null): asserts meta is CreditUnitM
   if (priceState(meta) !== 'v2-active') throw new CreditV2StateError('not-active')
 }
 
-export function quotaProjection(row: QuotaWindowsV2): QuotaWindows {
+function quotaProjection(row: QuotaWindowsV2): QuotaWindows {
   return {
     plan_id: row.planId, period_credits: row.periodCredits, period_used: row.periodUsed,
     outstanding_credits: row.outstandingCredits, credits_per_usd: row.creditsPerUsd,
@@ -30,7 +31,7 @@ export function createActiveCreditV2Reader(reader: ReturnType<typeof createCredi
     if (await currentUserId() !== expected) throw new CreditV2StateError('account-changed')
   }
 
-  async function rows<T>(work: () => Promise<CreditRead<T>>): Promise<CreditRead<T>> {
+  async function rows<T>(work: () => Promise<CreditRead<T>>) {
     const user = await currentUserId()
     const read = await work()
     const meta = read.meta ?? (await reader.pricingMetadata()).meta
@@ -53,24 +54,21 @@ export function createActiveCreditV2Reader(reader: ReturnType<typeof createCredi
 
   async function account() {
     const read = await rows(async () => {
-      const [membership, quota] = await Promise.allSettled([reader.membership(), reader.quota()])
+      const [membership, quota]: [SettledRead<CreditRead<MembershipV2>>, SettledRead<CreditRead<QuotaWindowsV2>>] = await Promise.allSettled([reader.membership(), reader.quota()])
       if (membership.status === 'rejected' && quota.status === 'rejected') throw membership.reason
-      const meta = sameCreditMeta([
-        ...(membership.status === 'fulfilled' ? [membership.value] : []),
-        ...(quota.status === 'fulfilled' ? [quota.value] : []),
-      ])
-      const plan = membership.status === 'fulfilled' ? membership.value.rows[0] ?? null : null
-      const window = quota.status === 'fulfilled' ? quota.value.rows[0] ?? null : null
+      const meta = sameCreditMeta([membership, quota].flatMap<CreditRead<unknown>>(read => read.status === 'fulfilled' ? [read.value] : []))
+      const plan = membership.status === 'fulfilled' ? membership.value.rows.at(0) ?? null : null
+      const window = quota.status === 'fulfilled' ? quota.value.rows.at(0) ?? null : null
       if (!plan && !window) throw new CreditV2StateError('unknown')
       if (plan && window && plan.planId !== window.planId) throw new CreditReadContractError('account plan')
       // Publish only this batch's confirmed data. A failed pool stays unknown, never cached/zero.
       return { rows: [{
         balance: plan?.balanceCredits ?? null, windows: window ? quotaProjection(window) : null, plan,
-        balanceError: membership.status === 'rejected' ? membership.reason as unknown : plan ? null : new CreditV2StateError('unknown'),
-        windowsError: quota.status === 'rejected' ? quota.reason as unknown : window ? null : new CreditV2StateError('unknown'),
+        balanceError: membership.status === 'rejected' ? membership.reason : plan ? null : new CreditV2StateError('unknown'),
+        windowsError: quota.status === 'rejected' ? quota.reason : window ? null : new CreditV2StateError('unknown'),
       }], meta }
     })
-    return { ...read.rows[0], meta: read.meta! }
+    return { ...read.rows[0], meta: read.meta }
   }
 
   return { rows, table, account }

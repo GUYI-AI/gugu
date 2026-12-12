@@ -1,7 +1,7 @@
 import { toIntegrationError } from '../../helpers/error';
 import type { IntegrationError } from '../../types';
 
-export const GITHUB_API_ERROR_MESSAGES = {
+const GITHUB_API_ERROR_MESSAGES = {
   AUTH_FAILED: 'GitHub authentication failed. Check your credentials.',
   MISSING_PERMISSIONS: 'GitHub credentials were accepted but are missing required permissions.',
   SSO_REQUIRED: 'GitHub requires single sign-on authorization for this organization.',
@@ -77,5 +77,6 @@ function headerValue(headers: Record<string, unknown>, name: string): string | u
 function rateLimitResetAt(headers: Record<string, unknown>): string | undefined {
   const reset = Number(headerValue(headers, 'x-ratelimit-reset'));
   if (!Number.isFinite(reset) || reset <= 0) return undefined;
-  return new Date(reset * 1000).toISOString();
+  const date = new Date(reset * 1000);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }

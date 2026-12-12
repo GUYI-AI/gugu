@@ -40,15 +40,14 @@ export function AnnotationEditor({ number, initialValue = '', busy = false, onSa
   );
 }
 
-export function AnnotationMarker({ number, onClick, style, className = '' }: {
+export function AnnotationMarker({ number, onClick, style }: {
   number: number;
   onClick: () => void;
   style?: CSSProperties;
-  className?: string;
 }) {
   const { translate } = useSessionMessages();
   return <button type="button" data-annotation-marker={number} aria-label={translate('annotations.editMarker', { number })}
-    className={`pointer-events-auto flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--live-light)] text-xs text-[var(--color-white)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${className}`}
+    className="pointer-events-auto flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--live-light)] text-xs text-[var(--color-white)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 absolute z-[1]"
     style={style} onPointerDown={event => { event.preventDefault(); event.stopPropagation(); }} onPointerUp={event => event.stopPropagation()} onClick={onClick}>
     {number}
   </button>;

@@ -1,7 +1,8 @@
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import type { TurnInputs } from '@gugu/session-core/session-record/reply-process';
 import { sendAddressesOf, type SendAddresses } from '@gugu/session-core/session-record/send-addresses';
-import type { RenderUnit, SegmentCtx } from '../core/units';
-import type { ChatMessage, TranscriptItem, TranscriptTurn, TurnCompletionItem } from '../model';
+import { keepUnchangedUnits, presentedField, withUnitFields, type RenderUnit, type SegmentCtx } from '../core/units';
+import type { ChatMessage, TranscriptItem, TurnCompletionItem } from '../model';
 import type { MessageSenderTarget } from '../lib/sender-target';
 
 export type ActivityActor = { id: string; name: string; target: MessageSenderTarget };
@@ -16,17 +17,22 @@ export type AgentActivityEvent = {
   live: boolean;
 };
 export type AgentActivityGroup = { id: string; events: readonly AgentActivityEvent[]; messageIds?: readonly string[] };
-export const activityId = (id: string) => `agent-activity:${id}`;
+const activityId = (id: string) => `agent-activity:${id}`;
 
-type ActivityContext = Pick<SegmentCtx, 'actor' | 'chatName' | 'chatKind' | 'translate' | 'viewerId'>;
+type ActivityContext = Pick<SegmentCtx, 'actor' | 'chatName' | 'chatKind' | 'translate' | 'viewerId' | 'rowPresentation'>;
+
+const actorName = (address: string, fallback: string | null | undefined, readActor: ActivityContext['actor'], t: ActivityContext['translate']) =>
+  readActor?.(address)?.name || fallback || t('transcript.activityAgent');
+const groupName = (id: string, readName: ActivityContext['chatName'], t: ActivityContext['translate']) =>
+  readName?.(id) || t('transcript.activityGroup');
 
 function actor(address: string, ctx: ActivityContext, fallback?: string | null): ActivityActor | null {
   const known = ctx.actor?.(address);
   const match = /^(user|session):(.+)$/.exec(known?.id ?? address);
   if (!match) return null;
-  return { id: known?.id ?? address, name: known?.name || fallback || ctx.translate('transcript.activityAgent'),
+  return presentedField<ActivityActor, 'name', Parameters<typeof actorName>>({ id: known?.id ?? address, name: '',
     target: address.startsWith('session:') ? { kind: 'session', sessionId: address.slice(8) }
-      : match[1] === 'session' ? { kind: 'session', sessionId: match[2] } : { kind: 'sender', userId: match[2] } };
+      : match[1] === 'session' ? { kind: 'session', sessionId: match[2] } : { kind: 'sender', userId: match[2] } }, 'name', actorName, [address, fallback, (ctx.rowPresentation ?? ctx).actor, (ctx.rowPresentation ?? ctx).translate]);
 }
 
 /** Identity comes from the authenticated envelope, never names or message prose. Mixed batches stay visible. */
@@ -46,15 +52,15 @@ export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live =
   return { id: item.id, direction: 'received', actors: actors as ActivityActor[], count: segments.length, live };
 }
 
-function sentGroup(addresses: SendAddresses, ctx: ActivityContext): ActivityActor | undefined {
+function sentGroup(addresses: SendAddresses, ctx: ActivityContext) {
   const target = addresses.target;
   if (target.kind !== 'chat' || target.whisper) return;
   const id = target.conversationId || target.chatId;
   if (!id) return;
-  const name = ctx.chatName?.(id);
   const kind = addresses.chatKind ?? ctx.chatKind?.(id);
   if (kind !== 'group' && kind !== 'topic') return;
-  return { id, name: name || ctx.translate('transcript.activityGroup'), target: { kind: 'chat', chatId: id } };
+  return presentedField<ActivityActor, 'name', Parameters<typeof groupName>>({ id, name: '', target: { kind: 'chat', chatId: id } },
+    'name', groupName, [id, (ctx.rowPresentation ?? ctx).chatName, (ctx.rowPresentation ?? ctx).translate]);
 }
 
 /**
@@ -68,8 +74,8 @@ export function outgoingActivity(id: string, addresses: SendAddresses | undefine
   const group = sentGroup(addresses, ctx);
   const viewer = ctx.viewerId?.replace(/^user:/, '');
   if (group && viewer && addresses.confirmed && addresses.recipients?.includes(`user:${viewer}`)) {
-    const target = group.target.kind === 'chat' && sentMessageId ? { ...group.target, messageId: sentMessageId } : group.target;
-    return { id, direction: 'sent', actors: [], group: { ...group, target }, toViewer: true, count, live: false };
+    const target = sentMessageId ? { ...group.target, messageId: sentMessageId } : group.target;
+    return { id, direction: 'sent', actors: [], group: withUnitFields(group, { target }), toViewer: true, count, live: false };
   }
   const recipients = addresses.recipients ?? (addresses.recipientsExplicit === false && group ? [] : null);
   if (!recipients || !recipients.length && !group) return null;
@@ -80,15 +86,15 @@ export function outgoingActivity(id: string, addresses: SendAddresses | undefine
     ...(group ? { group } : {}), count: addresses.confirmed ? count : 0, live: !addresses.confirmed };
 }
 
-export function pendingActivity(items: readonly TranscriptItem[], turn: TranscriptTurn, ctx: SegmentCtx): AgentActivityEvent | null {
+export function pendingActivity(items: readonly TranscriptItem[], inputs: TurnInputs, ctx: SegmentCtx): AgentActivityEvent | null {
   const pending = items.findLast(item => item.kind === 'mcp-tool-call' && item.status === 'running');
-  return pending ? outgoingActivity(pending.id, sendAddressesOf(pending, turn), ctx) : null;
+  return pending ? outgoingActivity(pending.id, sendAddressesOf(pending, inputs), ctx) : null;
 }
 
-export function hasUnconfirmedSend(items: readonly TranscriptItem[], turn: TranscriptTurn): boolean {
+export function hasUnconfirmedSend(items: readonly TranscriptItem[], inputs: TurnInputs): boolean {
   return items.some(item => {
     if (item.kind !== 'mcp-tool-call' || item.status !== 'done') return false;
-    const addresses = sendAddressesOf(item, turn);
+    const addresses = sendAddressesOf(item, inputs);
     return addresses !== null && !addresses.confirmed;
   });
 }
@@ -117,7 +123,7 @@ export function foldActivityUnits(units: readonly RenderUnit[], previous?: Agent
     const event = unit.activityEvent;
     // The tool-only copy footer follows its current activity. A reply footer carries its own activity.
     const toolFooter = unit.kind === 'turn-completion' && !(unit.data as TurnCompletionItem).reply;
-    if (!event && !(current && toolFooter)) { finish(); result.push(unit); continue; }
+    if (!event && !(current && toolFooter)) { if (current) finish(); result.push(unit); continue; }
     if (!current) {
       current = { id: activityId(event!.id), events: [] };
       header = { id: current.id, itemId: current.id, groupId: current.id, groupRole: 'solo', gapBefore: unit.gapBefore,
@@ -126,9 +132,11 @@ export function foldActivityUnits(units: readonly RenderUnit[], previous?: Agent
     }
     // A pending send and its receipt use the call identity, so completion never double counts it.
     if (event) events.set(event.id, event);
+    // In the exchange (no second header after it), ❌ behind its gate.
+    if (unit.activityPinned) { result.push(unit); continue; }
     if (unit.kind === 'message' && (unit.data as ChatMessage).conversationPart !== 'head') messageIds.add(unit.itemId);
-    const child = { ...unit, activityFold: current.id, activityGroup: current,
-      folds: [{ id: current.id, stored: true }, ...(unit.folds ?? [])] };
+    const child = withUnitFields(unit, { activityFold: current.id, activityGroup: current,
+      folds: [{ id: current.id, stored: true }, ...(unit.folds ?? [])] });
     result.push(child);
     lastChild = child;
   }
@@ -153,9 +161,19 @@ export function preserveActivityIds(previous: readonly RenderUnit[], next: Rende
   const rename = (group: AgentActivityGroup): AgentActivityGroup => ids.has(group.id) ? { ...group, id: ids.get(group.id)! } : group;
   return next.map(row => row.kind === 'agent-activity' && ids.has(row.id)
     ? { ...row, id: ids.get(row.id)!, itemId: ids.get(row.id)!, groupId: ids.get(row.id)!, data: rename(row.data as AgentActivityGroup) }
-    : row.activityFold && ids.has(row.activityFold) ? { ...row, activityFold: ids.get(row.activityFold),
+    : row.activityFold && ids.has(row.activityFold) ? withUnitFields(row, { activityFold: ids.get(row.activityFold),
       activityGroup: row.activityGroup ? rename(row.activityGroup) : undefined,
-      folds: row.folds?.map(gate => ids.has(gate.id) ? { ...gate, id: ids.get(gate.id)! } : gate) } : row);
+      folds: row.folds?.map(gate => ids.has(gate.id) ? { ...gate, id: ids.get(gate.id)! } : gate) }) : row);
+}
+
+export function retainedActivityRows(previous: readonly RenderUnit[], next: RenderUnit[]): RenderUnit[] {
+  const activity = (row: RenderUnit) => row.kind === 'agent-activity' || !!row.activityFold;
+  const changed = next.filter(activity);
+  if (!changed.length) return next;
+  const before = previous.filter(activity);
+  const retained = keepUnchangedUnits(before, preserveActivityIds(before, changed));
+  let i = 0;
+  return next.map(row => activity(row) ? retained[i++] : row);
 }
 
 export function trailingActivity(units: readonly RenderUnit[]): AgentActivityGroup | undefined {
@@ -165,10 +183,11 @@ export function trailingActivity(units: readonly RenderUnit[]): AgentActivityGro
 /** The preceding tier owns the only header. Its summary changes in place, not its DOM identity. */
 const tailHeaderIndices = new WeakMap<readonly RenderUnit[], { id: string; index: number } | null>();
 export function continuedActivityHeader(prefix: readonly RenderUnit[], tail: readonly RenderUnit[]): { index: number; unit: RenderUnit } | null {
-  const first = tail[0];
+  const first = tail.at(0);
   if (!first?.activityFold || first.kind === 'agent-activity') return null;
   let data = first.activityGroup!;
   for (const child of tail) {
+    if (child.activityPinned) continue;
     if (child.activityFold !== data.id) break;
     data = child.activityGroup!;
   }

@@ -15,7 +15,7 @@ export interface SaveProposal { name?: string; account?: string; accountSecret?:
   hint?: string; help?: string }
 export type SaveResult = 'saved' | 'rejected' | 'expired' | 'invalidated'
 type Pending = { saving?: boolean; key: PasswordCardKey; view: PasswordSaveRequest; draft: PasswordSaveDraft; result: 'pending' | SaveResult; credentialId?: string; timer: ReturnType<typeof setTimeout>; remote?: string }
-export interface BetaSaveHost {
+interface BetaSaveHost {
   deviceId: string
   changed(): void
   describe(agentId: string, sessionId: string): { agentName: string; sessionTitle: string }

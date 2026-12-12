@@ -1,5 +1,5 @@
 import { egress, type Egress } from '@gugu/core/shared/egress'
-import { isAccountClosureV2ErrorCode, type AccountClosureV2ErrorCode, type AccountClosureV2Policy, type AccountClosureV2ServerState } from '../../src/platform/accountClosureV2'
+import { isAccountClosureV2ErrorCode, type AccountClosureV2ErrorCode, type AccountClosureV2Policy, type AccountClosureV2ServerState } from '../../shared/account-closure-v2'
 
 export interface ClosureV2Auth { ownerId: string; sessionId: string; accessToken: string }
 export interface ClosureV2Binding {
@@ -28,7 +28,7 @@ const object = (x: unknown): x is Record<string, unknown> => !!x && typeof x ===
 const states = new Set(['open', 'confirming', 'processing', 'deleted', 'closed_before_confirm'])
 const invalid = (): never => { throw new ClosureV2HttpFailure('closure_unavailable', true) }
 const optionalBoolean = (x: unknown): boolean | null => x === undefined ? null : typeof x === 'boolean' ? x : invalid()
-export function parseClosureV2Reply(value: unknown): ClosureV2Reply {
+function parseClosureV2Reply(value: unknown): ClosureV2Reply {
   if (!object(value) || !object(value.operation)) return invalid()
   const o = value.operation
   if (!uuid(o.operation_id) || !states.has(o.state as string) || !count(o.revision) || !count(o.challenge_generation)

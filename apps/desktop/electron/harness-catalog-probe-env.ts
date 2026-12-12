@@ -47,9 +47,7 @@
  */
 import { chmod, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-// 类型住在会话页那侧的消费方;type-only import 编译后擦除,不会把那边的模块打进宿主。
-import type { ProbePlatformCredentials } from './session/main/core/agents/harness-model-catalog'
-export type { ProbePlatformCredentials }
+import type { AcpPlatformInjection } from '@gugu/session-core/acp'
 import { findInjectionContract } from './engine-injection-contract'
 import {
   buildAcpModelCapability,
@@ -71,10 +69,22 @@ import { codexPlatformInjection } from './sessionpage/sessionpage-platform-model
 import { codexPlatformProviderConfigArgs, type NativeHistoryProvider } from '@gugu/session-plugins/agents/codex-history'
 import { applySessionMaterialization } from './session-materialization'
 
+/**
+ * 第二遍探测要叠上去的东西,宿主这侧声明的形状。收它的是会话页那侧的 `ProbePlatformEnvResolver`:
+ * main.ts 用 `setProbePlatformEnvResolver(buildProbePlatformCredentials)` 装进去,两边对不上那一行就编译不过。
+ */
+type ProbePlatformCredentials = {
+  env: Record<string, string>
+  /** 插件策略明说这家没有平台路由可探,不是凭据出错。 */
+  skipReason?: 'platform-unsupported'
+  sessionMeta?: Record<string, unknown>
+  platform?: AcpPlatformInjection
+}
+
 /** 立即拒连的回环地址 —— 端口 1 上不会有任何东西在听。这是中转**根**;各方言自己的形状由协议表决定。 */
-export const PROBE_RELAY_ROOT = 'http://127.0.0.1:1'
+const PROBE_RELAY_ROOT = 'http://127.0.0.1:1'
 /** 显式标记的假令牌:它一旦出现在任何日志里,一眼就知道不是真票。 */
-export const PROBE_RELAY_TOKEN = 'gugu-catalog-probe-not-a-real-token'
+const PROBE_RELAY_TOKEN = 'gugu-catalog-probe-not-a-real-token'
 /** 占位模型 id —— 探针**不读**模型清单,只读档位,所以这个 id 不会被当成读数用。 */
 export const PROBE_MODEL_ID = 'gugu-catalog-probe'
 
@@ -89,6 +99,8 @@ function probeCredentialsFault(pluginId: string, why: string): Error {
 export async function buildProbePlatformCredentials(
   pluginId: string,
   scratchDir: string,
+  model = PROBE_MODEL_ID,
+  providerName?: string,
 ): Promise<ProbePlatformCredentials> {
   if (pluginRegistry.get(pluginId)?.capabilities.sessionBundle.platform.kind === 'unsupported') {
     return { env: {}, skipReason: 'platform-unsupported' }
@@ -99,13 +111,14 @@ export async function buildProbePlatformCredentials(
   // 同一台声明构造器(buildAcpModelCapability)—— ❌ 不在这里手拼 platformProvider:那台构造器才知道
   // 每种方言要什么形状(OpenAI 面是根 + /v1;gemini 是裸根 + 协议表原话进 platformSettingsEnv)。
   // 手拼一份等于第二台构造器,#4700 的 gemini 就是在这类「嫁接了一半」的对象上炸的。
-  const capability = buildAcpModelCapability({
+  const declared = buildAcpModelCapability({
     dialect: contract.dialect,
     engineId: pluginId,
-    model: PROBE_MODEL_ID,
+    model,
     env: {},
     platformAccess: { relayUrl: PROBE_RELAY_ROOT, token: PROBE_RELAY_TOKEN, contextWindow: null },
   })
+  const capability = declared && providerName ? { ...declared, providerName } : declared
   const materialized = materializeModelCapability(capability)
   // `spawnEnv` 是 `ProcessEnv`(值可为 undefined)。undefined 的键**丢掉**而不是转成空串:
   // 空串对某些 harness 是「显式设成空」,含义与「没设」不同(claude 那条就靠空串压用户的 Key)。
@@ -171,7 +184,7 @@ export async function buildProbePlatformCredentials(
     return {
       env: {},
       platform: codexPlatformInjection({
-        model: PROBE_MODEL_ID,
+        model,
         providerId: CODEX_PLATFORM_PROVIDER_ID,
         providerLabel: provider.name,
         baseUrl: provider.base_url,

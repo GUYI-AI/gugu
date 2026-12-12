@@ -30,7 +30,6 @@ interface SplitButtonProps {
   variant?: VariantProps<typeof buttonVariants>['variant'];
   size?: SplitButtonSize;
   className?: string;
-  dropdownContentClassName?: string;
   onValueChange?: (value: string) => void;
 }
 
@@ -50,7 +49,6 @@ export function SplitButton({
   variant = 'default',
   size = 'default',
   className,
-  dropdownContentClassName,
   onValueChange,
 }: SplitButtonProps) {
   const [selectedValue, setSelectedValue] = useState(defaultValue ?? actions[0]?.value);
@@ -86,7 +84,7 @@ export function SplitButton({
         >
           <ChevronDown className={iconSize} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className={cn('w-64', dropdownContentClassName)}>
+        <DropdownMenuContent align="end">
           <DropdownMenuRadioGroup
             value={selectedValue}
             onValueChange={(value) => {
@@ -95,17 +93,16 @@ export function SplitButton({
             }}
           >
             {actions.map((action) => (
-              <DropdownMenuRadioItem
-                key={action.value}
-                value={action.value}
-                className="flex-col items-start gap-1 py-2"
-              >
-                <span className="text-sm">{action.label}</span>
-                {action.description && (
-                  <span className="text-xs whitespace-normal text-foreground-muted">
-                    {action.description}
-                  </span>
-                )}
+              <DropdownMenuRadioItem key={action.value} value={action.value}>
+                {/* The two lines stack in one column, so the row's check stays at its end, beside them. */}
+                <span className="flex min-w-0 flex-col gap-1">
+                  <span>{action.label}</span>
+                  {action.description && (
+                    <span className="text-xs whitespace-normal text-foreground-muted">
+                      {action.description}
+                    </span>
+                  )}
+                </span>
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>

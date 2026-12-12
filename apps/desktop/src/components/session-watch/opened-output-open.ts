@@ -9,7 +9,7 @@ import {
 import { SessionpageRpcError } from './sessionpage-rpc'
 import { base64ToBytes } from '@shared/lib/base64'
 import { classifyDocumentPreview, type DocumentPreviewKind } from '@/components/chat/documentPreview'
-import { isRenderableImage, mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs'
+import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs'
 import { isTransientNetworkError } from '@gugu/core/shared/networkError'
 
 /**
@@ -19,7 +19,7 @@ import { isTransientNetworkError } from '@gugu/core/shared/networkError'
  *   那台电脑自己的网页(localhost、内网) → 手机够不着,卡上如实说,❌ 点开一个必然打不开的地址;
  *   文件(path 或 file:// 打开的)→ 从那台电脑现读(与时间线同一条线,不经云),图走看图器,文档走 App 现成的预览。
  */
-export type PhoneOpenPlan =
+type PhoneOpenPlan =
   | { kind: 'browser'; url: string }
   | { kind: 'machine-only' }
   | { kind: 'file'; path: string; name: string; mimeType: string; view: 'image' | DocumentPreviewKind }
@@ -33,7 +33,6 @@ export function phoneOpenPlan(output: OpenedOutput): PhoneOpenPlan {
   }
   // 文件名说它是什么只查 imageMime 那一张表;能不能当图画也用它的判据(heic/tiff 是图但手机画不了,走预览)。
   const mimeType = mimeTypeFromName(look.name) ?? ''
-  if (isRenderableImage(look.name, mimeType)) return { kind: 'file', path, name: look.name, mimeType, view: 'image' }
   return { kind: 'file', path, name: look.name, mimeType, view: classifyDocumentPreview({ fileName: look.name, mimeType }) }
 }
 
@@ -47,16 +46,16 @@ export class OpenedFileChangedError extends Error {
 }
 
 function transientReadFailure(error: unknown): boolean {
-  const failure = error as { name?: string; code?: string; status?: number } | null
-  if (failure?.name === 'AbortError') return false
-  if (typeof failure?.status === 'number') return failure.status === 408 || failure.status === 429 || failure.status >= 500 && failure.status < 600
+  const failure = (error as { name?: string; code?: string; status?: number } | null | undefined) ?? {}
+  if (failure.name === 'AbortError') return false
+  if (typeof failure.status === 'number') return failure.status === 408 || failure.status === 429 || failure.status >= 500 && failure.status < 600
   // App calls keep their public `unavailable` code for old hosts/offline states too. Only an actual
   // transport cause is recoverable; replaying this read must not turn an old host or auth refusal into a wait.
-  const transport = error instanceof Error && failure?.code === 'unavailable' ? error.cause : error
-  if (transport instanceof DeviceRpcTimeoutError || transport instanceof DeviceRpcChannelError
-    && ['rejoined', 'closed', 'unreachable', 'timeout'].includes(transport.reason)) return true
-  return ['unreachable', 'timeout', 'host_restarted', 'channel_resubscribed'].includes(failure?.code ?? '')
-    || failure?.name === 'TimeoutError' || isTransientNetworkError(error)
+  const transport = error instanceof Error && failure.code === 'unavailable' ? error.cause : error
+  return transport instanceof DeviceRpcTimeoutError || transport instanceof DeviceRpcChannelError
+    && ['rejoined', 'closed', 'unreachable', 'timeout'].includes(transport.reason)
+    || ['unreachable', 'timeout', 'host_restarted', 'channel_resubscribed'].includes(failure.code ?? '')
+    || failure.name === 'TimeoutError' || isTransientNetworkError(error)
     || error instanceof TypeError && /failed to fetch|load failed/i.test(error.message)
 }
 
@@ -130,4 +129,30 @@ export async function readWholeOpenedFile({
     at += part.length
   }
   return whole
+}
+
+/** Above this an opened image's card keeps its icon: its whole file would be read for a 136 px tile. */
+export const OUTPUT_THUMBNAIL_MAX_BYTES = 8 * 1024 * 1024
+
+/**
+ * The thumbnail of an image card (`readOutputImage`): the file read where the session keeps it, by the same read the phone
+ * opens the card with. That read only gives files the session's machine recorded as opened (`readOpenedFile`), wherever
+ * they are, so a picture saved outside the working copy shows too. Larger than OUTPUT_THUMBNAIL_MAX_BYTES → null (icon).
+ */
+export async function readOpenedImageThumbnail(
+  read: (request: SessionpageOpenedFileReadRequest) => Promise<SessionpageOpenedFileChunk>,
+  conversationId: string,
+  path: string,
+): Promise<Blob | null> {
+  const tooLarge = new AbortController()
+  try {
+    const bytes = await readWholeOpenedFile({
+      read, conversationId, path, signal: tooLarge.signal,
+      onProgress: (_, size) => { if (size > OUTPUT_THUMBNAIL_MAX_BYTES) tooLarge.abort() },
+    })
+    return new Blob([bytes], { type: mimeTypeFromName(path) ?? 'application/octet-stream' })
+  } catch (error) {
+    if (tooLarge.signal.aborted) return null
+    throw error
+  }
 }

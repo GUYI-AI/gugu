@@ -84,7 +84,7 @@ export function readSourceSpansByProviderSession(): Map<string, SourceSpans> {
 }
 
 /** kv 里那条会话级选择 → 来源。`{platformModel:{…}}` 咕咕模型;`{platformModel:null}` 自家模型;其余说不清。 */
-export function currentSourceFromKv(value: string | null): ModelSource | null {
+function currentSourceFromKv(value: string | null): ModelSource | null {
   if (!value) return null;
   try {
     const parsed = JSON.parse(value) as { platformModel?: unknown };

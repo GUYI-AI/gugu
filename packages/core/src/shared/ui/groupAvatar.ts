@@ -1,4 +1,4 @@
-import { BODY_COLORS } from './avatarPalette'
+import { BODY_COLORS } from './avatarPalette.mjs'
 
 // Groups and projects use the same twelve hue families as human and agent defaults.
 export function groupAvatarThemeColors(index: number) {
@@ -26,7 +26,7 @@ export function groupAvatarDefaultText(name: string): string {
 }
 
 /** The shared face always uses one line, even when called directly with a full name. */
-export function groupAvatarTextLines(text: string): string[] {
+function groupAvatarTextLines(text: string): string[] {
   const shown = groupAvatarDefaultText(text)
   return shown ? [shown] : []
 }

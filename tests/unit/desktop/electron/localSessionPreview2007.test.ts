@@ -138,4 +138,8 @@ it('only accepts complete metadata scalars at their actual JSON paths', () => {
   expect(transcriptPrefixMetadata('{"sessionId":"fake" "cwd":"/wrong"}', 'claude-code')).toEqual({});
   expect(transcriptPrefixMetadata('{"sessionId":"fake","body":INVALID}', 'claude-code')).toEqual({});
   expect(transcriptPrefixMetadata('{"sessionId":"unterminated', 'claude-code')).toEqual({});
+  expect(transcriptPrefixMetadata('{"type":"session_meta","payload":{"id":"real","cwd":"/work"},"payload.id":"decoy","body":["unfinished', 'codex'))
+    .toEqual({ providerSessionId: 'real', cwd: '/work' });
+  expect(transcriptPrefixMetadata('{"type":"session_meta","payload":{"id":"real",}}', 'codex')).toEqual({});
+  expect(transcriptPrefixMetadata('{"type":"session_meta","payload":{"id":"real"}}{"cwd":"/other"}', 'codex')).toEqual({});
 });

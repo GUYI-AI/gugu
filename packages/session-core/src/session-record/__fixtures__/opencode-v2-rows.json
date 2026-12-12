@@ -1,0 +1,258 @@
+{
+ "source": "OpenCode 2.4.3 (@opencode/cli), gpu2 2026-12-01, scripted fake model; acp session (cancel, 400, plain) + run session (tool, text, 500 after retries); third session: a 1.19.6 session as 2.4.3 migrated it on first run (gpu2 2026-12-02, parts inline in data.content)",
+ "sessions": [
+  {
+   "id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+   "messages": [
+    {
+     "id": "msg_231c3451b001rGi8uQQvotH97E",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "type": "user",
+     "seq": 4,
+     "time_created": 1796131210551,
+     "time_updated": 1796131210552,
+     "data": "{\"time\":{\"created\":1796131210551},\"text\":\"SLOW story\",\"files\":[]}"
+    },
+    {
+     "id": "msg_231c3454d001Uk8TvJImErqjLb",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "type": "assistant",
+     "seq": 5,
+     "time_created": 1796131210579,
+     "time_updated": 1796131214545,
+     "data": "{\"time\":{\"created\":1796131210579,\"firstToken\":1796131210593,\"streamed\":1796131214542,\"completed\":1796131214544},\"agent\":\"build\",\"model\":{\"id\":\"m\",\"providerID\":\"fake\"},\"content\":[],\"finish\":\"error\",\"error\":{\"type\":\"aborted\",\"message\":\"Step interrupted\"}}"
+    },
+    {
+     "id": "msg_231c354d30017FXulrPUaYL2Oh",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "type": "idle",
+     "seq": 15,
+     "time_created": 1796131214547,
+     "time_updated": 1796131214549,
+     "data": "{\"time\":{\"created\":1796131214547},\"outcome\":\"interrupted\"}"
+    },
+    {
+     "id": "msg_231c354da00189W9T5q80hN0jp",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "type": "user",
+     "seq": 18,
+     "time_created": 1796131214572,
+     "time_updated": 1796131214573,
+     "data": "{\"time\":{\"created\":1796131214572},\"text\":\"FAIL now\",\"files\":[]}"
+    },
+    {
+     "id": "msg_231c354f3001AbPZ5fbwWTGbEz",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "type": "assistant",
+     "seq": 19,
+     "time_created": 1796131214585,
+     "time_updated": 1796131214627,
+     "data": "{\"time\":{\"created\":1796131214585,\"completed\":1796131214626},\"agent\":\"build\",\"model\":{\"id\":\"m\",\"providerID\":\"fake\"},\"content\":[],\"finish\":\"error\",\"error\":{\"type\":\"provider.invalid-request\",\"message\":\"fake upstream boom\",\"status\":400,\"response\":{\"body\":\"{\\\"error\\\":{\\\"message\\\":\\\"fake upstream boom\\\",\\\"type\\\":\\\"server_error\\\"}}\"}}}"
+    },
+    {
+     "id": "msg_231c35526001jMJSVvCHnxQEXC",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "type": "idle",
+     "seq": 21,
+     "time_created": 1796131214630,
+     "time_updated": 1796131214630,
+     "data": "{\"time\":{\"created\":1796131214630},\"outcome\":\"failed\",\"error\":{\"type\":\"provider.invalid-request\",\"message\":\"fake upstream boom\",\"status\":400,\"response\":{\"body\":\"{\\\"error\\\":{\\\"message\\\":\\\"fake upstream boom\\\",\\\"type\\\":\\\"server_error\\\"}}\"}}}"
+    },
+    {
+     "id": "msg_231c3552b0016PK3IaL1CnufF6",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "type": "user",
+     "seq": 24,
+     "time_created": 1796131214649,
+     "time_updated": 1796131214649,
+     "data": "{\"time\":{\"created\":1796131214649},\"text\":\"plain hello\",\"files\":[]}"
+    },
+    {
+     "id": "msg_231c3553e001OsMo4op0TlXL2J",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "type": "assistant",
+     "seq": 25,
+     "time_created": 1796131214659,
+     "time_updated": 1796131215871,
+     "data": "{\"time\":{\"created\":1796131214659,\"firstToken\":1796131214665,\"streamed\":1796131215869,\"completed\":1796131215870},\"agent\":\"build\",\"model\":{\"id\":\"m\",\"providerID\":\"fake\"},\"content\":[],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+    },
+    {
+     "id": "msg_231c35a04001drCjI9RIrOrIAK",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "type": "idle",
+     "seq": 33,
+     "time_created": 1796131215876,
+     "time_updated": 1796131215877,
+     "data": "{\"time\":{\"created\":1796131215876},\"outcome\":\"succeeded\"}"
+    }
+   ],
+   "parts": [
+    {
+     "message_id": "msg_231c3454d001Uk8TvJImErqjLb",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "ordinal": 0,
+     "type": "reasoning",
+     "call_id": null,
+     "time_created": 1796131210594,
+     "time_updated": 1796131214539,
+     "data": "{\"type\":\"reasoning\",\"text\":\"thinking a bit\",\"native\":{\"reasoningField\":\"reasoning_content\"},\"time\":{\"created\":1796131210594,\"completed\":1796131214539}}"
+    },
+    {
+     "message_id": "msg_231c3454d001Uk8TvJImErqjLb",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "ordinal": 1,
+     "type": "text",
+     "call_id": null,
+     "time_created": 1796131210735,
+     "time_updated": 1796131214535,
+     "data": "{\"type\":\"text\",\"text\":\"Hello \"}"
+    },
+    {
+     "message_id": "msg_231c3553e001OsMo4op0TlXL2J",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "ordinal": 0,
+     "type": "reasoning",
+     "call_id": null,
+     "time_created": 1796131214666,
+     "time_updated": 1796131215865,
+     "data": "{\"type\":\"reasoning\",\"text\":\"thinking a bit\",\"native\":{\"reasoningField\":\"reasoning_content\"},\"time\":{\"created\":1796131214666,\"completed\":1796131215865}}"
+    },
+    {
+     "message_id": "msg_231c3553e001OsMo4op0TlXL2J",
+     "session_id": "ses_dce3cbaefffeCOKw2Ba374SL3q",
+     "ordinal": 1,
+     "type": "text",
+     "call_id": null,
+     "time_created": 1796131214813,
+     "time_updated": 1796131215867,
+     "data": "{\"type\":\"text\",\"text\":\"Hello from the fake model. Done.\"}"
+    }
+   ]
+  },
+  {
+   "id": "ses_dce3fa79effekp4mhelyy8D6eT",
+   "messages": [
+    {
+     "id": "msg_231c05a11001evdLdpTS826e9u",
+     "session_id": "ses_dce3fa79effekp4mhelyy8D6eT",
+     "type": "user",
+     "seq": 4,
+     "time_created": 1796131019445,
+     "time_updated": 1796131019446,
+     "data": "{\"time\":{\"created\":1796131019445},\"text\":\"TOOL please run it\",\"files\":[]}"
+    },
+    {
+     "id": "msg_231c05ac6001i5Ur8jTA62dsmN",
+     "session_id": "ses_dce3fa79effekp4mhelyy8D6eT",
+     "type": "assistant",
+     "seq": 5,
+     "time_created": 1796131019467,
+     "time_updated": 1796131020038,
+     "data": "{\"time\":{\"created\":1796131019467,\"firstToken\":1796131019482,\"streamed\":1796131019927,\"completed\":1796131020038},\"agent\":\"build\",\"model\":{\"id\":\"m\",\"providerID\":\"fake\"},\"content\":[],\"finish\":\"tool-calls\",\"rawFinish\":\"tool_calls\",\"cost\":0,\"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+    },
+    {
+     "id": "msg_231c05d12001T0gMGRfEBWas4y",
+     "session_id": "ses_dce3fa79effekp4mhelyy8D6eT",
+     "type": "assistant",
+     "seq": 15,
+     "time_created": 1796131020054,
+     "time_updated": 1796131021266,
+     "data": "{\"time\":{\"created\":1796131020054,\"firstToken\":1796131020060,\"streamed\":1796131021264,\"completed\":1796131021265},\"agent\":\"build\",\"model\":{\"id\":\"m\",\"providerID\":\"fake\"},\"content\":[],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+    },
+    {
+     "id": "msg_231c061d60019GihZxtsAysZ0n",
+     "session_id": "ses_dce3fa79effekp4mhelyy8D6eT",
+     "type": "idle",
+     "seq": 23,
+     "time_created": 1796131021270,
+     "time_updated": 1796131021271,
+     "data": "{\"time\":{\"created\":1796131021270},\"outcome\":\"succeeded\"}"
+    },
+    {
+     "id": "msg_231c06eae001EL3dqd0STs9MiZ",
+     "session_id": "ses_dce3fa79effekp4mhelyy8D6eT",
+     "type": "user",
+     "seq": 26,
+     "time_created": 1796131024778,
+     "time_updated": 1796131024779,
+     "data": "{\"time\":{\"created\":1796131024778},\"text\":\"FAIL now\",\"files\":[]}"
+    },
+    {
+     "id": "msg_231c06f95001NLVc8fF6aJ1ZrT",
+     "session_id": "ses_dce3fa79effekp4mhelyy8D6eT",
+     "type": "assistant",
+     "seq": 27,
+     "time_created": 1796131110847,
+     "time_updated": 1796131110859,
+     "data": "{\"time\":{\"created\":1796131110847,\"completed\":1796131110858},\"agent\":\"build\",\"model\":{\"id\":\"m\",\"providerID\":\"fake\"},\"content\":[],\"finish\":\"error\",\"error\":{\"type\":\"provider.internal\",\"message\":\"fake upstream boom\",\"status\":500,\"response\":{\"body\":\"{\\\"error\\\":{\\\"message\\\":\\\"fake upstream boom\\\",\\\"type\\\":\\\"server_error\\\"}}\"}}}"
+    },
+    {
+     "id": "msg_231c1bfcc001gFkIA3WJqOybva",
+     "session_id": "ses_dce3fa79effekp4mhelyy8D6eT",
+     "type": "idle",
+     "seq": 49,
+     "time_created": 1796131110860,
+     "time_updated": 1796131110861,
+     "data": "{\"time\":{\"created\":1796131110860},\"outcome\":\"failed\",\"error\":{\"type\":\"provider.internal\",\"message\":\"fake upstream boom\",\"status\":500,\"response\":{\"body\":\"{\\\"error\\\":{\\\"message\\\":\\\"fake upstream boom\\\",\\\"type\\\":\\\"server_error\\\"}}\"}}}"
+    }
+   ],
+   "parts": [
+    {
+     "message_id": "msg_231c05ac6001i5Ur8jTA62dsmN",
+     "session_id": "ses_dce3fa79effekp4mhelyy8D6eT",
+     "ordinal": 0,
+     "type": "tool",
+     "call_id": "call_1",
+     "time_created": 1796131019484,
+     "time_updated": 1796131020035,
+     "data": "{\"type\":\"tool\",\"id\":\"call_1\",\"name\":\"bash\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"command\":\"echo hi\",\"description\":\"say hi\"},\"content\":[{\"type\":\"text\",\"text\":\"<tool-repair>\\nThere is no \\\"bash\\\" tool, so this ran as \\\"shell\\\". Call \\\"shell\\\" next time.\\n</tool-repair>\"},{\"type\":\"text\",\"text\":\"hi\\n\"}],\"metadata\":{\"status\":\"completed\",\"truncated\":false,\"exit\":0}},\"time\":{\"created\":1796131019484,\"ran\":1796131019925,\"completed\":1796131020035}}"
+    },
+    {
+     "message_id": "msg_231c05d12001T0gMGRfEBWas4y",
+     "session_id": "ses_dce3fa79effekp4mhelyy8D6eT",
+     "ordinal": 0,
+     "type": "reasoning",
+     "call_id": null,
+     "time_created": 1796131020061,
+     "time_updated": 1796131021260,
+     "data": "{\"type\":\"reasoning\",\"text\":\"thinking a bit\",\"native\":{\"reasoningField\":\"reasoning_content\"},\"time\":{\"created\":1796131020061,\"completed\":1796131021260}}"
+    },
+    {
+     "message_id": "msg_231c05d12001T0gMGRfEBWas4y",
+     "session_id": "ses_dce3fa79effekp4mhelyy8D6eT",
+     "ordinal": 1,
+     "type": "text",
+     "call_id": null,
+     "time_created": 1796131020208,
+     "time_updated": 1796131021263,
+     "data": "{\"type\":\"text\",\"text\":\"Hello from the fake model. Done.\"}"
+    }
+   ]
+  },
+  {
+   "id": "ses_dcb4c0938ffeWaE6sn9Ae5XuCg",
+   "migratedFrom": "1.19.6",
+   "messages": [
+    {
+     "id": "msg_mig_user",
+     "session_id": "ses_dcb4c0938ffeWaE6sn9Ae5XuCg",
+     "type": "user",
+     "seq": 1,
+     "time_created": 1796180539128,
+     "time_updated": 1796180542882,
+     "data": "{\"text\": \"只回复四个字：第一轮好\", \"time\": {\"created\": 1796180539128}}"
+    },
+    {
+     "id": "msg_mig_asst",
+     "session_id": "ses_dcb4c0938ffeWaE6sn9Ae5XuCg",
+     "type": "assistant",
+     "seq": 2,
+     "time_created": 1796180539146,
+     "time_updated": 1796180542876,
+     "data": "{\"agent\": \"build\", \"model\": {\"providerID\": \"gugu-platform\", \"id\": \"glm-5.3-flash\", \"variant\": \"low\"}, \"content\": [{\"type\": \"reasoning\", \"text\": \"Simple: reply with exactly four characters as instructed.\", \"time\": {\"created\": 1796180542382, \"completed\": 1796180542815}}, {\"type\": \"text\", \"text\": \"第一轮好\"}], \"finish\": \"stop\", \"cost\": 0, \"time\": {\"created\": 1796180539146, \"completed\": 1796180542876}}"
+    }
+   ],
+   "parts": []
+  }
+ ]
+}

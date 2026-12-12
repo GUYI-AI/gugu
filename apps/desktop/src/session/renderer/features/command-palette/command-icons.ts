@@ -6,7 +6,7 @@ import { Columns2, GitPullRequest, PanelBottom, PanelRight } from '@/lib/icons'
  * IconComponent components. The shared layer stays free of renderer imports — it
  * stores only the string key, and the renderer resolves it here.
  */
-export const COMMAND_ICONS = {
+const COMMAND_ICONS = {
   settings: Settings,
   'folder-plus': FolderPlus,
   history: Archive,

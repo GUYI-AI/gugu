@@ -1,64 +1,90 @@
 import { observer } from 'mobx-react-lite';
-import { useSyncExternalStore } from 'react';
-import { createPortal } from 'react-dom';
-import { readShellSlots } from '@/lib/shellSlots';
-import { ONE_LIST_PROJECT_SLOT_PREFIX } from '@/lib/sidebarChatsBridge';
-import { oneListTail } from '@/lib/sidebarOneList';
-import { AccountProjectsError } from '@renderer/features/projects/components/account-projects-error';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
-import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
-import { useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
+import { useEffect, useSyncExternalStore } from 'react';
+import { readArchivedGroups, subscribeArchivedGroups } from '@/lib/archivedGroupsRead';
+import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
+import { isArchivedOwnedAgent, isOwnedAgent } from '@/lib/ownedAgentConversation';
+import { useShellIdentity } from '@/lib/shellIdentity';
+import { publishOneListEnds, publishSidebarFreshAgents, useSidebarFilters, type OneListEndRow, type SidebarFreshAgent } from '@/lib/sidebarChatsBridge';
+import { useChatSummaries } from '@/lib/chatSummariesBridge';
+import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
+import { freshBeforeChatList, matchesSidebarFilters, oneListTail, withoutAgentDm } from '@/lib/sidebarOneList';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
-import { OneListTaskRow } from './one-list-task-row';
-import { SidebarProjectItem } from './project-item';
-import { SampleProjectSidebar } from './sample-project-row';
+import { OneListSessionRow, oneListSessionLit } from './one-list-session-row';
+import { openSidebarSession } from './sidebar-session-item';
 import { SidebarChatsSection } from './sidebar-chats-section';
 
 /**
- * GUYI-AI/gugu#2548 the left sidebar as one list: the chat list drawn into its slot holds my standalone agents, groups,
- * project groups and people (lib/sidebarOneList). An account project whose project group is not in the chat list yet has
- * no conversation: it stands among the conversation rows at the time its group's row will have, in an element the chat
- * list leaves there (a shell slot, ONE_LIST_PROJECT_SLOT_PREFIX), and is drawn into it as the conversation row it stands for. A standalone
- * task whose session has no 咕咕 identity, and the sample project, come after every conversation row (oneListTail), so
- * none of them goes missing. The conversation rows are walked by the chat list itself (⌘↑/⌘↓). When the account project
- * list cannot be read, the list ends with that line and its retry (the projects it still shows are the last ones read);
- * collapsed, the rail has no room for it.
+ * GUYI-AI/gugu#2548 the left sidebar as one list: the chat list drawn into its slot holds my standalone agents, groups
+ * and people (lib/sidebarOneList). A standalone task whose agent has no conversation in the chat list (none yet, or no
+ * identity at all) comes after every conversation row (oneListTail), so none of them goes
+ * missing. The conversation rows are walked by the chat list itself (⌘↑/⌘↓).
+ *
+ * #2304 except a task just created: its row belongs among the conversations, where its agent's conversation will land
+ * in a moment, and that place is inside the chat list — the shell's. So it is handed over (publishSidebarFreshAgents)
+ * and the list draws and walks it as one of its own; ❌ drawn here, above the list, where a pinned conversation would
+ * sit above it and the row would move once its conversation arrived.
  */
-const NO_SLOTS: ReadonlyMap<string, HTMLElement> = new Map();
 
 export const SidebarOneList = observer(function SidebarOneList() {
-  const sample = useSampleProject();
-  const { isLeftOpen } = useWorkspaceLayoutContext();
-  const slots = readShellSlots();
-  const shellSlots = useSyncExternalStore(
-    (listener) => slots?.subscribeSlots(listener) ?? (() => {}),
-    () => slots?.getSlots() ?? NO_SLOTS
-  );
-  const tail = oneListTail(sidebarStore.tasksWithoutAgent, sample.shown && sample.owner !== null);
-  const readError = isLeftOpen && accountProjectsStore.status === 'error';
+  const chats = useChatSummaries();
+  const archived = useSyncExternalStore(subscribeArchivedGroups, readArchivedGroups);
+  const owner = useShellIdentity()?.ownerId;
+  const directory = archived.size ? readIdentityDirectoryBridge() : undefined;
+  const identities = useSyncExternalStore(listener => directory?.subscribe(listener) ?? (() => {}), () => directory?.getSnapshot());
+  const displaced = (chatId: string, id: string | null) => {
+    const agent = id ? identities?.[id] : undefined;
+    return archived.has(chatId) && isOwnedAgent(agent, owner) && !isArchivedOwnedAgent(agent, owner);
+  };
+  const filters = useSidebarFilters();
+  const pins = useSidebarPinnedAgents();
+  const showAgents = matchesSidebarFilters(filters, 'agent', false, false);
+  const pinned = showAgents ? withoutAgentDm(pins, chats.values()) : [];
+  const pinnedIds = new Set(pinned.map((pin) => pin.sessionId));
+  const withoutChat = showAgents
+    ? withoutAgentDm(sidebarStore.standaloneSessions(displaced), chats.values()).filter((session) => !pinnedIds.has(session.sessionId))
+    : [];
+  const { fresh, rest } = freshBeforeChatList(withoutChat, chats.values());
+  const tail = oneListTail(rest);
+  // The rows above and after the chat list's, for the one order ⌘↑/⌘↓ walk (the chat list walks; sidebarChatsBridge).
+  const sessionRow = (projectId: string, sessionId: string): OneListEndRow =>
+    ({ id: `task:${sessionId}`, lit: () => oneListSessionLit(sessionId), open: () => openSidebarSession(projectId, sessionId) });
+  const head = pinned.map((pin) => sessionRow(pin.projectId, pin.sessionId));
+  // #2304 a task just created, handed to the chat list to draw among its own rows, where its agent's conversation will
+  // land (sidebarFreshLines) — so the row stays put when that conversation takes its place. Its walk is the list's too.
+  const freshAgents: SidebarFreshAgent[] = fresh.map((session) => ({
+    sessionId: session.sessionId,
+    agentUserId: session.agentUserId,
+    time: session.time,
+    lit: oneListSessionLit(session.sessionId),
+    open: (beside) => openSidebarSession(session.projectId, session.sessionId, beside),
+  }));
+  const freshOrder = freshAgents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',');
+  useEffect(() => {
+    publishSidebarFreshAgents(freshAgents);
+    return () => publishSidebarFreshAgents([]);
+    // Everything that decides a row is in its key; `open` reads the stores when it runs.
+  }, [freshOrder]);
+  const end = tail.map((row) => sessionRow(row.projectId, row.sessionId));
+  const order = `${head.map((row) => row.id).join(',')}|${end.map((row) => row.id).join(',')}`;
+  useEffect(() => {
+    publishOneListEnds({ head, tail: end });
+    return () => publishOneListEnds(null);
+    // The rows' ids say all: lit and open read the stores when walked.
+  }, [order]);
   return (
     <>
+      {pinned.length ? (
+        <div className="-mb-2 pt-2" data-sidebar-one-list-pinned="">
+          {pinned.map((pin) => <OneListSessionRow key={pin.sessionId} projectId={pin.projectId} sessionId={pin.sessionId} agentId={pin.agentUserId} />)}
+        </div>
+      ) : null}
+      {/* A just-created agent's row is drawn inside the chat list, by it (freshAgents above). */}
       <SidebarChatsSection />
-      {[...shellSlots].map(([key, element]) => {
-        if (!key.startsWith(ONE_LIST_PROJECT_SLOT_PREFIX)) return null;
-        const chatId = key.slice(ONE_LIST_PROJECT_SLOT_PREFIX.length);
-        // The chat list placed it from the same account project list; a project that has just left that list leaves its
-        // place on the chat list's next render.
-        const project = sidebarStore.sidebarProjects.find((ref) => ref.chatId === chatId);
-        return project ? createPortal(<SidebarProjectItem projectId={project.id} />, element, key) : null;
-      })}
-      {tail.length > 0 || readError ? (
+      {tail.length > 0 ? (
         // The chat list ends in its 8px bottom padding; these rows continue it (-mt-2), then end the same way, in the
         // chat list's gutter (the scroll box's).
         <div className="-mt-2 pb-2" data-sidebar-one-list-tail="">
-          {tail.map((row) =>
-            row.kind === 'sample' ? (
-              <SampleProjectSidebar key="sample" />
-            ) : (
-              <OneListTaskRow key={`task:${row.sessionId}`} projectId={row.projectId} sessionId={row.sessionId} />
-            )
-          )}
-          {readError ? <AccountProjectsError className="px-2 py-2 text-xs" /> : null}
+          {tail.map((row) => <OneListSessionRow key={`task:${row.sessionId}`} projectId={row.projectId} sessionId={row.sessionId} />)}
         </div>
       ) : null}
     </>

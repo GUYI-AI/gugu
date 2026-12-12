@@ -1,11 +1,14 @@
 package app.gugu.chat;
 
+import android.app.Activity;
 import android.content.Intent;
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.lang.ref.WeakReference;
 import java.util.UUID;
@@ -45,7 +48,7 @@ public class GuguAgentPlugin extends Plugin {
     }
     @PluginMethod public void configure(PluginCall call) {
         try {
-            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机 Agent 宿主需要 Android 8 或更新版本");
+            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机智能体宿主需要 Android 8 或更新版本");
             JSObject config = GuguAgentHostStore.configure(getContext(), call.getData());
             String owner = config.getString("ownerId");
             var settings = GuguAgentService.permissions(getContext());
@@ -67,6 +70,41 @@ public class GuguAgentPlugin extends Plugin {
             call.resolve(GuguAgentHostService.readState(getContext(), owner));
         } catch (Exception error) { call.reject(GuguAgentHostPolicy.publicMessage(error.getMessage(), call.getString("accessToken"), call.getString("refreshToken"), call.getString("supabaseAnonKey")), "failed"); }
     }
+    @PluginMethod public void recordingSync(PluginCall call) {
+        try {
+            String owner = owner(call);
+            String action = call.getString("action", "status");
+            if (!"status".equals(action)) {
+                var activity = foregroundActivity();
+                if (activity == null || !activity.hasWindowFocus()) throw new SecurityException("Recording settings need a foreground window");
+                switch (action) {
+                    case "permission":
+                        if (android.os.Build.VERSION.SDK_INT < 30) throw new SecurityException("Recording sync requires Android 11");
+                        startActivityForResult(call, GuguRecordingSync.picker(call.getString("folder", "Recordings")), "recordingDirectoryPicked");
+                        return;
+                    case "start":
+                        if (!GuguAgentHostService.readState(getContext(), owner).optBoolean("ready"))
+                            throw new IllegalStateException("Enable the phone host first");
+                        GuguRecordingSync.begin(getContext(), owner, call.getString("target", ""));
+                        break;
+                    case "stop": GuguRecordingSync.revoke(getContext(), owner); break;
+                    default: throw new IllegalArgumentException("Unsupported recording settings action");
+                }
+                GuguAgentHostService.refreshRecordingSync(owner);
+            }
+            call.resolve(GuguRecordingSync.status(getContext(), owner));
+        } catch (Exception error) { call.reject(error.getMessage(), "recording_sync_failed"); }
+    }
+    @ActivityCallback private void recordingDirectoryPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        try {
+            String owner = owner(call);
+            if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null)
+                GuguRecordingSync.grant(getContext(), owner, result.getData().getData(), call.getString("folder", "Recordings"));
+            call.resolve(GuguRecordingSync.status(getContext(), owner));
+        } catch (Exception error) { call.reject(error.getMessage(), "recording_sync_failed"); }
+    }
+
     @PluginMethod public void hostState(PluginCall call) {
         try { call.resolve(GuguAgentHostService.readState(getContext(), owner(call))); }
         catch (Exception error) { call.reject(error.getMessage(), "failed"); }
@@ -125,7 +163,7 @@ public class GuguAgentPlugin extends Plugin {
     }
     @PluginMethod public void run(PluginCall call) {
         try {
-            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机 Agent 需要 Android 8 或更新版本");
+            if (android.os.Build.VERSION.SDK_INT < 26) throw new IllegalStateException("手机智能体需要 Android 8 或更新版本");
             owner(call);
             UUID.fromString(call.getString("sessionId", ""));
             if (call.getString("prompt", "").trim().isEmpty()) throw new IllegalArgumentException("请先输入任务");
@@ -133,7 +171,7 @@ public class GuguAgentPlugin extends Plugin {
             if (call.getString("apiKey", "").isEmpty() || call.getString("model", "").isEmpty()) throw new IllegalArgumentException("缺少模型凭据");
             synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
                 AccountClosurePreparation.requireOpen(getContext(), owner(call));
-                if (!GuguAgentService.claim(owner(call))) throw new IllegalStateException("手机上还有一个正在运行的 Agent");
+                if (!GuguAgentService.claim(owner(call))) throw new IllegalStateException("手机上还有一个正在运行的智能体");
             }
             try {
                 ContextCompat.startForegroundService(getContext(), new Intent(getContext(), GuguAgentService.class).putExtra("command", call.getData().toString()));

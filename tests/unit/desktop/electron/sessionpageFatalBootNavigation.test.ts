@@ -7,6 +7,8 @@
  * 页面与窗口是假的(EventEmitter / 记录调用),规则只在被测模块里。
  */
 import { EventEmitter } from 'node:events'
+import { join } from 'node:path'
+import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { describe, expect, test, vi } from 'vitest'
 import {
   fatalSessionpageBoot,
@@ -33,7 +35,7 @@ function rig({ visible = true, destroyed = false, noWindow = false } = {}) {
   const showMessageBox = vi.fn(() => new Promise<{ response: number; checkboxChecked: boolean }>((resolve) => { click = () => resolve({ response: 0, checkboxChecked: false }) }))
   const exit = vi.fn()
   const log = { warn: vi.fn(), error: vi.fn() }
-  const deps = { title: () => 'Gugu cannot start', window: () => (noWindow ? null : win), dialog: { showMessageBox }, exit, log } as unknown as FatalBootDeps
+  const deps = { copy: () => hostCatalog('en-US').fatalBoot, userData: () => 'profile', window: () => (noWindow ? null : win), dialog: { showMessageBox }, exit, log } as unknown as FatalBootDeps
   return { win, showMessageBox, exit, log, deps, click: () => click() }
 }
 const settle = () => new Promise((r) => setTimeout(r, 0))
@@ -103,13 +105,40 @@ describe('资源真坏了:同一句话,点了才退出,不堵主线程', () => {
     const [parent, options] = r.showMessageBox.mock.calls[0] as unknown as [unknown, { type: string; message: string; detail: string }]
     // A parent window: without one Electron runs the alert modal on mac (message_box_mac.mm) and the main loop stops.
     expect(parent).toBe(r.win)
-    expect(options).toMatchObject({ type: 'error', message: 'Gugu cannot start' })
+    expect(options).toMatchObject({ type: 'error', message: hostCatalog('en-US').fatalBoot.title })
     // The renderer's text as it is: no second `Error:` in front of it, no stack of this process after it.
     expect(options.detail).toBe('embedded manifest request failed (404)')
     expect(r.exit).not.toHaveBeenCalled()
     r.click()
     await settle()
     expect(r.exit).toHaveBeenCalledWith(1)
+  })
+
+  test.each(['EBUSY', 'EPERM', 'EACCES'])('shows only the recovery instruction for a blocked App directory move (%s)', async (code) => {
+    const r = rig()
+    const error = Object.assign(new Error('raw filesystem diagnostic'), {
+      code, syscall: 'rename', path: join('profile', 'task-extensions'), dest: join('profile', 'apps'),
+    })
+    fatalSessionpageBoot(error, r.deps)
+    await settle()
+    expect(r.showMessageBox).toHaveBeenCalledWith(r.win, { type: 'error', message: hostCatalog('en-US').fatalBoot.appDirectoryInUse })
+    expect(r.exit).not.toHaveBeenCalled()
+    r.click()
+    await settle()
+    expect(r.exit).toHaveBeenCalledWith(1)
+  })
+
+  test.each([
+    ['ENOENT', 'rename', 'task-extensions', 'apps'],
+    ['EPERM', 'symlink', 'task-extensions', 'apps'],
+    ['EBUSY', 'rename', 'apps', 'task-extensions'],
+    ['EACCES', 'rename', 'other', 'apps'],
+  ])('retains the diagnostic for other failures (%s, %s, %s to %s)', async (code, syscall, from, to) => {
+    const r = rig()
+    const error = Object.assign(new Error('original diagnostic'), { code, syscall, path: join('profile', from), dest: join('profile', to) })
+    fatalSessionpageBoot(error, r.deps)
+    await settle()
+    expect(r.showMessageBox).toHaveBeenCalledWith(r.win, { type: 'error', message: hostCatalog('en-US').fatalBoot.title, detail: error.stack })
   })
 
   test('主窗口还藏着:先显示出来再挂错误框(挂在看不见的窗口上没人点得掉)', async () => {

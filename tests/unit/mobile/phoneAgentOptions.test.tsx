@@ -34,7 +34,7 @@ describe('phone Agent model options',()=>{
     const h=createReactHarness();active.push(h);const onChange=vi.fn(),selection=defaultSelection(options)
     await h.render(createElement(CreateOptionsPill,{options,selection,onChange,busy:false,models,modelsState:'ready',phoneHost:true}))
     const text=()=>h.container.textContent??''
-    expect(text()).toContain('手机 Agent');expect(text()).not.toContain('Pi');expect(text()).not.toContain('INTERNAL_PHONE_PROJECT')
+    expect(text()).toContain('手机智能体');expect(text()).not.toContain('Pi');expect(text()).not.toContain('INTERNAL_PHONE_PROJECT')
     await clickElement(h.container.querySelector<HTMLElement>('[data-testid="agent-watch-create-options-open"]')!)
     expect(h.container.querySelector('[data-dimension="model"][role="radiogroup"]')).not.toBeNull()
     expect(h.container.querySelector('[data-dimension="harness"]')).toBeNull()

@@ -1,20 +1,12 @@
 import { createLogger } from '../lib/logger'
 
 /**
- * 「这条会话的 gugu MCP 已经被引擎列过工具」—— 首句走 local-session 的终端腿的启动门
- * (`EmdashPtyCommandOverride.startupGate`)。事实来源与 claude TUI 的投递就绪同一个:宿主为这条会话的
- * grant 送出 `tools/list` 应答(`GuguMcpHost.onToolsListed`,#4896)。
- *
- * 为什么要等:Antigravity `agy` 在工具列出之前收到的那一轮,模型请求里没有咕咕的工具
- * (2026-09-24 实测,`impl/antigravity/index.ts` 的 `prompt`)。
- *
- * ⚠️ 预算只是「一直没就绪」的兜底边界,❌ 不是延时:正常路径上门在 `tools/list` 那一刻就开。
- *    到点仍没来 ⇒ 记一条警告、照样开门 —— 消息照送(那一轮没有咕咕工具),❌ 不让用户的消息卡死在门外。
- *    MCP 起不来本身另有报告(能力加载报告里的 mcp 单元)。
+ * Antigravity 等原生引擎首次接收消息时，须已拿到这条会话授权的 Gugu `tools/list` 回包。
+ * 就绪便开门。达到启动预算仍开放并告警，以免 MCP 故障阻塞消息。
  */
-export const MCP_READY_GATE_BUDGET_MS = 60_000
+const MCP_READY_GATE_BUDGET_MS = 60_000
 
-export interface ToolsListedSource {
+interface ToolsListedSource {
   onToolsListed(key: string, listener: () => void): () => void
 }
 
@@ -32,8 +24,7 @@ export function guguMcpToolsListedGate(
  * 开始等算 —— 中间隔着起进程、开会话、回放旧会话,哪一段都可能比预算长。
  */
 function watchToolsListed(host: ToolsListedSource, grantKey: string, sessionId: string, budgetMs: number): () => Promise<void> {
-  let markListed!: () => void
-  const listed = new Promise<void>((resolve) => { markListed = resolve })
+  const { promise: listed, resolve: markListed } = Promise.withResolvers<void>()
   const unsubscribe = host.onToolsListed(grantKey, () => {
     unsubscribe()
     markListed()
@@ -56,9 +47,9 @@ function watchToolsListed(host: ToolsListedSource, grantKey: string, sessionId: 
 }
 
 /** 咕咕自己那台之外的托管 server(集成、App)等这么久:它们起不来时,首句不该陪着等满一分钟。 */
-export const HOSTED_MCP_READY_GATE_BUDGET_MS = 15_000
+const HOSTED_MCP_READY_GATE_BUDGET_MS = 15_000
 
-export interface HostedToolsListedSource extends ToolsListedSource {
+interface HostedToolsListedSource extends ToolsListedSource {
   grantKeyFor(url: string): string | undefined
 }
 
@@ -84,4 +75,13 @@ export function hostedMcpToolsListedGate(
     return []
   })
   return async () => { await Promise.all(watched.map((wait) => wait())) }
+}
+
+export function createSessionMcpStartupHooks(readHosts: () => Parameters<typeof hostedMcpToolsListedGate>[0]) {
+  return {
+    openedProviderSession: (info: { forkFromProviderSessionId?: string; providerSessionId?: string | null }) =>
+      info.forkFromProviderSessionId ?? info.providerSessionId ?? undefined,
+    sessionToolsListed: (servers: Parameters<typeof hostedMcpToolsListedGate>[1], sessionId: string) =>
+      hostedMcpToolsListedGate(readHosts(), servers, sessionId),
+  }
 }

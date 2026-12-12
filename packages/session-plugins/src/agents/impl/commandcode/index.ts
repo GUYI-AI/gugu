@@ -19,7 +19,7 @@ import { icon } from './icon';
 
 const sessionBundle = commandcodeSessionBundleDescriptor satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'commandcode',
     name: 'Command Code',

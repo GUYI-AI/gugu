@@ -421,17 +421,17 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     expect(attempts).toBe(2)
   })
   it('isolates one expired-target read failure and still reconciles another target', async () => {
-    const tasks = new SessionBootTasks(vi.fn())
+    const sessions = new SessionBootTasks(vi.fn())
     const resolveTarget = vi.fn(async (sessionId: string) => {
       if (sessionId === 'broken') throw new Error('target fixture refusal')
       return { ...target, sessionId }
     })
-    const coordinator = new SessionpagePlatformRecoveryCoordinator({ bootTasks: tasks, resolveTarget, isExpired: () => true, reopen: vi.fn() })
+    const coordinator = new SessionpagePlatformRecoveryCoordinator({ bootTasks: sessions, resolveTarget, isExpired: () => true, reopen: vi.fn() })
     coordinator.markExpired({ ...target, sessionId: 'broken' })
     coordinator.markExpired({ ...target, sessionId: 'healthy' })
     await expect(coordinator.reconcileExpired()).resolves.toBeUndefined()
     expect(resolveTarget).toHaveBeenCalledWith('healthy')
-    expect(tasks.snapshot()).toEqual([{ operation: 'platform-recovery', taskId: 'broken', message: 'target fixture refusal' }])
+    expect(sessions.snapshot()).toEqual([{ operation: 'platform-recovery', taskId: 'broken', message: 'target fixture refusal' }])
   })
 
   // Regression: group @-messages reach the gugu host inbox but were dropped by the platform-credential recovery gate

@@ -2,6 +2,8 @@
 
 declare const __GUGU_BUILD_TAG__: string
 declare const __GUGU_TEST_NOTES__: string
+/** vite.config.mts GUGU_TARGET: 'electron' for the desktop renderer, 'web' for the browser and phone builds. */
+declare const __GUGU_TARGET__: 'electron' | 'web'
 declare const __GUGU_CLOUD_COMPUTER_URL__: string
 
 interface Window {
@@ -26,15 +28,17 @@ interface Window {
     collectFeedback: (context: unknown) => Promise<unknown>
     getAgentCreationTools: () => Promise<unknown>
     writeClipboardText: (value: string) => Promise<boolean>
+    recognizeStickerText?: (bytes: Uint8Array) => Promise<string | null>
+    writeClipboardImage: (png: Uint8Array) => Promise<boolean>
     // 内联 import(...) 而不是顶部 import:这是全局声明文件,顶部 import 会把它变成模块,
     // `interface Window` 就不再是全局增补。写成字面量联合会跟 RendererCommandDomain 悄悄漂。
     rendererCmdResult: (
-      domain: import('./lib/rendererCommandProtocol').RendererCommandDomain,
+      domain: import('../shared/renderer-command-protocol').RendererCommandDomain,
       reqId: string,
       result: unknown
     ) => void
     rendererCmdReady: (
-      domain: import('./lib/rendererCommandProtocol').RendererCommandDomain
+      domain: import('../shared/renderer-command-protocol').RendererCommandDomain
     ) => void
     setBadge: (count: number) => void
     /** @@@window-tone 渲染层把主题真值告诉主进程,主进程据此改写无边框窗口的底色。 */
@@ -46,6 +50,8 @@ interface Window {
     subscribeLocalDeviceIdentified: (callback: () => void) => () => void
     showNotification: (payload: { title: string; body?: string; chatId?: string | null }) => Promise<unknown>
     getLocalDeviceSelfSnapshot: () => Promise<unknown>
+    prepareAccountIdentityMigration: (ownerId: string) => Promise<void>
+    finishAccountIdentityMigration: (ownerId: string) => Promise<void>
     writeHumanAuthSession: (session: unknown) => Promise<void>
     clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
     notifyDeviceCommandsChanged: () => void
@@ -60,7 +66,7 @@ interface Window {
     /** 重新向 main 问一次(宿主语言运行期变化时用)。 */
     readSystemLanguages?: () => readonly string[]
   }
-  // @@@822 frameless 自绘标题栏的窗口控制桥(Windows/Linux);Mac/web 下为 undefined。
+  // @@@822 frameless 桌面窗口控制桥，Web 下为 undefined。
   desktopWindow?: {
     minimize: () => void
     maximize: () => void
@@ -71,6 +77,7 @@ interface Window {
     isMaximizedSync: () => boolean
     /** Windows 标题栏菜单的编辑 / 缩放 / 全屏命令(清单见 electron/window-menu-commands.ts)。 */
     runMenuCommand?: (command: import('../shared/window-menu-commands').WindowMenuCommand) => void
+    setSidebarProgress?: (progress: number) => void
     getChromeLabels?: () => {
       minimize: string
       maximize: string

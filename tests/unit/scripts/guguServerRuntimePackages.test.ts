@@ -108,7 +108,7 @@ describe('server 包的运行时清单', () => {
       expect(rootPackage.dependencies[name], name).toBeTruthy();
       expect(RUNTIME_PACKAGES).toContain(name);
     }
-    const downloader = readFileSync(join(repoRoot, 'apps/desktop/electron/engine-downloader.ts'), 'utf8');
+    const downloader = readFileSync(join(repoRoot, 'apps/desktop/electron/foundation/engine-downloader.ts'), 'utf8');
     expect(downloader).toContain("join(appRoot, 'node_modules', 'npm', 'bin', 'npm-cli.js')");
     const deps = readFileSync(join(repoRoot, 'apps/desktop/electron/session/main/core/agents/acp-bridge/claude-bridge-deps.ts'), 'utf8');
     expect(deps).toContain("const COMPAT_PACKAGE = '@gugu-acp/compat';");

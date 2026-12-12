@@ -13,7 +13,7 @@ import type { McpServerRegistration } from '@gugu/session-core/agents/plugins';
  * (`apps/desktop/electron/session/main/core/mcp/services/McpService.ts:42`),工作区相对路径
  * 塞进来只会去家目录下找一个永远不存在的文件(静默读空)。
  */
-export const ANTIGRAVITY_MCP_CONFIG_PATH = '.gemini/config/mcp_config.json';
+const ANTIGRAVITY_MCP_CONFIG_PATH = '.gemini/config/mcp_config.json';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

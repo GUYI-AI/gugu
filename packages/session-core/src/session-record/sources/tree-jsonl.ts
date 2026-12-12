@@ -12,7 +12,7 @@ import type { SessionRecordSourceOptions } from './shared';
  */
 export type TreeNode = { id: string; parentId: string | null; raw: Record<string, unknown> };
 
-export type TreeJsonlFormat = {
+type TreeJsonlFormat = {
   /** 写进告警里的那一家的名字。 */
   name: string;
   toNode(raw: Record<string, unknown>): TreeNode | null;
@@ -29,7 +29,8 @@ export function createTreeJsonlSource(
   return createJsonlTailSource<null>(locator, options, {
     name: format.name,
     // 2: prompts carry their revert points (CodeBuddy, Qwen) and Qwen's ACP rewind forks; state saved before that has neither.
-    resumeVersion: 2,
+    // 3: a pi user message's id is its entry id; state saved before that read `pi:<entry>#0`.
+    resumeVersion: 3,
     resolve,
     initial: () => null,
     node(raw) {

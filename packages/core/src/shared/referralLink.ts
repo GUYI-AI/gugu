@@ -4,7 +4,7 @@ export function normalizeReferralCode(value: string): string | null {
   return /^[A-F0-9]{12}$/.test(code) ? code : null
 }
 
-export function createReferralLink(value: string, channel: 'stable' | 'beta' = 'stable'): string {
+function createReferralLink(value: string, channel: 'stable' | 'beta' = 'stable'): string {
   const code = normalizeReferralCode(value)
   if (!code) throw new Error('Invalid personal referral code')
   return `https://gugu.nextmind.space/j/?r=${code}${channel === 'beta' ? '&channel=beta' : ''}`

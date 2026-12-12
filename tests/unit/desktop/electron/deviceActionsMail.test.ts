@@ -155,6 +155,21 @@ describe('邮件 mail.*', () => {
     expect(await da.provider.run('mail.send', { ...args, attachments: ['~/Desktop/secret.txt'] }, ctx())).toMatchObject({ ok: false, code: 'invalid_args' })
   })
 
+  it('标记、移动和删除先拒绝空、非整数或超过上限的邮件 id', async () => {
+    const { da, jxa } = setup(async () => ({}))
+    for (const action of ['mail.messages.mark', 'mail.messages.move', 'mail.messages.delete']) {
+      for (const messageIds of [[], [1.5], Array.from({ length: 201 }, (_, i) => i + 1)]) {
+        expect(await da.provider.preflight!(action, { messageIds })).toMatchObject({
+          code: 'invalid_args', message: 'messageIds must be 1-200 positive integers',
+        })
+      }
+    }
+    expect(await da.provider.preflight!('mail.messages.mark', {
+      messageIds: Array.from({ length: 200 }, (_, i) => i + 1), read: false,
+    })).toBeNull()
+    expect(jxa).not.toHaveBeenCalled()
+  })
+
   it('删信:问句念出每封的主题;主题与 id 数目对不上 → invalid_args;确认后把主题交给脚本逐封核对', async () => {
     const { da, jxa } = setup(async () => ({ results: [{ id: 3, deleted: true }, { id: 4, deleted: false, error: 'subject is "x"' }] }))
     const args = { messageIds: [3, 4], subjects: ['发票', '会议纪要'] }

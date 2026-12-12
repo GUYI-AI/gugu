@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { setErrorSummaryAllowed, useErrorSummaryConsent } from '../lib/errorSummaryConsent'
+import { setErrorSummaryAllowed, useErrorSummaryConsent } from '../lib/diagnostics/errorSummaryConsent'
 import { SettingsGroup, SettingsNote, SettingsRow, Toggle } from './settings/SettingsPrimitives'
 
 /**

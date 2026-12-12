@@ -70,7 +70,7 @@ describe('settling after a restart leaves sessions whose engine survived in tmux
 
   beforeAll(async () => {
     await agentHookService.initialize();
-    agentStatusWriter.initialize();
+    agentStatusWriter.initialize(agentHookService);
   });
   afterAll(() => {
     agentStatusWriter.dispose();

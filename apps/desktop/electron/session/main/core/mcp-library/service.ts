@@ -9,10 +9,11 @@ import {
   libraryMcpServersSchema,
   type LibraryMcpCheck,
   type LibraryMcpHarnessServer,
+  type LibraryMcpProjectServer,
   type LibraryMcpServer,
 } from '@shared/mcp-library';
 import { guguToolsOffFromStored, guguToolsOffSchema, type GuguToolsOff } from '@shared/gugu-tool-groups';
-import { GUGU_MCP_SERVER_NAME } from '../../../../mcp/gugu-mcp-name.mjs';
+import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from '../mcp/services/McpService';
 import { checkLibraryMcp } from './check';
 
@@ -122,6 +123,21 @@ export class McpLibraryService {
       for (const server of await mcpService.listForAgent(providerId)) {
         if (isGuguOwnedServer(server)) continue;
         rows.push({ providerId, server: libraryShapeOf(server) });
+      }
+    }
+    return rows;
+  }
+
+  /** #1800 一个项目里各家**项目级**的那几台(只读,见 `LibraryMcpProjectServer`);同名同配置的合成一行。 */
+  async projectServers(providerIds: readonly string[], projectDir: string): Promise<LibraryMcpProjectServer[]> {
+    const rows: LibraryMcpProjectServer[] = [];
+    for (const providerId of providerIds) {
+      for (const server of await mcpService.listProjectServers(providerId, projectDir)) {
+        if (isGuguOwnedServer(server)) continue;
+        const shape = libraryShapeOf(server);
+        const same = rows.find((row) => JSON.stringify(row.server) === JSON.stringify(shape));
+        if (same) { if (!same.readers.includes(providerId)) same.readers.push(providerId); continue; }
+        rows.push({ readers: [providerId], server: shape });
       }
     }
     return rows;

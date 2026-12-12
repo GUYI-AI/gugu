@@ -1,22 +1,26 @@
-import { hydrateLife, OUTCOME_UNKNOWN, shouldStartAfterOutage, shouldStartOnHydrate, step } from '@gugu/core/local/session-life/step';
+import { heldRows, hydrateLife, OUTCOME_UNKNOWN, shouldStartAfterOutage, shouldStartOnHydrate, step } from '@gugu/core/local/session-life/step';
 import { STAGES } from '@gugu/core/local/session-life/types';
+import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { toSerializedError } from '@gugu/session-shared/result';
 import { randomUUID } from 'node:crypto';
 import type {
   Attempt, AuthEpoch, Effect, Event, Gen, Hold, InterruptEvent, Life,
-  PendingView, Receipt, RunStageEffect, Seq, SerializedError, StageResult,
+  PendingView, Receipt, RunStageEffect, Seq, SerializedError, StageOut, StageResult,
+  StageName,
 } from '@gugu/core/local/session-life/types';
 import type { Logger } from '@gugu/session-shared/logger';
 import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryResult } from '@shared/core/sessions/session-life';
-import type { LegAdapter, PendingRow } from './session-life-adapter';
+import { discardable, isCompact, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
 import { SessionLifeOwnerDrain } from './session-life-drain';
 import type { NativeInputEvidence, NativeInputLookup } from '@gugu/core/local/agent/deliveryIdentity';
 
 export interface LifeStore {
-  read(sessionId: string): { archived: boolean; hold: Hold | null };
+  /** resumes: a start would continue the engine's own session (it has a native session id, or forks one), not open a new one. */
+  read(sessionId: string): { archived: boolean; hold: Hold | null; resumes: boolean };
   pending(sessionId: string): PendingView;
   row(sessionId: string, seq: Seq): PendingRow;
   /** The rows not yet accepted (the projection's pending items); accepted ones are the transcript's. */
@@ -24,6 +28,8 @@ export interface LifeStore {
   /** One transaction: body, queue row and frozen batch membership; a duplicate returns the existing row. */
   enqueue(input: EnqueuePending): { inserted: boolean; seq: Seq; state: PendingRow['state'] };
   commit(sessionId: string, effects: readonly Effect[]): void;
+  /** Change rows still queued, in one transaction; false when one of them is no longer queued (it already went). */
+  reviseQueued(sessionId: string, revision: QueuedRevision): boolean;
   /** Claim only this session's interrupted dispatches (now unknown, never replayed); returns the rows it claimed. */
   claim(sessionId: string): readonly Seq[];
   acceptedUnsettled(sessionId: string): readonly Seq[];
@@ -46,6 +52,8 @@ export interface SessionLifePorts {
   ownedBy(sessionId: string, userId: string): Promise<boolean>;
   markRead(row: PendingRow): Promise<void>;
   reportFailure(rows: readonly PendingRow[], cause: SerializedError): Promise<void>;
+  /** A person let a settled row go: its sources are settled first, so no pull hands them over again. */
+  letGo(row: PendingRow): Promise<void>;
   /** A bounded native-source lookup, shared across one reconciliation pass. It never starts an executor. */
   nativeInputs?(sessionId: string): NativeInputLookup;
   publish(view: LifeView): void;
@@ -80,28 +88,116 @@ interface Entry {
   /** Invalidates in-flight recovery intents even when an interrupt returns to the same state. */
   recoveryEpoch: number;
   /** Ephemeral, one-use consent. Restart, account change, stop or replacing the row invalidates it. */
-  resendConfirmations: Map<string, { token: string; account: string; epoch: number; recoveryEpoch: number; seq: Seq; isCurrent?: () => boolean }>;
+  resendConfirmations: Map<string, ResendConfirmation>;
+  /** A cancellation refusal belongs to this live entry, not to the persisted insert intent. */
+  insertCancellations?: Map<string, { turnId: string; retry: boolean }>;
   since: number;
+  /** The store's `resumes`, read when the entry is made and again as each run starts (a first start records its native id). */
+  resumes: boolean;
+  /** What the leg reported of the stage in `since`; cleared whenever the stage changes. */
+  step: LegStartStep | null;
   run: Run | null;
   /** IO ownership only. Life, not this promise, answers whether a session can accept a message. */
   effects: Promise<void>;
 }
 
+interface ResendConfirmation {
+  token: string;
+  account: string;
+  epoch: number;
+  recoveryEpoch: number;
+  seq: Seq;
+  isCurrent?: () => boolean;
+}
+
+interface RecoveryScope {
+  account: string | null;
+  epoch: number;
+  recoveryEpoch: number;
+  observed: Entry | undefined;
+}
+
+interface RecoveryAttempt {
+  account: string;
+  epoch: number;
+  recoveryEpoch: number;
+  resend: boolean;
+  options: NativeInputRetryOptions;
+  confirmation: ResendConfirmation | undefined;
+}
+
+interface RecoveryRow {
+  sessionId: string;
+  messageId: string;
+  entry: Entry;
+  store: LifeStore;
+  row: PendingRow;
+}
+
+interface RecoveryObservation {
+  evidence: NativeInputEvidence;
+  lookupFailed: boolean;
+  lookupError?: unknown;
+}
+
 function same(a: Gen, b: Gen): boolean { return a.auth === b.auth && a.attempt === b.attempt; }
 function terminal(life: Life): boolean { return life.kind === 'dormant' || life.kind === 'failed' || life.kind === 'archived'; }
 /**
- * A person's own words only. A delivery has a sender to answer to, and a chat-page first turn is the session's reason
- * to exist: its landed message is what the run renders, so without it the session could not start again.
- */
-function discardable(row: PendingRow): boolean {
-  return row.kind === 'ordinary' && row.turn.kind === 'prompt';
-}
-/**
- * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may resend
- * it or let it go. Inbox batches stay out (their sources were told it failed); a first turn stays out (the run needs it).
+ * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may let it
+ * go; a first turn stays out (the run needs it). An inbox batch is let go too, ❌ kept for good: its sources were told it
+ * failed, so only its resend stays out (`resendable`), and the row has no other way to leave.
  */
 function settledByHand(row: PendingRow): boolean {
-  return (row.state === 'failed' || row.state === 'unknown') && row.kind !== 'inbox-batch' && row.turn.kind === 'prompt';
+  return (row.state === 'failed' || row.state === 'unknown') && row.turn.kind === 'prompt';
+}
+/** A failed row never reached the provider, so a person may send it again; an inbox batch's sources already heard it failed. */
+function resendableFailure(row: PendingRow): boolean {
+  return row.state === 'failed' && settledByHand(row) && row.kind !== 'inbox-batch';
+}
+
+function claimResendConfirmation(
+  scope: RecoveryScope, messageId: string, resend: boolean, options: NativeInputRetryOptions,
+): ResendConfirmation | undefined {
+  const { observed, account, epoch, recoveryEpoch } = scope;
+  const confirmation = resend && options.confirmation !== undefined ? observed?.resendConfirmations.get(messageId) : undefined;
+  if (resend && options.confirmation !== undefined) {
+    if (!confirmation || confirmation.token !== options.confirmation || confirmation.account !== account
+      || confirmation.epoch !== epoch || confirmation.recoveryEpoch !== recoveryEpoch) {
+      throw new Error('The resend confirmation expired; check this message again');
+    }
+    // Claim before any await: a second click cannot reuse the same consent.
+    observed!.resendConfirmations.delete(messageId);
+  }
+  return confirmation;
+}
+
+function refuseRecovery(resend: boolean, message: string): void {
+  if (resend) throw new Error(message);
+}
+
+function canRecoverRow(row: PendingRow | undefined, resend: boolean, confirmation: ResendConfirmation | undefined): row is PendingRow {
+  if (!row || !(row.state === 'unknown' || (resend && resendableFailure(row)))) return false;
+  if (confirmation && (confirmation.seq !== row.seq || row.state !== 'unknown')) throw new Error('The message changed after resend confirmation');
+  return true;
+}
+
+function failedRecoveryLookup(error: unknown): RecoveryObservation {
+  return { evidence: { state: 'incomplete', reason: 'native_lookup_failed', detail: String(error) }, lookupFailed: true, lookupError: error };
+}
+
+function checkRecoveryBinding(
+  row: PendingRow, findEcho: NativeInputLookup, confirmation: ResendConfirmation | undefined, observation: RecoveryObservation,
+): RecoveryObservation & { bindingChanged: boolean } {
+  // Ownership may await while the native session is rebound. No await may separate this check from the receipt commit.
+  try {
+    const bindingChanged = row.state === 'unknown' && (findEcho.isCurrent?.() === false || confirmation?.isCurrent?.() === false
+      || observation.evidence.state === 'incomplete' && observation.evidence.reason === 'native_session_changed');
+    return bindingChanged
+      ? { ...observation, bindingChanged, evidence: { state: 'incomplete', reason: 'native_session_changed' } }
+      : { ...observation, bindingChanged };
+  } catch (error) {
+    return { ...failedRecoveryLookup(error), bindingChanged: true };
+  }
 }
 
 /**
@@ -115,6 +211,8 @@ export class SessionLife {
   private readonly draining = new Map<string, Promise<void>>();
   private readonly reconciling = new Map<string, Promise<void>>();
   private readonly reconcileAgain = new Set<string>();
+  /** Callers waiting for a run to come up (startAndAwait); each answers true once it has settled. */
+  private readonly startWaiters = new Map<string, Set<(life: Life) => boolean>>();
   private epoch = 0;
   private account: string | null = null;
   /** A newly installed owner has not yet resolved its first account transition. */
@@ -123,6 +221,7 @@ export class SessionLife {
   private tail: Promise<void> | null = null;
   /** v3.1 #7: from leave's first interrupt until the epoch advances, nothing may start a run. */
   private leaving = false;
+  private identityMigrationPause: { owner: string; epoch: number } | null = null;
   /** #3884: the host process is quitting; see beginHostQuit. Never reset: the process is ending. */
   private quitting = false;
 
@@ -161,10 +260,11 @@ export class SessionLife {
   private entry(sessionId: string): Entry {
     const existing = this.entries.get(sessionId);
     if (existing) return existing;
+    const stored = this.ports.store(sessionId).read(sessionId);
     const entry: Entry = { events: new LifeEvents(event => this.apply(sessionId, entry, event),
       () => this.entries.get(sessionId) === entry, error => this.ports.failed(sessionId, error)),
-      life: hydrateLife(this.ports.store(sessionId).read(sessionId)), reconfigured: false, attempt: 0,
-      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), run: null, effects: this.draining.get(sessionId) ?? Promise.resolve() };
+      life: hydrateLife(stored), resumes: stored.resumes, reconfigured: false, attempt: 0,
+      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), step: null, run: null, effects: this.draining.get(sessionId) ?? Promise.resolve() };
     this.entries.set(sessionId, entry);
     return entry;
   }
@@ -225,6 +325,38 @@ export class SessionLife {
     });
   }
 
+  /** Stop old-identity connections while retaining persistent sessions and side
+   * chats. Unlike signing out, migration must not delete any runtime fork. */
+  pauseForIdentityMigration(owner: string): Promise<void> {
+    return this.transition(async () => {
+      if (this.account !== owner || this.identityMigrationPause) throw new Error('Identity migration owner changed');
+      this.leaving = true;
+      try {
+        for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'interrupt', reason: 'sign-out', ownerUserId: owner });
+        for (const [sessionId, entry] of this.entries) {
+          await this.drain(entry);
+          if (!terminal(entry.life)) throw new Error(`Session ${sessionId} did not stop for identity migration`);
+        }
+        this.epoch += 1;
+        this.identityMigrationPause = { owner, epoch: this.epoch };
+      } catch (error) {
+        this.leaving = false;
+        for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'signed-in', userId: owner });
+        throw error;
+      }
+    });
+  }
+
+  resumeAfterIdentityMigration(owner: string): Promise<void> {
+    return this.transition(async () => {
+      const paused = this.identityMigrationPause;
+      if (!paused || paused.owner !== owner || this.account !== owner || paused.epoch !== this.epoch) return;
+      this.identityMigrationPause = null;
+      this.leaving = false;
+      for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'signed-in', userId: owner });
+    });
+  }
+
   private transition(run: () => Promise<void>): Promise<void> {
     // Idle: run now, so a sign-out's interrupts land before the caller replaces its credentials.
     const next = this.tail ? this.tail.then(run) : run();
@@ -259,6 +391,7 @@ export class SessionLife {
     // Old-epoch receipts remain valid through teardown; only terminal sessions cross the epoch.
     this.epoch += 1;
     this.account = null;
+    this.identityMigrationPause = null;
     this.entries.clear();
   }
 
@@ -274,7 +407,7 @@ export class SessionLife {
       for (const seq of unknown) this.logReceipt(sessionId, seq, { state: 'unknown' });
       // Rows an earlier run left mid-dispatch: unknown outcome, reported to their sources once (like an exit's).
       if (unknown.length) void this.ports.reportFailure(unknown.map(seq => this.ports.store(sessionId).row(sessionId, seq)), OUTCOME_UNKNOWN)
-        .catch(error => this.ports.failed(sessionId, error));
+        .catch((error: unknown) => this.ports.failed(sessionId, error));
       const entry = this.entry(sessionId);
       if (entry.life.kind === 'dormant' && entry.life.hold?.reason === 'sign-out') {
         this.send(sessionId, { k: 'signed-in', userId });
@@ -292,7 +425,7 @@ export class SessionLife {
    * one re-delivers only into ready{free}, the one state where a head must be pumped (invariant 3).
    */
   enqueue(input: EnqueuePending): { seq: Seq; state: PendingRow['state'] } {
-    const result = this.insert(input);
+    const result = this.insert(this.waiting(input));
     const sessionId = input.sessionId;
     if (result.inserted) {
       const before = this.entries.get(sessionId)?.version;
@@ -314,6 +447,26 @@ export class SessionLife {
   rejectInbox(input: Extract<EnqueuePending, { kind: 'inbox-batch' }>, cause: unknown): void {
     this.insert({ ...input, failure: toSerializedError(cause) });
     this.publish(input.sessionId, this.entry(input.sessionId));
+  }
+
+  /** The person's message sent while the agent works, or behind messages it has not taken yet (a first message while the
+   * agent starts, others waiting), waits in the queue above the composer (not inserted: that one goes now). `/compact` waits there however it was sent, and so
+   * does what is sent after it; `/clear` is refused, so it never clears what is still being done. Read here, at the moment the host takes it. */
+  private waiting(input: EnqueuePending): EnqueuePending {
+    // The person's own message, whatever row kind its path writes (a side fork's `ordinary`, a session's `session-direct`).
+    if (input.delivery?.origin !== 'manual') return input;
+    const command = CONTEXT_COMMAND.exec(input.text)?.[1];
+    const life = this.entries.get(input.sessionId)?.life;
+    const store = this.ports.store(input.sessionId);
+    const open = store.unaccepted(input.sessionId);
+    const held = life ? heldRows(life, store.pending(input.sessionId)) : [];
+    const afterCompact = open.some(row => row.state === 'queued' && isCompact(row) && !held.includes(row.seq));
+    if (input.delivery.steerIfBusy && !command && !afterCompact) return input;
+    const working = life?.kind === 'ready' && (life.agent === 'busy' || life.admission.kind === 'awaiting');
+    const behind = open.some(row => row.state === 'queued' || row.state === 'dispatching');
+    if (!working && !behind) return input;
+    if (command === 'clear') throw new SessionInputAdmissionError('The agent is still working. Send /clear when it has finished.', 'rejected', 'session_busy');
+    return { ...input, delivery: { ...input.delivery, waits: true } };
   }
 
   private insert(input: Parameters<LifeStore['enqueue']>[0]): ReturnType<LifeStore['enqueue']> {
@@ -349,6 +502,45 @@ export class SessionLife {
     this.send(sessionId, { k: 'start', origin });
   }
 
+  /**
+   * Start this session for a caller that needs the run up before it goes on (a terminal page attaching to its process):
+   * resolves once its engine is up — only the delivery channel left to come up, or ready — and rejects with the leg's
+   * cause once it fails, or once it rests or is archived without coming up. A terminal opens on its process; it does not
+   * wait for the harness to take messages (a host without delivery never has that channel).
+   */
+  startAndAwait(sessionId: string, origin: 'user-open' | 'retry' | 'reconfigure' = 'user-open'): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let started = false;
+      const settle = (life: Life): boolean => {
+        if (life.kind === 'starting' && life.progress.at === 'channel' || life.kind === 'ready') { resolve(); return true; }
+        if (life.kind === 'starting' || life.kind === 'stopping') { started = true; return false; }
+        if (life.kind === 'failed') {
+          reject(Object.assign(new Error(life.hold.cause.message), { name: life.hold.cause.name, cause: life.hold.cause }));
+          return true;
+        }
+        if (life.kind === 'archived') { reject(new Error('The session is archived')); return true; }
+        if (!started) return false;
+        reject(new Error('The session stopped before it started'));
+        return true;
+      };
+      const waiters = this.startWaiters.get(sessionId) ?? this.startWaiters.set(sessionId, new Set()).get(sessionId)!;
+      waiters.add(settle);
+      try {
+        this.start(sessionId, origin);
+      } catch (error) {
+        waiters.delete(settle);
+        reject(error);
+        return;
+      }
+      // A start that changed nothing publishes nothing: a run already up answers now, an archived session never starts.
+      // A failure still showing here is the one this start is clearing (a busy database replays the start), not its answer.
+      const life = this.entry(sessionId).life;
+      if (life.kind === 'ready' || life.kind === 'archived' || life.kind === 'starting' || life.kind === 'stopping') {
+        if (settle(life)) waiters.delete(settle);
+      }
+    });
+  }
+
   /** The backend is back: every session a start failure left holding rows starts again; `before` runs first for each. */
   startAfterOutage(before: (sessionId: string) => void): readonly string[] {
     if (this.account === null || this.leaving || this.quitting) return [];
@@ -360,6 +552,16 @@ export class SessionLife {
       started.push(sessionId);
     }
     return started;
+  }
+
+  /** What one session's start failed for at `stage` is there again (its workspace mounts): it starts again, as after an outage. */
+  startAfterRepair(sessionId: string, stage: StageName): boolean {
+    if (this.account === null || this.leaving || this.quitting) return false;
+    const { life } = this.entry(sessionId);
+    if (life.kind !== 'failed' || life.hold.reason !== 'start-failed' || life.hold.stage !== stage) return false;
+    if (!shouldStartAfterOutage(life, this.ports.store(sessionId).pending(sessionId))) return false;
+    this.send(sessionId, { k: 'start', origin: 'retry' });
+    return true;
   }
 
   /**
@@ -400,17 +602,36 @@ export class SessionLife {
   }
 
   /** A person discards their own message they stopped before it went, or a settled one: it is gone, and nothing sends it later. */
-  discardRow(sessionId: string, messageId: string): void {
+  async discardRow(sessionId: string, messageId: string): Promise<void> {
     const row = this.ports.store(sessionId).unaccepted(sessionId).find(item => item.message.id === messageId);
     if (!row) throw new Error(`Session ${sessionId} holds no pending row for ${messageId}`);
     // Settled rows are outside the reducer's queue, so the owner removes them directly (as recoverUnknownRow settles them).
     if (settledByHand(row)) {
+      // Deleting the row drops the source membership that kept its sources from being handed over again: settle them first.
+      if (row.sources.length) await this.ports.letGo(row);
       this.ports.store(sessionId).commit(sessionId, [{ e: 'delete-row', seq: row.seq }]);
       this.publish(sessionId, this.entry(sessionId));
       return;
     }
     if (!discardable(row)) throw new Error(`Pending ${row.seq} of session ${sessionId} cannot be discarded`);
     this.send(sessionId, { k: 'discard-row', seq: row.seq });
+  }
+
+  /** The person changes their own waiting messages. Insert sends one now (a stopped session starts for it); on a running
+   * session any change lets the queue go on (an edit that ended, an order with a new head). false: one already went. */
+  reviseQueued(sessionId: string, revision: QueuedRevision): boolean {
+    const store = this.ports.store(sessionId);
+    const ids = revision.kind === 'order' ? revision.messageIds : [revision.messageId];
+    const rows = store.unaccepted(sessionId).filter(row => ids.includes(row.message.id));
+    if (rows.some(row => !discardable(row))) throw new Error(`Session ${sessionId}: only the person's own waiting messages change`);
+    if (!store.reviseQueued(sessionId, revision)) return false;
+    const entry = this.entry(sessionId);
+    const before = entry.version;
+    // While a stop is still settling a delivery is kept, not sent: insert asks it to start again once stopped instead.
+    if (revision.kind === 'insert' && entry.life.kind === 'stopping') this.send(sessionId, { k: 'start', origin: 'user-open' });
+    else if (revision.kind === 'insert' || entry.life.kind === 'ready') this.send(sessionId, { k: 'deliver', seq: rows[0]!.seq });
+    if (entry.version === before) this.publish(sessionId, entry);
+    return true;
   }
 
   /** A person's explicit resend preserves the original row and frozen source membership.
@@ -433,66 +654,54 @@ export class SessionLife {
     findEcho: NativeInputLookup, resend: boolean, options: NativeInputRetryOptions = {}): Promise<NativeInputRetryResult | void> {
     const account = this.account, epoch = this.epoch;
     const observed = this.entries.get(sessionId), recoveryEpoch = observed?.recoveryEpoch ?? 0;
-    const confirmation = resend && options.confirmation !== undefined ? observed?.resendConfirmations.get(messageId) : undefined;
-    if (resend && options.confirmation !== undefined) {
-      if (!confirmation || confirmation.token !== options.confirmation || confirmation.account !== account
-        || confirmation.epoch !== epoch || confirmation.recoveryEpoch !== recoveryEpoch) {
-        throw new Error('The resend confirmation expired; check this message again');
-      }
-      // Claim before any await: a second click cannot reuse the same consent.
-      observed!.resendConfirmations.delete(messageId);
-    }
-    if (!account || this.leaving || !await this.ports.ownedBy(sessionId, account)
-      || this.account !== account || this.epoch !== epoch || this.leaving) {
-      if (resend) throw new Error('This account cannot resend this input');
-      return;
+    const scope = { account, epoch, recoveryEpoch, observed };
+    const confirmation = claimResendConfirmation(scope, messageId, resend, options);
+    if (!account || this.leaving || !await this.ports.ownedBy(sessionId, account) || !this.recoveryAccountMatches(scope)) {
+      return refuseRecovery(resend, 'This account cannot resend this input');
     }
     const entry = this.entry(sessionId);
-    const allowed = () => (!observed || observed === entry) && this.account === account && this.epoch === epoch && !this.leaving
-      && this.entries.get(sessionId) === entry && entry.recoveryEpoch === recoveryEpoch && entry.life.kind !== 'archived' && entry.life.kind !== 'stopping'
-      && !((entry.life.kind === 'dormant' || entry.life.kind === 'failed') && entry.life.hold?.reason === 'sign-out');
-    if (!allowed()) {
-      if (resend) throw new Error('This session cannot resend an input now');
-      return;
-    }
+    const allowed = () => this.recoveryEntryMatches(sessionId, entry, scope);
+    if (!allowed()) return refuseRecovery(resend, 'This session cannot resend an input now');
+
     const store = this.ports.store(sessionId);
     const row = store.unaccepted(sessionId).find(item => item.message.id === messageId);
-    if (!row || !(row.state === 'unknown' || (resend && row.state === 'failed' && settledByHand(row)))) return;
-    if (confirmation && (confirmation.seq !== row.seq || row.state !== 'unknown')) throw new Error('The message changed after resend confirmation');
-    let evidence: NativeInputEvidence;
-    let lookupFailed = false, lookupError: unknown;
+    if (!canRecoverRow(row, resend, confirmation)) return;
+    let observation: RecoveryObservation;
     try {
-      evidence = row.state === 'unknown' ? await findEcho(row.message) : { state: 'absent', reason: 'native_input_absent' };
+      const evidence: NativeInputEvidence = row.state === 'unknown' ? await findEcho(row.message) : { state: 'absent', reason: 'native_input_absent' };
+      observation = { evidence, lookupFailed: false };
     } catch (error) {
-      lookupFailed = true; lookupError = error;
-      evidence = { state: 'incomplete', reason: 'native_lookup_failed', detail: String(error) };
+      observation = failedRecoveryLookup(error);
     }
     if (!await this.ports.ownedBy(sessionId, account) || !allowed()) {
-      if (resend) throw new Error('The session changed while checking delivery');
-      return;
+      return refuseRecovery(resend, 'The session changed while checking delivery');
     }
     // Another click or a receipt may have consumed this exact row while history was read.
     if (!store.unaccepted(sessionId).some(current => current.seq === row.seq && current.state === row.state)) return;
-    // Ownership may await while the native session is rebound. No await may separate this check from the receipt commit.
-    let bindingChanged = false;
-    try {
-      bindingChanged = row.state === 'unknown' && (findEcho.isCurrent?.() === false || confirmation?.isCurrent?.() === false
-        || evidence.state === 'incomplete' && evidence.reason === 'native_session_changed');
-      if (bindingChanged) evidence = { state: 'incomplete', reason: 'native_session_changed' };
-    } catch (error) {
-      bindingChanged = true;
-      lookupFailed = true; lookupError = error;
-      evidence = { state: 'incomplete', reason: 'native_lookup_failed', detail: String(error) };
-    }
+    return this.completeRecovery({ sessionId, messageId, entry, store, row }, {
+      account, epoch, recoveryEpoch, resend, options, confirmation,
+    }, findEcho, observation);
+  }
+
+  private recoveryAccountMatches(scope: RecoveryScope): boolean {
+    return this.account === scope.account && this.epoch === scope.epoch && !this.leaving;
+  }
+
+  private recoveryEntryMatches(sessionId: string, entry: Entry, scope: RecoveryScope): boolean {
+    return (!scope.observed || scope.observed === entry) && this.recoveryAccountMatches(scope)
+      && this.entries.get(sessionId) === entry && entry.recoveryEpoch === scope.recoveryEpoch
+      && entry.life.kind !== 'archived' && entry.life.kind !== 'stopping'
+      && !((entry.life.kind === 'dormant' || entry.life.kind === 'failed') && entry.life.hold?.reason === 'sign-out');
+  }
+
+  private completeRecovery(
+    recovery: RecoveryRow, attempt: RecoveryAttempt, findEcho: NativeInputLookup, observation: RecoveryObservation,
+  ): NativeInputRetryResult | void {
+    const { sessionId, messageId, entry, store, row } = recovery;
+    const { account, epoch, recoveryEpoch, resend, options, confirmation } = attempt;
+    const { evidence, bindingChanged, lookupFailed, lookupError } = checkRecoveryBinding(row, findEcho, confirmation, observation);
     if (evidence.state !== 'received' && (!resend || evidence.state === 'incomplete' && (!confirmation || bindingChanged))) {
-      const cause = { name: 'NativeInputUnresolved', code: evidence.reason,
-        message: evidence.state === 'incomplete' ? evidence.detail ?? evidence.reason : evidence.reason };
-      if (row.failure?.code !== cause.code) {
-        const receipt: Receipt = { state: 'unknown', cause };
-        store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt }]);
-        this.logReceipt(sessionId, row.seq, receipt);
-        this.publish(sessionId, entry);
-      }
+      this.recordUnresolvedInput(recovery, evidence);
       if (resend) {
         // Automatic reconciliation never reaches this branch or obtains a confirmation.
         if (options.allowConfirmation && evidence.state === 'incomplete' && !bindingChanged) {
@@ -506,7 +715,7 @@ export class SessionLife {
     }
     entry.resendConfirmations.delete(messageId);
     const receipt: Receipt = evidence.state === 'received' ? { state: 'accepted', nativeReceiptId: evidence.nativeReceiptId } : { state: 'queued' };
-    store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt }]);
+    store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt, ...(receipt.state === 'queued' ? { resentAt: new Date().toISOString() } : {}) }]);
     this.logReceipt(sessionId, row.seq, receipt);
     this.publish(sessionId, entry);
     if (evidence.state === 'received') { this.reconcileRead(sessionId, row.seq); return; }
@@ -514,11 +723,23 @@ export class SessionLife {
     this.deliver(sessionId, row.seq);
   }
 
+  private recordUnresolvedInput(recovery: RecoveryRow, evidence: Exclude<NativeInputEvidence, { state: 'received' }>): void {
+    const { sessionId, entry, store, row } = recovery;
+    const cause = { name: 'NativeInputUnresolved', code: evidence.reason,
+      message: evidence.state === 'incomplete' ? evidence.detail ?? evidence.reason : evidence.reason };
+    if (row.failure?.code !== cause.code) {
+      const receipt: Receipt = { state: 'unknown', cause };
+      store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt }]);
+      this.logReceipt(sessionId, row.seq, receipt);
+      this.publish(sessionId, entry);
+    }
+  }
+
   private reconcileNativeInputs(sessionId: string): void {
     if (!this.ports.nativeInputs || !this.ports.store(sessionId).unaccepted(sessionId).some(row => row.state === 'unknown')) return;
     if (this.reconciling.has(sessionId)) { this.reconcileAgain.add(sessionId); return; }
     const operation = this.reconcileUnknownRows(sessionId, this.ports.nativeInputs(sessionId))
-      .catch(error => this.ports.failed(sessionId, error))
+      .catch((error: unknown) => this.ports.failed(sessionId, error))
       .finally(() => {
         if (this.reconciling.get(sessionId) === operation) this.reconciling.delete(sessionId);
         if (this.reconcileAgain.delete(sessionId)) this.reconcileNativeInputs(sessionId);
@@ -535,23 +756,60 @@ export class SessionLife {
       commit(() => this.ports.store(sessionId).commit(sessionId, effects));
     });
   }
-  turn(sessionId: string, busy: boolean): void {
-    const entry = this.entries.get(sessionId);
-    if (entry?.life.kind !== 'ready' || entry.life.have.channel.timing !== 'idle-only') return;
-    this.send(sessionId, { k: busy ? 'turn-busy' : 'turn-idle', gen: entry.life.gen });
+  read(sessionId: string): LifeView { return this.view(sessionId, this.known(sessionId)); }
+
+  /** The live agent takes a person's message mid-reply (its admitted channel's declared timing): an insert goes into the
+   * running turn. Otherwise an insert waits for idle, and the one asking for it now stops the turn (interrupt and send). */
+  takesMidReply(sessionId: string): boolean {
+    const life = this.entries.get(sessionId)?.life;
+    return life?.kind === 'ready' && life.have.channel.timing === 'next-tool-call';
   }
 
-  read(sessionId: string): LifeView { return this.view(sessionId, this.known(sessionId)); }
+  /** An insert still waits behind the running turn of an agent that takes nothing mid-reply: stopping that turn makes room
+   * for it. Once that turn ended the row has gone (or goes at once), and nothing is in its way. */
+  insertWaitsBehindTurn(sessionId: string, messageId: string): boolean {
+    const life = this.entries.get(sessionId)?.life;
+    return life?.kind === 'ready' && life.agent === 'busy' && life.have.channel.timing !== 'next-tool-call'
+      && this.ports.store(sessionId).unaccepted(sessionId).some(row => row.message.id === messageId && row.state === 'queued' && isInserted(row) && !isCompact(row));
+  }
+
+  /** Claims the exact old turn's cancellation. Only a confirmed refusal can make it claimable again. */
+  beginInsertCancellation(sessionId: string, messageId: string, turnId: string, retry: boolean): ((refused: boolean) => void) | undefined {
+    const entry = this.entries.get(sessionId);
+    if (!entry || !this.insertWaitsBehindTurn(sessionId, messageId)) return;
+    const attempts = entry.insertCancellations ??= new Map<string, { turnId: string; retry: boolean }>();
+    const previous = attempts.get(messageId);
+    if (retry ? !previous?.retry || previous.turnId !== turnId : previous !== undefined) return;
+    const attempted = { turnId, retry: false };
+    attempts.set(messageId, attempted);
+    if (retry) this.publish(sessionId, entry);
+    return refused => {
+      if (this.entries.get(sessionId) !== entry || attempts.get(messageId) !== attempted) return;
+      attempts.delete(messageId);
+      if (!refused || !this.insertWaitsBehindTurn(sessionId, messageId)) return;
+      attempts.set(messageId, { turnId, retry: true });
+      this.publish(sessionId, entry);
+    };
+  }
+
+  /** The person stopped the running turn, from any surface: the messages waiting for the agent now wait for them
+   * (sent now, or deleted), the hold a stopped start keeps. Said before the turn is cancelled, so its idle sends none. */
+  stopTurn(sessionId: string): void {
+    if (this.entries.get(sessionId)?.life.kind === 'ready') this.send(sessionId, { k: 'turn-stop' });
+  }
 
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
   status(sessionId: string): LifeStatus {
     const entry = this.known(sessionId);
-    return { kind: entry.life.kind, stage: stageOf(entry), processExited: entry.life.kind === 'dormant' && entry.life.lastExit?.processExited === true };
+    return { kind: entry.life.kind, stage: stageOf(entry), resumes: entry.resumes, processExited: entry.life.kind === 'dormant' && entry.life.lastExit?.processExited === true };
   }
 
   private known(sessionId: string): Omit<Entry, 'events'> {
-    return this.entries.get(sessionId) ?? { life: hydrateLife(this.ports.store(sessionId).read(sessionId)), reconfigured: false, attempt: 0,
-      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), run: null, effects: Promise.resolve() };
+    const existing = this.entries.get(sessionId);
+    if (existing) return existing;
+    const stored = this.ports.store(sessionId).read(sessionId);
+    return { life: hydrateLife(stored), resumes: stored.resumes, reconfigured: false, attempt: 0,
+      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), step: null, run: null, effects: Promise.resolve() };
   }
 
   /** Entries whose run holds a process or is building one (starting, ready, stopping); a side chat names its parent. */
@@ -612,21 +870,16 @@ export class SessionLife {
       throw error;
     }
     entry.life = life;
-    // Logged only after the commit accepted them: a stale event's effects never reach the log.
-    for (const effect of committed) if (effect.e === 'write-receipt') this.logReceipt(sessionId, effect.seq, effect.receipt);
-    if (life.kind !== previous.kind) this.ports.logger.info('session-life: transition', { sessionId, event: event.k, before: previous.kind, after: life.kind,
-      ...(event.k === 'exit' ? { exit: event.exit } : {}), ...(life.kind === 'failed' ? { cause: life.hold.cause } : {}) });
-    if (life.kind === 'starting' && (!oldRun || !same(life.gen, oldRun.gen))) {
-      entry.reconfigured = event.k === 'start' && event.origin === 'reconfigure';
-      entry.attempt += 1;
-      if (this.account === null) throw new Error('Session start has no account owner');
-      entry.run = { gen: life.gen, abort: new AbortController(), adapter: this.ownerDrain.track(this.account, this.ports.adapter(sessionId)), unlisten: null };
-    } else if (effects.some(effect => effect.e === 'dispatch')) {
-      entry.reconfigured = false;
-    }
+    const retiredRetries = retireInsertCancellations(entry, event);
+    this.logCommitted(sessionId, event, previous, life, committed);
+    this.leaseRun(sessionId, entry, event, life, oldRun, effects);
     for (const effect of effects) if (effect.e === 'abort') oldRun?.abort.abort();
     if (life.kind !== previous.kind || (life.kind === 'starting' && previous.kind === 'starting' && life.progress.at !== previous.progress.at)) {
       entry.since = this.ports.now();
+      // A start that failed keeps the step it failed on (through the teardown that leads to failed): the failure line names it.
+      const startFailed = life.kind === 'failed' ? life.hold.reason === 'start-failed'
+        : life.kind === 'stopping' && life.destination.kind === 'held' && life.destination.hold.reason === 'start-failed';
+      if (!startFailed) entry.step = null;
     }
     const removed = effects.some(effect => effect.e === 'remove');
     if (removed) {
@@ -635,33 +888,37 @@ export class SessionLife {
       this.entries.delete(sessionId);
       this.ports.removed(sessionId);
       // The internal sealed archived result of delete is never a published projection; its IO still runs below.
-    } else if (previous !== life || effects.length) this.publish(sessionId, entry);
+    } else if (shouldPublishLife(previous, life, effects, retiredRetries)) this.publish(sessionId, entry);
+    this.queueEffects(sessionId, entry, effects, committed, oldRun, removed);
+  }
+
+  private logCommitted(sessionId: string, event: Event, previous: Life, life: Life, committed: readonly Effect[]): void {
+    // Logged only after the commit accepted them: a stale event's effects never reach the log.
+    for (const effect of committed) if (effect.e === 'write-receipt') this.logReceipt(sessionId, effect.seq, effect.receipt);
+    if (life.kind !== previous.kind) this.ports.logger.info('session-life: transition', { sessionId, event: event.k, before: previous.kind, after: life.kind,
+      ...(event.k === 'exit' ? { exit: event.exit } : {}), ...(life.kind === 'failed' ? { cause: life.hold.cause } : {}) });
+  }
+
+  private leaseRun(sessionId: string, entry: Entry, event: Event, life: Life, oldRun: Run | null, effects: readonly Effect[]): void {
+    if (life.kind === 'starting' && (!oldRun || !same(life.gen, oldRun.gen))) {
+      entry.reconfigured = event.k === 'start' && event.origin === 'reconfigure';
+      entry.attempt += 1;
+      entry.resumes = this.ports.store(sessionId).read(sessionId).resumes;
+      if (this.account === null) throw new Error('Session start has no account owner');
+      entry.run = { gen: life.gen, abort: new AbortController(), adapter: this.ownerDrain.track(this.account, this.ports.adapter(sessionId)), unlisten: null };
+    } else if (effects.some(effect => effect.e === 'dispatch')) {
+      entry.reconfigured = false;
+    }
+  }
+
+  private queueEffects(sessionId: string, entry: Entry, effects: readonly Effect[], committed: readonly Effect[], oldRun: Run | null, removed: boolean): void {
     const run = entry.run;
-    const current = entry.effects.then(async () => {
-      for (const effect of effects) {
-        const owner = 'gen' in effect && effect.gen !== null && oldRun && same(effect.gen, oldRun.gen) ? oldRun : run;
-        try {
-          await this.effect(sessionId, entry, owner, effect);
-        } catch (error) {
-          // @@@effect-fault (v3.1 #9) - the rest of this batch no longer has its preconditions: stop here, report
-          // loudly and step a fault for the session's current run. The chain itself stays resolved.
-          this.ports.failed(sessionId, error);
-          if (this.entries.get(sessionId) !== entry) return; // removed by delete: nothing left to step
-          const life = entry.life;
-          const run = life.kind === 'starting' || life.kind === 'ready' || life.kind === 'stopping' ? life.gen : null;
-          try {
-            this.send(sessionId, { k: 'fault', run, cause: toSerializedError(error),
-              unreleased: effect.e === 'teardown' ? { gen: effect.gen, have: effect.have } : null });
-          } catch (faultError) { this.ports.failed(sessionId, faultError); }
-          return;
-        }
-      }
-    }).catch(error => { this.ports.failed(sessionId, error); });
+    const current = entry.effects.then(() => this.runEffects(sessionId, entry, effects, oldRun, run)).catch((error: unknown) => { this.ports.failed(sessionId, error); });
     entry.effects = current;
     if (removed) {
       this.draining.set(sessionId, current);
       void current.then(() => { if (this.draining.get(sessionId) === current) this.draining.delete(sessionId); })
-        .catch(error => this.ports.failed(sessionId, error));
+        .catch((error: unknown) => this.ports.failed(sessionId, error));
     }
     void current.then(() => {
       if (this.entries.get(sessionId) === entry && committed.some(effect => effect.e === 'write-receipt' && effect.receipt.state === 'unknown')) {
@@ -670,71 +927,129 @@ export class SessionLife {
       if (this.entries.get(sessionId) === entry && entry.effects === current && entry.life.kind === 'stopping') {
         this.send(sessionId, { k: 'settled', gen: entry.life.gen });
       }
-    }).catch(error => this.ports.failed(sessionId, error));
+    }).catch((error: unknown) => this.ports.failed(sessionId, error));
   }
 
-  private async effect(sessionId: string, entry: Entry, run: Run | null, effect: Effect): Promise<void> {
+  private async runEffects(sessionId: string, entry: Entry, effects: readonly Effect[], oldRun: Run | null, run: Run | null): Promise<void> {
+    for (const effect of effects) {
+      const owner = 'gen' in effect && effect.gen !== null && oldRun && same(effect.gen, oldRun.gen) ? oldRun : run;
+      try {
+        await this.effect(sessionId, entry, owner, effect);
+      } catch (error) {
+        // @@@effect-fault (v3.1 #9) - the rest of this batch no longer has its preconditions: stop here, report
+        // loudly and step a fault for the session's current run. The chain itself stays resolved.
+        this.ports.failed(sessionId, error);
+        if (this.entries.get(sessionId) !== entry) return; // removed by delete: nothing left to step
+        const life = entry.life;
+        const run = life.kind === 'starting' || life.kind === 'ready' || life.kind === 'stopping' ? life.gen : null;
+        try {
+          this.send(sessionId, { k: 'fault', run, cause: toSerializedError(error),
+            unreleased: effect.e === 'teardown' ? { gen: effect.gen, have: effect.have } : null });
+        } catch (faultError) { this.ports.failed(sessionId, faultError); }
+        return;
+      }
+    }
+  }
+
+  private effect(sessionId: string, entry: Entry, run: Run | null, effect: Effect): Promise<void> {
     switch (effect.e) {
-      case 'run-stage': {
-        if (!run || !same(run.gen, effect.gen)) throw new Error('Stage has no matching lifecycle lease');
-        if (run.abort.signal.aborted) return;
-        // #3884 A start that begins during the quit (a settle with rows waiting, an engine exit during the teardown) runs
-        // no stage: it holds for the next host like the starts beginHostQuit stopped.
-        if (this.quitting) { this.holdForNextHost(sessionId); return; }
-        let out: StageResult;
-        try {
-          const aborted = await untilAborted(runStage(run, effect), run.abort.signal,
-            late => { void run.adapter.teardown({ [late.at]: late.value }, { gen: run.gen }).catch(error => this.ports.failed(sessionId, error)); });
-          if (aborted === ABORTED) return;
-          out = aborted;
-        } catch (error) {
-          if (run.abort.signal.aborted) return;
-          // A start that cannot proceed is a failure of this session: say it at the failure level. The transition line
-          // below is info, under the hosts' default level, so without this a rejected stage left no line at all.
-          this.ports.failed(sessionId, new Error(`Start stage '${effect.at}' failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
-          this.send(sessionId, { k: 'stage-fail', gen: run.gen, at: effect.at, cause: toSerializedError(error),
-            ...((error as { awaitsPerson?: unknown }).awaitsPerson === true ? { awaitsPerson: true as const } : {}) });
-          return;
-        }
-        if (run.abort.signal.aborted) { await run.adapter.teardown({ [out.at]: out.value }, { gen: run.gen }); return; }
-        if (out.at === 'process') run.unlisten = run.adapter.onExit({ process: out.value }, exit => this.send(sessionId, { k: 'exit', gen: run.gen, exit }));
-        this.send(sessionId, { k: 'stage-ok', gen: run.gen, out });
+      case 'run-stage': return this.runStageEffect(sessionId, run, effect);
+      case 'dispatch': return this.dispatchEffect(sessionId, entry, run, effect);
+      default: return this.applyFollowUpEffect(sessionId, run, effect);
+    }
+  }
+
+  private async runStageEffect(sessionId: string, run: Run | null, effect: RunStageEffect): Promise<void> {
+    if (!run || !same(run.gen, effect.gen)) throw new Error('Stage has no matching lifecycle lease');
+    if (run.abort.signal.aborted) return;
+    // #3884 A start that begins during the quit (a settle with rows waiting, an engine exit during the teardown) runs
+    // no stage: it holds for the next host like the starts beginHostQuit stopped.
+    if (this.quitting) { this.holdForNextHost(sessionId); return; }
+    let out: StageResult;
+    try {
+      const aborted = await untilAborted(runStage(run, effect), run.abort.signal,
+        late => { void run.adapter.teardown({ [late.at]: late.value }, { gen: run.gen }).catch((error: unknown) => this.ports.failed(sessionId, error)); });
+      if (aborted === ABORTED) return;
+      out = aborted;
+    } catch (error) {
+      if (run.abort.signal.aborted) return;
+      // A start that cannot proceed is a failure of this session: say it at the failure level. The transition line
+      // below is info, under the hosts' default level, so without this a rejected stage left no line at all.
+      this.ports.failed(sessionId, new Error(`Start stage '${effect.at}' failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+      this.send(sessionId, { k: 'stage-fail', gen: run.gen, at: effect.at, cause: toSerializedError(error),
+        ...((error as { awaitsPerson?: unknown }).awaitsPerson === true ? { awaitsPerson: true as const } : {}),
+        ...((error as { recheckOnInput?: unknown }).recheckOnInput === true ? { recheckOnInput: true as const } : {}) });
+      return;
+    }
+    if (run.abort.signal.aborted) { await run.adapter.teardown({ [out.at]: out.value }, { gen: run.gen }); return; }
+    if (out.at === 'process') {
+      const offExit = run.adapter.onExit({ process: out.value }, exit => this.send(sessionId, { k: 'exit', gen: run.gen, exit }));
+      const offStep = run.adapter.onStartStep?.(step => this.noteStartStep(sessionId, run, step));
+      run.unlisten = offStep ? () => { offExit(); offStep(); } : offExit;
+    }
+    this.send(sessionId, { k: 'stage-ok', gen: run.gen, out });
+    if (out.at === 'channel') {
+      const offAgent = run.adapter.onAgent({ ...effect.have, channel: out.value } as StageOut,
+        busy => this.send(sessionId, { k: busy ? 'turn-busy' : 'turn-idle', gen: run.gen }));
+      const off = run.unlisten;
+      run.unlisten = () => { off?.(); offAgent(); };
+    }
+    return;
+  }
+
+  /** Display only, never an event: the reducer does not see it. A step of another run or past `channel` is dropped. */
+  private noteStartStep(sessionId: string, run: Run, step: LegStartStep): void {
+    const entry = this.entries.get(sessionId);
+    if (!entry || entry.run !== run || entry.life.kind !== 'starting' || entry.life.progress.at !== 'channel') return;
+    entry.step = step;
+    this.publish(sessionId, entry);
+  }
+
+  private async dispatchEffect(
+    sessionId: string, entry: Entry, run: Run | null, effect: Extract<Effect, { e: 'dispatch' }>,
+  ): Promise<void> {
+    if (!run) throw new Error('Dispatch has no lifecycle lease');
+    // A stop may have overtaken a queued IO effect. No provider byte was sent in that case.
+    if (entry.life.kind !== 'ready' || !same(entry.life.gen, run.gen)) {
+      this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: 'rejected-before-admission', nativeReceiptId: null,
+        cause: { name: 'AdmissionCancelled', message: 'The session stopped before dispatch' } });
+      return;
+    }
+    let result: Awaited<ReturnType<LegAdapter['dispatch']>>;
+    try {
+      result = await run.adapter.dispatch(entry.life.have, this.ports.store(sessionId).row(sessionId, effect.seq),
+        { gen: run.gen, signal: run.abort.signal, steer: effect.steer });
+    } catch (error) {
+      // @@@dispatch-throw - bytes may have left: the channel is no longer a proven admission path.
+      // Exit records this row as unknown (never replayed) and restarts only for the rows behind it.
+      this.send(sessionId, { k: 'exit', gen: run.gen, exit: { cause: toSerializedError(error), code: null, signal: null } });
+      return;
+    }
+    switch (result.result) {
+      case 'accepted':
+        this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: 'accepted', nativeReceiptId: result.nativeReceiptId });
+        return;
+      case 'rejected-before-admission':
+        this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: result.result, cause: result.cause, nativeReceiptId: null });
+        return;
+      case 'agent-busy':
+        this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: 'agent-busy', nativeReceiptId: null });
+        return;
+      case 'channel-lost': {
+        // #552: one redelivery per row. A row that already lost a channel once fails on the second loss.
+        const lostBefore = this.ports.store(sessionId).row(sessionId, effect.seq).failure !== null;
+        this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, nativeReceiptId: null,
+          result: lostBefore ? 'rejected-before-admission' : 'channel-lost', cause: result.cause });
         return;
       }
-      case 'dispatch': {
-        if (!run) throw new Error('Dispatch has no lifecycle lease');
-        // A stop may have overtaken a queued IO effect. No provider byte was sent in that case.
-        if (entry.life.kind !== 'ready' || !same(entry.life.gen, run.gen)) {
-          this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: 'rejected-before-admission', nativeReceiptId: null,
-            cause: { name: 'AdmissionCancelled', message: 'The session stopped before dispatch' } });
-          return;
-        }
-        let result: Awaited<ReturnType<LegAdapter['dispatch']>>;
-        try {
-          result = await run.adapter.dispatch(entry.life.have, this.ports.store(sessionId).row(sessionId, effect.seq), { gen: run.gen, signal: run.abort.signal });
-        } catch (error) {
-          // @@@dispatch-throw - bytes may have left: the channel is no longer a proven admission path.
-          // Exit records this row as unknown (never replayed) and restarts only for the rows behind it.
-          this.send(sessionId, { k: 'exit', gen: run.gen, exit: { cause: toSerializedError(error), code: null, signal: null } });
-          return;
-        }
-        switch (result.result) {
-          case 'accepted':
-            this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: 'accepted', nativeReceiptId: result.nativeReceiptId });
-            return;
-          case 'rejected-before-admission':
-            this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: result.result, cause: result.cause, nativeReceiptId: null });
-            return;
-          case 'channel-lost': {
-            // #552: one redelivery per row. A row that already lost a channel once fails on the second loss.
-            const lostBefore = this.ports.store(sessionId).row(sessionId, effect.seq).failure !== null;
-            this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, nativeReceiptId: null,
-              result: lostBefore ? 'rejected-before-admission' : 'channel-lost', cause: result.cause });
-            return;
-          }
-        }
-        return;
-      }
+    }
+    return;
+  }
+
+  private async applyFollowUpEffect(
+    sessionId: string, run: Run | null, effect: Exclude<Effect, { e: 'run-stage' | 'dispatch' }>,
+  ): Promise<void> {
+    switch (effect.e) {
       case 'teardown':
         if (!run) throw new Error('Teardown has no lifecycle lease');
         run.unlisten?.(); run.unlisten = null;
@@ -759,28 +1074,35 @@ export class SessionLife {
     const row = this.ports.store(sessionId).row(sessionId, seq);
     if (row.state !== 'accepted') return;
     void this.ports.markRead(row).then(() => this.ports.store(sessionId).settleRead(sessionId, seq))
-      .catch(error => this.ports.failed(sessionId, error));
+      .catch((error: unknown) => this.ports.failed(sessionId, error));
   }
 
   private view(sessionId: string, entry: Omit<Entry, 'events'>): LifeView {
     const life = entry.life;
     const rows = this.ports.store(sessionId).unaccepted(sessionId);
-    const hold = life.kind === 'dormant' || life.kind === 'failed' ? life.hold : life.kind === 'stopping' && life.destination.kind === 'held' ? life.destination.hold : null;
+    const held = new Set(heldRows(life, this.ports.store(sessionId).pending(sessionId)));
+    const hold = life.kind === 'dormant' || life.kind === 'failed' || life.kind === 'ready' ? life.hold : life.kind === 'stopping' && life.destination.kind === 'held' ? life.destination.hold : null;
     return { sessionId, version: entry.version, kind: life.kind,
-      stage: stageOf(entry),
+      stage: stageOf(entry), resumes: entry.resumes,
       pending: { count: rows.filter(row => row.state === 'queued' || row.state === 'dispatching').length,
-        items: rows.map(row => ({ seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
-          ...(row.message.delivery?.files?.length ? { files: row.message.delivery.files } : {}),
-          ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}), discardable: discardable(row) || settledByHand(row),
-          resendable: (row.state === 'unknown' || (row.state === 'failed' && settledByHand(row))) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null })) },
+        items: rows.map(row => pendingItem(row, life, held.has(row.seq), entry.insertCancellations?.get(row.message.id)?.retry === true)) },
       hold: hold?.reason ?? null,
-      failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null, message: life.hold.cause.message, cause: life.hold.cause } : null,
+      failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null,
+        step: life.hold.reason === 'start-failed' && life.hold.stage === 'channel' ? entry.step?.at ?? null : null,
+        message: life.hold.cause.message, cause: life.hold.cause } : null,
       lastExit: life.kind === 'dormant' ? life.lastExit?.cause.message ?? null : null,
       processExited: life.kind === 'dormant' && life.lastExit?.processExited === true,
       nativeSession: life.kind === 'ready' && entry.reconfigured ? life.have.channel.nativeSession : null };
   }
 
-  private publish(sessionId: string, entry: Entry): void { entry.version += 1; this.ports.publish(this.view(sessionId, entry)); }
+  private publish(sessionId: string, entry: Entry): void {
+    entry.version += 1;
+    this.ports.publish(this.view(sessionId, entry));
+    const waiters = this.startWaiters.get(sessionId);
+    if (!waiters) return;
+    for (const settled of [...waiters]) if (settled(entry.life)) waiters.delete(settled);
+    if (!waiters.size) this.startWaiters.delete(sessionId);
+  }
 }
 
 let installed: SessionLife | null = null;
@@ -798,9 +1120,30 @@ export function beginSessionLifeHostQuit(): void {
   installed?.beginHostQuit();
 }
 
-function stageOf(entry: Pick<Entry, 'life' | 'since'>): LifeView['stage'] {
+function retireInsertCancellations(entry: Entry, event: Event): boolean {
+  const { life, insertCancellations: attempts } = entry;
+  if (!attempts?.size || (event.k !== 'turn-stop' && life.kind === 'ready' && life.agent === 'busy')) return false;
+  attempts.clear();
+  return true;
+}
+
+function shouldPublishLife(previous: Life, life: Life, effects: readonly Effect[], retiredRetries: boolean): boolean {
+  return previous !== life || effects.length > 0 || retiredRetries;
+}
+
+function pendingItem(row: PendingRow, life: Life, held: boolean, insertCancellationRetry: boolean): LifeView['pending']['items'][number] {
+  return { seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
+    ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}),
+    ...(row.message.delivery?.waits ? { waits: true as const } : {}), ...(row.message.delivery?.queueEdit ? { queueEdit: row.message.delivery.queueEdit } : {}),
+    ...(isInserted(row) ? { inserted: true as const,
+      ...(insertCancellationRetry && row.state === 'queued' && !held ? { insertCancellationRetry: true as const } : {}),
+    } : {}), ...(held ? { held: true as const } : {}), discardable: discardable(row) || settledByHand(row),
+    resendable: (row.state === 'unknown' || resendableFailure(row)) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
+}
+
+function stageOf(entry: Pick<Entry, 'life' | 'since' | 'step'>): LifeView['stage'] {
   const life = entry.life;
-  return life.kind === 'starting' ? { at: life.progress.at, index: STAGES.indexOf(life.progress.at) + 1, total: 7, since: entry.since } : null;
+  return life.kind === 'starting' ? { at: life.progress.at, index: STAGES.indexOf(life.progress.at) + 1, total: 7, since: entry.since, step: entry.step } : null;
 }
 
 function assertNever(value: never): never { throw new Error(`Unhandled lifecycle effect: ${String(value)}`); }
@@ -820,7 +1163,7 @@ function untilAborted(stage: Promise<StageResult>, signal: AbortSignal, teardown
       signal.removeEventListener('abort', onAbort);
       if (signal.aborted) teardownLate(out);
       resolve(out);
-    }, error => { signal.removeEventListener('abort', onAbort); reject(error); });
+    }, (error: unknown) => { signal.removeEventListener('abort', onAbort); reject(error); });
   });
 }
 

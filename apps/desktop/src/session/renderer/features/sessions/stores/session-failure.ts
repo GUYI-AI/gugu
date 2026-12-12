@@ -11,16 +11,6 @@ import type { CodexStartupKind } from '@gugu/core/local/codex-startup-failure.mj
  */
 import type { CreateSessionError } from '@shared/core/sessions/create-session';
 
-/** 已知 git fetch 失败。 */
-export type GitFetchFailure =
-  | { kind: 'no-remote' }
-  | { kind: 'github-auth-failed' }
-  | { kind: 'git-auth-failed' }
-  | { kind: 'network-error' }
-  | { kind: 'remote-not-found' }
-  /** 未归类的 git 失败：底层 message 逐字保留，渲染时原样带出，永不被通用译文替换。 */
-  | { kind: 'unexpected'; detail: string };
-
 export type SessionFailure =
   | { kind: 'project-not-found' }
   | { kind: 'attachment-host-update-required'; detail: string }
@@ -30,15 +20,17 @@ export type SessionFailure =
    */
   | {
       kind: 'harness-unavailable';
-      reason: 'updating' | 'missing';
+      reason: Extract<CreateSessionError, { type: 'harness-unavailable' }>['reason'];
       providerId: string;
       harnessName: string;
       detail: string;
+      installError?: Extract<CreateSessionError, { type: 'harness-unavailable' }>['installError'];
       target?: { machineId: string | null; leg: 'acp' | 'tui' };
     }
   | { kind: 'provision-timeout'; timeoutMs: number }
   | { kind: 'workspace-no-intent' }
   | { kind: 'workspace-missing' }
+  | { kind: 'workspace-folder-missing'; path: string }
   | { kind: 'setup-step-failed'; stepKind: string; stepErrorType: string; detail?: string }
   /** 未知失败：底层原始诊断，逐字保留、永不翻译。 */
   | { kind: 'raw'; detail: string; startupReason?: CodexStartupKind; target?: { machineId: string | null; leg: 'acp' | 'tui' } };

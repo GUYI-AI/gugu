@@ -1,13 +1,14 @@
 /** One installation keeps its backend across every package transition. No account credentials are read here. */
+import { currentDirectory } from './server-boot.cjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export type ServerPackageIdentity = { schema: 1; backendUrl: string; channel: string }
-export type ServerInstallation = ServerPackageIdentity & { updateOwner: 'controller' | 'server' }
+type ServerPackageIdentity = { schema: 1; backendUrl: string; channel: string }
+type ServerInstallation = ServerPackageIdentity & { updateOwner: 'controller' | 'server' }
 export const SERVER_PACKAGE_IDENTITY = 'server-build.json'
 export const SERVER_INSTALLATION = 'installation.json'
 
-export function backendIdentity(value: string): string {
+function backendIdentity(value: string): string {
   const url = new URL(value)
   if (url.username || url.password || url.search || url.hash || !['https:', 'http:'].includes(url.protocol)) throw new Error('Invalid server backend identity')
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`
@@ -86,7 +87,7 @@ function legacyBackend(home: string, migrateFrom?: string): string | null {
     return packageBackend(path.join(home, 'versions', value.from))
   }
   const current = path.join(home, 'current')
-  if (fs.existsSync(current)) return packageBackend(fs.realpathSync(current))
+  if (fs.existsSync(current)) return packageBackend(currentDirectory(home))
   const accounts = path.join(home, 'accounts')
   if (hasAccountData(home, accounts)) {
     throw new Error('Existing account environment cannot be verified; explicit migration is required')

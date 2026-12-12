@@ -7,21 +7,21 @@ import {
   createReactHarness,
   renderWithAppProviders
 } from '../../../../../../../tests/support/testHarness'
-import { ConnectedAppsCatalog } from '@/components/assistant/ConnectedAppsCatalog'
-import type { AssistantConnectedApp } from '@/components/assistant/assistant-app-connections'
+import { ConnectedAppsCatalog } from '@/components/connections/ConnectedAppsCatalog'
+import type { ConnectedApp } from '@/components/connections/connected-apps'
 import { PluginIcon } from '@/session/renderer/lib/components/plugin-icon'
 import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon'
 import { i18n } from '@/i18n'
 import '@/i18n/registerMainCatalog'
-import '@/i18n/registerAssistantCatalog'
+import '@/lib/connection-copy'
 import '@/styles/tokens.css'
-import '@/session/renderer/features/assistant/assistant-today.css'
+import '@/session/renderer/features/apps/app-conversation.css'
 import '@/mobile/phone-look.css'
 
 let harness: ReturnType<typeof createReactHarness>
 let scope = 0
 const open = vi.fn()
-const apps: AssistantConnectedApp[] = [
+const apps: ConnectedApp[] = [
   ...Object.entries(builtinIntegrationSummaries).map(([id, summary]) => ({
     id,
     name: summary.name['zh-CN'],

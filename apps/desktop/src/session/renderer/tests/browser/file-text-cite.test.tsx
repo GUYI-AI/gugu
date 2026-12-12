@@ -10,6 +10,9 @@ import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
 import '@/styles/tokens.css'
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 let host: HTMLDivElement, root: Root
 afterEach(async () => {
@@ -18,7 +21,7 @@ afterEach(async () => {
   document.getSelection()?.removeAllRanges()
 })
 
-it.each([390, 1000])('keeps native source selection and the one menu (a phone\'s: Copy · Cite) usable at %spx', async width => {
+it.each([390, 1000])('keeps native source selection and the one menu (a phone\'s: Copy) usable at %spx', async width => {
   await page.viewport(width, 700)
   const cite = vi.fn()
   host = document.createElement('div')
@@ -38,14 +41,11 @@ it.each([390, 1000])('keeps native source selection and the one menu (a phone\'s
   document.getSelection()?.addRange(range)
   document.dispatchEvent(new Event('selectionchange'))
   await until('the selected range offers the menu', () => !!document.querySelector('.gugu-selection-menu button'))
-  expect([...document.querySelectorAll<HTMLElement>('.gugu-selection-menu button')].map(button => button.dataset.fileSelectionAction)).toEqual(['copy', 'cite'])
+  expect([...document.querySelectorAll<HTMLElement>('.gugu-selection-menu button')].map(button => button.dataset.fileSelectionAction)).toEqual(['copy'])
   const box = document.querySelector('.gugu-selection-menu')!.getBoundingClientRect()
   expect(box.left).toBeGreaterThanOrEqual(0)
   expect(box.right).toBeLessThanOrEqual(width)
-  await page.elementLocator(document.querySelector('.gugu-selection-menu [data-file-selection-action="cite"]')!).click()
-  await until('the selection reaches the cite callback', () => cite.mock.calls.length === 1)
-  expect(cite.mock.calls[0]![0]).toMatchObject({ refs: [], quote: expect.stringMatching(/second[\s\S]*\/home\/me\/notes\.txt$/) })
-  await until('the action closes once cited', () => !document.querySelector('.gugu-selection-menu'))
+  expect(cite).not.toHaveBeenCalled()
 })
 
 it('comments on a source selection into the conversation\'s draft: the file where it is, its lines and words; nothing is sent', async () => {
@@ -67,8 +67,8 @@ it('comments on a source selection into the conversation\'s draft: the file wher
   range.setEnd(selected, 8)
   document.getSelection()?.addRange(range)
   document.dispatchEvent(new Event('selectionchange'))
-  await until('the file offers Copy · Cite · Comment', () => document.querySelectorAll('.gugu-selection-menu button').length === 3)
-  expect([...document.querySelectorAll<HTMLElement>('.gugu-selection-menu button')].map(button => button.dataset.fileSelectionAction)).toEqual(['copy', 'cite', 'send'])
+  await until('the file offers Copy · Comment', () => document.querySelectorAll('.gugu-selection-menu button').length === 2)
+  expect([...document.querySelectorAll<HTMLElement>('.gugu-selection-menu button')].map(button => button.dataset.fileSelectionAction)).toEqual(['copy', 'send'])
   await act(async () => { await userEvent.click(document.querySelector('.gugu-selection-menu [data-file-selection-action="send"]')!) })
   const editor = () => document.querySelector<HTMLFormElement>('[data-annotation-editor]')
   await until('the line is open at the selection', () => !!editor())

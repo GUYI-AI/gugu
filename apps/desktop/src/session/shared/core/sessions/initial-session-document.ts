@@ -12,7 +12,7 @@ export type InitialSessionDocument = NonNullable<NewSessionConfig['initialSessio
  * 这份类型就是「一次创建有哪几维」的唯一清单:展示(编程/通用)、权限档、模型(harness 自家或咕咕平台)、
  * 推理档、第一句话。加一维 = 在这里加一格,两个入口同时拿到;❌ 别在某一端单独加。
  */
-export type InitialSessionInput = {
+type InitialSessionInput = {
   /** 会话 id;不给就现生成。 */
   id?: string;
   provider: AgentProviderId;
@@ -53,7 +53,7 @@ export function buildInitialSessionDocument(
     // spec session-resume:新建 = 带着第一句话开一件活。
     origin: { kind: 'create' as const, firstUtterance },
     ...(input.startupOrigin ? { startupOrigin: input.startupOrigin } : {}),
-    // No name here: the task is named by its creating entry (task-name.ts), never from the first prompt.
+    // No name here: the task is named by its creating entry (session-name.ts), never from the first prompt.
     permissionMode: input.permissionMode,
     // 平台模型由网关签发的 token 钉死,所以只省略 harness 的 model id;effort 仍随同一份
     // conversation config 记录并由共享注入边界读取,创建页与会话内不能各自推导。

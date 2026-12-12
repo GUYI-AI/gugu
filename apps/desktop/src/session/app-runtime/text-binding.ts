@@ -19,12 +19,12 @@ import { internals, type FieldText, type OpenFile, type StoredTextSnapshot } fro
  * renders it reads back unchanged — `render(t)` then `read() === t` — or it rewrites others' formatting.
  */
 
-export interface TextSelection {
+interface TextSelection {
   anchor: number;
   head: number;
 }
 
-export interface TextView {
+interface TextView {
   /** Where the person types: input and composition events are read from it. */
   element: HTMLElement;
   /** The whole text the view shows, serialized the App's way. */

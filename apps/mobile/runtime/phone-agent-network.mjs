@@ -10,33 +10,33 @@ const transportCodes = new Map([
 ])
 const transientStatus = new Set([408, 425, 500, 502, 503, 504])
 
-/** Whitelist transport facts. Never retain an error message, URL, body, header, or ticket. */
+/** Keep transport facts without messages, URLs, bodies, headers or tickets. */
 export function phoneRequestFailure(error, status) {
   if (error instanceof EgressError) {
     const category = { dns: 'dns', connect: 'unreachable', proxy: 'unreachable', timeout: 'timeout', reset: 'connection_reset' }[error.kind]
-    return { category: category ?? 'other', retryable: category !== undefined }
+    return { category: category ?? 'other', retryable: !!category }
   }
   if (['dns', 'timeout', 'connection_reset', 'unreachable', 'network', 'service', 'authorization', 'quota', 'other'].includes(error?.category)) {
-    return { category: error.category, ...(transportCodes.has(error.code) ? { code: error.code } : {}), ...(Number.isInteger(error.status) ? { status: error.status } : {}), ...(Number.isFinite(error.retryAt) ? { retryAt: error.retryAt } : {}), retryable: error.retryable === true }
+    const { category, code, status, retryAt, retryable } = error
+    return { category, ...(transportCodes.has(code) ? { code } : {}), ...(Number.isInteger(status) ? { status } : {}), ...(Number.isFinite(retryAt) ? { retryAt } : {}), retryable: retryable === true }
   }
-  const codes = []
-  const seen = new Set()
-  const visit = (item) => {
-    if (!item || typeof item !== 'object' || seen.has(item) || seen.size >= 12) return
-    seen.add(item)
-    if (transportCodes.has(item.code)) codes.push(item.code)
-    if (item.name === 'TimeoutError') codes.push('ETIMEDOUT')
-    visit(item.cause)
-    if (Array.isArray(item.errors)) item.errors.forEach(visit)
-  }
-  visit(error)
-  const code = codes[0]
+  const code = transportCode(error)
   if (code) return { category: transportCodes.get(code), code, retryable: true }
-  const httpStatus = status ?? error?.status
-  if (Number.isInteger(httpStatus)) return { category: [401, 403].includes(httpStatus) ? 'authorization' : httpStatus === 429 ? 'quota' : 'service', status: httpStatus, retryable: transientStatus.has(httpStatus) }
+  status ??= error?.status
+  if (Number.isInteger(status)) return { category: [401, 403].includes(status) ? 'authorization' : status === 429 ? 'quota' : 'service', status, retryable: transientStatus.has(status) }
   if (/fetch failed|failed to fetch|network request failed|networkerror/i.test(error?.message ?? '')) return { category: 'network', retryable: true }
   if (/timed out|timeout/i.test(error?.message ?? '')) return { category: 'timeout', retryable: true }
   return { category: 'other', retryable: false }
+}
+
+function transportCode(item, seen = new Set()) {
+  if (!item || typeof item !== 'object' || seen.has(item) || seen.size >= 12) return
+  seen.add(item)
+  const { code, name } = item
+  const own = transportCodes.has(code) ? code : name === 'TimeoutError' ? 'ETIMEDOUT' : undefined
+  const cause = transportCode(item.cause, seen)
+  const nested = Array.isArray(item.errors) ? item.errors.map(child => transportCode(child, seen)) : []
+  return own ?? cause ?? nested.find(Boolean)
 }
 
 /** Only the API operation is named. Query strings and request values never enter diagnostics. */

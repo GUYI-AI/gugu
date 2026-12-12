@@ -1,9 +1,9 @@
 /** Test-only I/O observation at the production WindowByteSource boundary. No large files are created. */
-export type ByteSource<Snapshot = unknown> = {
+type ByteSource<Snapshot = unknown> = {
   snapshot(): Promise<Snapshot>
   read(target: Uint8Array, offset: number, length: number, position: number): Promise<number>
 }
-export type IoLimits = { bytes: number; buffer: number; earliest: number; calls: number }
+type IoLimits = { bytes: number; buffer: number; earliest: number; calls: number }
 export function meteredSource<Snapshot>(source: ByteSource<Snapshot>, limits: IoLimits) {
   let reserved = 0
   const counts = { bytes: 0, requested: 0, peakBuffer: 0, calls: 0, earliest: Infinity }

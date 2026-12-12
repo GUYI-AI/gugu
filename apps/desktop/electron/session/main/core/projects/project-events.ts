@@ -4,7 +4,7 @@ import { log } from '@main/lib/logger';
 import { projectCreatedChannel, projectDeletedChannel } from '@shared/core/projects/projectEvents';
 import type { Project } from '@shared/projects';
 
-export type ProjectCrudHooks = {
+type ProjectCrudHooks = {
   'project:created': (project: Project) => void | Promise<void>;
   'project:deleted': (projectId: string) => void | Promise<void>;
 };

@@ -11,9 +11,9 @@ export async function platformCreationFastGroup(provider: string, model: string,
     const payload: unknown = JSON.parse(await read());
     const rows = payload && typeof payload === 'object' && 'models' in payload ? payload.models : null;
     if (!Array.isArray(rows)) throw new Error('Codex bundled catalog did not contain models');
-    const selected = rows.find(row => row?.slug === model.slice('platform:'.length));
+    const selected: { slug?: unknown; service_tiers?: unknown } | null | undefined = rows.find((row: { slug?: unknown } | null) => row?.slug === model.slice('platform:'.length));
     const tiers: unknown = selected?.service_tiers;
-    if (!Array.isArray(tiers) || !tiers.some(tier => tier?.id === 'priority' || tier?.id === 'fast')) return null;
+    if (!Array.isArray(tiers) || !tiers.some((tier: { id?: unknown } | null) => tier?.id === 'priority' || tier?.id === 'fast')) return null;
     return { model, selected: 'off', available: [{ id: 'off', name: 'Off' }, { id: 'on', name: 'On' }] };
   } catch (error) {
     log.warn('[platform-fast-mode] native model metadata unavailable', { provider, model, error: String(error) });

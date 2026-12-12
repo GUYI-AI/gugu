@@ -52,7 +52,6 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
   createHandlers,
   askerLimits,
   broadcastEvents,
-  onSubscribed,
 }: {
   supabase: RpcSupabaseClient<TChannel>
   warn?: (message: string) => void
@@ -60,7 +59,6 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
   askerLimits?: DeviceRpcAskerLimits
   /** Control hints share the existing device channel; file bytes must never use these callbacks. */
   broadcastEvents?: Record<string, (deviceId: string, payload: unknown) => void>
-  onSubscribed?: (deviceId: string) => void
   /**
    * 每条频道一份宿主处理器。**按频道建、按频道拆**：处理器可能握着会话页窗口（taskhost.open），
    * 而订阅只在这条频道活着的时候有意义 —— 频道断了还留着，就是「以为还有人在看」的泄漏。
@@ -153,7 +151,6 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
         const name = subscribeStatusName(status)
         if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) {
           rpcSubscribed = active
-          if (active) onSubscribed?.(deviceId)
           if (hostHandlers && !announced) {
             announced = true
             void Promise.resolve(publishEvent({ type: SESSION_HOST_READY_EVENT })).catch((error: unknown) => {
@@ -182,7 +179,7 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
   }
 }
 
-export type TopicPublisher = { send: (payload: unknown) => unknown; close: () => void }
+type TopicPublisher = { send: (payload: unknown) => unknown; close: () => void }
 export type OpenTopicPublisher = (topic: string, event: string) => TopicPublisher
 
 /** 只往外推的私有频道:加入前只压最新一份(整份状态),加入/重连后补发。 */

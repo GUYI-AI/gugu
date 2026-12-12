@@ -4,7 +4,7 @@
 export interface AlbumTile { x: number; y: number; width: number; height: number }
 export interface AlbumLayout { width: number; height: number; tiles: AlbumTile[] }
 
-export const ALBUM_GAP = 2
+const ALBUM_GAP = 2
 // A panorama or a long screenshot is cropped to these bounds in its tile, so it cannot flatten or stretch a row.
 const MIN_RATIO = 0.5
 const MAX_RATIO = 2.5

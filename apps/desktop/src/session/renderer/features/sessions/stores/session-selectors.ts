@@ -1,6 +1,5 @@
-import type { SessionStore } from '@renderer/features/sessions/page-sessions-store';
-import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { isUnmountedProject } from '@renderer/features/projects/stores/project';
+import { lookupPageSessions } from './page-sessions-lookup';
+import { isUnmountedProject } from '@renderer/features/projects/stores/project-guards';
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import type { DiffViewStore } from '@renderer/features/sessions/diff-view/stores/diff-view-store';
 import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEvents';
@@ -11,10 +10,9 @@ import {
   isUnprovisioned,
   isUnregistered,
   registeredSessionData,
-  type SessionPageStore,
-} from './session-store';
-import { terminalRegistry } from './terminal-registry';
-import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
+} from './session-page-guards';
+import type { SessionPageStore } from './session-store';
+import { lookupTerminals } from './terminal-lookup';
 import { workspaceRegistry } from './workspace-registry';
 import type { WorkspaceViewModel } from './workspace-view-model';
 import { describeSessionFailure, type SessionTranslate } from './session-failure-message';
@@ -55,26 +53,19 @@ export function getSessionGitWorktreeStore(projectId: string, sessionId: string)
 }
 
 export function sessionAgentStatus(store: SessionPageStore): AgentStatus | null {
-  const mgr = sessionRegistry.get(store.data.id);
+  const mgr = lookupPageSessions(store.data.id);
   return mgr?.sessionStatus ?? null;
 }
 
 /** `sessionAgentStatus` 那一格的附属态(只改画法与那一句)。 */
 export function sessionAgentStatusDetail(store: SessionPageStore): AgentStatusDetail | null {
-  const mgr = sessionRegistry.get(store.data.id);
+  const mgr = lookupPageSessions(store.data.id);
   return mgr?.sessionStatusDetail ?? null;
 }
 
-// @@@sessionpage otty-state — the session's conversation rows (the session itself), in the agent order
-// (compareByRecentActivity); this is the enumeration the sidebar buckets from.
-export function pageSessions(store: SessionPageStore): SessionStore[] {
-  const mgr = sessionRegistry.get(store.data.id);
-  if (!mgr) return [];
-  const stamp = (session: SessionStore) => ({ id: session.data.id, activityMs: activityMs(session.data.lastInteractedAt, session.data.createdAt) });
-  return Array.from(mgr.sessions.values()).sort((a, b) => compareByRecentActivity(stamp(a), stamp(b)));
-}
+export { pageSessions } from '@renderer/features/sessions/page-sessions-order';
 
-export type SessionViewKind =
+type SessionViewKind =
   | 'missing'
   | 'project-mounting' // project is still opening — task data not yet available
   | 'project-error' // project failed to open
@@ -152,11 +143,11 @@ export function getWorkspaceViewModel(
 }
 
 export function getPageSessions(sessionId: string) {
-  return sessionRegistry.get(sessionId);
+  return lookupPageSessions(sessionId);
 }
 
 export function getTerminalsForSession(sessionId: string) {
-  return terminalRegistry.get(sessionId);
+  return lookupTerminals(sessionId);
 }
 
 /** Returns the display name from any task store variant. */
@@ -176,13 +167,13 @@ export function sessionErrorMessage(
   if (isUnregistered(store) && store.phase === 'create-error') {
     return store.failure
       ? describeSessionFailure(store.failure, translate)
-      : translate('task.createTaskFailed');
+      : translate('session.createTaskFailed');
   }
   if (isUnprovisioned(store)) {
     if (store.phase === 'provision-error') {
       return store.failure
         ? describeSessionFailure(store.failure, translate)
-        : translate('task.setUpWorkspaceFailed');
+        : translate('session.setUpWorkspaceFailed');
     }
   }
   return undefined;
@@ -193,9 +184,9 @@ export function projectMountErrorMessage(projectId: string, translate: SessionTr
   const store = getProjectManagerStore().projects.get(projectId);
   // store.error 是主进程原样抛回的诊断，逐字返回；缺席时才落到本地化外壳。
   if (store && isUnmountedProject(store) && store.phase === 'error') {
-    return store.error ?? translate('task.openProjectFailed');
+    return store.error ?? translate('session.openProjectFailed');
   }
-  return translate('task.openProjectFailed');
+  return translate('session.openProjectFailed');
 }
 
 /** The session this window shows, on this computer or another, by its id alone: its project here and its view. */

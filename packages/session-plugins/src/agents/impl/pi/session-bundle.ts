@@ -2,6 +2,7 @@ import { contextCompactionSettings } from '@gugu/session-core/models/context-thr
 import { harnessPlatform, piProviderApi, piProviderCompat } from './platform';
 import { join } from 'node:path';
 import { customModelAcceptsImages, customModelThinks } from '@gugu/session-core/models/custom-model';
+import { platformModelAcceptsImages } from '@gugu/session-core/agents/plugins';
 import type {
   CapabilityPackage,
   Degradation,
@@ -10,10 +11,12 @@ import type {
   SessionMaterialization,
   SessionMaterializationContext,
   SessionModelCapability,
-  SessionPromptBlocks,
   SessionpageSessionSurface,
 } from '@gugu/session-core/agents/plugins';
 import { assertSessionMcpStdioEnv, sessionMcpAuthorization, sessionMcpStdioEnv } from '../../helpers/session-mcp';
+import { definedEnv } from '../../helpers/session-bundle-env';
+import { sessionConfigRootView } from '../../helpers/session-bundle';
+import { renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import {
   GUGU_PI_AUTONOMY_ENV,
   GUGU_PI_MCP_SERVERS_ENV,
@@ -22,8 +25,8 @@ import {
 } from './plugin-file';
 import { PI_AGENT_DIR_LEAF, PI_CONFIG_DIR_NAME, piAgentDir } from './agent-dir';
 
-export const PI_GUGU_PACKAGE_ID = 'gugu-product-pi';
-export const PI_GUGU_PACKAGE_VERSION = '1.0.0';
+const PI_GUGU_PACKAGE_ID = 'gugu-product-pi';
+const PI_GUGU_PACKAGE_VERSION = '1.0.0';
 export const PI_GUGU_EVENT_MODULE_PATH = '.pi/extensions/gugu-hook.ts';
 
 export const PI_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
@@ -60,12 +63,12 @@ export const PI_HOME_AGENTS_MD_RELATIVE =
  * (pi 官方 security 文档:声明为需要 trust 的是 `.pi/…` 那些项目级入口)。
  * ❌ 别改成「给工作区发一张 trust」:那会顺带让被测仓库自己的 `.pi/settings.json` 也被加载。
  */
-export const PI_ACP_EVENT_MODULE_RELATIVE = 'extensions/emdash-hook.ts';
-export const PI_ACP_SETTINGS_RELATIVE = 'settings.json';
-export const PI_MODELS_RELATIVE = 'models.json';
+const PI_ACP_EVENT_MODULE_RELATIVE = 'extensions/emdash-hook.ts';
+const PI_ACP_SETTINGS_RELATIVE = 'settings.json';
+const PI_MODELS_RELATIVE = 'models.json';
 
 /** 咕咕在 pi 的 `models.json` 里注册的自定义 provider 名 —— 两条腿、三个使用点共用一份。 */
-export const PI_PLATFORM_PROVIDER_ID = 'gugu-platform';
+const PI_PLATFORM_PROVIDER_ID = 'gugu-platform';
 
 /**
  * 这份模型声明在 pi 里的 provider id —— 两条腿、三个使用点(models.json 的键、`--provider`、`defaultProvider`)共用。
@@ -143,6 +146,7 @@ export const piSessionBundleDescriptor = {
   },
   // ACP 腿恒跑在咕咕自有的配置根上(见 `units.env` 注释:这条腿的 BYOK 是 env-only)。
   // 模型目录探针据此指到同一份根,于是「自己的模型」一档列的就是这条腿看得见的那些(#6211)。
+  skills: { configRoot: ['skills'], project: ['.pi/skills'], evidence: 'Pi reads <agent dir>/skills and <project>/.pi/skills.' },
   acpConfigRoot: {
     envVar: PI_AGENT_DIR_ENV,
     guguHomePath: [PI_CONFIG_DIR_NAME, PI_AGENT_DIR_LEAF['acp']],
@@ -307,17 +311,11 @@ export const piSessionBundleDescriptor = {
   //   出处 earendil-works/pi@d981de1229ef899957bbe968bc8dcda02a21f477。
 } satisfies SessionBundleDescriptor;
 
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
-
 function childEnv(
   bundle: SessionCapabilityBundle,
   promptValue: string
 ): Record<string, string> {
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   const stdioEnvRefs = new Set(
     bundle.mcpServers.flatMap((server) =>
       server.transport === 'stdio' ? Object.values(server.env ?? {}) : []
@@ -353,22 +351,26 @@ function childEnv(
 }
 
 function modelArtifact(
-  surface: SessionpageSessionSurface,
-  bundle: Pick<SessionCapabilityBundle, 'env' | 'model'>
+  bundle: Pick<SessionCapabilityBundle, 'env' | 'model'>,
+  agentDir: string,
 ): SessionMaterialization['artifacts'][number] | null {
   const model = bundle.model;
   if (!model) return null;
   if (model.dialect !== 'pi-models-json' || !model.platformProvider || !model.model) {
     throw new Error('Pi platform model requires pi-models-json, a selected model and relay credentials');
   }
-  const guguHome = bundle.env.GUGU_HOME?.trim();
-  if (!guguHome) throw new Error('Pi platform model requires GUGU_HOME');
   const entries = [
-    { id: model.model, name: model.model, contextWindow: model.contextWindow },
+    {
+      id: model.model,
+      name: model.model,
+      contextWindow: model.contextWindow,
+      reasoningEfforts: model.platformModels?.find((entry) => entry.id === model.model)?.reasoningEfforts ?? model.reasoningEfforts,
+    },
     ...(model.platformModels ?? []).map((entry) => ({
       id: entry.id,
       name: entry.displayName,
       contextWindow: entry.contextWindow,
+      reasoningEfforts: entry.reasoningEfforts,
     })),
   ].filter((entry, index, all) => all.findIndex((candidate) => candidate.id === entry.id) === index);
   const customProviders = model.customModels?.piProviders;
@@ -395,7 +397,7 @@ function modelArtifact(
     }));
     if (!providers[piProviderId(model)]) throw new Error('The selected custom Pi provider is missing from the catalog');
     return {
-      path: join(piAgentDir(surface, guguHome), PI_MODELS_RELATIVE),
+      path: join(agentDir, PI_MODELS_RELATIVE),
       mode: 0o600,
       target: 'gugu-home',
       content: `${JSON.stringify({ providers }, null, 2)}\n`,
@@ -403,7 +405,7 @@ function modelArtifact(
   }
   const api = piProviderApi(model.wireProtocol);
   return {
-    path: join(piAgentDir(surface, guguHome), PI_MODELS_RELATIVE),
+    path: join(agentDir, PI_MODELS_RELATIVE),
     mode: 0o600,
     target: 'gugu-home',
     content: `${JSON.stringify({
@@ -419,19 +421,12 @@ function modelArtifact(
             id: entry.id,
             name: entry.name,
             api,
-            // pi `docs/models.md` 的模型字段表:`reasoning` 缺省 **false** = 「不支持扩展思考」。
-            // 而 pi 把它当**硬门**:`model.reasoning` 为假时,`setThinkingLevel` 会被它自己钉回
-            // `off`(2026-09-13 实测:逐档设、read_back 恒 "off"、上游请求体里根本没有
-            //  `reasoning_effort`)⇒ 不写这一行,咕咕里的 thinking 档**无论重不重启都不生效**。
-            //
-            // ⚠️ 这里对整组平台模型**一视同仁**写 true,而那是**权宜,不是设计** —— 见 #5566。
-            // 「这个平台模型到底支不支持扩展思考」今天在咕咕里**没有真值**:
-            // `billing.platform_models` 没有这一列、目录项(`PlatformModelCatalogItem`)与签发的
-            // `switchableModels` 都没有这一格;而 `harness-model-catalog.ts` 明文禁止伪造
-            // per-model 的推理事实(「❌ 不要伪装成 per-model:那会编出一个协议没说过的事实」)。
-            // ⇒ 在 #5566 把这一列补进控制面之前,只能整组声明,由上游的拒绝当裁判。
-            // ❌ 别把这行读成「我们认定所有平台模型都支持思考」。
-            reasoning: true,
+            // pi `docs/models.md`:`reasoning` 缺省 false = 不支持扩展思考,而且是硬门 —— 为假时
+            // `setThinkingLevel` 被钉回 `off`,请求体里没有 `reasoning_effort`(2026-09-13 实测)。
+            // 所以照模型规格(gugu-cloud#259)的推理档写:有档 = true,[] = 这个模型没有推理档。
+            reasoning: (entry.reasoningEfforts?.length ?? 0) > 0,
+            // pi 的 `input` 缺省是 ['text']:没声明收图的模型,pi 把图片块换成「image omitted」再发。
+            ...(platformModelAcceptsImages(model, entry.id) ? { input: ['text', 'image'] } : {}),
             ...(entry.contextWindow ? { contextWindow: entry.contextWindow } : {}),
           })),
         },
@@ -540,31 +535,38 @@ function acpSettingsArtifact(
   };
 }
 
-/** Shared model files and environment for sessions and isolated catalog probes. */
+/**
+ * Model files and environment for sessions and isolated catalog probes. `models.json` (and on the ACP leg
+ * `settings.json`: default model, thinking level) are this session's, so they go into its view of the Pi config root
+ * (`sessionConfigRootView`); everything else, `sessions/` included, is the shared root through links.
+ */
 export function materializePiModelConfig(
   surface: SessionpageSessionSurface,
   bundle: Pick<SessionCapabilityBundle, 'env' | 'model'>
-): Pick<SessionMaterialization, 'env' | 'artifacts'> {
+): Pick<SessionMaterialization, 'env' | 'artifacts' | 'symlinks' | 'directorySymlinkOverlays'> {
   const env: Record<string, string> = {};
   const model = bundle.model;
   if (model) {
     if (model.dialect !== 'pi-models-json' || !model.platformProvider || !model.model) {
       throw new Error('Pi platform model requires pi-models-json, a selected model and relay credentials');
     }
-    const guguHome = bundle.env.GUGU_HOME?.trim();
-    if (!guguHome) throw new Error('Pi platform model requires GUGU_HOME');
-    env[PI_AGENT_DIR_ENV] = piAgentDir(surface, guguHome);
     env.GUGU_PI_API_KEY = model.platformProvider.apiKey;
   }
-  const agentDir = surface === 'acp' ? acpAgentDir(bundle) : null;
-  if (agentDir) env[PI_AGENT_DIR_ENV] = agentDir;
-  const models = modelArtifact(surface, bundle);
+  // The terminal leg without a platform model runs on the person's own Pi root: nothing of Gugu's to write.
+  if (surface === 'tui' && !model) return { env, artifacts: [] };
+  const guguHome = bundle.env.GUGU_HOME?.trim();
+  if (!guguHome) throw new Error('Pi session requires GUGU_HOME');
+  const view = sessionConfigRootView(bundle, 'Pi', `pi-${PI_AGENT_DIR_LEAF[surface]}`, piAgentDir(surface, guguHome), ['sessions']);
+  env[PI_AGENT_DIR_ENV] = view.dir;
+  const models = modelArtifact(bundle, view.dir);
   return {
     env,
     artifacts: [
-      ...(agentDir ? [acpSettingsArtifact(bundle, agentDir)] : []),
+      ...(surface === 'acp' ? [acpSettingsArtifact(bundle, view.dir)] : []),
       ...(models ? [models] : []),
     ],
+    symlinks: view.symlinks,
+    directorySymlinkOverlays: view.directorySymlinkOverlays,
   };
 }
 
@@ -595,6 +597,8 @@ function materializeSessionAcp(
       })),
       ...modelConfig.artifacts,
     ],
+    symlinks: modelConfig.symlinks,
+    directorySymlinkOverlays: modelConfig.directorySymlinkOverlays,
     report: acpReport(base, autonomy),
   };
 }
@@ -638,6 +642,8 @@ export function materializePiSessionBundle(
       })),
       ...modelConfig.artifacts,
     ],
+    symlinks: modelConfig.symlinks,
+    directorySymlinkOverlays: modelConfig.directorySymlinkOverlays,
     report: report(ctx, promptValue, bundle),
   };
 }

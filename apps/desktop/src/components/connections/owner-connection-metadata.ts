@@ -1,8 +1,8 @@
-import { connectionMetadataCollection, type ConnectionMetadataStore } from './connection-metadata'
+import { connectionMetadataCollection, type ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { builtinConnectionCatalog } from './builtin-connection-catalog'
 import { connectionMetadataView } from './connection-metadata-view'
-import { parseAssistantPanelIntegrations } from '../assistant/assistant-panel-integrations'
-import type { ConnectionMetadataSnapshot } from './connection-metadata'
+import { parseConnectionIntegrations } from './connection-integrations'
+import type { ConnectionMetadataSnapshot } from '@/lib/connection-metadata'
 
 export const CONNECTIONS_CHANGED = 'gugu:connections-changed'
 
@@ -11,14 +11,9 @@ export async function readOwnerConnectionMetadata(store: ConnectionMetadataStore
   return ownerConnectionMetadataView(snapshot,locale)
 }
 
-export function peekOwnerConnectionMetadata(store: ConnectionMetadataStore, locale: string) {
-  const snapshot = store.peekSnapshot?.()
-  return snapshot ? ownerConnectionMetadataView(snapshot,locale) : undefined
-}
-
 export function ownerConnectionMetadataView(snapshot: ConnectionMetadataSnapshot,locale: string) {
   const rows = connectionMetadataCollection(snapshot)
-  const published = parseAssistantPanelIntegrations(rows,snapshot,locale).items
+  const published = parseConnectionIntegrations(rows,snapshot,locale).items
   const items = new Map(builtinConnectionCatalog(locale).map(item => [item.id,item]))
   for (const item of published) {
     const builtin = items.get(item.id)

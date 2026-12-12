@@ -1,14 +1,14 @@
 import { useMemo } from 'react'
 import { replica, useReplicas, type Reading } from '../lib/replica'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { SERVER_SSH_MACHINES_CHANNELS, type SshSignInState } from '../lib/serverSshMachines'
+import { SERVER_SSH_MACHINES_CHANNELS, type SshSignInState } from '../../shared/server-ssh-machines'
 import { desktopIpc } from '../platform/desktopIpc'
 
 /**
  * #6264 哪几台要问「这个账号在那台机器上还登着吗」:离线的、这台桌面记着怎么 SSH 过去的。
  * 每台一个键(设备 id + 上次在线时间):同一段离线只问一次,它回来又走了才再问。纯函数,单测钉住。
  */
-export function signInProbeKeys(devices: readonly Device[], sshAddress: (deviceId: string) => string | null | undefined): Map<string, string> {
+function signInProbeKeys(devices: readonly Device[], sshAddress: (deviceId: string) => string | null | undefined): Map<string, string> {
   const keys = new Map<string, string>()
   for (const device of devices) {
     if (device.is_online || device.is_current_device || !sshAddress(device.device_id)) continue

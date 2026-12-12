@@ -1,49 +1,44 @@
-import { newlyReachableHosts, type ExtensionCapability, type ExtensionManifest } from './manifest';
+import { isConfinedToolProgram, newlyReachableHosts, type ExtensionCapability, type ExtensionManifest } from './manifest';
 
 /**
  * #6646 (E-05) Where an installed extension came from; none for one installed before origins were kept.
  * `preinstalled` (L3): shipped inside gugu and installed by gugu at every start (preinstalled-apps.ts) — no
  * consent asked, since what it can do was reviewed with gugu itself; never uninstalled or switched off.
  */
-export const EXTENSION_ORIGINS = ['market', 'folder', 'attachment', 'preinstalled', 'fork'] as const;
-export type ExtensionOrigin = (typeof EXTENSION_ORIGINS)[number];
+export const APP_ORIGINS = ['market', 'folder', 'attachment', 'preinstalled', 'fork'] as const;
+export type AppOrigin = (typeof APP_ORIGINS)[number];
+
+/** What of the installed version an update is measured against. */
+export type ApprovedApp = Pick<ExtensionManifest, 'permissions'> & Partial<Pick<ExtensionManifest, 'apiVersion' | 'contributes'>>;
+
+/** How far the App's own programs reach: it has none, all are confined, or one runs with the person's rights. */
+function programReach(app: ApprovedApp | undefined): 0 | 1 | 2 {
+  const servers = app?.contributes?.mcpServers ?? [];
+  if (servers.length === 0) return 0;
+  return servers.every((server) => isConfinedToolProgram(app?.apiVersion, server)) ? 1 : 2;
+}
 
 /**
- * What `candidate` declares that the installed version did not (a resource capability whose domains it widens counts as
- * new); everything it declares on a first install.
+ * What `candidate` declares that the installed version did not; everything it declares on a first install.
  * A withdrawn permission declared again is not new. A host under a declared wildcard is not new while that
- * wildcard is still granted.
+ * wildcard is still granted. `agents:tools` is new again when the App's programs reach further than they did: the word
+ * is the same, what the person agreed to is not.
  */
 export function addedPermissions(
-  installed: Pick<ExtensionManifest, 'permissions'> | undefined,
+  installed: ApprovedApp | undefined,
   revokedPermissions: readonly string[],
   candidate: ExtensionManifest
 ): { capabilities: ExtensionCapability[]; network: string[] } {
   const hadCapabilities = installed?.permissions?.capabilities ?? [];
   const hadNetwork = installed?.permissions?.network ?? [];
+  const programsReachFurther = !revokedPermissions.includes('agents:tools') && programReach(candidate) > programReach(installed);
   const stillGranted = hadNetwork.filter((host) => !revokedPermissions.includes(host));
   return {
     capabilities: (candidate.permissions?.capabilities ?? []).filter(
-      (capability) => !hadCapabilities.includes(capability)
-        || (!revokedPermissions.includes(capability) && widensResourceDomains(installed, candidate, capability))
+      (capability) => !hadCapabilities.includes(capability) || (capability === 'agents:tools' && programsReachFurther)
     ),
     network: newlyReachableHosts(stillGranted, candidate).filter((host) => !hadNetwork.includes(host)),
   };
-}
-
-/**
- * #1927 (42): a resource capability the installed version had is asked again when this version lists a domain for it
- * the installed one did not — more of the agent's resources is more permission. Fewer, or the same, asks nothing.
- */
-function widensResourceDomains(
-  installed: Pick<ExtensionManifest, 'permissions'> | undefined,
-  candidate: ExtensionManifest,
-  capability: ExtensionCapability
-): boolean {
-  const action = capability === 'chat:resources' ? 'resources' : capability === 'chat:resources:write' ? 'resources:write' : null;
-  if (!action) return false;
-  const had: readonly string[] = installed?.permissions?.bindings?.[0]?.domains?.[action] ?? [];
-  return (candidate.permissions?.bindings?.[0]?.domains?.[action] ?? []).some((domain) => !had.includes(domain));
 }
 
 /**
@@ -55,14 +50,14 @@ function widensResourceDomains(
  * gugu's to replace.
  */
 export function replacesWithoutAsking(args: {
-  installed: Pick<ExtensionManifest, 'permissions'> | undefined;
-  installedOrigin: ExtensionOrigin | undefined;
+  installed: ApprovedApp | undefined;
+  installedOrigin: AppOrigin | undefined;
   /** A chat package's publisher — the installed one's as recorded, and this one's — compared: the same person's update. */
   installedPublisher?: string | null;
   publisher?: string | null;
   revokedPermissions: readonly string[];
   candidate: ExtensionManifest;
-  origin: ExtensionOrigin;
+  origin: AppOrigin;
 }): boolean {
   if (!args.installed || args.installedOrigin !== args.origin || args.origin === 'preinstalled') return false;
   if (args.origin === 'attachment' && (!args.publisher || args.installedPublisher !== args.publisher)) return false;
@@ -77,8 +72,8 @@ export function replacesWithoutAsking(args: {
  * nothing; the same source asking for nothing new stays quiet (#6646 E-05: `replacesWithoutAsking`).
  */
 export function installAsks(args: {
-  installed: Pick<ExtensionManifest, 'permissions'> | undefined;
-  installedOrigin: ExtensionOrigin | undefined;
+  installed: ApprovedApp | undefined;
+  installedOrigin: AppOrigin | undefined;
   revokedPermissions: readonly string[];
   candidate: ExtensionManifest;
   origin: 'folder' | 'market' | 'fork';

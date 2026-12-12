@@ -19,7 +19,7 @@ import { icon } from './icon';
 
 const sessionBundle = auggieSessionBundleDescriptor satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'auggie',
     name: 'Auggie',

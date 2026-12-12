@@ -1,5 +1,3 @@
-import type { HostDependencyLeg } from '@gugu/session-core/deps';
-
 /** Why a harness cannot be spawned right now. The two reasons point the user in opposite directions. */
 export type HarnessUnavailable = {
   /** `updating`: present but mid-replacement, clears itself. `missing`: really not installed. */
@@ -34,42 +32,14 @@ export type HarnessUnavailable = {
  * anything else propagates, because this is an extra gate and swallowing an unexpected failure
  * here would only hide it from the spawn that follows.
  */
-export async function checkLocalHarnessAvailable(
-  providerId: string,
-  /** 要起的是哪条腿 —— 两条腿可以是两个程序(#6335),问错了腿就是替另一个程序作保。 */
-  leg: HostDependencyLeg,
-): Promise<HarnessUnavailable | null> {
-  const [
-    { getPlugin },
-    { agentProgramFor },
-    { localDependencyManager },
-    { hostDependencyStore },
-    { LocalExecutionContext },
-    { HarnessNotInstalledError, HarnessUpdatingError, resolveAgentExecutable },
-  ] = await Promise.all([
-    import('@main/core/agents/plugin-registry'),
-    import('@gugu/session-core/deps/runtime'),
-    import('@main/core/dependencies/dependency-managers'),
-    import('@main/core/dependencies/host-dependency-store'),
-    import('@main/core/execution-context/local-execution-context'),
+export async function checkLocalHarnessAvailable(providerId: string): Promise<HarnessUnavailable | null> {
+  const [{ resolveLocalAgentCli }, { HarnessNotInstalledError, HarnessUpdatingError }] = await Promise.all([
+    import('@main/core/acp/transport/local-agent-cli'),
     import('./resolve-agent-executable'),
   ]);
-
-  // Assembled exactly as the spawn site does (local-session.ts), so the gate and the spawn
-  // cannot disagree about which copy they are talking about.
-  const { dependencyId, binaryName } = agentProgramFor(getPlugin(providerId), leg);
-
-  const ctx = new LocalExecutionContext();
+  // The spawn site resolves through the same function, so the gate and the spawn agree on the copy.
   try {
-    await resolveAgentExecutable({
-      providerId,
-      dependencyId,
-      binaryName,
-      ctx,
-      hostDependencyStore,
-      cachedStatePath: localDependencyManager.get(dependencyId as never)?.path,
-      installations: localDependencyManager.getHostDependency(dependencyId as never)?.installations,
-    });
+    await resolveLocalAgentCli(providerId);
     return null;
   } catch (error) {
     if (error instanceof HarnessUpdatingError) {
@@ -89,7 +59,5 @@ export async function checkLocalHarnessAvailable(
       };
     }
     throw error;
-  } finally {
-    ctx.dispose();
   }
 }

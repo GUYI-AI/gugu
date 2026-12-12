@@ -41,7 +41,7 @@ describe('#5998 detached inbox wake', () => {
     const inputs: string[] = []
     let live = false
     const native: SessionpageDeliveryTarget = {
-      liveSessionIdByAgent: (id) => live && id === AGENT ? SESSION : null,
+      boundSessionIdByAgent: (id) => live && id === AGENT ? SESSION : null,
       deliveryKeyForSession: (id) => live && id === SESSION ? SESSION : null,
       sessionProviderSurface: () => live ? { providerId: 'codex', surface: 'tui' } : null,
       tryInjectSessionMessage: async (_id, message) => { inputs.push(message.text); return true },
@@ -138,6 +138,39 @@ describe('#5998 detached inbox wake', () => {
   })
 })
 
+describe('session-page inbox admission', () => {
+  it('waits for owner restoration and leaves retired or unready delivery unread until the next attempt', async () => {
+    const boot = deferred()
+    const inject = vi.fn(async () => true)
+    const router = new SessionpageLocalDeliveryRouter([{
+      boundSessionIdByAgent: (agentId) => agentId === AGENT ? SESSION : null,
+      deliveryKeyForSession: (sessionId) => sessionId === SESSION ? SESSION : null,
+      sessionProviderSurface: () => ({ providerId: 'codex', surface: 'tui' }),
+      tryInjectSessionMessage: inject,
+    }], { waitUntilReady: () => boot.promise })
+    const runtimeRetired = vi.fn(async () => false).mockResolvedValueOnce(true)
+    const ensureSessionReady = vi.fn<() => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>>()
+      .mockResolvedValueOnce({ status: 'failed', error: 'recovery pending' })
+      .mockResolvedValueOnce({ status: 'ready' })
+    const bridge = createSessionpageDeliveryBridge(router, { runtimeRetired, ensureSessionReady })
+    const input = { agentUserId: AGENT, sourceMessageId: 'incoming', text: 'fixture message' }
+    const first = bridge.injectAgentInbox!(input)
+    expect(runtimeRetired).not.toHaveBeenCalled()
+
+    boot.resolve()
+    await expect(first).resolves.toEqual({ verdict: 'not-now' })
+    expect(ensureSessionReady).not.toHaveBeenCalled()
+    await expect(bridge.injectAgentInbox!(input)).resolves.toEqual({ verdict: 'not-now' })
+    expect(ensureSessionReady).toHaveBeenCalledExactlyOnceWith(SESSION, 'chat-inbox')
+    expect(inject).not.toHaveBeenCalled()
+
+    await expect(bridge.injectAgentInbox!(input)).resolves.toBe('accepted')
+    expect(inject).toHaveBeenCalledExactlyOnceWith(SESSION, expect.objectContaining({
+      id: expect.any(String), text: input.text,
+    }))
+  })
+})
+
 it('does not inject after a caller aborts while the shared session wake is pending', async () => {
   const gate=deferred();const controller=new AbortController();const attempt=vi.fn(async()=> 'not-live' as const)
   const wakeSession=vi.fn(()=>gate.promise)
@@ -156,7 +189,7 @@ describe('#5421 no wake loop for owners that go live on their own', () => {
     const wakeSession = vi.fn(async () => {})
     const onWakeComplete = vi.fn()
     const native: SessionpageDeliveryTarget = {
-      liveSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
+      boundSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
       deliveryKeyForSession: (id) => id === SESSION ? 'thread-1' : null,
       sessionProviderSurface: () => ({ providerId: 'codex', surface: 'tui' }),
       tryInjectSessionMessage: async () => false,
@@ -176,7 +209,7 @@ describe('#5421 no wake loop for owners that go live on their own', () => {
     const onWakeComplete = vi.fn()
     let running = true
     const native: SessionpageDeliveryTarget = {
-      liveSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
+      boundSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
       deliveryKeyForSession: (id) => id === SESSION ? 'thread-1' : null,
       sessionProviderSurface: () => ({ providerId: 'codex', surface: 'tui' }),
       tryInjectSessionMessage: async () => false,
@@ -201,7 +234,7 @@ describe('#6546 session-direct to a cold target', () => {
     const order: string[] = []
     let live = false
     const native: SessionpageDeliveryTarget = {
-      liveSessionIdByAgent: (id) => live && id === AGENT ? SESSION : null,
+      boundSessionIdByAgent: (id) => live && id === AGENT ? SESSION : null,
       deliveryKeyForSession: (id) => live && id === SESSION ? SESSION : null,
       sessionProviderSurface: () => live ? { providerId: 'codex', surface: 'tui' } : null,
       waitUntilReady: async (id) => {
@@ -255,7 +288,7 @@ describe('#6546 session-direct to a cold target', () => {
     // 引擎还在跑(接回的 tmux claude),注册也在,通道却不收:唤醒什么也起不了 ⇒ 不重开,带码报回发送方。
     const wakeSession = vi.fn(async () => {})
     const native: SessionpageDeliveryTarget = {
-      liveSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
+      boundSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
       deliveryKeyForSession: (id) => id === SESSION ? SESSION : null,
       sessionProviderSurface: () => ({ providerId: 'claude', surface: 'tui' }),
       tryInjectSessionMessage: async () => false,
@@ -265,5 +298,43 @@ describe('#6546 session-direct to a cold target', () => {
     await expect(send).rejects.toBeInstanceOf(SessionWakeError)
     await expect(send).rejects.toThrow('the engine is running (not reopened) but its delivery channel did not accept the message')
     expect(wakeSession).not.toHaveBeenCalled()
+  })
+})
+
+// GUYI-AI/gugu-dev#1992 rules changed, then a message: on a terminal session the waiting notice must reach the TUI in the
+// same input, ahead of the message (an ACP request's admission already does this). Before, the message opened the turn
+// and the working edge typed the notice in after it, so the agent's first reply missed the new rule.
+describe('a terminal injection carries what waits for the next turn ahead of the message', () => {
+  const TERMINAL = 'terminal-conversation-1992'
+  function terminal(inputs: string[]): SessionpageDeliveryTarget {
+    return {
+      boundSessionIdByAgent: () => TERMINAL,
+      deliveryKeyForSession: (id) => id === TERMINAL ? TERMINAL : null,
+      sessionProviderSurface: () => ({ providerId: 'claude', surface: 'tui' }),
+      tryInjectSessionMessage: async (_id, message) => { inputs.push(message.text); return true },
+    }
+  }
+  // What `withDeferredMessagesBeforeAdmission` does with one waiting row (its own db tests pin the order and claims).
+  const waiting = (pending: string[], skips: boolean[]) =>
+    async <T extends { declined: boolean; requestId: string }>(_s: string, text: string, admit: (t: string) => Promise<T>, skipClaim?: boolean) => {
+      skips.push(skipClaim === true)
+      const claimed = skipClaim ? [] : pending.splice(0)
+      return admit([...claimed, text].join('\n\n'))
+    }
+
+  it('types the notice and then the message, as one input', async () => {
+    const inputs: string[] = []; const skips: boolean[] = []
+    const router = new SessionpageLocalDeliveryRouter([terminal(inputs)], { withDeferredMessages: waiting(['<group_rules>PLUM</group_rules>'], skips) })
+    expect(await router.tryInjectSessionMessage(TERMINAL, { id: 'm1', text: 'introduce yourself' })).toBe(true)
+    expect(inputs).toEqual(['<group_rules>PLUM</group_rules>\n\nintroduce yourself'])
+    expect(skips).toEqual([false])
+  })
+
+  it("the working edge's own dispatch does not claim (it is the one sending them)", async () => {
+    const inputs: string[] = []; const skips: boolean[] = []
+    const router = new SessionpageLocalDeliveryRouter([terminal(inputs)], { withDeferredMessages: waiting(['<group_rules>PLUM</group_rules>'], skips) })
+    await router.tryInjectSessionMessage(TERMINAL, { id: 'd1', text: 'deferred row', deferredDispatch: true })
+    expect(inputs).toEqual(['deferred row'])
+    expect(skips).toEqual([true])
   })
 })

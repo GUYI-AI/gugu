@@ -1,5 +1,5 @@
 import { buildSystemNoticeEnvelope, formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
-import type { LastExit } from '../../../../lib/exit-reason';
+import type { LastExit } from '../../../../foundation/lib/exit-reason';
 import { stableUuid } from '../sessions/session-direct-identity';
 import { sessionBootTasks } from '../boot-tasks';
 

@@ -22,7 +22,7 @@ import { askPlatformAgain } from '../platform-retry';
  *
  * The reconciler handles grace timers and retry logic for dehydration.
  */
-export class SessionPtyManager {
+class SessionPtyManager {
   private readonly _reconciler: SessionHydrationReconciler;
   private readonly _offDeliveryFailure: () => void;
   private readonly _offRegistryChange: () => void;
@@ -147,6 +147,8 @@ export class SessionPtyManager {
    * spec idle-reclaim:回收把会话挂起成「没准备」,页签原样留着(#6950),进程却已被宿主停掉。所以挂起时这里放手,
    * reconciler 走自己那一步落回 stopped(dehydrate 打到一条已停的会话上什么也不做)。再显示、provision 完,
    * 同一张页签按原会话 hydrate。❌ 只认页签:那一格会一直停在 running,点回来终端连着一个已经没了的 pty。
+   * 这一页刚建的会话,对话页签出生时就开着(DefaultSessionSeeder):宿主登记、准备好它(provision 里才挂上)之前,
+   * 同样放手 —— ❌ 向宿主 hydrate 一条它还没挂上的会话。
    */
   private wanted(): Iterable<string> {
     return this.isSuspended() ? [] : this._refCounts.keys();
@@ -155,7 +157,8 @@ export class SessionPtyManager {
   private isSuspended(): boolean {
     const projectId = sessionRegistry.get(this.sessionId)?.projectId;
     if (!projectId) return false;
-    return getSessionPageStore(projectId, this.sessionId)?.state === 'unprovisioned';
+    const page = getSessionPageStore(projectId, this.sessionId);
+    return page !== undefined && page.state !== 'provisioned';
   }
 
   dispose(): void {

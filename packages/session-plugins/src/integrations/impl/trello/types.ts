@@ -1,5 +1,3 @@
-import type { Action, Board, Card, CheckItem, Checklist, Member } from 'trello.js';
-import type { createTrelloClient as createTrelloSdkClient } from 'trello.js';
 import z from 'zod';
 import { credentialString } from '../../helpers/credentials';
 
@@ -10,22 +8,38 @@ export const trelloCredentialsSchema = z.object({
 
 export type TrelloCredentials = z.infer<typeof trelloCredentialsSchema>;
 
-export type TrelloClient = ReturnType<typeof createTrelloSdkClient>;
-
-export type TrelloBoard = Pick<Board, 'id' | 'name' | 'closed' | 'dateLastActivity'>;
-
-export type TrelloCard = Card & {
-  board?: Pick<Board, 'name'>;
+/** The fields read from Trello's REST API (`/1`); the rest of each response is ignored. */
+export type TrelloMember = {
+  fullName?: string;
+  username?: string;
 };
 
-export type TrelloCommentAction = Omit<Action, 'data' | 'date' | 'memberCreator'> & {
-  date?: string | Date;
+export type TrelloBoard = {
+  id: string;
+  name: string;
+  closed?: boolean;
+  dateLastActivity?: string | null;
+};
+
+export type TrelloCard = {
+  id: string;
+  name?: string;
+  desc?: string;
+  url?: string;
+  shortLink?: string;
+  dateLastActivity?: string;
+  board?: { name?: string };
+};
+
+export type TrelloCommentAction = {
+  date?: string;
   data: { text?: string };
-  memberCreator?: Pick<Member, 'fullName' | 'username'>;
+  memberCreator?: TrelloMember;
 };
 
-export type TrelloChecklist = Omit<Checklist, 'checkItems'> & {
-  checkItems?: Array<Pick<CheckItem, 'name' | 'state' | 'pos'>>;
+export type TrelloChecklist = {
+  name?: string;
+  checkItems?: Array<{ name?: string; state?: string; pos?: number }>;
 };
 
 export type TrelloCardWithContext = TrelloCard & {

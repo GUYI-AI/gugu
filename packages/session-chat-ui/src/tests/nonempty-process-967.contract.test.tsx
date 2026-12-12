@@ -26,7 +26,7 @@ function mount() {
   disposers.push(() => { view.dispose(); state.dispose(); context.dispose(); host.remove(); });
   const header = () => host.querySelector<HTMLButtonElement>(`[data-conversation-process="${processId}"]`)!;
   const steps = () => host.querySelector<HTMLElement>(`[data-process-id="${processId}:steps"]`);
-  const settle = () => untilStable('process layout settles', () => [host.querySelector('[data-chat-canvas]')?.childElementCount, host.querySelector<HTMLElement>('[data-chat-canvas]')?.offsetHeight]);
+  const settle = () => untilStable('process layout settles', () => [host.querySelector('[data-chat-canvas] [data-chat-rows]')?.childElementCount, host.querySelector<HTMLElement>('[data-chat-canvas]')?.offsetHeight]);
   const append = (seq: number) => state.transcript.history.append([{
     id: `later-${seq}`, seq, initiator: 'user', outcome: { kind: 'done' }, items: [
       { kind: 'message', id: `later-input-${seq}`, seq: 0, role: 'user', text: 'Another update.' },
@@ -52,7 +52,7 @@ describe('historical process disclosure after new turns', () => {
     expect(v.steps()!.querySelector('[data-slot="tool-call-trigger"]')).toBeNull();
     run.click();
     const trigger = () => v.steps()?.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]');
-    await until('the recorded MCP row shows its server and tool', () => trigger()?.textContent?.includes('plugin_gugu-product_gugu, message_conversations') === true);
+    await until('the recorded MCP row shows its server and tool', () => trigger()?.textContent?.includes('gugu, message_conversations') === true);
     const tool = trigger()!;
     expect(tool.getAttribute('aria-expanded')).toBe('false');
     tool.click();

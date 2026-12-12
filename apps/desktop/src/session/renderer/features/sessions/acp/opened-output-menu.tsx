@@ -60,7 +60,7 @@ export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: strin
         toast({ title: done });
       } catch (error) {
         log.error({ error }, 'opened-output copy failed');
-        toast({ title: translate('task.copyFailed'), description: safeFailureLine(String((error as Error)?.message ?? error)), variant: 'destructive' });
+        toast({ title: translate('session.copyFailed'), description: safeFailureLine(String((error as Error)?.message ?? error)), variant: 'destructive' });
       }
     },
     [translate]
@@ -101,7 +101,7 @@ export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: strin
   const filePath = namedPath && resolveWorkspacePath(provisioned ? workspaceRegistry.get(projectId, provisioned.workspaceId)?.path : undefined, namedPath);
   const menu = (
     <DropdownMenu open onOpenChange={trigger.onOpenChange}>
-      <DropdownMenuContent anchor={anchor} align="end" className="w-auto" data-testid="opened-output-menu">
+      <DropdownMenuContent anchor={anchor} align="end" data-testid="opened-output-menu">
         <DropdownMenuItem onClick={() => reopenSessionOutput(projectId, sessionId, output)}>
           {translate(fromFileChange ? 'transcript.outputMenu.openFile' : 'transcript.outputMenu.side')}
           {!fromFileChange && <DropdownMenuShortcut>{translate('transcript.outputMenu.default')}</DropdownMenuShortcut>}
@@ -115,7 +115,7 @@ export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: strin
                 <DropdownMenuItem onClick={() => void reveal(filePath)}>{translate(REVEAL_LABEL_KEY)}</DropdownMenuItem>
               </>
             ) : null}
-            <DropdownMenuItem onClick={() => void copy(filePath, translate('fileTree.pathCopied'))}>{translate('task.copyPath')}</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void copy(filePath, translate('fileTree.pathCopied'))}>{translate('session.copyPath')}</DropdownMenuItem>
           </>
         ) : output.kind === 'page' ? (
           <>

@@ -1,11 +1,11 @@
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import lockfile from '../../lib/proper-lockfile';
+import { lockLocalFile } from '../../lib/proper-lockfile';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import type { ManagedAgentVersions, ManagedAgentVersionCleanup } from '@shared/core/agents/managed-versions';
 import { managedAgentPrefix, managedMiseBinDir } from './managed-agent-home';
 import { bundledMisePath, miseEnvironment, miseToolName } from './mise-installer';
-import { MISE_COMMAND_TIMEOUT_MS, runMiseProcess } from './mise-process';
+import { MISE_COMMAND_TIMEOUT_MS, runMiseProcess } from '../../../../foundation/mise-process';
 import type { MiseTarget } from './mise-distribution';
 import { withManagedLauncherPublication } from './managed-launcher-publication';
 
@@ -13,7 +13,7 @@ type Entry = { version: string; install_path: string; installed: boolean };
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 
 /** Recognize the exact launcher format we publish, with a directory boundary, never a version guess. */
-export function currentManagedEntry(entries: Entry[], script: string, launcherDirectory: string, platform = process.platform): Entry {
+function currentManagedEntry(entries: Entry[], script: string, launcherDirectory: string, platform = process.platform): Entry {
   const paths = platform === 'win32' ? path.win32 : path;
   const lines = script.split(/\r?\n/);
   const matches = entries.filter(entry => {
@@ -39,7 +39,7 @@ async function context(target: MiseTarget) {
   const run = (args: string[]) => runMiseProcess(mise, args, { cwd: work, env, signal: AbortSignal.timeout(MISE_COMMAND_TIMEOUT_MS) });
   const inventory = async (): Promise<Entry[]> => {
     const value: unknown = JSON.parse(await run(['ls', '--json', tool]));
-    if (!Array.isArray(value) || value.some(entry => !entry || typeof entry.version !== 'string'
+    if (!Array.isArray(value) || value.some((entry: { version?: unknown; install_path?: unknown; installed?: unknown } | null) => !entry || typeof entry.version !== 'string'
       || !/^[0-9A-Za-z][0-9A-Za-z.+_-]*$/.test(entry.version) || typeof entry.install_path !== 'string' || typeof entry.installed !== 'boolean')) {
       throw new Error('Invalid managed installation inventory');
     }
@@ -64,7 +64,7 @@ export async function cleanupManagedAgentVersions(target: MiseTarget, requested:
   const selected = [...new Set(requested)];
   const ctx = await context(target);
   let compromised: Error | undefined;
-  const release = await lockfile.lock(ctx.work, { realpath: false, stale: 30_000, update: 10_000, retries: 0, onCompromised: error => { compromised = error; } });
+  const release = await lockLocalFile(ctx.work, 'immediate', error => { compromised = error; });
   try {
     return await withManagedLauncherPublication(async assertOwned => {
       const before = await ctx.snapshot();

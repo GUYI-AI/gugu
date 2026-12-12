@@ -10,15 +10,15 @@ export { ScrollContainer, type ScrollContainerProps } from './scroll-container';
 export { Surface, useSurfaceLevel, type SurfaceProps } from './surface/surface';
 export { Text, type TextProps } from './typography/Text';
 export { Heading, type HeadingProps } from './typography/Heading';
-export { textVariants, type TextVariantProps } from './typography/typography.variants';
+export { textVariants, type TextVariantProps } from './typography/typography.variants.css';
 
 // ── Multi-part namespace consts ───────────────────────────────────────────────
 export { Dialog, type DialogSize } from './dialog';
 export { Popover } from './popover';
 export { DropdownMenu } from './dropdown-menu';
 export { Combobox, useComboboxAnchor } from './combobox/combobox';
-export { InputGroup, type InputGroupAddonAlign } from './input-group';
 export { OpenLayer } from './open-layer';
+export { menuShowsSearch } from './menu-search-rule';
 
 // ── Non-namespaced compound helpers (remain as named exports) ─────────────────
 export {

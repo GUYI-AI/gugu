@@ -9,7 +9,7 @@ export function TabDragOverlay() {
   return <DragOverlay dropAnimation={tabDropAnimation}>{active ? <TabDragPreview tabId={String(active.id)} /> : null}</DragOverlay>;
 }
 
-export const TabDragPreview = observer(function TabDragPreview({ tabId }: { tabId: string }) {
+const TabDragPreview = observer(function TabDragPreview({ tabId }: { tabId: string }) {
   const paneLayout = usePaneLayoutContext();
   const group = [...paneLayout.groups, ...paneLayout.windowPanes.values()].find((g) => g.pane.entries.has(tabId));
   const tab = group?.pane.resolvedTabs.find((t) => t.tabId === tabId);

@@ -5,7 +5,7 @@ import { AgentStatusIndicator } from '@renderer/lib/components/agent-status-indi
 import { cn } from '@renderer/utils/utils';
 import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEvents';
 
-export interface SessionDataLineProps {
+interface SessionDataLineProps {
   session: SessionPageStore;
   // @@@sessionpage otty-state — widened from AgentStatus to the 6-value badge projection so it accepts a
   // `needs_user` from sessionAgentStatus (fed by AutomationRunRow).

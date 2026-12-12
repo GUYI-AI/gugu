@@ -46,7 +46,7 @@ export function localDayStartMs(day: string): number {
   return parseDay(day).getTime();
 }
 
-export function nextLocalDay(day: string): string {
+function nextLocalDay(day: string): string {
   const date = parseDay(day);
   return formatLocalDate(new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1));
 }

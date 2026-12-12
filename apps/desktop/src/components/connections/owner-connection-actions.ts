@@ -1,20 +1,26 @@
-import { serverNow } from '@gugu/core/shared/serverClock'
+import { pollPlatformOAuthStatus } from '@gugu/core/cloud/platformIntegrations'
 import { ConnectionError } from '@gugu/core/cloud/connections'
 import type { IntegrationCredentials } from '@gugu/session-plugins/integrations'
 import { connectionBridge } from '@/lib/connectionBridge'
-import { rendererPlatformIntegrationsClient } from '@/lib/platformIntegrations'
-import { openAuthorizationLink } from '@/lib/openAuthorizationLink'
+import { rendererPlatformIntegrationsClient } from '@/lib/devices/platformIntegrations'
+import { openAuthorizationLink } from '@/lib/account/openAuthorizationLink'
 import { rendererLogger } from '@/lib/log'
 import { i18n } from '@/i18n'
 import { githubAuthSuccessChannel,githubAuthErrorChannel } from '@/session/shared/events/githubEvents'
-import type { LibraryGithubRpc } from '@/session/renderer/features/library/library-host'
-import type { LibraryHost } from '@/session/renderer/features/library/library-host'
+import type { LibraryGithubRpc, LibraryHost, LibraryIntegrationsRpc } from '@/session/renderer/features/library/library-host'
 import { builtinConnectionCatalog } from './builtin-connection-catalog'
 import { createConnectionAuthorization, type ConnectionAuthorizationIntent } from './connection-authorization'
-import './connection-copy'
+import '@/lib/connection-copy'
 import { connectionActionNoticeScope,isQuietConnectionActionFailure,reportConnectionActionFailure } from './connection-action-notice'
 import { assertConnectionApplicationAvailable } from './connection-action-guard'
 import { connectionClientForRoute,type ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
+
+function authorizationAccount(rows: Awaited<ReturnType<NonNullable<LibraryIntegrationsRpc['ownerAccounts']>>>, id: string) {
+  const account = rows.find(row => row.accountId === id)
+  if (!account) throw new ConnectionError('invalid-response','CONNECTION_AUTHORIZATION_ACCOUNT_MISSING')
+  const { publicMetadata,...data } = account
+  return { data,publicMetadata }
+}
 
 /** Existing credential services perform the authorization. Only their public
  * result is committed through the separately acquired owner intent. */
@@ -33,7 +39,7 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
       if (change.scopeKey === 'platform') return assertApplicationAvailable(String(change.data?.providerId),true,[change.operationId]).then(() => client.commit(change))
       if (!base.integrations.ownerAuthorizationCommit || !change.recreationId || typeof change.data?.providerId !== 'string' || typeof change.data.accountId !== 'string')
         throw new ConnectionError('unsupported-device','CONNECTION_DEVICE_UNSUPPORTED')
-      return assertApplicationAvailable(String(change.data?.providerId),true,[change.operationId]).then(() => base.integrations.ownerAuthorizationCommit!({ authorityEpoch: route.epoch,operationId: change.operationId,scopeKey: change.scopeKey,resourceKey: change.resourceKey,
+      return assertApplicationAvailable(change.data.providerId,true,[change.operationId]).then(() => base.integrations.ownerAuthorizationCommit!({ authorityEpoch: route.epoch,operationId: change.operationId,scopeKey: change.scopeKey,resourceKey: change.resourceKey,
         expectedRevision: change.expectedRevision,recreationId: change.recreationId!,providerId: String(change.data?.providerId),accountId: String(change.data?.accountId) })
       ).then(async receipt => { await assertRoute(); return receipt })
     },
@@ -58,9 +64,20 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
     return () => { listeners.delete(receive); stop?.() }
   }
   const providerName = (provider: string) => builtinConnectionCatalog(i18n.language).find(app => app.id === provider)?.name ?? provider
-  const message = (error: unknown,provider = 'github',failure = 'connectFailed') => ['outcome-unknown','operation-pending'].includes((error as { code?: string } | null)?.code ?? '')
-    ? `${providerName(provider)}: ${i18n.t('connections:authorizationUnknown')}`
-    : i18n.t((error as { code?: string } | null)?.code === 'device-required' ? 'connections:chooseAppDevice' : `connections:${failure}`,{ name: providerName(provider) })
+  function message(error: unknown,provider = 'github',failure = 'connectFailed') {
+    const { code,errorType } = (error ?? {}) as { code?: string; errorType?: string }
+    if (error instanceof ConnectionError) {
+      if (code === 'PT409') return i18n.t('connections:switching')
+      if (code === '42501' || error.status === 403) return i18n.t('connections:cannotManage')
+    }
+    const name = providerName(provider)
+    if (code === 'outcome-unknown' || code === 'operation-pending') return `${name}: ${i18n.t('connections:authorizationUnknown')}`
+    if (code === 'device-required') return i18n.t('connections:chooseAppDevice',{ name })
+    const rejected = ['auth_failed','credential_rejected','authorization_expired','key_rejected','authorization-expired','authorization-failed','revoked']
+    if (failure === 'connectFailed' && !rejected.includes(errorType ?? code ?? ''))
+      return i18n.t('connections:connectUnavailable',{ name })
+    return i18n.t(`connections:${failure}`,{ name })
+  }
   function safe<Args extends unknown[],Result>(action: (...args: Args) => Promise<Result>,fixedProvider?: string,failure = 'connectFailed') {
     return async (...args: Args) => {
       const provider = fixedProvider ?? String(args[0]),after = connectionActionNoticeScope()
@@ -92,7 +109,7 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
     if (!deviceId) throw new ConnectionError('device-required','CONNECTION_DEVICE_REQUIRED')
     cancel(provider)
     const generation = generations.get(provider)
-    await host.prepareAssistantAction?.()
+    await host.prepareConnectionAction?.()
     await assertApplicationAvailable(provider)
     if (!base.integrations.ownerAuthorizationBegin || !base.integrations.ownerAccounts || !base.integrations.ownerAuthorizationComplete)
       throw new ConnectionError('unsupported-device','CONNECTION_DEVICE_UNSUPPORTED')
@@ -108,10 +125,7 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
   async function completeNative(intent: ConnectionAuthorizationIntent,accountId: string | undefined) {
     assertIntent(intent)
     if (!accountId) throw new ConnectionError('invalid-response','CONNECTION_AUTHORIZATION_ACCOUNT_MISSING')
-    const rows = await base.integrations.ownerAccounts!(intent.providerId)
-    const row = rows.find(row => row.accountId === accountId)
-    if (!row) throw new ConnectionError('invalid-response','CONNECTION_AUTHORIZATION_ACCOUNT_MISSING')
-    const { publicMetadata,...data } = row
+    const { data,publicMetadata } = authorizationAccount(await base.integrations.ownerAccounts!(intent.providerId),accountId)
     assertIntent(intent)
     await intents.complete(intent,data,publicMetadata)
     assertIntent(intent)
@@ -126,6 +140,15 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
       ...(row.checkedAt ? { checkResult: 'ok',checkedAt: Date.parse(row.checkedAt) } : {}) },
     { version: 1,providerId: intent.providerId,accountId: row.accountId,isDefault: true,credentialSource: 'platform',connectedAt: updatedAt,updatedAt })
   }
+  async function authorizeOnDevice<Result extends { success: boolean; accountId?: string }>(
+    provider: string, action: () => Promise<Result>, accountId?: string,
+  ) {
+    const intent = await beginNative(provider,accountId)
+    await assertApplicationAvailable(provider,true)
+    const result = await action()
+    if (result.success) await completeNative(intent,result.accountId)
+    return result
+  }
   async function connect(provider: string,credentials: IntegrationCredentials,editAccountId?: string) {
     if (keptOnPlatform(provider)) {
       const intent = await intents.begin(provider,'platform',null,editAccountId ?? null)
@@ -135,20 +158,10 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
       await completePlatform(intent)
       return { success: true as const }
     }
-    const intent = await beginNative(provider,editAccountId ?? null)
-    await assertApplicationAvailable(provider,true)
-    const result = await base.integrations.connect(provider,credentials,editAccountId,true)
-    if (result.success) await completeNative(intent,result.accountId)
-    return result
+    return authorizeOnDevice(provider,() => base.integrations.connect(provider,credentials,editAccountId,true),editAccountId)
   }
   async function authorize(provider: string) {
-    if (!keptOnPlatform(provider)) {
-      const intent = await beginNative(provider)
-      await assertApplicationAvailable(provider,true)
-      const result = await base.integrations.authorize(provider,true)
-      if (result.success) await completeNative(intent,result.accountId)
-      return result
-    }
+    if (!keptOnPlatform(provider)) return authorizeOnDevice(provider,() => base.integrations.authorize(provider,true))
     browsers.get(provider)?.abort()
     const controller = new AbortController(),signal = controller.signal
     browsers.set(provider,controller)
@@ -159,20 +172,14 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
     const attempt = await client.beginOAuth!(provider,signal)
     try {
       await openAuthorizationLink(attempt.authorizationUrl)
-      while (serverNow() < attempt.expiresAt) {
-        signal.throwIfAborted()
+      const status = await pollPlatformOAuthStatus(attempt.expiresAt,signal,async () => {
         await assertRoute()
-        const status = await client.oauthStatus!(provider,attempt.attemptId,signal)
-        if (status.state === 'connected') { await completePlatform(intent); return { success: true as const } }
-        if (status.state === 'failed') throw new ConnectionError('authorization-failed','CONNECTION_AUTHORIZATION_FAILED')
-        await new Promise<void>((resolve,reject) => {
-          const finish = () => { signal.removeEventListener('abort',cancel); resolve() }
-          const timer = setTimeout(finish,1000)
-          const cancel = () => { clearTimeout(timer); signal.removeEventListener('abort',cancel); reject(signal.reason) }
-          signal.addEventListener('abort',cancel,{ once: true })
-        })
-      }
-      throw new ConnectionError('authorization-expired','CONNECTION_AUTHORIZATION_EXPIRED')
+        return client.oauthStatus!(provider,attempt.attemptId,signal)
+      })
+      if (!status) throw new ConnectionError('authorization-expired','CONNECTION_AUTHORIZATION_EXPIRED')
+      if (status.state !== 'connected') throw new ConnectionError('authorization-failed','CONNECTION_AUTHORIZATION_FAILED')
+      await completePlatform(intent)
+      return { success: true as const }
     } finally {
       if (browsers.get(provider) === controller) browsers.delete(provider)
       await client.cancelOAuth!(provider,attempt.attemptId).catch(() => rendererLogger('connections').warn({ provider },'Authorization cleanup did not reach the platform'))
@@ -210,12 +217,7 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
       const result = await base.github.importCliAccounts()
       if (result.success && result.importedAccountIds.length) {
         const rows = await base.integrations.ownerAccounts!('github')
-        const accounts = result.importedAccountIds.map(id => {
-          const row = rows.find(row => row.accountId === id)
-          if (!row) throw new ConnectionError('invalid-response','CONNECTION_AUTHORIZATION_ACCOUNT_MISSING')
-          const { publicMetadata,...data } = row
-          return { data,publicMetadata }
-        })
+        const accounts = result.importedAccountIds.map(id => authorizationAccount(rows,id))
         assertIntent(intent)
         await intents.completeBatch(intent,accounts)
         assertIntent(intent)

@@ -3,7 +3,7 @@ import { noopLogger } from '@gugu/session-shared/logger';
 import { displayStatus } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life';
 import { SessionLife } from '../../../../apps/desktop/electron/session/main/core/sessions/session-life';
 import type { LifeStore, SessionLifePorts } from '../../../../apps/desktop/electron/session/main/core/sessions/session-life';
-import type { LegAdapter, PendingRow } from '../../../../apps/desktop/electron/session/main/core/sessions/session-life-adapter';
+import { discardable, type LegAdapter, type PendingRow } from '../../../../apps/desktop/electron/session/main/core/sessions/session-life-adapter';
 import { STAGES } from '../../../../packages/core/src/local/session-life/types';
 import type { ExitFact, Gen, Hold, Seq, StageName, StageOut } from '../../../../packages/core/src/local/session-life/types';
 import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life';
@@ -19,7 +19,7 @@ const seq = (value: number) => value as Seq;
 const EXIT: ExitFact = { processExited: true, cause: { name: 'Lost', message: 'adapter exited' }, code: 1, signal: null };
 
 function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrowsOnce?: boolean; markReadFailsOnce?: boolean;
-  failAt?: StageName; failAwaitsPerson?: boolean; exitBeforeFail?: boolean; rejectDispatch?: boolean; holdTeardownOf?: { id: string; until: Promise<void>; entered?: () => void }; lateStartOf?: { id: string; until: Promise<void> }; channelLostTimes?: number; failOnceAt?: StageName; teardownThrowsOnce?: boolean; reportFailureThrowsOnce?: boolean; commitThrowsOnSignOutHold?: boolean } = {}) {
+  failAt?: StageName; failAwaitsPerson?: boolean; exitBeforeFail?: boolean; rejectDispatch?: boolean; holdTeardownOf?: { id: string; until: Promise<void>; entered?: () => void }; lateStartOf?: { id: string; until: Promise<void> }; channelLostTimes?: number; failOnceAt?: StageName; teardownThrowsOnce?: boolean; reportFailureThrowsOnce?: boolean; commitThrowsOnSignOutHold?: boolean; agentStaysBusy?: boolean } = {}) {
   const records = new Map<string, { owner: string | null; hold: Hold | null; archived: boolean }>();
   const rows = new Map<Seq, PendingRow>();
   const settled = new Set<Seq>();
@@ -35,6 +35,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
   const dispatchStarted = deferred<void>();
   const receipt = deferred<{ result: 'accepted'; nativeReceiptId: string | null }>();
   const exitCallbacks: Array<(exit: ExitFact) => void> = [];
+  const agentCallbacks: Array<(busy: boolean) => void> = [];
   let blockOnce = options.block;
   let throwOnce = options.dispatchThrowsOnce;
   let lostTimes = options.channelLostTimes ?? 0;
@@ -46,25 +47,28 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
   let counter = 0;
   const forks = new Map<string, string>();
   const store: LifeStore = {
-    read(id) { const record = records.get(id); assert.ok(record); return record; },
+    read(id) { const record = records.get(id); assert.ok(record); return { ...record, resumes: false }; },
     pending(id) { const local = [...rows.values()].filter(row => row.sessionId === id).sort((a, b) => a.seq - b.seq);
-      return { queued: local.filter(row => row.state === 'queued').map(row => row.seq), dispatching: local.filter(row => row.state === 'dispatching').map(row => row.seq) }; },
+      return { queued: local.filter(row => row.state === 'queued').map(row => row.seq), dispatching: local.filter(row => row.state === 'dispatching').map(row => row.seq),
+        ownIds: Object.fromEntries(local.filter(row => (row.state === 'queued' || row.state === 'dispatching') && discardable(row)).map(row => [row.seq, row.message.id])) }; },
     row(id, s) { const row = rows.get(s); assert.ok(row && row.sessionId === id); return row; },
     unaccepted(id) { return [...rows.values()].filter(row => row.sessionId === id && row.state !== 'accepted').sort((a, b) => a.seq - b.seq); },
     enqueue(input) {
       const existing = [...rows.values()].find(row => row.sessionId === input.sessionId && row.message.id === input.messageId);
       if (existing) return { inserted: false, seq: existing.seq, state: existing.state };
       const s = seq(++counter);
-      rows.set(s, { seq: s, sessionId: input.sessionId, sentAt: 0, kind: input.kind, state: 'queued', failure: null, message: { id: input.messageId ?? `local-${seq}`, text: input.text }, sources: [], turn: input.turn ?? { kind: 'prompt' } });
+      rows.set(s, { seq: s, sessionId: input.sessionId, sentAt: 0, kind: input.kind, state: 'queued', failure: null, message: { id: input.messageId ?? `local-${seq}`, text: input.text, ...(input.delivery ? { delivery: input.delivery } : {}) }, sources: [], turn: input.turn ?? { kind: 'prompt' } });
       return { inserted: true, seq: s, state: 'queued' };
     },
     commit(id, effects) {
       if (commitThrows && effects.some(e => e.e === 'write-hold' && e.hold?.reason === 'sign-out')) { commitThrows = false; throw new Error('disk full'); }
       for (const e of effects) {
       if (e.e === 'write-hold') records.get(id)!.hold = e.hold;
+      if (e.e === 'delete-row') rows.delete(e.seq);
       if (e.e === 'write-receipt') { const row = rows.get(e.seq); assert.ok(row); const r = e.receipt;
         rows.set(e.seq, { ...row, state: r.state, failure: r.state === 'dispatching' ? row.failure : r.state === 'failed' ? r.cause : r.state === 'queued' ? r.channelLost ?? null : null }); }
     } },
+    reviseQueued() { throw new Error('The owner cases do not revise queued rows'); },
     claim(id) { const claimed: Seq[] = []; for (const row of rows.values()) if (row.sessionId === id && row.state === 'dispatching') { rows.set(row.seq, { ...row, state: 'unknown' }); claimed.push(row.seq); } return claimed; },
     acceptedUnsettled(id) { return [...rows.values()].filter(row => row.sessionId === id && row.state === 'accepted' && !settled.has(row.seq)).map(row => row.seq); },
     settleRead(_id, s) { settled.add(s); },
@@ -97,12 +101,16 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
           if (options.rejectDispatch) return { result: 'rejected-before-admission', cause: { name: 'Refused', message: 'not admitted' } };
           if (throwOnce) { throwOnce = false; throw new Error('worker RPC failed'); }
           if (lostTimes > 0) { lostTimes -= 1; return { result: 'channel-lost', cause: { name: 'AcpSessionMissing', message: 'gone' } }; }
-          return options.delayReceipt ? receipt.promise : { result: 'accepted', nativeReceiptId: row.message.id }; },
+          if (options.delayReceipt) return receipt.promise;
+          // The agent finishes what it took at once and is idle again, unless the case keeps it working.
+          if (!options.agentStaysBusy) for (const idle of agentCallbacks) idle(false);
+          return { result: 'accepted', nativeReceiptId: row.message.id }; },
         async teardown(have) { trace.push('teardown'); if (options.holdTeardownOf?.id === sessionId) { options.holdTeardownOf.entered?.(); await options.holdTeardownOf.until; } if (teardownThrows) { teardownThrows = false; throw new Error('teardown failed'); } for (const lease of Object.values(have)) active.delete(lease); },
         onExit(_have, cb) { exitCallbacks.push(cb); return () => { trace.push('unlisten'); }; },
+        onAgent(_have, cb) { agentCallbacks.push(cb); return () => {}; },
       } satisfies LegAdapter;
     },
-    markRead: async row => { if (markFailOnce) { markFailOnce = false; throw new Error('read marker failed'); } marked.push(row.seq); }, reportFailure: async (_rows, cause) => { if (reportThrows) { reportThrows = false; throw new Error('report failed'); } trace.push(`failure:${cause.name}`); },
+    markRead: async row => { if (markFailOnce) { markFailOnce = false; throw new Error('read marker failed'); } marked.push(row.seq); }, letGo: async () => {}, reportFailure: async (_rows, cause) => { if (reportThrows) { reportThrows = false; throw new Error('report failed'); } trace.push(`failure:${cause.name}`); },
     publish: view => { views.push(view); }, removed: id => { removed.push(id); trace.push(`removed:${id}`); }, failed: (_id, error) => { failures.push(error); }, now: () => 1234,
   };
   const owner = new SessionLife(ports);
@@ -110,7 +118,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
   function fork(id: string, parent = 's') { forks.set(id, parent); records.set(id, { owner: null, hold: null, archived: false }); }
   function enqueue(id = 's') { const s = seq(++counter); rows.set(s, { seq: s, sessionId: id, sentAt: 0, kind: 'ordinary', state: 'queued', failure: null, message: { id: `m${s}`, text: `input ${s}` }, sources: [], turn: { kind: 'prompt' } }); return s; }
   const send = (id = 's', messageId = `user-${++counter}`) => owner.enqueue({ sessionId: id, messageId, text: messageId, kind: 'ordinary' });
-  return { owner, records, rows, active, views, removed, dispatched, failures, marked, trace, facts, blocked, dispatchStarted, receipt, exitCallbacks, session, fork, enqueue, send, store };
+  return { owner, records, rows, active, views, removed, dispatched, failures, marked, trace, facts, blocked, dispatchStarted, receipt, exitCallbacks, agentCallbacks, session, fork, enqueue, send, store };
 }
 
 export const ownerCases: readonly { name: string; run: () => Promise<void> }[] = [
@@ -145,6 +153,20 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     held.resolve(); await closing;
     assert.equal(r.active.size, 0); assert.equal(r.removed.includes('f'), true);
   } },
+  { name: 'the person\'s own message sent while the agent works waits above the composer, whatever row kind its path writes', async run() {
+    const r = rig({ agentStaysBusy: true }); r.session(); await r.owner.signIn('A');
+    r.send(); await r.owner.quiescent('s');
+    // The agent took the first message and works on it: what the person sends now waits; an agent's queued delivery does not.
+    for (const kind of ['ordinary', 'session-direct'] as const) r.owner.enqueue({ sessionId: 's', messageId: `typed-${kind}`, text: kind, kind, delivery: { queue: true, origin: 'manual' } });
+    r.owner.enqueue({ sessionId: 's', messageId: 'from-an-agent', text: 'queued by an agent', kind: 'session-direct', delivery: { queue: true } });
+    await r.owner.quiescent('s');
+    assert.deepEqual(r.owner.read('s').pending.items.filter(item => item.waits).map(item => item.messageId), ['typed-ordinary', 'typed-session-direct']);
+    // The person deletes a waiting one; an agent's queued delivery is not theirs to delete.
+    await r.owner.discardRow('s', 'typed-session-direct'); await r.owner.quiescent('s');
+    assert.deepEqual(r.owner.read('s').pending.items.filter(item => item.waits).map(item => item.messageId), ['typed-ordinary']);
+    await assert.rejects(r.owner.discardRow('s', 'from-an-agent'), /cannot be discarded/);
+    await r.owner.signOut();
+  } },
   { name: 'a thrown dispatch leaves the outcome unknown without inventing a process exit', async run() {
     const r = rig({ dispatchThrowsOnce: true }); r.session(); await r.owner.signIn('A');
     const sent = r.send(); await r.owner.quiescent('s');
@@ -155,7 +177,8 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
   } },
   { name: 'only an owned process exit shows offline; a stale exit cannot take the resumed generation offline', async run() {
     const r = rig(); r.session(); await r.owner.signIn('A');
-    assert.equal(displayStatus(r.owner.status('s'), 'working'), 'working');
+    // Born working, no process yet: it is starting (gd#2493), never working then back to starting.
+    assert.equal(displayStatus(r.owner.status('s'), 'working'), 'starting');
     r.send('s', 'source-1'); await r.owner.quiescent('s');
     const oldExit = r.exitCallbacks.at(-1)!;
     oldExit(EXIT); await r.owner.quiescent('s');
@@ -199,7 +222,7 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.equal(shouldStartOnHydrate(hydrateLife(r.store.read('s')), r.store.pending('s')), true);
     await r.owner.signIn('A'); await r.owner.quiescent('s');
     assert.equal(r.rows.get(notice.seq)!.state, 'accepted');
-    assert.deepEqual(r.store.pending('s'), { queued: [], dispatching: [] });
+    assert.deepEqual(r.store.pending('s'), { queued: [], dispatching: [], ownIds: {} });
     await r.owner.signOut();
 
     const archived = rig(); archived.session();
@@ -207,7 +230,7 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     await archived.owner.interrupt('s', { k: 'interrupt', reason: 'archive' });
     assert.equal(archived.rows.get(stranded.seq)!.state, 'failed');
     assert.ok(archived.trace.includes('failure:SessionArchived'));
-    assert.deepEqual(archived.store.pending('s'), { queued: [], dispatching: [] });
+    assert.deepEqual(archived.store.pending('s'), { queued: [], dispatching: [], ownIds: {} });
   } },
   { name: 'only a person\'s own prompt can be discarded: a delivery has a sender, and a chat-page first turn is what the run needs', async run() {
     const r = rig({ block: 'identity' }); r.session(); const own = r.enqueue();
@@ -217,9 +240,9 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     r.rows.set(firstTurn, { ...r.rows.get(firstTurn)!, turn: { kind: 'chat-page-first-turn' } });
     r.rows.set(delivered, { ...r.rows.get(delivered)!, kind: 'session-direct' });
     assert.deepEqual(r.owner.read('s').pending.items.map(item => item.discardable), [true, false, false]);
-    assert.throws(() => r.owner.discardRow('s', r.rows.get(firstTurn)!.message.id), /cannot be discarded/);
-    assert.throws(() => r.owner.discardRow('s', r.rows.get(delivered)!.message.id), /cannot be discarded/);
-    r.owner.discardRow('s', r.rows.get(own)!.message.id);
+    await assert.rejects(r.owner.discardRow('s', r.rows.get(firstTurn)!.message.id), /cannot be discarded/);
+    await assert.rejects(r.owner.discardRow('s', r.rows.get(delivered)!.message.id), /cannot be discarded/);
+    await r.owner.discardRow('s', r.rows.get(own)!.message.id);
     await r.owner.signOut();
   } },
   { name: 'one owner completes seven stages and admits the durable queue in order', async run() {
@@ -233,17 +256,18 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.deepEqual(r.failures, []);
     await r.owner.signOut(); assert.equal(r.active.size, 0);
   } },
-  { name: 'stopping at every stage releases leases and a new delivery starts a new attempt', async run() {
+  { name: 'stopping at every stage releases leases; a new delivery starts a new attempt and the stop goes on holding the old row', async run() {
     for (const at of STAGES) {
       const r = rig({ block: at }); r.session(); const old = r.enqueue();
       await r.owner.signIn('A'); await r.blocked.promise;
       await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
       assert.equal(r.owner.read('s').kind, 'dormant');
-      assert.deepEqual(r.records.get('s')!.hold, { reason: 'user-stop', barrier: old });
+      assert.deepEqual(r.records.get('s')!.hold, { reason: 'user-stop', barrier: old, messageIds: [`m${old}`] });
       assert.equal(r.active.size, 0, at);
       assert.deepEqual(r.dispatched, [], at);
       const { seq: fresh } = await r.send(); await r.owner.quiescent('s');
-      assert.deepEqual(r.dispatched, [old, fresh], at);
+      assert.deepEqual(r.dispatched, [fresh], at);
+      assert.equal(r.rows.get(old)!.state, 'queued', at);
       assert.equal(r.trace.filter(line => line.endsWith(':identity')).length, 2);
       assert.deepEqual(r.failures, [], at);
       await r.owner.signOut(); assert.equal(r.active.size, 0);
@@ -497,7 +521,5 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     await r.owner.signOut();
   } },
 ];
-
-export async function verifyOwnerCases(): Promise<void> { for (const c of ownerCases) await c.run(); }
 
 export { rig as sessionLifeOwnerFixture };

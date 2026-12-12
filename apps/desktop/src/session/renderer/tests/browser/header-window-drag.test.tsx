@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
-import { ListColumnToggle } from '@/components/PanelToggleButtons';
-import { publishPanelToggle } from '@/lib/panelToggles';
+import { InnerSidebarFoldButton } from '@renderer/features/sidebar/inner-sidebar-parts';
+import { BlockFrame } from '@renderer/app/block-grip';
+import { screenLayout } from '@renderer/app/screen-layout';
+import { act } from 'react';
 import { ShellRestoreLane } from '@renderer/lib/components/titlebar/shell-restore-lane';
 import { WorkspaceLayout } from '@renderer/lib/layout/workspace-layout';
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
@@ -13,6 +15,9 @@ import '@/styles/tokens.css';
 import '@/components/sessionpage/EmdashSessionFrame.css';
 import '@renderer/index.css';
 import { writeInterface } from '@/lib/viewStateTable';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 /**
  * A conversation's header moves the window from its blank, and its controls stay clickable. Real Chromium, real CSS:
@@ -26,7 +31,6 @@ vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<obj
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', async (original) => ({ ...(await original<object>()), ShellSidebarToggle: () => null }));
 
 let harness: ReturnType<typeof createReactHarness>;
-let unpublish: () => void = () => {};
 beforeEach(async () => {
   await page.viewport(1100, 700);
   writeInterface('gugu.taskpage.sidebarWidth', undefined);
@@ -34,7 +38,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness?.cleanup();
-  unpublish();
+  act(() => { for (const content of [...screenLayout.blocks.values()]) screenLayout.forgetContent(content); });
   delete document.documentElement.dataset.platform;
 });
 
@@ -60,22 +64,26 @@ const centre = (selector: string) => {
 };
 
 async function renderHeader(columnFolded: boolean) {
-  if (columnFolded) unpublish = publishPanelToggle('column:inner', { open: false, label: '展开内层栏', toggle: () => {} });
+  // Split (two blocks): the first block's frame has its ⋮⋮.
+  act(() => { screenLayout.show({ projectId: 'p', sessionId: 'a' }); screenLayout.showBeside({ projectId: 'p', sessionId: 'b' }); });
   harness = createReactHarness();
   await harness.render(
     <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
       <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
         <WorkspaceLayout
           leftSidebar={<div>one list</div>}
-          innerSidebarRestore={columnFolded ? <ShellRestoreLane><ListColumnToggle slot="column:inner" /></ShellRestoreLane> : null}
           mainContent={
-            <TabStripShell reserveShellRestoreLane={columnFolded}
-              leadingSlot={columnFolded ? undefined : <button type="button" data-probe="grip" style={{ width: 20, height: 28 }} />}
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-block-content="">
+            <BlockFrame blockId={columnFolded ? null : screenLayout.order[0]} content={{ kind: 'session', projectId: 'p', sessionId: 'a', title: 'A' }} label="grip">
+            <TabStripShell reserveShellRestoreLane={columnFolded} frameStart
               actionsSlot={<button type="button" data-probe="action" style={{ width: 28, height: 28 }} />}>
               <div className={CONVERSATION_CAPSULE_LAYER_CLASS}>
                 <div className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto`} data-probe="capsule">产品讨论群</div>
               </div>
             </TabStripShell>
+            </BlockFrame>
+            {columnFolded ? <ShellRestoreLane><InnerSidebarFoldButton open={false} onClick={() => {}} /></ShellRestoreLane> : null}
+            </div>
           }
         />
       </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
@@ -97,5 +105,5 @@ it('inner column folded: the header blank drags the window; the capsule, the but
 
 it('split: the block handle at the strip start keeps its hole under the capsule layer', async () => {
   await renderHeader(false);
-  expect(regionAt(...centre('[data-probe="grip"]'))).toBe('no-drag');
+  expect(regionAt(...centre('[data-block-grip]'))).toBe('no-drag');
 });

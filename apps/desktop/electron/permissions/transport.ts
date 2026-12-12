@@ -54,17 +54,15 @@ export function permissionTransport(inner: Transport, runtime: ServicePermission
       await inner.start()
     },
     async send(message, options) {
-      if ('id' in message && message.id !== undefined && !('method' in message)) {
-        const call = calls.get(message.id)
-        if (call?.attempt) {
-          calls.delete(message.id)
-          const failed = 'error' in message || 'result' in message && (message.result as { isError?: boolean })?.isError === true
-          const output = await call.attempt.finish('result' in message ? message.result : message.error, failed)
-          if ('result' in message && output === message.result || 'error' in message && output === message.error) return inner.send(message, options)
-          return inner.send({ jsonrpc: '2.0', id: message.id, result: output } as JSONRPCMessage, options)
-        }
-      }
-      return inner.send(message, options)
+      if (!('id' in message) || message.id === undefined || 'method' in message) return inner.send(message, options)
+      const call = calls.get(message.id)
+      if (!call?.attempt) return inner.send(message, options)
+      calls.delete(message.id)
+      const reply = 'result' in message ? message.result : message.error
+      const failed = 'error' in message || (reply as { isError?: boolean } | null | undefined)?.isError === true
+      const output = await call.attempt.finish(reply, failed)
+      if (('result' in message && output === reply) || ('error' in message && output === message.error)) return inner.send(message, options)
+      return inner.send({ jsonrpc: '2.0', id: message.id, result: output } as JSONRPCMessage, options)
     },
     async close() { abort(); parent.removeEventListener('abort', abort); await inner.close() },
   }

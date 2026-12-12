@@ -14,7 +14,7 @@ import { TailValue } from './sidebar-identity-tail';
 const COPIED_MS = 1600;
 
 /** One row of an identity card: the session's name, its device or its folder. */
-export type IdentityRowSpec = {
+type IdentityRowSpec = {
   key: 'sessionName' | 'device' | 'folder';
   label: string;
   /** null = 这一格没有(文件夹不知道):写 missing 那句且不可复制。 */

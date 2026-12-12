@@ -1,11 +1,11 @@
 import { VaultError, type VaultBrowserSink, type VaultDependencies } from './contracts'
 import { captureBrowserSink } from './browser-use'
 import { LocalPasswordVault } from './service'
-import type { FixedOutcomeAuditPort } from '../session/main/core/browser/credential-settlement-contract'
+import type { FixedOutcomeAuditPort } from './credential/credential-settlement-contract'
 
 export type VaultStorageDependencies = Omit<VaultDependencies, 'browser' | 'acquireFeatureGuard'>
 export type VaultFeatureGuardProvider = NonNullable<VaultDependencies['acquireFeatureGuard']>
-export type VaultStoragePorts = Readonly<{ vault: LocalPasswordVault; outcomeAudit: FixedOutcomeAuditPort }>
+type VaultStoragePorts = Readonly<{ vault: LocalPasswordVault; outcomeAudit: FixedOutcomeAuditPort }>
 
 /** Fixed desktop-host construction only. No default readiness, registration, new custodian or lock state.
  * The native factory supplies systemVaultKeyProtector(), trusted identities, the protected root and live readers.

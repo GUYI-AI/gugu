@@ -12,7 +12,8 @@ describe('session quote navigation', () => {
   it('loads preceding pages once, jumps to the exact source, and flashes that row', async () => {
     const state = { committedTurns: [turn('latest', 3)], activeTurnSnapshot: null };
     const pages = [[turn('middle', 2)], [turn('source', 1)]];
-    const loadOlderHistory = vi.fn(async () => pages.shift() ?? []);
+    // A host that knows `until` reads back to the named turn in one answer (oldest first), as the session timeline does.
+    const loadOlderHistory = vi.fn(async (until?: string) => until === undefined ? pages.shift() ?? [] : pages.splice(0).reverse().flat());
     const store = { sessionId: 'task-a', chatState: { transcript: { state } }, get canLoadOlderHistory() { return pages.length > 0; }, loadOlderHistory } as unknown as AcpChatStore;
     const scrollToItem = vi.fn();
     const loadOlder = vi.fn((older: TranscriptTurn[]) => { state.committedTurns = [...older, ...state.committedTurns]; });
@@ -31,8 +32,9 @@ describe('session quote navigation', () => {
       await until('quote button is mounted', () => !!host.querySelector('button'));
       host.querySelector('button')!.click();
       await until('loaded source receives the flash', () => actions.flashMessageId === 'source');
-      expect(loadOlderHistory).toHaveBeenCalledTimes(2);
-      // The pages on the way to the source are prepended together: each prepend rebuilds the list.
+      // One read, told where it is going: the host answers with every page on the way, prepended together.
+      expect(loadOlderHistory).toHaveBeenCalledTimes(1);
+      expect(loadOlderHistory).toHaveBeenCalledWith('source');
       expect(loadOlder).toHaveBeenCalledTimes(1);
       expect(state.committedTurns.map(one => one.items[0]!.id)).toEqual(['source', 'middle', 'latest']);
       expect(scrollToItem).toHaveBeenLastCalledWith('source', { align: 'center' });
@@ -40,7 +42,7 @@ describe('session quote navigation', () => {
       expect(missing).not.toHaveBeenCalled();
       actions.reveal('latest');
       await until('already-loaded source receives the flash', () => actions.flashMessageId === 'latest');
-      expect(loadOlderHistory).toHaveBeenCalledTimes(2);
+      expect(loadOlderHistory).toHaveBeenCalledTimes(1);
       expect(scrollToItem).toHaveBeenLastCalledWith('latest', { align: 'center' });
       actions.reveal('deleted');
       await until('missing source is reported', () => missing.mock.calls.length === 1);

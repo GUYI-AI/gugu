@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode, type MutableRefObject } from 'react'
-import type { PromptEditorRef } from '@gugu/session-ui/react/components'
+import type { ChatComposer, PromptEditorRef } from '@gugu/session-ui/react/components'
 import type { DraftAttachmentReplace } from '../chat/useDraftAttachmentPreview'
 
 /**
@@ -22,11 +22,11 @@ import type { DraftAttachmentReplace } from '../chat/useDraftAttachmentPreview'
  * ⚠️ `above` 必须在 `ViewportFooter` 之内：那个容器会把自己的高度登记成视口的内容内边距，
  * 摆在外面不会报错，只会让「回到底部」少算这一块（它自己的源码就是这么算的）。
  */
-export type ComposerStop = { onStop: () => void; stopping: boolean }
+type ComposerStop = { onStop: () => void; stopping: boolean }
 
-type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; above: ReactNode; inputHeader: ReactNode; tail: ReactNode; placeholder: string | null; stop: ComposerStop | null; attachmentPlacement: 'menu' | 'input'; replaceAttachment?: DraftAttachmentReplace }
+type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; above: ReactNode; inputHeader: ReactNode; tail: ReactNode; placeholder: string | null; stop: ComposerStop | null; phoneExpressions: ReactNode; replaceAttachment?: DraftAttachmentReplace; composer?: typeof ChatComposer; beforeSubmit?: () => boolean }
 
-const ComposerSlotsContext = createContext<Slots>({ inline: null, above: null, inputHeader: null, tail: null, placeholder: null, stop: null, attachmentPlacement: 'menu' })
+const ComposerSlotsContext = createContext<Slots>({ inline: null, above: null, inputHeader: null, tail: null, placeholder: null, stop: null, phoneExpressions: null })
 
 export function ComposerExtrasProvider({
   children,
@@ -37,8 +37,10 @@ export function ComposerExtrasProvider({
   placeholder = null,
   stop = null,
   editorApiRef,
-  attachmentPlacement = 'menu',
+  phoneExpressions = null,
   replaceAttachment,
+  composer,
+  beforeSubmit,
 }: {
   children: ReactNode
   editorApiRef?: MutableRefObject<PromptEditorRef | null>
@@ -64,19 +66,22 @@ export function ComposerExtrasProvider({
    * ❌ 不借官方的 isRunning/onCancel：那会锁输入框（发送在途与 agent 运行是两份不同的事实）。
    */
   stop?: ComposerStop | null
-  /** Creation stages local files in the same input action as an existing task. */
-  attachmentPlacement?: 'menu' | 'input'
+  /** The phone's expression key in the composer's one row of actions (mic, expressions, attach or send), as in a group chat. */
+  phoneExpressions?: ReactNode
   replaceAttachment?: DraftAttachmentReplace
+  composer?: typeof ChatComposer
+  /** Returning false leaves the composer and its attachments exactly as they are. */
+  beforeSubmit?: () => boolean
 }) {
   return (
-    <ComposerSlotsContext.Provider value={{ inline: extras, above, inputHeader, tail, placeholder, stop, attachmentPlacement, editorApiRef, replaceAttachment }}>
+    <ComposerSlotsContext.Provider value={{ inline: extras, above, inputHeader, tail, placeholder, stop, phoneExpressions, editorApiRef, replaceAttachment, composer, beforeSubmit }}>
       {children}
     </ComposerSlotsContext.Provider>
   )
 }
 
-export function useComposerAttachmentPlacement() {
-  return useContext(ComposerSlotsContext).attachmentPlacement
+export function useComposerPhoneExpressions() {
+  return useContext(ComposerSlotsContext).phoneExpressions
 }
 
 /** 宿主指定的占位文字；没给就 null，官方那份退回 copy.ts 的默认。 */
@@ -110,3 +115,6 @@ export function ThreadTailExtras() {
 
 export function useComposerEditorRef() { return useContext(ComposerSlotsContext).editorApiRef }
 export function useComposerAttachmentReplace() { return useContext(ComposerSlotsContext).replaceAttachment }
+export function useComposerComponent() { return useContext(ComposerSlotsContext).composer }
+
+export function useComposerBeforeSubmit() { return useContext(ComposerSlotsContext).beforeSubmit }

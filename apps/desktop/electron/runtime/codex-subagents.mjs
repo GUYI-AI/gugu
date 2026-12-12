@@ -1,3 +1,4 @@
+import { codexReplyText } from '../../../../packages/core/src/shared/reasoningText.mjs'
 import { codexTerminalUpdate } from './codex-terminals.mjs'
 const terminalState = (status) => ({ completed: 'completed', failed: 'failed', errored: 'failed', interrupted: 'cancelled', shutdown: 'cancelled', notFound: 'disconnected' })[status]
 
@@ -11,7 +12,7 @@ export function createCodexSubagents({ rootId, emit, request, itemTool, reasonin
   const streamed = new Map()
   const finished = new Set()
 
-  const stream = (id, update) => emit(update, id)
+  const stream = (id, update, more = false) => emit(update, id, more)
   const state = (id, value, extra = {}) => {
     const child = children.get(id)
     emit({ sessionUpdate: 'subagent_update', sessionId: id,
@@ -55,8 +56,7 @@ export function createCodexSubagents({ rootId, emit, request, itemTool, reasonin
       const id = item.agentThreadId
       const child = children.get(id) ?? register(id, parent, { name: item.agentPath, launchToolCallId: item.id })
       if (!child) return false
-      if (reportState && item.kind === 'completed') state(id, 'completed')
-      if (reportState && item.kind === 'interrupted') state(id, 'cancelled')
+      if (reportState && ['completed', 'interrupted'].includes(item.kind)) state(id, item.kind === 'completed' ? 'completed' : 'cancelled')
       // Handing more work to a child the parent already has is one of the parent's own steps, not a lifecycle report.
       // A child first seen through this very item (its launch predates this process) gets its card instead, as before;
       // the item arrives twice (started, completed), so it is matched by id, not by whether the child is known yet.
@@ -75,7 +75,7 @@ export function createCodexSubagents({ rootId, emit, request, itemTool, reasonin
       launched ||= child.launchToolCallId === item.id
       const reported = item.agentsStates?.[id]
       const outcome = terminalState(reported?.status)
-      if (reportState && outcome) state(id, outcome, { summary: reported.message })
+      if (reportState && outcome) state(id, outcome, { summary: typeof reported.message === 'string' ? codexReplyText(reported.message) : undefined })
     }
     return launched
   }
@@ -86,8 +86,10 @@ export function createCodexSubagents({ rootId, emit, request, itemTool, reasonin
     if (completed && finished.has(key)) return
     if (completed) finished.add(key)
     if (completed && item.type === 'userMessage') stream(id, { sessionUpdate: 'user_message', messageId: item.id, content: item.content })
+    if (completed && item.type === 'agentMessage') stream(id, {
+      sessionUpdate: 'agent_message_chunk', messageId: item.id, content: { type: 'text', text: streamed.has(key) ? '' : item.text ?? '' },
+    })
     if (completed && !streamed.has(key)) {
-      if (item.type === 'agentMessage' && item.text) stream(id, { sessionUpdate: 'agent_message_chunk', messageId: item.id, content: { type: 'text', text: item.text } })
       if (item.type === 'reasoning') {
         const text = reasoningText(item.summary ?? [], item.content ?? [])
         if (text) stream(id, { sessionUpdate: 'agent_thought_chunk', messageId: item.id, content: { type: 'text', text } })
@@ -136,7 +138,7 @@ export function createCodexSubagents({ rootId, emit, request, itemTool, reasonin
         sessionUpdate: method === 'item/agentMessage/delta' ? 'agent_message_chunk' : 'agent_thought_chunk',
         messageId: params.itemId,
         content: { type: 'text', text: `${previous !== undefined && previous !== part ? '\n\n' : ''}${params.delta ?? ''}` },
-      })
+      }, true)
     } else if (method === 'item/commandExecution/outputDelta') {
       stream(id, { sessionUpdate: 'terminal_output_chunk', terminalId: String(params.itemId), data: Buffer.from(String(params.delta ?? ''), 'utf8').toString('base64') })
     } else if (method === 'item/started' || method === 'item/completed') {

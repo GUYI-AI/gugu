@@ -7,12 +7,13 @@ import type { SessionpageSessionSummary } from '@gugu/session-core/session-recor
 import { Button } from '@/components/ui/Button'
 import { ListRowContent } from '@/components/ui/ListRow'
 import { IconButton } from '@/components/ui/IconButton'
-import { ChevronDown, ChevronUp, MoreHorizontal } from '@/lib/icons'
+import { ChevronDown, ChevronUp, MoreHorizontal, Settings } from '@/lib/icons'
 import { Sheet } from '@/components/ui/Sheet'
 import { confirmArchive } from '@/session/renderer/features/sessions/archive-session-flow'
-import { sessionMenu, type SessionMenuAction } from '@/session/shared/session-menu'
+import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu'
 import { MenuTableItems } from '@/components/MenuTableItems'
 import { isImeComposing } from '@/lib/ime'
+import { UI_EVENTS } from '@/lib/uiEvents'
 
 const PHONE_MENU_ACTIONS: ReadonlySet<SessionMenuAction> = new Set(['pin', 'rename', 'archive'])
 import { DropdownMenu, MenuItem, MenuSeparator } from '@/components/ui/Menu'
@@ -24,9 +25,9 @@ import { ScheduleMetaPart } from './schedule-meta'
 import { useShownAgentStatus } from '@/components/chat/useAgentsOnCloudComputer'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'
 import { cancelPhoneSessionTurn, updateSession } from './sessionpage-rpc'
-import { rowOpens } from '@/session/shared/remote-sessions/session-directory'
+import { rowOpens } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { useLongPress } from '@/hooks/useLongPress'
-import './task-flow-catalog'
+import './session-flow-catalog'
 
 /*
  * 「项目」页(ProjectsPage)用的会话行与管理动作。这里原来是「一台机器的会话页」:#7199 起手机底栏那一格按项目列、
@@ -42,7 +43,7 @@ import './task-flow-catalog'
  * 等于按那一行的 ⋯(owner 11-09:手机上「点一下再点一下,它不会消失」)。
  */
 export interface SessionMenuTarget { deviceId: string; session: SessionpageSessionSummary; phoneHost: boolean }
-export type SessionMenuHandle = ReturnType<typeof DropdownMenu.createHandle<SessionMenuTarget>>
+type SessionMenuHandle = ReturnType<typeof DropdownMenu.createHandle<SessionMenuTarget>>
 
 /** 一颗会话 ⋯:`SessionActions` 那个菜单的 Trigger。 */
 export function SessionMenuButton({ menu, target, id, size, className, testId }: { menu: SessionMenuHandle; target: SessionMenuTarget; id?: string; size: 'md' | 'lg'; className?: string; testId: string }) {
@@ -56,11 +57,14 @@ export function SessionActions({
   onArchived,
   appItems,
   canManage = true,
+  settingsAgentId,
 }: {
   menu: SessionMenuHandle
   onArchived?: () => void
   appItems?: ReactNode
   canManage?: boolean
+  /** 「智能体设置」 heads the menu for this agent (an agent of mine): the same settings modal as desktop's details page. */
+  settingsAgentId?: string | null
 }) {
   const { t } = useTranslation('main')
   const { toast } = useToast()
@@ -75,7 +79,7 @@ export function SessionActions({
       .then((next) => { if (next.archived) onArchived?.() })
       .catch(failed)
   }
-  // The session menu: the one table (session/shared/session-menu.ts) the desktop tab and rows draw from.
+  // The session menu: the one table (session/renderer/lib/session-menu.ts) the desktop tab and rows draw from.
   const phoneMenuRun = (target: { deviceId: string; session: SessionpageSessionSummary }): Partial<Record<SessionMenuAction, () => void>> => ({
     pin: () => update(target, { pinned: !target.session.isPinned }),
     rename: () => { setDraftTitle(target.session.title); setError(null); setRenaming(target) },
@@ -97,7 +101,14 @@ export function SessionActions({
     <>
       <DropdownMenu.Root handle={menu} modal={false}>
         {({ payload: target }) => target ? (
-          <DropdownMenu.Content aria-label={target.session.title} className="min-w-[160px]">
+          <DropdownMenu.Content aria-label={target.session.title}>
+            {settingsAgentId ? <>
+              <MenuItem icon={<Settings size={15} />} data-testid="agent-watch-session-agent-settings"
+                onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentSettings, { detail: { agentUserId: settingsAgentId } }))}>
+                {t('agentWatch.sessions.agentSettings')}
+              </MenuItem>
+              {appItems || canManage ? <MenuSeparator /> : null}
+            </> : null}
             {appItems}
             {appItems && canManage ? <MenuSeparator /> : null}
             {canManage && (target.phoneHost ? (

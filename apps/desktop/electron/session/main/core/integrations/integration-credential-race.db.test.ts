@@ -3,6 +3,7 @@ import { openFixture, type FixtureDb } from '@tooling/utils/db';
 import { EncryptedAppSecretsStore } from '../secrets/encrypted-app-secrets-store';
 import { ProviderAccountRegistry } from '../provider-accounts/provider-account-registry';
 import { IntegrationCredentialStore } from './integration-credential-store';
+import { McpReauthorizationRequiredError } from './mcp-oauth-flow';
 
 /**
  * A token refresh or a connection check that is still on the network must not write its
@@ -29,7 +30,11 @@ vi.mock('./mcp-oauth-flow', async original => ({
 vi.mock('@gugu/session-plugins/integrations', async original => {
   const actual = await original<typeof import('@gugu/session-plugins/integrations')>();
   const plugin = {
-    capabilities: { auth: { methods: [{ kind: 'mcp-oauth', serverUrl: 'https://fixture.invalid/mcp' }] } },
+    metadata: { name: 'Fixture MCP' },
+    capabilities: { auth: { methods: [
+      { kind: 'mcp-oauth', serverUrl: 'https://fixture.invalid/mcp' },
+      { kind: 'form', fields: [{ id: 'host' }, { id: 'token', secret: true }] },
+    ] } },
     behavior: { auth: { verify: (_ctx: unknown, credentials: unknown) => doubles.verify!(credentials) } },
   };
   return { ...actual, integrationPluginRegistry: { ...actual.integrationPluginRegistry,
@@ -58,6 +63,31 @@ beforeEach(async () => {
 afterEach(() => fixture?.close());
 
 const stored = async () => (await store.getAccount(ID, 'account'))?.credentials as { tokens?: { access_token?: string } } | undefined;
+
+describe('editing a locally stored connection', () => {
+  const saved = { host: 'https://original.invalid', token: 'fixture-secret' };
+  beforeEach(async () => { await store.upsertAccount(ID, { accountId: 'account', credentials: saved }); });
+
+  it('keeps a saved secret for the unchanged host and replaces the old account after verification', async () => {
+    const verify = vi.fn(async () => ({ connected: true, account: { id: 'person', host: saved.host }, displayName: 'Verified' }));
+    doubles.verify = verify;
+    const result = await new IntegrationConnectionService().connect(ID, { host: saved.host, token: '' }, 'account', true);
+    const accountId = `${saved.host}:person`;
+    expect(verify).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(result).toMatchObject({ success: true, accountId, displayName: 'Verified' });
+    expect(await store.getAccount(ID, accountId)).toMatchObject({ credentials: saved });
+    expect(await store.getAccount(ID, 'account')).toBeNull();
+  });
+
+  it('asks for the secret again when the host changes and keeps the stored account', async () => {
+    const verify = vi.fn(async () => ({ connected: true }));
+    doubles.verify = verify;
+    const result = await new IntegrationConnectionService().connect(ID, { host: 'https://replacement.invalid', token: '' }, 'account');
+    expect(result).toMatchObject({ success: false, errorType: 'secret_required' });
+    expect(verify).not.toHaveBeenCalled();
+    expect(await store.getAccount(ID, 'account')).toMatchObject({ credentials: saved });
+  });
+});
 
 describe('token refresh racing a change by the person', () => {
   it('stores and returns the refreshed credentials when nothing changed meanwhile', async () => {
@@ -110,4 +140,14 @@ describe('connection check racing a change by the person', () => {
     if (change === 'disconnect') expect(await store.getAccount(ID, 'account')).toBeNull();
     else expect((await stored())?.tokens?.access_token).toBe('reauthorized');
   });
+});
+
+it('reports expired authorization without verifying stale credentials when refresh requires reconnecting', async () => {
+  doubles.refresh = async () => { throw new McpReauthorizationRequiredError(); };
+  const verify = vi.fn(async () => ({ connected: true }));
+  doubles.verify = verify;
+  const status = await new IntegrationConnectionService().checkConnection(ID, CAPABILITIES, 'account');
+  expect(status).toMatchObject({ connected: false, errorType: 'authorization_expired', capabilities: CAPABILITIES });
+  expect(verify).not.toHaveBeenCalled();
+  expect((await stored())?.tokens?.access_token).toBe('old');
 });

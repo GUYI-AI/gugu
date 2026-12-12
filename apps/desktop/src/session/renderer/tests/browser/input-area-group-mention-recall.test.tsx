@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
+import { rememberGroupMention } from '@/lib/groupMentionRecall'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 
 let root: Root
@@ -79,4 +80,28 @@ it('shows and records no recall on the phone shell', async () => {
   expect(onSend.mock.calls[0]?.[1]?.toUserIds).toEqual(['recall-agent'])
   expect(localStorage.getItem('gugu:group-mention:recall-account/recall-room')).toBeNull()
   expect(page.getByTestId('group-mention-hint').elements()).toHaveLength(0)
+})
+
+
+it('does not accept a recalled mention from a composed or modified key', async () => {
+  await page.viewport(1000, 720)
+  rememberGroupMention('recall-account', 'ime-room', 'recall-agent')
+  try {
+    root.render(<LocalizationProvider><ChatMessageComposer chatId="ime-room" currentUserId="recall-account" isGroupChat onSend={onSend}
+      groupMembers={[{ id: 'recall-agent', name: 'Recall agent', type: 'agent' }]} /></LocalizationProvider>)
+    const input = page.getByTestId('chat-composer')
+    const hint = page.getByTestId('group-mention-hint')
+    await until('the recalled hint is visible', () => hint.elements().length === 1)
+    await input.click()
+
+    for (const init of [{ isComposing: true }, { keyCode: 229 }, { shiftKey: true }]) {
+      input.element().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true, ...init }))
+      expect(input.element().querySelector('[data-mention-id="recall-agent"]')).toBeNull()
+    }
+
+    await userEvent.keyboard('{ArrowRight}')
+    await until('ordinary ArrowRight accepts the recalled token', () => input.element().querySelector('[data-mention-id="recall-agent"]') !== null)
+  } finally {
+    rememberGroupMention('recall-account', 'ime-room', null)
+  }
 })

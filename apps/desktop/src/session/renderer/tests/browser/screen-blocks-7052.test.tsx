@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { page } from 'vitest/browser';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import { ScreenFrame, screenDropHandlers } from '@renderer/app/screen-frame';
-import { BlockGrip, blockReturnDropTarget } from '@renderer/app/block-grip';
+import { BlockFrame, blockReturnDropTarget } from '@renderer/app/block-grip';
+import { useBlockFrameGrip } from '@renderer/app/block-frame-context';
 import { blockDropPreview, navigateToGroupRoot, resolveBlockDrop, setBlockDropPreview } from '@renderer/app/screen-layout-actions';
 import { clearDraggedScreenContent, hasDraggedScreenContent, setDraggedScreenContent } from '@renderer/lib/drag-screen-content';
 import { shieldNativeDrags } from '@renderer/lib/drag-shield';
@@ -14,6 +15,15 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
+import { unread } from '../../../../../../../tests/support/testHarness';
+
+/** A block's ⋮⋮ as its frame gives it (@@@block-frame). */
+function FrameGrip() {
+  return <>{useBlockFrameGrip()}</>;
+}
+function Grip(props: Omit<Parameters<typeof BlockFrame>[0], 'children'>) {
+  return <BlockFrame {...props}><FrameGrip /></BlockFrame>;
+}
 
 // #7052 一屏几块:真组件(ScreenFrame 的 TrackCut)、真几何。判据钉的是 2026-10-09 实机撞过的几件:
 //  · 块与块之间一根 1px 线,和会话列表右边那根同色(owner「怎么会没有任何分割线」→「这么粗的线…不能统一吗」);
@@ -100,6 +110,30 @@ describe('一屏几块的骨架 (#7052)', () => {
     expect(blockDropPreview.get()).toBeNull();
     expect(screenLayout.order).toHaveLength(1);
     composer.remove();
+  });
+
+  it.each([true, false])('previews a mention on the composer when present (composer=%s)', async (hasComposer) => {
+    root!.render(<DropHighlightLayer />);
+    await nextFrames(2);
+    const sessionPage = document.createElement('div');
+    sessionPage.dataset.screenPage = 'mention:page';
+    const surface = document.createElement('div');
+    surface.dataset.sessionChatSurface = 'source';
+    surface.dataset.sessionChatSessionId = 'mention:session';
+    surface.style.cssText = 'position:absolute;left:40px;top:60px;width:300px;height:180px';
+    const composer = document.createElement('div');
+    composer.dataset.slot = 'composer-bar';
+    composer.style.cssText = 'position:absolute;left:12px;bottom:8px;width:260px;height:40px';
+    if (hasComposer) surface.appendChild(composer);
+    sessionPage.appendChild(surface);
+    host!.appendChild(sessionPage);
+
+    setBlockDropPreview({ blockId: 'mention:page', mention: { sessionId: 'mention:session' } });
+    const target = (hasComposer ? composer : surface).getBoundingClientRect();
+    await until('highlight follows the mention target', () => {
+      const drawn = host!.querySelector('[data-drop-highlight="shown"]')?.getBoundingClientRect();
+      return !!drawn && (['left', 'top', 'width', 'height'] as const).every(key => Math.abs(drawn[key] - target[key]) < 1);
+    });
   });
 
 
@@ -222,8 +256,8 @@ describe('一屏几块的骨架 (#7052)', () => {
 
   it.each(['topic', 'group'])('removes just the chosen %s from a topic and parent group split', async closed => {
     publishChatSummaries([
-      { id: 'group', kind: 'group', name: 'Group', unread_count: 0 },
-      { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Topic', unread_count: 0 },
+      { id: 'group', kind: 'group', name: 'Group', ...unread(0) },
+      { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Topic', ...unread(0) },
     ]);
     onTestFinished(() => publishChatSummaries([]));
     screenLayout.show({ kind: 'chat', chatId: 'topic' });
@@ -352,6 +386,34 @@ describe('一屏几块的骨架 (#7052)', () => {
     expect(twoBlockFrames.filter((widths) => widths.some((w) => w < 400)), JSON.stringify(twoBlockFrames)).toEqual([]);
   });
 
+  it('a | b turned into a over b (and back, and three): every block fills its new box, ❌ keeps the width it had beside the other', async () => {
+    screenLayout.show(s('a'));
+    screenLayout.showBeside(s('b'));
+    root!.render(<ScreenFrame />);
+    const boxes = () => [...document.querySelectorAll<HTMLElement>('[data-screen-block]')].map((el) => {
+      const rect = el.getBoundingClientRect();
+      return [Math.round(rect.width), Math.round(rect.height)];
+    });
+    // A slot in a row carries only a width, one in a column only a height (the cut's own axis): nothing the other wrote.
+    const strays = () => [...document.querySelectorAll<HTMLElement>('[data-screen-frame] [data-track-cut]')].flatMap((cut) => {
+      const across = cut.dataset.trackCut === 'x' ? 'height' : 'width';
+      return [...cut.querySelectorAll<HTMLElement>(':scope > [data-panel-slot]')].flatMap((place) =>
+        [place, place.firstElementChild!.firstElementChild as HTMLElement].filter((el) => el.style[across] !== '').map(() => place.dataset.panelSlot));
+    });
+    await until('side by side', boxes, (b) => b.length === 2 && b.every(([w, h]) => w < 520 && h === 500));
+    const a = screenLayout.blockOfSession('a')!;
+    screenLayout.placeAt({ kind: 'session', ...s('b') }, a, 'bottom');
+    await until('stacked, both the full width', boxes, (b) => b.length === 2 && b.every(([w, h]) => w === 1000 && h < 260));
+    expect(strays()).toEqual([]);
+    screenLayout.placeAt({ kind: 'session', ...s('b') }, a, 'right');
+    await until('side by side again, both the full height', boxes, (b) => b.length === 2 && b.every(([w, h]) => w < 520 && h === 500));
+    expect(strays()).toEqual([]);
+    screenLayout.placeAt({ kind: 'session', ...s('c') }, a, 'bottom');
+    await until('three blocks', boxes, (b) => b.length === 3);
+    await nextFrames(10);
+    expect(strays()).toEqual([]);
+  });
+
   it('夹在两块中间新开一块,按 node.sizes 分', async () => {
     screenLayout.show(s('a'));
     screenLayout.showBeside(s('c'));
@@ -466,7 +528,7 @@ describe('一屏几块的骨架 (#7052)', () => {
     const blockId = screenLayout.blockOfSession('g')!;
     const stop = shieldNativeDrags(document, hasDraggedScreenContent, () => {});
     try {
-      root!.render(<BlockGrip blockId={blockId} content={{ kind: 'session', ...s('g'), title: 'G' }} label="grip" />);
+      root!.render(<Grip blockId={blockId} content={{ kind: 'session', ...s('g'), title: 'G' }} label="grip" />);
       await nextFrames(2);
       const grip = host!.querySelector<HTMLElement>('[data-block-grip]')!;
       const dataTransfer = new DataTransfer();
@@ -487,7 +549,7 @@ describe('⋮⋮ 只在并排时有;拖走 = 取消并排', () => {
     root!.render(<>
       <WorkspaceLayoutContextProvider><ScreenFrame /></WorkspaceLayoutContextProvider>
       {sidebar ? <div data-test-inner-sidebar="" style={{ position: 'fixed', left: 0, top: 600, width: 200, height: 80 }} {...blockReturnDropTarget()} /> : null}
-      <div style={{ position: 'fixed', left: 0, top: 690 }}><BlockGrip blockId={blockId() ?? null} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" /></div>
+      <div style={{ position: 'fixed', left: 0, top: 690 }}><Grip blockId={blockId() ?? null} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" /></div>
     </>);
     await nextFrames(2);
   };
@@ -506,7 +568,7 @@ describe('⋮⋮ 只在并排时有;拖走 = 取消并排', () => {
     screenLayout.showBeside(s('b'));
     await until('the grip appears once the screen is split', () => grip() !== null);
     // 不在这屏上的(单独成窗的会话页 blockId null)也没有。
-    root!.render(<BlockGrip blockId={null} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" />);
+    root!.render(<Grip blockId={null} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" />);
     await nextFrames(2);
     expect(grip()).toBeNull();
   });

@@ -99,7 +99,7 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, pro
               onAvailability?.(true)
               if (rejoined) handlers.onRejoined?.()
               else resolve(topic)
-            } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            } else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) {
               fail(epoch, error ?? new Error(`phone channel ${name}: ${status}`), status === 'CLOSED')
             }
           })
@@ -128,16 +128,12 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, pro
         if (!alive || !request || request.user_id !== ownerId || request.type.endsWith(':reply')) return
         peer.lastAsked = Date.now()
         if (request.type === 'device.action' || request.type === 'device.action.result_ack') {
-          void sendPeerReply(peer, request, { error: deviceScopeError(deviceId) }).catch((error) => warn(error.message))
+          void sendPeerReply(id, peer, request, { error: deviceScopeError(deviceId) }).catch((error) => warn(error.message))
           return
         }
         let result = peer.requests.get(request.request_id)
         if (!result) {
           result = (async () => {
-            if(request.type==='assistantWork.deliver') {
-              try { return {result:await invoke('assistantWork.deliver',[request.payload],request.request_id)} }
-              catch(error) {return {error:{code:error.code ?? 'work_delivery_failed',message:error.message}}}
-            }
             if (request.type === 'taskhost.call') {
               const body = request.payload
               if (!body || typeof body.channel !== 'string' || !Array.isArray(body.args)) return { error: { code: 'invalid_payload', message: 'channel and args are required' } }
@@ -150,9 +146,8 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, pro
           // Other read requests need only this bounded connection-local response cache.
           if (peer.requests.size > 256) peer.requests.delete(peer.requests.keys().next().value)
         }
-        void result.then((reply) => sendPeerReply(peer, request, reply)).catch((error) => warn(error.message))
+        void result.then((reply) => sendPeerReply(id, peer, request, reply)).catch((error) => warn(error.message))
       },
-      onRejoined: () => undefined,
       onClosed: (error) => { warn(error.message); void closePeer(id) },
     }).catch((error) => {
       if (peers.get(id) === peer) peers.delete(id)
@@ -162,8 +157,8 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, pro
     peers.set(id, peer)
     return peer
   }
-  const sendPeerReply = async (peer, request, reply) => {
-    if (alive && peers.get([...peers].find(([, value]) => value === peer)?.[0]) === peer) await send(await peer.topic, createDeviceRpcReplyEnvelope(request.type, request.request_id, reply))
+  const sendPeerReply = async (id, peer, request, reply) => {
+    if (alive && peers.get(id) === peer) await send(await peer.topic, createDeviceRpcReplyEnvelope(request.type, request.request_id, reply))
   }
   let shared
   let timer = null

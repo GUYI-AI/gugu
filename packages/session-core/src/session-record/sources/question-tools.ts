@@ -88,15 +88,10 @@ export function readQuestion(update: Pick<Extract<NormalizedEvent, { kind: 'tool
 
   const raw = parseRawInput(update.rawInput);
   const questions = Array.isArray(raw?.questions) ? raw.questions.map(asRecord).filter((q): q is Record<string, unknown> => q !== null) : [];
-  const question = questions[0] ?? null;
-  const plan = typeof raw?.plan === 'string' ? raw.plan : null;
-  const title =
-    (typeof question?.question === 'string' && question.question) || plan || toolName;
-  const header = typeof question?.header === 'string' ? question.header : null;
-  const detail = header ?? (question ? undefined : (plan ?? undefined));
-
-  const options = readOptions(question);
-
+  const question = questions.at(0) ?? null;
+  const plan = typeof raw?.plan === 'string' ? raw.plan : undefined;
+  const title = (typeof question?.question === 'string' && question.question) || plan || toolName;
+  const detail = typeof question?.header === 'string' ? question.header : question ? undefined : plan;
   return {
     itemId: update.toolCallId,
     toolName,
@@ -104,19 +99,19 @@ export function readQuestion(update: Pick<Extract<NormalizedEvent, { kind: 'tool
     kind: toolName === 'ExitPlanMode' ? 'permission' : 'question',
     title: clip(title),
     ...(detail !== undefined && detail !== title ? { detail: clip(detail) } : {}),
-    options,
-    ...(toolName !== 'ExitPlanMode' && questions.length > 0
-      ? {
-          // 题面与 label 原样,❌ 裁剪:回答协议按问题原文与 label 原文对账,裁过的对不上。
-          questions: questions.map((q) => ({
-            question: typeof q.question === 'string' ? q.question : '',
-            ...(typeof q.header === 'string' ? { header: q.header } : {}),
-            // Claude 叫 multiSelect、opencode 叫 multiple;codex 只有单选。
-            multiSelect: q.multiSelect === true || q.multiple === true,
-            options: readOptions(q)
-          }))
-        }
-      : {})
+    options: readOptions(question),
+    // Keep the raw question and labels as keys for native answers.
+    ...(toolName !== 'ExitPlanMode' && questions.length > 0 ? { questions: questions.map(readSettlementQuestion) } : {}),
+  };
+}
+
+function readSettlementQuestion(q: Record<string, unknown>): SettlementQuestion {
+  return {
+    question: typeof q.question === 'string' ? q.question : '',
+    ...(typeof q.header === 'string' ? { header: q.header } : {}),
+    // Claude 叫 multiSelect、opencode 叫 multiple;codex 只有单选。
+    multiSelect: q.multiSelect === true || q.multiple === true,
+    options: readOptions(q)
   };
 }
 

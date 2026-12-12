@@ -1,8 +1,8 @@
 // #6921 签发响应的 `callable_routes` 从宿主一路走到 codex 的两条起法:
 //  · ACP 腿:acpInjector → AcpPlatformInjection(真 zod schema)→ codex 的 buildSpawn argv;
-//  · app-server 腿:platformModelForSession → withPlatformDeclaration → 物化器的 argsAppend;
-// 以及咕咕的本机凭据代理不把那个开关头送出本机。
-import { createServer, type IncomingHttpHeaders } from 'node:http'
+//  · app-server 腿:platformModelForSession → withPlatformDeclaration → 物化器的 argsAppend。
+// codex 自带的出图工具一律不开(它要的模型名写死在 codex 里,网关已经不卖那个名字):出图路由在票上时,
+// codex 和别家一样用咕咕的 generate_image。argv 里永远没有那个开关头,也不为它关联网搜索。
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -90,7 +90,7 @@ function launch(callableRoutes: Record<string, string[]> | undefined, relayUrl =
   })
 }
 
-/** argv 里 `-c <value>` 这一对里,值带着开关头。 */
+/** argv 里 `-c <value>` 这一对里,值带着 codex 自带出图的开关头。 */
 function carriesActorHeader(args: readonly string[]): boolean {
   return args.some((arg, index) => args[index - 1] === '-c' && arg.startsWith('model_providers.gugu_platform.http_headers=')
     && arg.includes(ACTOR_HEADER))
@@ -134,11 +134,12 @@ describe('#6921 ACP 腿:签发响应 → 注入信封 → codex 的 argv', () =>
     return { args, callableRoutes: platform.callableRoutes }
   }
 
-  it('令牌能调 gpt-image-2 ⇒ 信封带着路由表,桥的 argv 带开关头', async () => {
+  it('出图路由在票上 ⇒ 信封带着路由表,桥的 argv 不开 codex 自带出图', async () => {
     launch(GRANTED)
     const { args, callableRoutes } = await acpSpawnArgs()
     expect(callableRoutes).toEqual(GRANTED)
-    expect(carriesActorHeader(args)).toBe(true)
+    expect(carriesActorHeader(args)).toBe(false)
+    expect(args.join('\n')).not.toContain(ACTOR_HEADER)
   })
 
   it('服务端没给 callable_routes ⇒ 信封里没有这一项,argv 不带头', async () => {
@@ -170,15 +171,10 @@ describe('#6921 app-server 腿:签发响应 → 模型声明 → 物化器 argv'
     ).argsAppend
   }
 
-  it('令牌能调 gpt-image-2 ⇒ app-server argv 带开关头', async () => {
-    launch(GRANTED)
-    expect(carriesActorHeader(await appServerArgs())).toBe(true)
-  })
-
   it.each([
+    ['出图路由在票上', GRANTED],
     ['字段缺失', undefined],
-    ['出图路由上没有 codex 的模型', { '/v1/images/generations': ['dall-e-3'] }],
-  ])('%s ⇒ app-server argv 不带头', async (_case, routes) => {
+  ])('%s ⇒ app-server argv 不开 codex 自带出图', async (_case, routes) => {
     launch(routes)
     expect((await appServerArgs()).join('\n')).not.toContain(ACTOR_HEADER)
   })
@@ -189,64 +185,20 @@ describe('#6921 可见客户端拿到的是同一份声明', () => {
   // (codex-rs tui/src/app_server_session.rs:1856),盖过 app-server 的进程级 -c;没有 divert 的宿主
   // (applyPlatformToPtyLaunch / main.ts 的 plain case)更是让可见 codex 自己推理 —— 必须同一句话。
   it.each([
-    ['令牌能调 gpt-image-2', GRANTED, true, true],
-    ['字段缺失', undefined, false, false],
-    ['起步模型在搜索路由上', { ...GRANTED, '/v1/alpha/search': ['gpt-6-astra'] }, true, false],
-    ['搜索路由上只有别的模型', { ...GRANTED, '/v1/alpha/search': ['gpt-5.6-sol'] }, true, true],
-  ])('%s ⇒ clientArgs 的开关头、搜索开关', async (_case, routes, header, searchOffExpected) => {
+    ['出图路由在票上、起步模型不在搜索路由上', GRANTED, false],
+    ['字段缺失', undefined, false],
+    ['起步模型在搜索路由上', { ...GRANTED, '/v1/alpha/search': ['gpt-6-astra'] }, true],
+    ['搜索路由上只有别的模型', { ...GRANTED, '/v1/alpha/search': ['gpt-5.6-sol'] }, false],
+  ])('%s ⇒ clientArgs 不开 codex 自带出图;搜索只在起步模型能搜时打开', async (_case, routes, searchLive) => {
     launch(routes)
     const platform = await platformModelForSession({
       surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider,
       platformModel: { modelId: 'gpt-6-astra' },
     })
     expect(platform.clientArgs).toContain('model_provider=gugu_platform')
-    expect(carriesActorHeader(platform.clientArgs)).toBe(header)
-    const searchOff = (args: readonly string[]) => args.some((arg, index) => arg === 'web_search="disabled"' && args[index - 1] === '-c')
-    expect(searchOff(platform.clientArgs)).toBe(searchOffExpected)
-  })
-})
-
-describe('#6921 开关头只在本机:咕咕的凭据代理不把它转给网关', () => {
-  it('转发时去掉 x-openai-actor-authorization,其它请求头照转', async () => {
-    let received: IncomingHttpHeaders | undefined
-    const upstream = createServer((request, response) => {
-      received = request.headers
-      request.resume()
-      request.on('end', () => {
-        response.writeHead(200, { 'content-type': 'application/json' })
-        response.end('{"ok":true}')
-      })
-    })
-    await new Promise<void>((resolve, reject) => {
-      upstream.once('error', reject)
-      upstream.listen(0, '127.0.0.1', () => resolve())
-    })
-    const address = upstream.address()
-    if (!address || typeof address === 'string') throw new Error('expected TCP upstream')
-    try {
-      launch(GRANTED, `http://127.0.0.1:${address.port}`)
-      const platform = await platformModelForSession({
-        surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider,
-        platformModel: { modelId: 'gpt-6-astra' },
-      })
-      if (!platform.platformProvider) throw new Error('expected proxied platform provider')
-      const response = await fetch(`${platform.platformProvider.baseUrl}/images/generations`, {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${platform.platformProvider.apiKey}`,
-          'content-type': 'application/json',
-          [ACTOR_HEADER]: 'gugu-image-generation-switch',
-          // 阳控:codex 出图请求自带的另一个自定义头,必须照转 —— 证明不是「所有 x- 头都丢」。
-          'x-codex-image-turn-id': 'turn-1',
-        },
-        body: '{"model":"gpt-image-2","prompt":"probe"}',
-      })
-      expect(response.status).toBe(200)
-      expect(received?.['x-codex-image-turn-id']).toBe('turn-1')
-      expect(received?.authorization).toBe('Bearer sk-session')
-      expect(received).not.toHaveProperty(ACTOR_HEADER)
-    } finally {
-      await new Promise<void>((resolve) => upstream.close(() => resolve()))
-    }
+    expect(carriesActorHeader(platform.clientArgs)).toBe(false)
+    const search = (value: string) => platform.clientArgs.some((arg, index) => arg === `web_search="${value}"` && platform.clientArgs[index - 1] === '-c')
+    expect(search('live')).toBe(searchLive)
+    expect(search('disabled')).toBe(false)
   })
 })

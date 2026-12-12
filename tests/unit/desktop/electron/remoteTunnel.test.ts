@@ -33,6 +33,7 @@ import {
 import {
   classifyOpenFailure,
   createTunnelMachines,
+  frpcSpawnProblem,
   quotedOptionPath,
   tunnelSshTarget,
   upsertKnownHost,
@@ -42,8 +43,8 @@ import { sshLinkArgs } from '../../../../apps/desktop/electron/server/ssh-link'
 import { asBroadcast, createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
 import { sshBatchArgs } from '../../../../apps/desktop/electron/server/ssh-batch'
 import { buildForwardSshArgs } from '../../../../apps/desktop/electron/server/ssh-install/logic'
-import { tunnelFacts, wantsTunnel, type TunnelState } from '../../../../apps/desktop/src/lib/tunnelMachines'
-import { sshPathFailed } from '../../../../apps/desktop/src/lib/sshLink'
+import { tunnelFacts, wantsTunnel, type TunnelState } from '../../../../apps/desktop/shared/tunnel-machines'
+import { sshPathFailed } from '../../../../apps/desktop/shared/ssh-link'
 
 const RELAY = { serverAddr: 'relay.example.com', serverPort: 30019, token: 'tok_EN-1' }
 
@@ -214,6 +215,54 @@ describe('frpc:配置、日志、进程', () => {
     await expect(result).resolves.toMatchObject({ ok: false, reason: 'rejected' })
     rejected.stop()
   })
+
+  // GUYI-AI/gugu-dev#1342: with Windows Security blocking potentially unwanted apps, spawn(frpc.exe) throws EPERM
+  // synchronously and never emits 'error'.
+  const blockedSpawn = () => {
+    throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM', errno: -4048, syscall: 'spawn' })
+  }
+
+  it('spawn blocked on the first start: reported as a spawn failure with its code, config with the relay secrets removed', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frpc-'))
+    const configFile = path.join(dir, 'blocked.toml')
+    let runner: ReturnType<typeof startFrpc> | null = null
+    expect(() => {
+      runner = startFrpc({ binary: 'frpc.exe', configFile, config: 'x', spawnFrpc: blockedSpawn })
+    }).not.toThrow()
+    await expect(runner!.waitUp(5_000)).resolves.toMatchObject({ ok: false, reason: 'spawn', code: 'EPERM' })
+    expect(fs.existsSync(configFile)).toBe(false)
+    runner!.stop()
+  })
+
+  it('spawn blocked on a restart after frpc exited: nothing thrown out of the timer, no further restarts, config removed', async () => {
+    vi.useFakeTimers()
+    try {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frpc-'))
+      const configFile = path.join(dir, 'restart.toml')
+      const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: () => void }
+      child.stdout = new PassThrough()
+      child.stderr = new PassThrough()
+      child.kill = () => undefined
+      let spawns = 0
+      const runner = startFrpc({
+        binary: 'frpc.exe',
+        configFile,
+        config: 'x',
+        spawnFrpc: () => {
+          spawns += 1
+          return spawns === 1 ? (child as never) : blockedSpawn()
+        },
+      })
+      child.emit('exit', 1, null)
+      expect(() => vi.advanceTimersByTime(120_000)).not.toThrow()
+      expect(spawns).toBe(2)
+      await expect(runner.waitUp(5_000)).resolves.toMatchObject({ ok: false, reason: 'spawn', code: 'EPERM' })
+      expect(fs.existsSync(configFile)).toBe(false)
+      runner.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 // ── 内嵌 SSH 服务端:用系统的 ssh 真连 ────────────────────────────────────────────
@@ -321,13 +370,17 @@ describe('内嵌 SSH 服务端(只认登记过的咕咕钥匙、只转发本机�
     expect(ensureHostKey(path.join(dir, 'host')).publicKey).toBe(hostKey.publicKey)
     const keys = createAuthorizedKeys()
     const log = { info: () => undefined, warn: () => undefined }
-    const { server, port } = await listenTunnelSsh({
+    const userInfo = vi.spyOn(os, 'userInfo').mockReturnValue({
+      username: 'gugu', homedir: dir, shell: '/bin/sh', uid: 1000, gid: 1000,
+    })
+    const listening = listenTunnelSsh({
       hostPrivateKey: hostKey.privateKey,
       keys,
       log,
-      env: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir() }),
+      env: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir }),
     })
-    cleanups.push(() => server.close())
+    const { server, port } = await listening.finally(() => userInfo.mockRestore())
+    cleanups.push(() => server.close(), () => fs.rmSync(dir, { recursive: true, force: true }))
     const keyPath = path.join(dir, 'id')
     const publicKey = normalizeOpenSshPublicKey(await keygen(keyPath))!
     const knownHostsFile = path.join(dir, 'known hosts with space')
@@ -344,7 +397,7 @@ describe('内嵌 SSH 服务端(只认登记过的咕咕钥匙、只转发本机�
     expect(run.stdout.trim()).toBe('hi-2')
     expect(run.stderr).toContain('oops')
     expect(run.code).toBe(3)
-  }, 30_000)
+  })
 
   it('没登记的钥匙进不去(阴性对照:同一条命令、同一个服务端)', async () => {
     const t = await setup()
@@ -352,7 +405,7 @@ describe('内嵌 SSH 服务端(只认登记过的咕咕钥匙、只转发本机�
     expect(run.code).toBe(255)
     expect(run.stdout).toBe('')
     expect(run.stderr).toMatch(/Permission denied/)
-  }, 30_000)
+  })
 
   it('主机公钥对不上就不连(❌ 被中转里冒出来的别的服务端骗过去)', async () => {
     const t = await setup()
@@ -361,7 +414,7 @@ describe('内嵌 SSH 服务端(只认登记过的咕咕钥匙、只转发本机�
     const run = await runSsh(sshBatchArgs(t.target, 'echo hi', null))
     expect(run.code).toBe(255)
     expect(run.stderr).toMatch(/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/)
-  }, 30_000)
+  })
 
   it('端口转发到那台机器的 localhost 能用;转发到别的主机被拒', async () => {
     const t = await setup()
@@ -390,7 +443,7 @@ describe('内嵌 SSH 服务端(只认登记过的咕咕钥匙、只转发本机�
     const elsewhere = await runSsh(['-W', '192.0.2.1:80', ...t.target.options!, '-p', String(t.target.port), '--', t.target.destination])
     expect(elsewhere.code).not.toBe(0)
     expect(elsewhere.stderr).toMatch(/open failed|administratively prohibited|channel/i)
-  }, 40_000)
+  })
 
 
   it('执行命令的环境:去掉咕咕账号进程自己的变量,留 GUGU_SERVER_HOME,~/.local/bin 在 PATH 里', () => {
@@ -529,6 +582,26 @@ describe('桌面那一头:状态机', () => {
     await settle()
     expect(machines.state()).toEqual({ ready: [], problems: { d1: 'unsupported' } })
     machines.closeAll()
+  })
+
+  it('Windows Security blocks frpc (spawn throws EPERM): frpcBlocked, not "missing component"; the config with the relay secrets is gone', async () => {
+    const { deps: d } = deps({
+      startFrpc: ((input: Parameters<typeof startFrpc>[0]) =>
+        startFrpc({
+          ...input,
+          spawnFrpc: () => {
+            throw Object.assign(new Error('spawn EPERM'), { code: 'EPERM', errno: -4048, syscall: 'spawn' })
+          },
+        })) as never,
+    })
+    const machines = createTunnelMachines(d)
+    machines.want([{ deviceId: 'd1', label: 'L' }])
+    await settle()
+    expect(machines.state()).toEqual({ ready: [], problems: { d1: 'frpcBlocked' } })
+    expect(fs.readdirSync(d.stateDir()).filter((name) => name.startsWith('frpc-'))).toEqual([])
+    machines.closeAll()
+    // A missing file is still "missing component"; only the system refusing to run it is "blocked".
+    expect([frpcSpawnProblem('EPERM'), frpcSpawnProblem('EACCES'), frpcSpawnProblem('ENOENT'), frpcSpawnProblem(null)]).toEqual(['frpcBlocked', 'frpcBlocked', 'local', 'local'])
   })
 
   it('SSH 进不去:记 sshFailed;那台机器登的不是这个人:不连', async () => {

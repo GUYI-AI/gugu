@@ -1,6 +1,6 @@
 import type { ImportErrorCode } from '@shared/core/session-import/import-error-code';
 
-export type ProjectFailureCode = Extract<ImportErrorCode, `project-${string}`>;
+type ProjectFailureCode = Extract<ImportErrorCode, `project-${string}`>;
 
 /**
  * 「把会话所在的文件夹开成项目」失败的原因归类。失败来自三处，各有各的形状：

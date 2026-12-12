@@ -1,3 +1,4 @@
+import { canonicalPath } from '@gugu/session-core/files';
 import type {
   CreateProjectParams,
   CreateProjectResult,
@@ -25,6 +26,7 @@ export async function inspectProjectPath(
   const existingProject = attachedOwner ?? rootProject;
   return {
     ...status,
+    ...(existingProject && status.isDirectory && { existingFolderPath: canonicalPath(params.path) }),
     existingProject,
     pathConflict: existingProject ? undefined : await getProjectPathOccupant(params.path),
   };

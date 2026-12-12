@@ -30,7 +30,6 @@ export const w44 = style({ width: '11rem' });
 export const w48 = style({ width: '12rem' });
 export const w52 = style({ width: '13rem' });
 export const w64 = style({ width: '16rem' });
-export const w72 = style({ width: '18rem' });
 export const w80 = style({ width: '20rem' });
 export const w96 = style({ width: '24rem' });
 export const maxW2xl = style({ maxWidth: '42rem' });

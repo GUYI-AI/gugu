@@ -8,7 +8,7 @@ type WarningLogger = {
   warn(message: string, context: Record<string, unknown>): void;
 };
 
-export type GitHubAccountReconciliationResult = {
+type GitHubAccountReconciliationResult = {
   importedCliAccountIds: string[];
 };
 

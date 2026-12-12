@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 
 /** Session pages kept mounted (hidden) after you leave them; the 7th most recent is unmounted. */
-export const RETAINED_SESSION_PAGES = 6;
+const RETAINED_SESSION_PAGES = 6;
 export type SessionParams = { projectId: string; sessionId: string };
 
 /**

@@ -1,18 +1,22 @@
+import { PERMANENT_AUTH_CODES } from './account/authFailureCodes'
 import type { HumanAuthSession } from '@gugu/core'
 import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { hydrateIdentityAuthUser } from './auth'
 import { accountKindFromMetadata } from '@/features/team/accountKind'
 import { setRejectedAccessTokenRecovery } from './authBoundedFetch'
+import { refreshSessionOnce } from './account/refreshSessionOnce'
 import { abortAuthSessionBoundary, keepAuthSessionBoundary, resetAuthSessionBoundary } from './authSessionLoss'
 import { publishRendererSession } from './sessionPublication'
 import { refreshSshMachines } from './sshLinkChannel'
 import { MAIN_AUTH_STORAGE_KEY, mainAuthSessionStorage, supabase } from './supabase'
 import { phoneHostAuthAvailable, phoneHostGetSession, phoneHostRefreshSession, phoneHostRestoreSession, phoneHostSignOut, setPhoneHostAuthHandoffBarrier, forgetClosedPhoneHostSession } from './phoneHostAuth'
 import { platform } from '../platform'
+import { closedPhoneOwnerQuiesceEntry } from '../platform/mobileRuntimeRegistry'
 import type { AuthUser } from '../store/auth'
 import { ingestMessages } from './messageIngest'
 
-export type SessionCoordinatorStatus = 'boot-restoring' | 'authenticated' | 'degraded' | 'anonymous' | 'expired'
+import type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
+export type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
 export type SessionCoordinatorSnapshot = { status: SessionCoordinatorStatus; session: Session | null; user: AuthUser | null; error: Error | null }
 export interface SessionCoordinatorDeps {
   getSession: () => Promise<{ data: { session: Session | null }; error: unknown }>
@@ -21,6 +25,8 @@ export interface SessionCoordinatorDeps {
   restoreSession: (session: { access_token: string; refresh_token: string }) => Promise<{ data: { session: Session | null }; error: unknown }>
   onAuthStateChange: (listener: (event: string, session: Session | null) => void) => { data: { subscription: { unsubscribe: () => void } } }
   prepareSignOut?: () => Promise<void>
+  prepareIdentityMigration?: (ownerId: string) => Promise<void>
+  finishIdentityMigration?: (ownerId: string) => Promise<void>
   signOut: () => Promise<{ error: unknown; signedOutSession?: Session }>
   hydrateUser: (user: User, signal: AbortSignal) => Promise<AuthUser | null>
   publishSession: (event: string, session: Session | null) => void
@@ -33,7 +39,8 @@ export interface SessionCoordinatorDeps {
   clearPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
   clearClosedAccountCache?: (ownerId: string) => Promise<void>
   clearClosedOwnerMemory?: (ownerId: string) => void
-  subscribeAppForeground: (listener: () => void, onError: (error: unknown) => void) => () => void
+  /** Moments a request can reach the server again: the app back in the foreground, or the network back. */
+  subscribeResume: (listener: () => void, onError: (error: unknown) => void) => () => void
 }
 
 type RetryPurpose = 'restore' | 'validate' | 'refresh' | 'recovery' | 'terminal-storage' | 'mirror'
@@ -66,13 +73,11 @@ function withAuthBudget<T>(label: string, work: Promise<T>, ms = AUTH_CALL_TIMEO
   return Promise.race([work, budget]).finally(() => { if (timer !== undefined) clearTimeout(timer) })
 }
 // @@@refresh-outside-sdk-margin (#6723) — auth-js(2.103.0 的 EXPIRY_MARGIN_MS)每次加载会话时,只要离到期
-// 不足 90s 就自己刷新;它的 refreshSession 也先加载会话再刷,落在这 90s 里的一次续期就会变成两次请求
+// 不足 90s 就自己刷新;这时 SDK 的 getSession / setSession 会和协调器的续期各发一次请求
 // (第二次拿同一个旧 refresh token,服务端只当重放)。协调器因此必须在 SDK 这道边界**之前**续期:
-// 它排程的那一刻,SDK 看到的会话永远还没进边界,刷新只由协调器这一次发出。数据请求不经 SDK 会话,见 supabase.ts。
+// 它排程的那一刻,SDK 看到的会话永远还没进边界,刷新只由协调器发出(@@@one-refresh-request)。数据请求不经 SDK 会话,见 supabase.ts。
 const AUTH_JS_EXPIRY_MARGIN_MS = 90_000
-export const REFRESH_EARLY_MS = AUTH_JS_EXPIRY_MARGIN_MS + 30_000
-const PERMANENT_AUTH_CODES = new Set(['session_not_found', 'session_expired', 'refresh_token_not_found',
-  'refresh_token_already_used', 'user_not_found', 'user_banned'])
+const REFRESH_EARLY_MS = AUTH_JS_EXPIRY_MARGIN_MS + 30_000
 
 // 服务端不认这张通行证(签名章换了、被提前作废)。它不是「会话没了」—— 刷新凭证照样能换新证 ——
 // 也不是「暂时失败」:拿同一张证重试永远不会好(#6338:换章后在线用户卡满一小时、重启也不好)。
@@ -109,7 +114,7 @@ export class SessionCoordinator {
   private readonly listeners = new Set<() => void>()
   private readonly retries = new Map<RetryPurpose, { attempt: number; timer: ReturnType<typeof setTimeout> | null }>()
   private subscription: { unsubscribe: () => void } | null = null
-  private foregroundUnsubscribe: (() => void) | null = null
+  private resumeUnsubscribe: (() => void) | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private readonly recoveredAccessTokens = new Set<string>()
   private refreshFlight: Promise<void> | null = null
@@ -148,9 +153,9 @@ export class SessionCoordinator {
         if (this.active) this.degrade(errorOf(error, 'Auth state reconciliation failed'))
       })
     }).data.subscription
-    this.foregroundUnsubscribe = this.deps.subscribeAppForeground(
-      () => { void this.reconcileForeground() },
-      (error) => { if (this.active) this.degrade(errorOf(error, 'App foreground subscription failed')) },
+    this.resumeUnsubscribe = this.deps.subscribeResume(
+      () => { void this.reconcileResume() },
+      (error) => { if (this.active) this.degrade(errorOf(error, 'App resume subscription failed')) },
     )
     void this.restore()
     return () => this.stop()
@@ -202,6 +207,22 @@ export class SessionCoordinator {
     if (!this.active || attempt !== this.interactiveAttempt) return Promise.resolve()
     this.interactiveAttempt += 1
     return this.acceptSession('SIGNED_IN', session, true)
+  }
+
+  /** An in-place identity switch keeps the human owner while changing every
+   * server capability. Hold 401 recovery until the fresh official session lands. */
+  async migrateIdentity(run: (actorId: string) => Promise<Session>): Promise<void> {
+    const original = this.snapshot.session
+    if (!this.active || !original) throw new Error('Identity migration requires a signed-in owner')
+    const attempt = this.beginInteractiveLogin(), release = this.beginAuthHandoff()
+    try {
+      await this.deps.prepareIdentityMigration?.(original.user.id)
+      const session = await run(original.user.id)
+      if (session.user.id !== original.user.id) throw new Error('Identity migration owner changed')
+      await this.acceptInteractiveSession(attempt, session)
+    } finally {
+      try { await this.deps.finishIdentityMigration?.(original.user.id) } finally { release() }
+    }
   }
 
   logout(): Promise<{ success: boolean }> {
@@ -324,7 +345,15 @@ export class SessionCoordinator {
     if (this.restoreFlight?.accessToken === session.access_token) return this.restoreFlight.settled
     const release = this.beginAuthHandoff()
     const work = sessionWork(this.generation, session)
-    const flight = withAuthBudget('refreshSession', this.deps.refreshSession({ refresh_token: session.refresh_token })).then(async ({ data, error }) => {
+    // @@@one-refresh-call 这次续期的 flight 跟随**底层那一次真实调用**直到它落地,而不是跟随预算。
+    // 预算从来不取消调用(@@@4395);以前超出预算就丢下它、退避后再发一次,而 iOS 挂起时调用冻在半路,
+    // 每次重试都在 phone auth 门后面再排一个,回前台一起落地:实测挂起一小时排了 20 个,42 次 /token 打到 429,
+    // 新票要等协调器约 17s 后的下一次重试才被采纳。重试从来等不到更早的结果,所以超出预算只 degrade(让界面知道),
+    // 不再重试;被拒的请求和前台对账照常加入这一个 flight。调用真的失败时仍走 authCallFailed 的退避。
+    const budget = setTimeout(() => {
+      if (this.workIsCurrent(work)) this.degrade(new AuthCallTimeoutError('refreshSession', AUTH_CALL_TIMEOUT_MS))
+    }, AUTH_CALL_TIMEOUT_MS)
+    const flight = this.deps.refreshSession({ refresh_token: session.refresh_token }).then(async ({ data, error }) => {
       if (!this.workIsCurrent(work)) return
       if (error || !data.session) { await this.authCallFailed(error, 'Session refresh failed', session, 'REFRESH_EXPIRED', 'refresh', work, () => this.refresh()); return }
       if (data.session.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'REFRESH_OWNER_DRIFT', session); return }
@@ -333,7 +362,7 @@ export class SessionCoordinator {
       if (!this.workIsCurrent(work)) return
       this.degrade(errorOf(error, 'Session refresh failed'))
       this.scheduleRetry('refresh', work, () => this.refresh())
-    })
+    }).finally(() => clearTimeout(budget))
     this.refreshFlight = flight
     const clear = () => { release(); if (this.refreshFlight === flight) this.refreshFlight = null }
     void flight.then(clear, clear)
@@ -436,7 +465,10 @@ export class SessionCoordinator {
       try { await this.deps.commitPersistedSession(session, this.generationAbort.signal) }
       catch (error) { if (this.generationIsCurrent(generation)) this.degrade(errorOf(error, 'Session persistence failed')); throw error }
       if (!this.generationIsCurrent(generation)) return
-      const previous = this.snapshot.user?.id === session.user.id ? this.snapshot.user : null
+      const sameIdentity = this.snapshot.user?.id === session.user.id
+        && (this.snapshot.session?.user.app_metadata?.gugu_identity_generation ?? 0) === (session.user.app_metadata?.gugu_identity_generation ?? 0)
+        && (this.snapshot.session?.user.app_metadata?.gugu_account_kind ?? 'personal') === (session.user.app_metadata?.gugu_account_kind ?? 'personal')
+      const previous = sameIdentity ? this.snapshot.user : null
       // #7408 Same-owner refresh keeps the generation boundary of existing data requests.
       if (previous) keepAuthSessionBoundary()
       else resetAuthSessionBoundary()
@@ -500,7 +532,8 @@ export class SessionCoordinator {
     }
   }
 
-  private reconcileForeground(): Promise<void> {
+  /** Back in the foreground or back online: an expiring session refreshes now, whatever backoff its last failure set. */
+  private reconcileResume(): Promise<void> {
     const { session } = this.snapshot
     if (!this.active || !session || this.logoutWork || this.terminalFlight || this.retries.has('terminal-storage')) return Promise.resolve()
     const refreshDue = session.expires_at && session.expires_at * 1_000 - Date.now() <= REFRESH_EARLY_MS
@@ -639,7 +672,7 @@ export class SessionCoordinator {
   private stop(): void {
     this.active = false; this.interactiveAttempt += 1; this.nextGeneration()
     this.subscription?.unsubscribe(); this.subscription = null
-    this.foregroundUnsubscribe?.(); this.foregroundUnsubscribe = null
+    this.resumeUnsubscribe?.(); this.resumeUnsubscribe = null
   }
 }
 async function writeHostMirror(session: Session): Promise<void> {
@@ -662,13 +695,13 @@ export const sessionCoordinator = new SessionCoordinator({
   getSession: () => phoneHostGetSession(() => supabase.auth.getSession()),
   getUser: (accessToken) => supabase.auth.getUser(accessToken),
   refreshSession: (session) => phoneHostRefreshSession(session.refresh_token, async () => {
-    if (!phoneHostAuthAvailable()) return supabase.auth.refreshSession(session)
+    if (!phoneHostAuthAvailable()) return refreshSessionOnce(session.refresh_token)
     // A stopped native host may have rotated the token since this renderer snapshot was published.
     const raw = await mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)
     const saved = raw ? JSON.parse(raw) as Session : null
     const current = sessionCoordinator.getSnapshot().session
     const refreshToken = saved?.user.id === current?.user.id ? saved?.refresh_token : session.refresh_token
-    return supabase.auth.refreshSession({ refresh_token: refreshToken ?? session.refresh_token })
+    return refreshSessionOnce(refreshToken ?? session.refresh_token)
   }),
   restoreSession: (session) => phoneHostRestoreSession(() => supabase.auth.setSession(session)),
   onAuthStateChange: (listener) => supabase.auth.onAuthStateChange((event, session) => listener(event, session)),
@@ -678,6 +711,8 @@ export const sessionCoordinator = new SessionCoordinator({
     const { prepareAndroidPushSignOut } = await import('../mobile/android-push/startAndroidPush')
     await prepareAndroidPushSignOut()
   },
+  prepareIdentityMigration: owner => platform.prepareAccountIdentityMigration?.(owner) ?? Promise.resolve(),
+  finishIdentityMigration: owner => platform.finishAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
   hydrateUser: hydrateIdentityAuthUser,
   publishSession: publishRendererSession,
@@ -689,14 +724,17 @@ export const sessionCoordinator = new SessionCoordinator({
   clearPersistedSession: (session, signal) => mainAuthSessionStorage.remove(session, signal),
   clearClosedAccountCache: async ownerId => {
     if (platform.kind === 'capacitor') {
-      const { quiesceClosedPhoneOwner } = await import('../mobile/phone-device/phoneDeviceRuntime')
-      await quiesceClosedPhoneOwner(ownerId)
+      await closedPhoneOwnerQuiesceEntry.get()(ownerId)
     }
     const { eraseClosedImAccount } = await import('./imRepository')
     await eraseClosedImAccount(ownerId)
   },
   clearClosedOwnerMemory: forgetClosedPhoneHostSession,
-  subscribeAppForeground: (listener, onError) => platform.subscribeAppForeground(listener, onError),
+  subscribeResume: (listener, onError) => {
+    const stopForeground = platform.subscribeAppForeground(listener, onError)
+    window.addEventListener('online', listener)
+    return () => { stopForeground(); window.removeEventListener('online', listener) }
+  },
 })
 setRejectedAccessTokenRecovery((rejected) => sessionCoordinator.recoverRejectedAccessToken(rejected))
 setPhoneHostAuthHandoffBarrier(sessionCoordinator.captureAuthHandoff)

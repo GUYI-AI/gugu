@@ -1,0 +1,107 @@
+import type { ImMessageBatch, ImMessageRange } from '../session/shared/core/im-messages'
+import { chatDb } from './supabase'
+import { messageFromChannelRow } from './channelMessageRow'
+import {
+  channelMessageWrite, readConversationEvent, requireConversationCount as count, requireConversationRecord as record,
+  ROOM_KINDS, type NumberedEvent, type RoomVersions,
+} from './conversationChannel'
+import { ingestMessages, readMessageCoverage } from './messageIngest'
+
+/**
+ * @@@conversation-reads — the three reads of an open conversation (delivery contract §5): open_chat when it opens,
+ * events_since when its numbers have a gap, changed_in when a stored range is older than the number it holds. Each
+ * answer is in the channel's own row shape, and lands in the store with the event number it is as of (@@@range-ev).
+ */
+
+/** open_chat takes at most this many ranges (its own limit). */
+const OPEN_RANGES = 50
+/** open_chat answers this many newest main-stream messages when the local tail is behind. */
+const OPEN_LATEST = 30
+
+function rows(value: unknown, what: string): unknown[] {
+  if (!Array.isArray(value)) throw new Error(`${what} is not a list`)
+  return value
+}
+
+export type OpenedConversation = { ev: number; latestSeq: number; viewV: number; room: RoomVersions; reads: Record<string, number> }
+
+/** What open_chat answered, as the store writes it: every row it gave, the ranges it confirmed, the tail it read. */
+export function openedBatch(chatId: string, viewerId: string, answer: unknown, sent: readonly ImMessageRange[]):
+  { batch: ImMessageBatch; opened: OpenedConversation } {
+  const what = 'open_chat answer'
+  const raw = record(answer, what)
+  const ev = count(raw, 'ev', what)
+  const latestSeq = count(raw, 'latest_seq', what)
+  const viewV = count(raw, 'view_v', what)
+  const changed = rows(raw.changed, `${what} changed`).map(row => messageFromChannelRow(row, viewerId))
+  const latest = raw.latest === null ? null : rows(raw.latest, `${what} latest`).map(row => messageFromChannelRow(row, viewerId))
+  for (const message of [...changed, ...latest ?? []]) if (message.chat_id !== chatId) throw new Error(`${what} has another conversation's row`)
+  const roomRaw = record(raw.room, `${what} room`)
+  const room = Object.fromEntries(ROOM_KINDS.map(kind => [kind, count(record(roomRaw[kind], `${what} room ${kind}`), 'v', `${what} room ${kind}`)])) as RoomVersions
+  const reads: Record<string, number> = {}
+  for (const item of rows(raw.reads, `${what} reads`)) {
+    const read = record(item, `${what} read`)
+    if (typeof read.user_id !== 'string' || !read.user_id) throw new Error(`${what} read requires user_id`)
+    reads[read.user_id] = count(read, 'last_read_seq', `${what} read`)
+  }
+  // The newest main-stream messages through the conversation's latest seq: a full page reaches back to its oldest row,
+  // a short one to the start.
+  const shown = latest?.filter(message => message.message) ?? []
+  const tail: ImMessageRange[] = latest === null || latestSeq === 0 ? [] : [{ chatId, threadRootId: null,
+    fromSeq: latest.length < OPEN_LATEST ? 1 : Math.min(...shown.map(message => message.seq), latestSeq), toSeq: latestSeq, ev }]
+  return {
+    batch: { writes: [{ type: 'chatAccess', access: { chatId, viewV } }, ...[...changed, ...latest ?? []].map(channelMessageWrite)], revisions: [],
+      verified: sent.map(range => ({ ...range, ev })), ranges: tail },
+    opened: { ev, latestSeq, viewV, room, reads },
+  }
+}
+
+/**
+ * Open a conversation: one request carrying what is stored, so the answer is only what changed since. If my own view
+ * of it changed since the rows were stored (@@@view-v), they go and the conversation opens as for the first time.
+ */
+export async function openConversation(viewerId: string, chatId: string): Promise<OpenedConversation> {
+  const coverage = await readMessageCoverage(viewerId, chatId)
+  const opened = await openWith(viewerId, chatId, coverage.ranges)
+  if (opened.viewV === coverage.viewV) return opened
+  // The first answer's chatAccess write dropped the stale rows and coverage; read the conversation from nothing.
+  return coverage.ranges.length ? openWith(viewerId, chatId, []) : opened
+}
+
+async function openWith(viewerId: string, chatId: string, ranges: readonly ImMessageRange[]): Promise<OpenedConversation> {
+  const stored = [...ranges].sort((a, b) => b.toSeq - a.toSeq).slice(0, OPEN_RANGES)
+  const tail = Math.max(0, ...stored.filter(range => !range.threadRootId).map(range => range.toSeq))
+  const { data, error } = await chatDb.rpc('open_chat', { p_chat_id: chatId, p_tail_seq: tail,
+    p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })) })
+  if (error) throw new Error(error.message)
+  const { batch, opened } = openedBatch(chatId, viewerId, data, stored)
+  await ingestMessages(viewerId, batch)
+  return opened
+}
+
+/** events_since's answer in the channel's shapes. */
+export function readEventsSince(chatId: string, viewerId: string, answer: unknown): { events: NumberedEvent[]; truncated: boolean } {
+  const raw = record(answer, 'events_since answer')
+  if (typeof raw.truncated !== 'boolean') throw new Error('events_since answer requires truncated')
+  const events = rows(raw.events, 'events_since events').map(item => {
+    const event = record(item, 'events_since event')
+    const read = readConversationEvent(chatId, String(event.event), event, viewerId)
+    if (read.kind !== 'message' && read.kind !== 'hidden') throw new Error('events_since gives only numbered events')
+    return read
+  })
+  return { events, truncated: raw.truncated }
+}
+
+export async function conversationEventsSince(viewerId: string, chatId: string, ev: number): Promise<{ events: NumberedEvent[]; truncated: boolean }> {
+  const { data, error } = await chatDb.rpc('events_since', { p_chat_id: chatId, p_ev: ev })
+  if (error) throw new Error(error.message)
+  return readEventsSince(chatId, viewerId, data)
+}
+
+/** A stored range older than the number the conversation holds: what changed in it since, then it is as of `ev`. */
+export async function refreshStoredRange(viewerId: string, range: ImMessageRange, ev: number): Promise<void> {
+  const { data, error } = await chatDb.rpc('changed_in', { p_chat_id: range.chatId, p_from_seq: range.fromSeq, p_to_seq: range.toSeq, p_since_ev: range.ev })
+  if (error) throw new Error(error.message)
+  const changed = rows(data, 'changed_in answer').map(row => messageFromChannelRow(row, viewerId))
+  await ingestMessages(viewerId, { writes: changed.map(channelMessageWrite), revisions: [], verified: [{ ...range, ev }] })
+}

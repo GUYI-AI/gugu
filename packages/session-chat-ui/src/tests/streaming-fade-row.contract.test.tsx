@@ -109,6 +109,24 @@ for (const agentConversation of [true, false]) {
       expect(freshText(host)).not.toContain('SEEN-MARK');
     });
 
+    it('does not fade the reply again when its turn commits', async () => {
+      // Streaming parses a reply a paragraph at a time; the committed reply is parsed whole, into differently cut
+      // blocks. Context values are read once, so the blocks drawn for the committed text still see the stream.
+      const paragraphs = ['第一段 ONE-MARK。', '- 列表一\n- 列表二', '第三段 TAIL-MARK。'];
+      const { state, host } = mount(agentConversation);
+      state.transcript.activeTurn.set(turn(paragraphs[0]));
+      await shows(host, 'ONE-MARK');
+      state.transcript.activeTurn.set(turn(paragraphs.join('\n\n')));
+      await shows(host, 'TAIL-MARK');
+      expect(freshText(host), 'words arriving while streaming fade').toContain('TAIL-MARK');
+
+      state.transcript.activeTurn.commit('done');
+      await until('the reply is committed', () => freshText(host), (text) => !text.includes('TAIL-MARK'));
+      await untilStable('committed reply settles', () => host.textContent);
+      expect(freshText(host), 'committed text fades in again').toBe('');
+      expect(host.textContent).toContain('ONE-MARK');
+    });
+
     it('fades nothing in a reply that mounts committed', async () => {
       const { state, host } = mount(agentConversation);
       state.transcript.history.seed([turn('写完的回复 DONE-MARK。', true)]);

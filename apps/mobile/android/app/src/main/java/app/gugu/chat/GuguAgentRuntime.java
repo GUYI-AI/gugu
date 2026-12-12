@@ -36,7 +36,7 @@ final class GuguAgentRuntime {
         File home = persistentHost
             ? new File(context.getNoBackupFilesDir(), "phone-agent-runtime/" + GuguAgentHostPolicy.owner(owner))
             : new File(context.getFilesDir(), "phone-agent/" + GuguAgentHostPolicy.owner(owner));
-        if (!home.isDirectory() && !home.mkdirs()) throw new IllegalStateException("无法创建手机 Agent 目录");
+        if (!home.isDirectory() && !home.mkdirs()) throw new IllegalStateException("无法创建手机智能体目录");
         ProcessBuilder builder = new ProcessBuilder(new File(context.getApplicationInfo().nativeLibraryDir, "libgugu_node.so").getPath(), new File(runtime, "agent.mjs").getPath());
         builder.directory(home);
         builder.environment().put("HOME", home.getPath());

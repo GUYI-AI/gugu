@@ -20,6 +20,15 @@ import type {
   TranscriptTurnOutcome,
 } from '@gugu/session-core/acp/client';
 import type { ToolRunNow } from '@session-chat/state/tool-run';
+import type { VideoOutput } from '@session-chat/state/video-output';
+import type { TranscriptionOutput } from '@session-chat/state/transcription-output';
+
+/**
+ * Where an input stands on its way to the agent. These are facts other code tells apart (the process row, landing);
+ * a person sees four looks (`InputSendStatus`): on its way (a ring), the host has it and the agent has not taken it in
+ * (`receiving`, three dots), delivered (nothing), failed (a line with its resend).
+ */
+export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
 
 export type {
   AcpPermissionRequest,
@@ -60,7 +69,7 @@ export type ChatAttachment = {
    * ⚠️ 两种都长在**同一条附件条**上 —— owner 2026-09-10:「这里的逻辑和创建任务时候保持
    * 一致才对」。此前非图片附件是正文里一枚裸的文字 pill,同一条消息里两件附件长成两个样子。
    */
-  kind?: 'image' | 'file' | 'annotation';
+  kind?: 'image' | 'file';
   /** The row's second line: an annotation's comment. */
   detail?: string;
   /** Hover text when the row's name is a shortened form (an annotation's whole target). */
@@ -82,15 +91,16 @@ export type ChatMessage = {
   text: string;
   /** True while the agent is still writing to this message. */
   streaming?: boolean;
+  /** Read-only personal conversation sync refusal; never an engine input receipt. */
+  publicationFailed?: boolean;
   /** View-only state of an ordinary input before its native echo is available. */
-  sendStatus?: { state: 'sending' | 'receiving' | 'waiting' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
+  sendStatus?: InputSendStatus;
   /** View-only confirmed file send; normalized to the existing attachment card before painting. */
   sentAttachment?: import('@gugu/session-core/session-record/sent-attachment').SentAttachment;
   sentAttachments?: import('@gugu/session-core/session-record/sent-attachment').SentAttachment[];
   ownerNotification?: import('@gugu/session-core/acp/client').TranscriptMessage['ownerNotification'];
   /** Image attachments rendered as a thumbnail strip above the text (user messages). */
   attachments?: ChatAttachment[];
-  files?: import('@gugu/session-core/session-record/contract').TurnFileRef[];
   /** The comments sent with a user message; drawn as rows on its attachment strip. */
   annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[];
   /**
@@ -100,6 +110,8 @@ export type ChatMessage = {
   at?: number;
   /** Parsed Gugu delivery metadata; populated by the message unit, never by ordinary transcript producers. */
   guguDelivery?: DeliveryReading;
+  /** Resolved when a consumer draws, measures or searches this delivery row. */
+  readDeliveryContent?: () => Pick<ChatMessage, 'text' | 'attachments' | 'guguDelivery'> | undefined;
   /** Native input provenance survives presentation normalization, including non-owner steers. */
   _meta?: import('@gugu/session-core/acp/client').TranscriptMessage['_meta'];
   /**
@@ -140,7 +152,7 @@ export type ChatMessage = {
   /** The `chat_id` that message_send went to — names the group when this row is itself quoted later. */
   sentChat?: string;
   /** View-only disclosure of the completed thinking/execution segment. */
-  conversationProcess?: { live?: boolean; starting?: 'starting' | 'restoring' | 'connecting'; id: string; startedAt?: number; endedAt?: number; idleMs?: number; steps?: number; empty?: boolean;
+  conversationProcess?: { live?: boolean; starting?: StartPhase; placeholder?: boolean; id: string; startedAt?: number; endedAt?: number; idleMs?: number; steps?: number; empty?: boolean;
     /** Opens and closes the line instead of `id` once a woken run has continued it (#2587): a key while it runs, a fresh one after. */
     toggleId?: string };
   /**
@@ -210,7 +222,7 @@ export type SubagentPhase = 'spawning' | 'running' | 'completed' | 'failed';
  * ⚠️ 这里**没有内层折叠**:外面 `turn-process` 已经折过一层了(#4874/#4981),
  * 再套一层就要点两次才看得见人。上游同样没有折叠 —— 列表本身就是视觉主体。
  */
-export type ChatSubagentListItem = {
+type ChatSubagentListItem = {
   id: string;
   /** 派它去做什么 —— 卡上那行字。拿不到就退到通用词,❌ 不编。 */
   name: string;
@@ -249,7 +261,7 @@ export type ChatSubagentToolCall = {
    * 没有它的时候,并行派出去的 N 个子任务在界面上是 N 行一模一样的「Agent 已完成」——
    * 入口解码保留原生派活描述，领域条目通过 `inputSummary` 传到这里，按任务正文展示。
    */
-  task?: string;
+  session?: string;
   background?: boolean;
   awaitingPermission?: boolean;
   /** Optional failure message shown in the failed state tooltip. */
@@ -476,19 +488,22 @@ export type TurnOutcomeItem = {
   endedAt?: number;
 };
 
-/**
- * 一轮交出来的一份东西,画成一张附件卡,挂在这一轮最后那条回复下面。
- * 由 `flattenTier` 从这一轮成功的 `session_open_in_tab` 调用造出来:那次调用照常是过程里的一步,
- * 卡片另挂在最后。同一份东西一轮只挂一张。
- */
-export type OpenedOutputItem = {
-  kind: 'opened-output';
+export type ImageOrFileOutput = { id: string } & (
+  { generated?: undefined } | { generated: true; startedAt?: number; completedAt?: number }
+) & (
+  | { kind: 'opened'; output: OpenedOutput }
+  | { kind: 'image'; dataUrl: string }
+  | { kind: 'image-ref'; itemId: string; index: number }
+  | { kind: 'pending' | 'failed' | 'cancelled' | 'unavailable' }
+);
+export type TurnOutput = ImageOrFileOutput | TranscriptionOutput | VideoOutput;
+
+export type TurnOutputsItem = {
+  kind: 'turn-outputs';
   id: string;
   turnId: string;
-  output: OpenedOutput;
-  /** 这一组里第几张(从 0 数)、一共几张:一组卡连成一块时,首尾的圆角与中间的分隔线靠它。 */
-  index: number;
-  count: number;
+  outputs: readonly TurnOutput[];
+  active: boolean;
 };
 
 /**
@@ -508,27 +523,12 @@ export type DaySeparatorItem = {
   startedAt: number;
 };
 
-/**
- * 一轮工作的时间头（#4874 → #4981）：用户问一句之后、最终回复之前的全部事情
- * （语义折叠后的工具句、中间发言、改动）上面的一行，写的是**跑了多久**。
- *
- * owner 2026-09-06：「我的 toolcall 以语义的形式来表达,多个 toolcall 拼成一段带量化的
- * 一段话……这也是折叠。整体来讲,就套个时间头」「时间头本身算是过程的折叠,只不过是运行
- * 完成后,时间头是对过程的折叠」。
- * ⇒ 跑着的时候「已处理 16s」在数、底下的内容摊开着看得见；跑完了同一条头收起整轮过程
- * （不分几步，点开还原），写总时长。语义句（`tool-run`）是过程**里**的折叠，头是整轮的。
- * ❌ 不再写「过程 · N 步」。agent 自己开头的一轮（后台命令跑完、完成通知把它叫醒）同样有头、
- * 只留最后一句话（#69，owner 2026-10-22，推翻 09-06「自发轮没有头」）；跑完却一句话没留下的不套头。
- *
- * 由 `flattenTier` 在宿主开了 `SegmentCtx.foldTurnProcess`（Base 视图）时插进单元流；
- * 展开与否读的是 ViewState 的那一把折叠开关（同 tool-group），所以切 tab、重挂 view
- * 都不丢。被用户打断（cancelled）或异常（error）收尾的轮没有头——那些轮本来就带
- * turn-outcome 行，过程正是读者要看的东西。
- *
- * 回放拿不到 outcome（`loadSession` 只重放内容、不重放回合边界），已提交层里
- * outcome 缺席实际只有这一个来源，按「不折」处理会让重开的会话一条都不折 ——
- * 所以缺席也折，判据见 `planTurnFold`。
- */
+/** A start step in the words a person reads (`transcript.startWord.*`). */
+export type StartWord = 'prepare' | 'engine-check' | 'engine' | 'session';
+/** A starting session's live label: `phase:word` keeps it one string, so equality and passthrough need nothing new. */
+export type StartPhase = 'starting' | 'restoring' | 'connecting' | `${'starting' | 'restoring'}:${StartWord}`;
+
+/** 一段过程的状态行，也用于首句等待和空轮确认。 */
 export type TurnProcessItem = {
   conversationPreviousSpeaker?: string;
   kind: 'turn-process';
@@ -560,8 +560,8 @@ export type TurnProcessItem = {
    * 下面没有可展开的东西,点了没反应的箭头比没有箭头更糟;过程一到,同一个 id 的头接手。
    */
   placeholder?: boolean;
-  /** The session is still starting (`PendingPrompt.starting`): the live label says that, and says when it waits on the model service. */
-  starting?: 'starting' | 'restoring' | 'connecting';
+  /** The session is still starting (`PendingPrompt.starting`): the live label says that, at which step, or that it waits on the model service. */
+  starting?: StartPhase;
   /**
    * 这一轮什么时候开始的（`TranscriptTurn.startedAt`）。缺席 = 不知道（回放来的），
    * 那就不写时间 —— 一个会少报的计时器比没有计时器更糟（`turn-process.def.tsx` 头注）。
@@ -599,7 +599,7 @@ export type ToolRunItem = {
   kind: 'tool-run';
   id: string;
   turnId: string;
-  /** 已经成句的摘要。由 flatten 用宿主的 translator 拼好，行里只画。 */
+  /** The localized summary, resolved when the row is displayed, measured or searched. */
   label: string;
   /** 折进去的行数。 */
   stepCount: number;
@@ -729,7 +729,7 @@ export type SyntheticItem =
   | SessionConditionItem
   | BackgroundTasksItem
   | TurnOutcomeItem
-  | OpenedOutputItem
+  | TurnOutputsItem
   | AgentSendItem
   | FileChangeSummaryItem
   | DaySeparatorItem

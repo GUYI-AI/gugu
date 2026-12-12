@@ -1,5 +1,5 @@
-import type { DeviceSessions } from '@/session/shared/remote-sessions/session-directory'
-import { removeDeviceSessions, updateDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import type { DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
+import { removeDeviceSessions, updateDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { sameIOSBinding } from './iosAgentClient'
 import type { IOSHostOwnerSource, IOSHostRuntimeSnapshot } from './iosHostRuntimeStore'

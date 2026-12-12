@@ -1,7 +1,7 @@
 import { history, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { EditorSelection, EditorState, Transaction, type ChangeSet, type ChangeSpec, type Text } from '@codemirror/state';
 
-export interface TextModelChange {
+interface TextModelChange {
   /** Relative to the document before the change. */
   changes: ChangeSet;
   /** Only for undo/redo: the selection the history restores, meant for `origin`. */

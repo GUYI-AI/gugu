@@ -5,11 +5,11 @@ export type ResourceProcessRoot = {
   sessionId?: string; projectId?: string;
 };
 export type ResourceProcess = { pid: number; ppid: number; name: string; command?: string };
-export type ProcessUsage = { cpu?: number; memory: number; ppid?: number };
+type ProcessUsage = { cpu?: number; memory: number; ppid?: number };
 
 /** Assign each PID to its closest explicit owner. Ancestor roots never add it a second time. */
 export function accountProcessTrees(
-  roots: ResourceProcessRoot[], processes: ResourceProcess[], usage: Record<string, ProcessUsage>,
+  roots: ResourceProcessRoot[], processes: ResourceProcess[], usage: Record<string, ProcessUsage | undefined>,
 ): { groups: ResourceProcessGroup[]; pidsByRoot: Map<string, number[]> } {
   const all = new Map(processes.map(p => [p.pid, p]));
   const rank = { electron: 0, runtime: 1, session: 2, pty: 3 };

@@ -3,7 +3,7 @@ import { ShellTitlebar } from '@renderer/lib/components/titlebar/shell-titlebar'
 import { AutomationsBreadcrumb } from './components/AutomationsBreadcrumb';
 import { AutomationsView } from './components/AutomationsView';
 
-export function AutomationsViewWrapper({
+function AutomationsViewWrapper({
   children,
   automationId: _automationId,
 }: {
@@ -14,11 +14,11 @@ export function AutomationsViewWrapper({
   return <>{children}</>;
 }
 
-export function AutomationsTitlebar() {
+function AutomationsTitlebar() {
   return <ShellTitlebar leftSlot={<AutomationsBreadcrumb />} />;
 }
 
-export function AutomationsMainPanel() {
+function AutomationsMainPanel() {
   return <AutomationsView />;
 }
 

@@ -14,6 +14,9 @@ import '@gugu/session-ui/theme/semantic.css'
 import '@gugu/session-ui/styles/base.css'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 let harness: ReturnType<typeof createReactHarness>
 afterEach(() => harness?.cleanup())
@@ -54,7 +57,7 @@ it('leaves every sideways-scrolling box in a transcript reply to the themed scro
 
   const root = harness.container.querySelector<HTMLElement>('[data-chat-root]')!
   const table = root.querySelector<HTMLElement>('.gg-md-table-scroll')!
-  const code = root.querySelector<HTMLElement>('[class*="codeWrapper"]')!
+  const code = root.querySelector<HTMLElement>('.gg-md-code > pre')!
   const sideways = [...root.querySelectorAll<HTMLElement>('*')].filter(el => getComputedStyle(el).overflowX === 'auto' && el.scrollWidth > el.clientWidth)
   expect(sideways, 'the table box and the code box each overflow sideways').toEqual(expect.arrayContaining([table, code]))
   // Headless Chromium hides every scrollbar (0px), so the paint is proven natively; this pins the cause: any

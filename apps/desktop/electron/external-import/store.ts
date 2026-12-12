@@ -9,7 +9,7 @@ import type {
   ExternalImportSource,
   ExternalMessage,
 } from '../../src/session/shared/core/session-import/external-conversation-import'
-import { openPhysicalDatabase } from '../session/main/db/physical-connection'
+import { openPhysicalDatabase } from '../sessionpage/host-api/external-import'
 
 const PAGE_SIZE = 40
 

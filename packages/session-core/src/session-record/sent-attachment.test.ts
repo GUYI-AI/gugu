@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { sentAttachmentOf } from './sent-attachment';
+import { sentAttachmentOf, sentAttachmentsOf } from './sent-attachment';
 import type { McpToolCall } from '../acp/models/turns/tool-calls';
 const id = '6417511d-8f36-4cbc-8cbb-81ce9f97df73';
 const call: McpToolCall = { kind: 'mcp-tool-call', id: 'file', toolCallId: 'file', seq: 1, title: 'Send file', tool: 'message_send_file',
-  server: 'plugin_gugu-product_gugu', status: 'done', rawInput: JSON.stringify({ chat_id: 'dm', file_path: '/private/actual.txt' }),
-  outputText: JSON.stringify({ status: 'sent', message_id: id, file_name: 'proof.txt', file: `gugu-file://${id}?v=3` }) };
+  server: 'gugu', status: 'done', rawInput: JSON.stringify({ chat_id: 'dm', file_path: '/private/actual.txt' }),
+  outputText: JSON.stringify({ status: 'sent', message_id: id, file_name: 'proof.txt', file: `gugu-file://${id}` }) };
 describe('confirmed sent attachments', () => {
   it('reads message_send carrying a file the same way, its text the caption', () => {
     const send = { ...call, tool: 'message_send', rawInput: JSON.stringify({ chat_id: 'dm', file_path: '/private/actual.txt', text: 'the proof' }) };
@@ -31,4 +31,10 @@ it.each([['image/png', 'proof.bin', 'image'], [undefined, 'PHOTO.JPEG', 'image']
 });
 it('does not turn an MCP error into a file when its flattened text still resembles a receipt', () => {
   expect(sentAttachmentOf({ ...call, rawOutput: JSON.stringify({ isError: true, content: [{ type: 'text', text: call.outputText }] }) })).toBeNull();
+});
+
+it('a send of several files puts each in the conversation, the text on the last', () => {
+  const sent = sentAttachmentsOf({ ...call, tool: 'message_send', rawInput: JSON.stringify({ chat_id: 'c', text: 'both', files: [{ file_path: '/a.png' }, { file: 'gugu-file://f' }] }),
+    rawOutput: JSON.stringify({ status: 'sent', message_id: 'msg:2', files: [{ message_id: '1', file_name: 'a.png' }, { message_id: '2', file_name: 'b.pdf' }], source_link: 'gugu-chat://c/2' }) });
+  expect(sent.map(file => [file.messageId, file.name, file.caption])).toEqual([['1', 'a.png', undefined], ['2', 'b.pdf', 'both']]);
 });

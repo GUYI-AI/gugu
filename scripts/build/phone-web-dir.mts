@@ -26,12 +26,12 @@ function walk(dir: string, root: string = dir, out: string[] = []): string[] {
   return out
 }
 
-export function phoneFiles(files: string[], read: (file: string) => string, taskEntry: string): Set<string> {
-  if (!files.includes(taskEntry)) throw new Error(`[phone-web-dir] dist 里没有任务页入口 ${taskEntry}:构建形状变了，先核再改`)
+export function phoneFiles(files: string[], read: (file: string) => string, sessionEntry: string): Set<string> {
+  if (!files.includes(sessionEntry)) throw new Error(`[phone-web-dir] dist 里没有任务页入口 ${sessionEntry}:构建形状变了，先核再改`)
   if (!files.includes('index.html')) throw new Error('[phone-web-dir] dist 里没有 index.html')
   const hashed = new Map(files.filter((f) => HASHED_ASSET.test(f)).map((f) => [basename(f), f]))
   const keep = new Set<string>()
-  const stack = files.filter((f) => f !== taskEntry && !HASHED_ASSET.test(f))
+  const stack = files.filter((f) => f !== sessionEntry && !HASHED_ASSET.test(f))
   while (stack.length > 0) {
     const file = stack.pop()!
     if (keep.has(file)) continue
@@ -48,9 +48,9 @@ export function phoneFiles(files: string[], read: (file: string) => string, task
 function main(): void {
   const dist = join(repoRoot, 'dist')
   const out = join(repoRoot, 'dist-phone')
-  const taskEntry = basename(rendererHtmlEntries.task)
+  const sessionEntry = basename(rendererHtmlEntries.task)
   const files = walk(dist)
-  const keep = phoneFiles(files, (f) => readFileSync(join(dist, f), 'utf-8'), taskEntry)
+  const keep = phoneFiles(files, (f) => readFileSync(join(dist, f), 'utf-8'), sessionEntry)
   rmSync(out, { recursive: true, force: true })
   let kept = 0
   let dropped = 0

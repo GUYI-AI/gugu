@@ -15,8 +15,8 @@ export function parseNumstat(stdout: string): Numstat {
     }
     if (!filePath) continue
     const current = map.get(filePath) ?? { additions: 0, deletions: 0 }
-    current.additions += addStr === '-' ? 0 : Number.parseInt(addStr ?? '0', 10) || 0
-    current.deletions += delStr === '-' ? 0 : Number.parseInt(delStr ?? '0', 10) || 0
+    current.additions += Number.parseInt(addStr, 10) || 0
+    current.deletions += Number.parseInt(delStr, 10) || 0
     map.set(filePath, current)
   }
   return map

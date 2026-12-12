@@ -12,7 +12,7 @@
 
 import { hostText } from '../shared/host-localization'
 
-export interface WebAuthnAccountLike {
+interface WebAuthnAccountLike {
   credentialId: string
   name?: string
   displayName?: string
@@ -33,7 +33,7 @@ export function webAuthnAccountLabel(account: WebAuthnAccountLike): string {
   return name || display || `${account.credentialId.slice(0, 8)}…`
 }
 
-export interface AccountChoiceCopy {
+interface AccountChoiceCopy {
   message: string
   detail: string
   cancel: string
@@ -60,7 +60,7 @@ export async function chooseWebAuthnAccount(
   return picked >= 0 && picked < accounts.length ? accounts[picked].credentialId : null
 }
 
-export interface SelectAccountHandlerDeps<Parent, Frame> {
+interface SelectAccountHandlerDeps<Parent, Frame> {
   /** 发起这次请求的网页此刻在哪扇看得见的窗上;看不见(停放、收进托盘、最小化、网页已走)回 null。 */
   parentFor: (frame: Frame | null) => Parent | null
   /** 每次现取(跟得上改过的界面语言)。 */

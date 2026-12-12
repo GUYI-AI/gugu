@@ -10,7 +10,7 @@ import { isValidExtensionId } from '../../session/shared/extensions/manifest'
  * under a top-level domain that never resolves (only the shell answers there), and always the App's (another App's
  * storage is another origin's).
  */
-export const APPS_DOMAIN = 'apps.gugu.invalid'
+const APPS_DOMAIN = 'apps.gugu.invalid'
 
 export function appOrigin(appId: string): string {
   if (!isValidExtensionId(appId)) throw new Error(`not an App id: ${appId}`)
@@ -24,7 +24,7 @@ export function appOrigin(appId: string): string {
  * frames, not frames below the page that was touched — so the gate's own activation is exactly "the person's input landed
  * in this App", which neither this page's (any tap anywhere) nor the App's (its own script reports it) can be.
  */
-export const GATES_DOMAIN = 'gate.gugu.invalid'
+const GATES_DOMAIN = 'gate.gugu.invalid'
 
 export function gateOrigin(appId: string): string {
   if (!isValidExtensionId(appId)) throw new Error(`not an App id: ${appId}`)

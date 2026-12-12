@@ -7,7 +7,7 @@ Repo root:
 - `package.json` (aggregate workspace scripts)
 - `pnpm-workspace.yaml`
 - `.nvmrc`
-- lint/format 走仓库根:`.eslintrc.cjs` + prettier(#2802 起,原来的 oxlint/oxfmt 已删)
+- lint 走仓库根:`.eslintrc.cjs`(#2802 起,原来的 oxlint/oxfmt 已删;仓库不配格式化工具)
 - `.github/workflows/`
 
 In `apps/desktop/`:

@@ -13,7 +13,7 @@
 // 范围边界：只门控**数据层「本应解析成功」的失败**，不碰有意的分层兜底（原例 embedding router→LLM gate
 // 已随 #2008 删除;现例如引擎 bundled bin 缺失 → 退 PATH 解析,那是设计的降级非 parse 失败）、也不碰真实空态/用户输入默认（空群名 → '群聊'）。
 
-export function isDevFailLoud(): boolean {
+function isDevFailLoud(): boolean {
   // Renderer-safe: these helpers also live in modules that vite may bundle into the renderer, where
   // `process` is undefined → optional-chain to undefined (→ false, no-op) so we never throw a ReferenceError.
   return typeof process !== 'undefined' && process.env?.GUGU_DEV_FAIL_LOUD === '1'

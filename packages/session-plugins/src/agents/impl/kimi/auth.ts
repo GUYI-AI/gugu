@@ -56,7 +56,7 @@ const KIMI_MANAGED_OAUTH_PROVIDER_KEY = 'managed:kimi-code';
  *       透传白名单里 —— kimi 的 `shellEnv.passThrough`,所以他 export 的那份到得了 `ctx.env`)。
  */
 export async function kimiAuthStatus(ctx: AgentAuthContext): Promise<AgentAuthStatus> {
-  const relocatedHome = ctx.env?.[KIMI_HOME_ENV]?.trim();
+  const relocatedHome = ctx.env[KIMI_HOME_ENV]?.trim();
   // ⚠️ `fsFollowsConfigRoot` 一定要看:走**独立 home** 时这个变量是**咕咕自己设的**,
   //    而手上这把 fs 正锚在它的影子 home 上 —— 两边同一处,照常判。只看「设没设」会把
   //    独立 home 一上线就永久打成 `unknown`。

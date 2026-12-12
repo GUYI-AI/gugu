@@ -19,7 +19,7 @@ export const ShellSidebarToggle = observer(function ShellSidebarToggle() {
   const { isLeftOpen, toggleLeft } = useWorkspaceLayoutContext()
   const hotkey = getEffectiveHotkey('app.toggleLeftSidebar', keyboard)
   const shortcut = hotkey ? formatHotkeyText(hotkey) : undefined
-  const label = translate(isLeftOpen ? 'task.collapseSidebar' : 'task.expandSidebar')
+  const label = translate(isLeftOpen ? 'session.collapseSidebar' : 'session.expandSidebar')
 
   useEffect(
     () =>

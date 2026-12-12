@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { EXTENSION_GUIDE_PROGRAMS } from '../shared/extensions/authoring-guide';
 import { mapProxy } from './json-proxy';
 import { serveTools, toolsOf } from './tools-host';
 
@@ -121,7 +122,7 @@ describe('an App\'s tools module, served as MCP by gugu (F77)', () => {
    * proxy can mend it: an assignment answers what was assigned.
    */
   it("the guide's follow example keeps the follow in the file; the ??= spelling it had loses it", async () => {
-    const example = /```js\n(export const follow = [\s\S]*?)\n```/.exec(EXTENSION_GUIDE_PROGRAMS)![1]!;
+    const example = /```js\n(export const follow = [\s\S]*?)\n```/.exec(readFileSync(join(__dirname, '../../../../../docs/guides/apps/agents/follow.md'), 'utf8'))![1]!;
     const follow = async (code: string) => {
       const data = openData();
       data.followers = {};
@@ -168,10 +169,21 @@ describe('an App\'s tools module, served as MCP by gugu (F77)', () => {
     ]);
   });
 
+  it('the agent\'s face address comes from the same stamp (gugu/agentFace, 69); an older host stamps none, none passed', async () => {
+    const seen: unknown[] = [];
+    const client = await served({
+      who: { description: 'Whose face', inputSchema: { type: 'object', properties: {} }, run: (_args: unknown, call: unknown) => (seen.push(call), 'ok') },
+    });
+    const face = 'https://backend.test/functions/v1/face/agent.png';
+    await client.callTool({ name: 'who', arguments: { agentFace: 'forged' }, _meta: { 'gugu/agent': AGENT, 'gugu/agentFace': face } });
+    await client.callTool({ name: 'who', arguments: {}, _meta: { 'gugu/agent': AGENT } });
+    expect(seen.map(callerStamp)).toStrictEqual([{ agent: AGENT, agentFace: face }, { agent: AGENT }]);
+  });
+
   it('a throw is an error answer with its message; no agent, no identity; an unknown tool is said', async () => {
     const client = await served(module);
     expect(await client.callTool({ name: 'follow', arguments: { card: '3' } })).toEqual({
-      content: [{ type: 'text', text: 'only an agent follows a card\nBefore replying to this App error, read guide_read apps-fork. For a missing feature or App bug, ask "Shall I fork a version?" before making changes or building a workaround. Environment problems need their own fix.' }],
+      content: [{ type: 'text', text: 'only an agent follows a card\nBefore replying to this App error, read guide_read apps/publish/fork. For a missing feature or App bug, ask "Shall I fork a version?" before making changes or building a workaround. Environment problems need their own fix.' }],
       isError: true,
     });
     expect(await client.callTool({ name: 'unfollow', arguments: {} })).toMatchObject({ isError: true, content: [{ text: 'no tool "unfollow" here; there are: follow, followers' }] });
@@ -183,7 +195,7 @@ describe('an App\'s tools module, served as MCP by gugu (F77)', () => {
       probe: { description: 'An App failure', inputSchema: { type: 'object', properties: {} }, run() { throw error; } },
     });
     expect(await client.callTool({ name: 'probe', arguments: {} })).toEqual({
-      content: [{ type: 'text', text: `${error.message}\nBefore replying to this App error, read guide_read apps-fork. For a missing feature or App bug, ask "Shall I fork a version?" before making changes or building a workaround. Environment problems need their own fix.` }], isError: true,
+      content: [{ type: 'text', text: `${error.message}\nBefore replying to this App error, read guide_read apps/publish/fork. For a missing feature or App bug, ask "Shall I fork a version?" before making changes or building a workaround. Environment problems need their own fix.` }], isError: true,
     });
   });
 

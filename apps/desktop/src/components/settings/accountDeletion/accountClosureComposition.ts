@@ -1,4 +1,4 @@
-import type { AccountClosureErrorCode, AccountClosureNative, AccountClosureScope } from '@/platform/accountClosure'
+import type { AccountClosureErrorCode, AccountClosureNative, AccountClosureScope } from '../../../../shared/account-closure'
 import { createAccountClosureLocalCleanup, restoreAccountClosureScope, type AccountClosureJournal, type AccountClosureLocalCleanup, type ClosureCleanupState } from './accountClosureLocalCleanup'
 import { createPhoneAccountClosureFlow, type PhoneAccountClosureActions, type PhoneAccountClosureFlow, type PhoneCloseAcknowledgement } from './phoneAccountClosureFlow'
 
@@ -13,7 +13,7 @@ export interface AccountClosureRequestActions {
   }): Promise<PhoneCloseAcknowledgement>
   readResult(input: { scope: AccountClosureScope; receipt: string }): Promise<PhoneCloseAcknowledgement>
 }
-export interface AccountClosureCompositionInput extends Pick<PhoneAccountClosureActions, 'platform' | 'stopAgent' | 'removeDevice'> {
+interface AccountClosureCompositionInput extends Pick<PhoneAccountClosureActions, 'platform' | 'stopAgent' | 'removeDevice'> {
   ownerId: string
   currentOwnerId: () => string | null
   native: AccountClosureNative

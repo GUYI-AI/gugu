@@ -5,6 +5,8 @@
  *
  * 画法沿用原来「输出」卡里后台命令 / 子智能体那两节(同一套密度面板、同一套图标和措辞),只是从浮层挪进了列表。
  */
+import { chatThemeStyle, useTheme } from '@session-chat/components/contexts/ThemeContext';
+import { useViewShown } from '@session-chat/view-visibility';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { IconSquareTerminal, IconStop, IconUser, IconX } from '@session-chat/components/primitives/icons';
 import type { BackgroundCommandEntry } from '@session-chat/lib/background-command-roster';
@@ -38,8 +40,7 @@ import {
   subagentPanelName,
 } from './background-tasks.css';
 
-/** 单子里一行的高(4 + 20 + 4)、行距、单子的内距、单子与上面那一行之间的空。 */
-export const BACKGROUND_TASK_ROW_H = 28;
+/** 单子的行距、内距和与上面那一行的空隙。 */
 const ROW_GAP = 4;
 const LIST_PAD = 4;
 const LIST_TOP = 4;
@@ -47,17 +48,12 @@ const AGENT_META_W = 104;
 const AGENT_META_FONT_SIZE = 12;
 const AGENT_META_LINE_H = 20;
 
-export function backgroundTasksListHeight(count: number): number {
-  if (count === 0) return 0;
-  return LIST_TOP + LIST_PAD * 2 + count * BACKGROUND_TASK_ROW_H + (count - 1) * ROW_GAP;
-}
-
 /** 名字那一格的宽:list padding 8、row padding 16、icon 20,其余每一项前面一个 8px 的空。 */
 function nameWidth(ctx: MeasureCtx, controls: number): number {
   return Math.min(600, ctx.width) - 52 - controls;
 }
 
-export function backgroundTaskNameLayout(name: string, ctx: MeasureCtx, controls = 0) {
+function backgroundTaskNameLayout(name: string, ctx: MeasureCtx, controls = 0) {
   return readableLabel(name, ctx, nameWidth(ctx, controls), 14, 20);
 }
 
@@ -82,7 +78,7 @@ function wrapByLine(text: string, wrapLine: (line: string) => { text: string; li
  *
  * 量和画读同一份:Render 直接把这里排好换行的字贴上去,❌ 让浏览器自己再排一遍。
  */
-export function backgroundCommandLayout(entry: BackgroundCommandEntry, ctx: MeasureCtx, controls = 0) {
+function backgroundCommandLayout(entry: BackgroundCommandEntry, ctx: MeasureCtx, controls = 0) {
   const width = nameWidth(ctx, controls);
   // CRLF 的 \r 量的时候不算一个字、画的时候 pre-wrap 下另算 ⇒ 一进来就收成 \n。
   const name = entry.name.replace(/\r\n?/g, '\n');
@@ -211,10 +207,12 @@ export function BackgroundTasksList(props: {
   const commands = useCommands();
 
   // 单子挂着才数秒:收着时屏上没有跟着时间走的数(与原来那张卡「开着才跳」同一条)。
-  const [now, setNow] = createSignal(Date.now());
+  // Tasks are stamped on the session's machine: count on that clock (`conversationClock`).
+  const clock = () => commands().conversationClock?.() ?? Date.now();
+  const [now, setNow] = createSignal(clock());
   createEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    setNow(clock());
+    const timer = setInterval(() => setNow(clock()), 1000);
     onCleanup(() => clearInterval(timer));
   });
   // 后台命令不画时长:它的起点没记在调用上,❌ 为了对称编一个(原来那张卡同一条)。
@@ -245,6 +243,7 @@ export function BackgroundTasksList(props: {
 
   // 悬停子智能体那一行 → 它的工具时间线。状态按 id 记在单子上,❌ 记在行里:名单每来一次更新条目都是新对象,
   // <For> 会把行换掉,记在行里浮层就跟着每次更新闪一下。
+  const shown = useViewShown();
   const anchors = new Map<string, HTMLElement>();
   const [hoveredId, setHoveredId] = createSignal<string | null>(null);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -252,6 +251,11 @@ export function BackgroundTasksList(props: {
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => setHoveredId(id), delay);
   };
+  createEffect(() => {
+    if (shown()) return;
+    clearTimeout(hoverTimer);
+    setHoveredId(null);
+  });
   onCleanup(() => clearTimeout(hoverTimer));
   const hovered = createMemo(() => {
     const id = hoveredId();
@@ -347,7 +351,7 @@ export function BackgroundTasksList(props: {
           );
         }}
       </For>
-      <Show when={hovered()}>
+      <Show when={shown() && hovered()}>
         {(agent) => (
           <SubagentPanel
             agent={agent()}
@@ -367,8 +371,8 @@ export function BackgroundTasksList(props: {
  *
  * ⚠️ 这些调用**不**在主消息列表里出现,这儿是唯一能看到它们的地方 —— ❌ 嫌长截掉几条,太长给滚动。
  *
- * portal 到 `[data-chat-root]`:它带着宿主给的字号变量(inline)和主题类的继承;它自己没有 transform / contain,
- * 所以里面的 position: fixed 按窗口算,不被行或根的 overflow 裁。
+ * Use the host’s existing popup layer: fixed positioning inside a transcript pane does not escape its stacking context.
+ * Carry the transcript’s typography; inherit light/dark tokens from the host layer.
  */
 function SubagentPanel(props: {
   agent: SubagentRosterEntry;
@@ -378,6 +382,8 @@ function SubagentPanel(props: {
   onLeave: () => void;
 }) {
   const translate = useChatTranslator();
+  const commands = useCommands();
+  const theme = useTheme();
   const [pos, setPos] = createSignal<{ top: number; left: number } | null>(null);
   let panelEl: HTMLDivElement | undefined;
   let placementKey: string | undefined;
@@ -407,6 +413,8 @@ function SubagentPanel(props: {
   onMount(() => {
     const observer = new ResizeObserver(place);
     observer.observe(panelEl!);
+    const anchor = props.anchor();
+    if (anchor) observer.observe(anchor);
     onCleanup(() => observer.disconnect());
   });
   window.addEventListener('scroll', onScrollOrResize, true);
@@ -416,7 +424,7 @@ function SubagentPanel(props: {
     window.removeEventListener('resize', onScrollOrResize);
   });
 
-  const mount = (): Node => props.anchor()?.closest('[data-chat-root]') ?? document.body;
+  const mount = (): Node => commands().popupContainer?.() ?? props.anchor()?.ownerDocument.body ?? document.body;
 
   return (
     <Portal mount={mount()}>
@@ -427,7 +435,9 @@ function SubagentPanel(props: {
         }}
         class={subagentPanel}
         data-slot="subagent-hover-panel"
+        data-chat-overlay=""
         style={{
+          ...chatThemeStyle(theme()),
           top: `${pos()?.top ?? 0}px`,
           left: `${pos()?.left ?? 0}px`,
           // 量好位置之前先不露:第一帧在 (0,0) 闪一下。

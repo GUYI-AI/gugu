@@ -65,8 +65,6 @@ export interface ActionDef {
   succeedsWithoutPermission?: true
   /** This action uses a different OS permission from its group's legacy actions; cache its status separately. */
   osPermissionScope?: 'action'
-  /** A single-picture result keeps data.width/height in sync with transport resizing; an omitted image is a failure. */
-  singlePictureResult?: true
   /**
    * 这台电脑做不了它时说为什么(缺咕咕没带的组件、缺用户该装的工具……);回 null = 做得了。
    * 做不了的照样登记(动作表在各平台保持完整),但标 unsupported、调不了 —— ❌ 登记一个一调就失败的动作冒充能用。
@@ -97,8 +95,6 @@ export interface FamilyDeps {
   trashItem(path: string): Promise<void>
   /** 把一张图缩到长边 maxEdge、转 JPEG(Electron nativeImage);结果里的大图过设备频道前用它压。 */
   shrinkImage?(image: { mimeType: string; data: string }, options: { maxEdge: number; quality: number }): Promise<{ mimeType: string; data: string; width: number; height: number }>
-  /** 截主屏(Electron desktopCapturer,screen-capture.ts;macOS 要「屏幕录制」权限)。screen.get 用,不经过 Computer Use。 */
-  captureScreen?(options: { maxEdge: number }): Promise<{ mimeType: string; data: string; width: number; height: number; displays: number }>
   jxa: typeof runJxa
   exec(file: string, args: readonly string[], options?: { signal?: AbortSignal; timeoutMs?: number; input?: string; cwd?: string; env?: Record<string, string>; maxBuffer?: number }): Promise<ExecResult>
   macHelper(): MacHelperClient
@@ -106,7 +102,7 @@ export interface FamilyDeps {
   perf?: PerfReadings
 }
 
-export interface PerfReadings {
+interface PerfReadings {
   snapshot(): unknown
   history(since: number, until: number): unknown
   capture(seconds: number): Promise<unknown>
@@ -133,13 +129,6 @@ export const isDate = (value: string) => value.length > 0 && Number.isFinite(Dat
 export const clampInt = (value: number | undefined, fallback: number, min: number, max: number) =>
   value === undefined ? fallback : Math.min(Math.max(min, Math.round(value)), max)
 
-/** 结果里要给 agent「看」的图:放进 data.pictures,调用方把它们变成图片块(❌ base64 文本进上下文)。 */
-export interface ActionPicture {
-  label: string
-  mimeType: string
-  data: string
-}
-
 /** 本地时间的写法(给 agent 看的说明里共用)。 */
 export const TIME_HINT = 'ISO 8601. Without an offset it is read as this device\'s local time (see `timezone` in device_actions).'
 
@@ -157,11 +146,4 @@ export async function requestHelperPermission(ctx: FamilyContext, kind: string, 
     : `macOS 未允许咕咕使用「${label}」：请在 系统设置 → 隐私与安全性 → ${label} 中开启咕咕，然后再次点击「连接」`)
   // 缺的是哪一项,设置里就去哪一页(#7317 实测:缺屏幕录制,「连接」却总把人带去辅助功能)。
   return r.settingsUrl ? Object.assign(failed, { settingsUrl: r.settingsUrl }) : failed
-}
-
-/** 原生助手回的结果里带的 pictures(截图、导出的图)原样交给调用方。 */
-export function picturesOf(value: unknown): ActionPicture[] {
-  if (!value || typeof value !== 'object' || !Array.isArray((value as { pictures?: unknown }).pictures)) return []
-  return ((value as { pictures: unknown[] }).pictures).filter((p): p is ActionPicture =>
-    !!p && typeof p === 'object' && typeof (p as ActionPicture).data === 'string' && typeof (p as ActionPicture).mimeType === 'string')
 }

@@ -15,6 +15,9 @@ import { requestSettingsFocus } from '@/components/settings/settings-focus';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const state = vi.hoisted(() => ({ rows: [] as CustomModelConnection[], selection: null as AutoReviewModel, catalog: [] as PlatformCatalogModel[],
   writes: [] as { key: string; value: unknown }[], failSave: false, holdModels: null as Promise<void> | null }));
@@ -103,8 +106,11 @@ it('keeps a vanished reviewer visible and says Auto mode is off, without silentl
   await customModels.refresh(null);
   await expect.element(page.getByTestId('auto-review-model')).toHaveTextContent('claude-sonnet-4-6');
   expect(host.textContent).toContain('The review model you chose is unavailable, so Auto mode is off.');
-  expect(host.textContent).not.toContain('the default is used');
+  // Session naming falls back to the default; the reviewer never does.
+  expect(host.querySelector('[data-settings-anchor="review-model"]')!.textContent).not.toContain('the default is used');
   expect(selectedConnection()).toBe(idA);
+  setLocalePreference('zh-CN');
+  await expect.element(page.getByText('所选审查模型不可用，自动模式已关闭。', { exact: false })).toBeVisible();
 });
 
 it('offers the reviewable Gugu models first and stores a platform pick', async () => {

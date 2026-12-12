@@ -10,6 +10,7 @@
  * 每条判据都带必失败对照(变异构造为显式测试用例,红以「断言变异后必然出现坏结果」的形式常驻)。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { errorDetail } from '@gugu/session-shared'
 import {
   __pullOnceUnguardedForTests,
   kickAgentInboxPull,
@@ -26,11 +27,11 @@ import {
   unreadRowFromRpc,
   combineCoalescedPulls,
   isSaidInChat,
-  agentSpokeAfterViaRpc,
   postDeliveryDisclosureRow,
+  deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
+import { recordSessionContextRules } from '@gugu/core/local/agent/groupRules'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
-import { memoryGroupRulesLedger } from '@gugu/core/local/agent/groupRulesDelivery'
 import { buildAgentDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { storedMessageLink } from '@gugu/core/shared/ui/guguLink'
@@ -60,8 +61,9 @@ type CloudRow = {
   createdAt?: string
   ingestSeq?: number
   fileItemId?: string | null
-  fileVersion?: number | null
   fileBlobId?: string | null
+  /** A server-written system row's kind (@@@system-notice), as pull_agent_inbox_v2 returns it. */
+  clientMessageId?: string | null
 }
 
 type Membership = { lastReadSeq: number; listenMode: string; notificationLevel: string; joinedAt: string; joinedIngestSeq: number }
@@ -72,7 +74,7 @@ type Membership = { lastReadSeq: number; listenMode: string; notificationLevel: 
 class FakeCloud {
   rows: CloudRow[] = []
   members = new Map<string, Membership>()
-  chatMeta = new Map<string, { kind: 'dm' | 'ai' | 'group'; creatorUserId: string }>()
+  chatMeta = new Map<string, { kind: 'dm' | 'group'; creatorUserId: string }>()
   readRows = new Set<string>()
   /** 假的服务端时钟:join 与 post 都从它取时刻,与真库同一个 now()。 */
   now = '2026-08-29T00:00:00.000Z'
@@ -82,7 +84,7 @@ class FakeCloud {
   /** identity.users as the pull reads it for `named_identities`. */
   identities = new Map<string, { guguNumber: number | null; displayName: string | null; isAgent: boolean }>()
 
-  addChat(chatId: string, kind: 'dm' | 'ai' | 'group', creatorUserId = HUMAN): void {
+  addChat(chatId: string, kind: 'dm' | 'group', creatorUserId = HUMAN): void {
     this.chatMeta.set(chatId, { kind, creatorUserId })
   }
 
@@ -131,7 +133,7 @@ class FakeCloud {
       out.push({
         chatId: row.chatId,
         chatKind: meta.kind,
-        groupRules: meta.kind === 'group' ? '' : null,
+        clientMessageId: row.clientMessageId ?? null,
         // pull_agent_inbox_v2 `named_identities`: the recipients and the quoted sender it knows, never the sender.
         namedIdentities: new Map([...(row.toUserIds ?? []), row.replyToSenderUserId ?? '']
           .filter((id) => id !== row.senderUserId && this.identities.has(id))
@@ -151,7 +153,6 @@ class FakeCloud {
         content: row.content,
         contentType: row.contentType ?? 'text',
         fileItemId: row.fileItemId ?? null,
-        fileVersion: row.fileVersion ?? null,
         fileBlobId: row.fileBlobId ?? null,
         toUserIds: row.toUserIds ?? null,
         isWhisper: row.isWhisper ?? false,
@@ -195,14 +196,11 @@ type Injection = { messageId?: string; keys?: string[] } & Pick<AgentInboxInject
 function makeDeps(
   cloud: FakeCloud,
   overrides: Partial<AgentInboxReaderDeps> = {},
-): { deps: AgentInboxReaderDeps; injections: Injection[]; wakes: string[]; outcomes: Array<{ ok: boolean }> } {
+): { deps: AgentInboxReaderDeps; injections: Injection[]; wakes: string[] } {
   const injections: Injection[] = []
   const wakes: string[] = []
-  const outcomes: Array<{ ok: boolean }> = []
   const deps: AgentInboxReaderDeps = {
     accessToken: 'owner-token',
-    agentSpokeAfter: async () => false,
-    groupRulesLedger: memoryGroupRulesLedger(),
     inject: async (input) => {
       injections.push({ messageId: input.sourceMessageId, text: input.text, keys: Object.keys(input) })
       return 'accepted' as AgentInboxInjectionVerdict
@@ -210,10 +208,10 @@ function makeDeps(
     wake: (agentUserId) => { wakes.push(agentUserId) },
     fetchUnread: cloud.fetchUnread,
     markRead: cloud.markRead,
-    onOutcome: (outcome) => { outcomes.push({ ok: outcome.ok }) },
+    failureAutoReply: async () => true,
     ...overrides,
   }
-  return { deps, injections, wakes, outcomes }
+  return { deps, injections, wakes }
 }
 
 /** P-E4 的段级断言:每条消息在合并输入里保有**自己**的 msg id 段(<gugu_delivery … msg="msg:<id>" …>)。 */
@@ -303,7 +301,7 @@ describe('archived session admission', () => {
     const cloud = cloudForArchive(); cloud.addChat(chat, 'group'); cloud.post(row(1, end))
     let state = restored
     const { deps, injections, wakes } = makeDeps(cloud, { sessionArchival: () => state,
-      deliveryContextKey: async () => { state = { ...restored, archivedAt: '2026-10-28T09:02:00Z' }; return null } })
+      deliveryTiming: async () => { state = { ...restored, archivedAt: '2026-10-28T09:02:00Z' }; return null } })
     expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 0, verdict: 'not-now' })
     expect(injections).toEqual([]); expect(wakes).toEqual([]); expect(cloud.markReadCalls).toEqual([])
   })
@@ -419,9 +417,11 @@ describe('an enqueuing host (session-life)', () => {
     cloud.post({ ...row(3), id: `msg:${row(3).id}` })
     const held = new Map<string, boolean>()
     const marked: string[] = []
+    const postDisclosure = vi.fn(async () => {})
     const { deps } = makeDeps(cloud, {
       inject: async (input) => { for (const source of input.sources ?? []) held.set(source.row.id, true); return 'enqueued' },
       markRead: async ({ messageId }) => { marked.push(messageId) },
+      postDisclosure,
       recordFailure: async input => { for (const source of input.sources ?? []) held.set(source.row.id, false) },
       claimedSources: (_agent, ids) => new Map(ids.filter((id) => held.has(id)).map((id) => [id, held.get(id)!])),
     })
@@ -429,6 +429,7 @@ describe('an enqueuing host (session-life)', () => {
     await pullAgentInbox(AGENT, deps)
     expect(marked).toEqual([])
     expect(held.get(`msg:${row(3).id}`)).toBe(false)
+    expect(postDisclosure).toHaveBeenCalledOnce()
   })
 
   it('an unknown outcome is said truthfully, then settled; a retained one is said and stays unread', async () => {
@@ -443,6 +444,22 @@ describe('an enqueuing host (session-life)', () => {
     await discloseInboxRowsFailed(AGENT, [source(2)], deps, { kind: 'retained' })
     expect(said.map((entry) => entry.reason)).toEqual(['outcomeUnknown', 'notAdmitted'])
     expect(marked).toEqual([row(1).id])
+  })
+
+  // A desktop session agent's rows are read once it accepts them; the turn it then ran failing is that turn's failure.
+  it('a turn that failed after its rows were accepted is said as failed, with the reason the runtime gave, and touches no read marker', async () => {
+    const cloud = cloudWith(1)
+    const said: Array<{ reason: string; chatId: string; turn: boolean; detail?: string }> = []
+    const marked: string[] = []
+    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason, chatId: row.chatId, turn: row.key.startsWith('turn-failure:'), detail: row.detail }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
+    const source = { row: { ...row(1), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
+      notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: [AGENT],
+      isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, threadRootId: null, isThreadRoot: false } as AgentInboxUnreadRow }
+    const disclosure = await discloseInboxRowsFailed(AGENT, [source], deps, { kind: 'turnFailed', cause: { name: 'WireError', message: 'The Claude Agent process exited unexpectedly' } })
+    expect(disclosure).toEqual({ said: true, reason: 'generic' })
+    // Unclassified, so the row says the agent's own error as it was given.
+    expect(said).toEqual([{ reason: 'generic', chatId: row(1).chatId, turn: true, detail: 'The Claude Agent process exited unexpectedly' }])
+    expect(marked).toEqual([])
   })
 
   // A failure row is public: about whispers alone it would tell the chat who was whispered to (the #1247 rule for undelivered).
@@ -464,7 +481,7 @@ describe('an enqueuing host (session-life)', () => {
   it('a session-life failure is classified from its serialized cause and returned to settle the unit', async () => {
     const cloud = cloudWith(1, 2)
     const said: Array<{ reason: string }> = []
-    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason }) }, agentSpokeAfter: async () => false })
+    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason }) } })
     const source = (seq: number, isWhisper: boolean) => ({ row: { ...row(seq), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
       notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: [AGENT],
       isWhisper, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, threadRootId: null, isThreadRoot: false } as AgentInboxUnreadRow })
@@ -654,7 +671,7 @@ describe('inbox batch request budgets', () => {
 // 这里只留 reader 自己的行为:RPC 交来的每一行都注入。
 describe('reader 对 RPC 交来的行不做资格判断', () => {
   const base: AgentInboxUnreadRow = {
-    chatId: '00000000-0000-4000-8000-000000000001', chatKind: 'group', groupRules: '', chatPublicId: 1, chatName: 'g', chatCreatorUserId: HUMAN,
+    chatId: '00000000-0000-4000-8000-000000000001', chatKind: 'group', clientMessageId: null, chatPublicId: 1, chatName: 'g', chatCreatorUserId: HUMAN,
     listenMode: 'active', notificationLevel: 'all', lastReadSeq: 0,
     id: '10000000-0000-4000-8000-00000000000f', seq: 1, senderUserId: HUMAN, senderType: 'human', senderDisplayName: 'Ada',
     senderGuguNumber: null, content: 'hi', contentType: 'text', toUserIds: null, isWhisper: false,
@@ -671,7 +688,6 @@ describe('reader 对 RPC 交来的行不做资格判断', () => {
     const read = new Set<string>()
     const deps: AgentInboxReaderDeps = {
       accessToken: 'test',
-      groupRulesLedger: memoryGroupRulesLedger(),
       fetchUnread: async () => rows.filter((row) => !read.has(row.id)),
       inject: async (input) => { injected.push(input); return 'accepted' },
       markRead: async ({ messageId }) => { read.add(messageId) },
@@ -698,7 +714,6 @@ describe('reader 对 RPC 交来的行不做资格判断', () => {
     const injected: AgentInboxInjectionInput[] = []
     const deps: AgentInboxReaderDeps = {
       accessToken: 'test',
-      groupRulesLedger: memoryGroupRulesLedger(),
       fetchUnread: async () => rows,
       inject: async (input) => { injected.push(input); return 'accepted' },
       markRead: async () => {},
@@ -722,7 +737,7 @@ describe('reader 对 RPC 交来的行不做资格判断', () => {
 
   it('pull_agent_inbox_v2 names the webhook beside its id; an id without its name is a broken row', () => {
     const row = { chat_id: 'c', id: '10000000-0000-4000-8000-000000000032', seq: 1, content: 'x', created_at: '2026-11-26T00:00:00Z',
-      file_item_id: null, file_version: null, file_blob_id: null, group_rules: null, named_identities: {}, sender_user_id: null }
+      file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, sender_user_id: null }
     expect(unreadRowFromRpc(row).viaWebhook).toBeNull()
     expect(unreadRowFromRpc({ ...row, via_webhook: 'h', via_webhook_name: 'CI' }).viaWebhook).toEqual({ id: 'h', name: 'CI' })
     expect(() => unreadRowFromRpc({ ...row, via_webhook: 'h', via_webhook_name: null })).toThrow('webhook message without its webhook name')
@@ -808,7 +823,6 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
   // The owner's own DM: the envelope states only that fact; <gugu_transport> says how to answer it (agent vs assistant).
   it.each([
     ['the owner in its own DM', 'dm', HUMAN, true],
-    ['the owner in an ai DM', 'ai', HUMAN, true],
     ['someone else in a DM', 'dm', OTHER_AGENT, false],
     ['the owner in a group', 'group', HUMAN, false],
   ] as const)('marks only %s as the owner\'s private chat', async (_case, kind, sender, ownDm) => {
@@ -867,143 +881,6 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     expect(injections[0]!.text).not.toContain(`session_message to=user:${AGENT}`)
   })
 
-  it('session-direct rows enter the same reader one by one', async () => {
-    const cloud = new FakeCloud()
-    const localRows: AgentInboxUnreadRow[] = [1, 2, 3].map((seq) => ({
-      chatId: 'local-session:conversation-1',
-      chatKind: 'dm',
-      chatPublicId: null,
-      chatName: null,
-      chatCreatorUserId: null,
-      listenMode: 'active',
-      notificationLevel: 'all',
-      lastReadSeq: 0,
-      id: `direct-${seq}`,
-      seq,
-      senderUserId: AGENT,
-      senderType: 'agent',
-      senderDisplayName: null,
-      senderGuguNumber: null,
-      content: '',
-      contentType: 'text',
-      toUserIds: [AGENT],
-      isWhisper: true,
-      replyToMessageId: null,
-      replyToSenderUserId: null,
-      replyToContent: null,
-      threadRootId: null,
-      isThreadRoot: false,
-      createdAt: '2026-08-29T10:00:00.000Z',
-      localSessionDirect: {
-        sessionId: 'conversation-1',
-        envelope: `<gugu_delivery route="session-direct" msg="msg:direct-${seq}"><![CDATA[direct-${seq}]]></gugu_delivery>`,
-      },
-    }))
-    const batches: Array<{ agentUserId: string; rows: number; units: number }> = []
-    const read: string[] = []
-    const { deps, injections } = makeDeps(cloud, {
-      fetchLocalUnread: async () => localRows.filter((row) => !read.includes(row.id)),
-      markLocalRead: async ({ messageId }) => { read.push(messageId) },
-      onBatch: (batch) => batches.push(batch),
-    })
-
-    const result = await pullAgentInbox(AGENT, deps)
-
-    expect(result).toMatchObject({ pulled: 3, injected: 3, verdict: 'accepted' })
-    expect(injections).toHaveLength(3)
-    expect(batches).toEqual([{ agentUserId: AGENT, rows: 3, units: 3 }])
-    expect(injections.map((entry) => entry.messageId)).toEqual(['direct-1', 'direct-2', 'direct-3'])
-    expect(injections.every((entry) => entry.text.includes('<gugu_delivery route="session-direct"'))).toBe(true)
-    expect(read).toEqual(['direct-1', 'direct-2', 'direct-3'])
-  })
-
-  it('本机 pending 删除后位置重编号仍会再次投递,不受云端 overlay 影响', async () => {
-    const cloud = new FakeCloud()
-    let pending = ['direct-first']
-    const localRows = async (): Promise<AgentInboxUnreadRow[]> => pending.map((id, index) => ({
-      chatId: 'local-session:conversation-1',
-      chatKind: 'dm',
-      chatPublicId: null,
-      chatName: null,
-      chatCreatorUserId: null,
-      listenMode: 'active',
-      notificationLevel: 'all',
-      lastReadSeq: 0,
-      id,
-      seq: index + 1,
-      senderUserId: AGENT,
-      senderType: 'agent',
-      senderDisplayName: null,
-      senderGuguNumber: null,
-      content: '',
-      contentType: 'text',
-      toUserIds: [AGENT],
-      isWhisper: true,
-      replyToMessageId: null,
-      replyToSenderUserId: null,
-      replyToContent: null,
-      threadRootId: null,
-      isThreadRoot: false,
-      createdAt: '2026-08-29T10:00:00.000Z',
-      localSessionDirect: {
-        sessionId: 'conversation-1',
-        envelope: `<gugu_delivery route="session-direct" msg="msg:${id}"><![CDATA[${id}]]></gugu_delivery>`,
-      },
-    }))
-    const read: string[] = []
-    const { deps, injections } = makeDeps(cloud, {
-      fetchLocalUnread: async () => (await localRows()).filter((row) => !read.includes(row.id)),
-      markLocalRead: async ({ messageId }) => {
-        read.push(messageId)
-        pending = pending.filter((id) => id !== messageId)
-      },
-    })
-
-    await pullAgentInbox(AGENT, deps)
-    pending.push('direct-second')
-    await pullAgentInbox(AGENT, deps)
-
-    expect(injections.map((entry) => entry.messageId)).toEqual(['direct-first', 'direct-second'])
-    expect(read).toEqual(['direct-first', 'direct-second'])
-  })
-
-  it('本机注入失败时不删除 pending,后续触发仍可重试', async () => {
-    const cloud = new FakeCloud()
-    const row: AgentInboxUnreadRow = {
-      chatId: 'local-session:conversation-1', chatKind: 'dm', chatPublicId: null, chatName: null,
-      chatCreatorUserId: null, listenMode: 'active', notificationLevel: 'all', lastReadSeq: 0,
-      id: 'direct-failed', seq: 1, senderUserId: AGENT, senderType: 'agent', senderDisplayName: null,
-      senderGuguNumber: null, content: '', contentType: 'text', toUserIds: [AGENT], isWhisper: true,
-      replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, threadRootId: null,
-      isThreadRoot: false, createdAt: '2026-08-29T10:00:00.000Z',
-      localSessionDirect: {
-        sessionId: 'conversation-1',
-        envelope: '<gugu_delivery route="session-direct" msg="msg:direct-failed"><![CDATA[failed]]></gugu_delivery>',
-      },
-    }
-    let failed = true
-    let deleted = false
-    const { deps, injections } = makeDeps(cloud, {
-      fetchLocalUnread: async () => (deleted ? [] : [row]),
-      inject: async (input) => {
-        injections.push({ messageId: input.sourceMessageId, text: input.text })
-        if (failed) {
-          failed = false
-          throw new Error('provider unavailable')
-        }
-        return 'accepted'
-      },
-      markLocalRead: async () => { deleted = true },
-      postDisclosure: async () => {},
-    })
-
-    await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow('provider unavailable')
-    expect(deleted).toBe(false)
-    await pullAgentInbox(AGENT, deps)
-    expect(deleted).toBe(true)
-    expect(injections.map((entry) => entry.messageId)).toEqual(['direct-failed', 'direct-failed'])
-  })
-
   it('跨 ≥2 chat 的积压逐条 admission,游标推进到各 chat 的 max(seq)', async () => {
     const cloud = new FakeCloud()
     for (const chat of ['00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000006']) {
@@ -1042,16 +919,15 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     cloud.join(chat, HUMAN)
     cloud.post({ chatId: chat, id: '10000000-0000-4000-8000-00000000000f', seq: 1, senderUserId: HUMAN, senderType: 'human', content: 'before' })
     // An id that is already typed cannot be encoded into an envelope: every host refuses it, on every pull.
-    cloud.post({ chatId: chat, id: 'msg:20000000-0000-4000-8000-000000000001', seq: 2, senderUserId: OTHER_AGENT, senderType: 'agent', content: 'Agent 本次回复出错，未能完成' })
+    cloud.post({ chatId: chat, id: 'msg:20000000-0000-4000-8000-000000000001', seq: 2, senderUserId: OTHER_AGENT, senderType: 'agent', content: 'a row with an already typed id' })
     cloud.post({ chatId: chat, id: '10000000-0000-4000-8000-000000000010', seq: 3, senderUserId: HUMAN, senderType: 'human', content: 'after' })
     const disclosed: unknown[] = []
-    const { deps, injections, outcomes } = makeTerminalDeps(cloud, { postDisclosure: async (row) => { disclosed.push(row) } })
+    const { deps, injections } = makeTerminalDeps(cloud, { postDisclosure: async (row) => { disclosed.push(row) } })
 
     await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow()
     expect(injections.map((injection) => injection.messageId)).toEqual(['10000000-0000-4000-8000-00000000000f', '10000000-0000-4000-8000-000000000010'])
     expect(cloud.markReadCalls.map(item => item.messageId)).toEqual(injections.map(item => item.messageId))
     expect(disclosed).toEqual([expect.objectContaining({ reason: 'deliveryRejected', key: expect.stringMatching(/^delivery-rejected:/) })])
-    expect(outcomes.some((outcome) => !outcome.ok)).toBe(true)
     // The unread failed source is already terminal locally: it does not fail later deliveries.
     expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 0 })
     expect(disclosed).toHaveLength(1)
@@ -1072,7 +948,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
   })
 
   // An attachment reaches its agent as a reference: what it is and how to fetch it. The inbox moves no bytes; the agent
-  // calls message_download_file when it wants the file, on the machine it runs on.
+  // calls download_file with the file's link when it wants the file, on the machine it runs on.
   it('an attachment row is delivered as a reference: no download, no inline image, the exact call that fetches it', async () => {
     const fetched = vi.fn(async () => { throw new Error('the inbox must not fetch file bytes') })
     vi.stubGlobal('fetch', fetched)
@@ -1084,7 +960,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
       cloud.post({ chatId: '00000000-0000-4000-8000-000000000005', id: '10000000-0000-4000-8000-000000000017', seq: 1, senderUserId: HUMAN, senderType: 'human', content: '10000000-0000-4000-8000-000000000017' })
       cloud.post({
         chatId: '00000000-0000-4000-8000-000000000005', id: '10000000-0000-4000-8000-000000000008', seq: 2, senderUserId: HUMAN, senderType: 'human',
-        contentType: 'attachment', content: '[附件] one.png (image/png)\n[Size] 3\n[Kind] image\n[Caption]\nwhat is this', fileItemId: 'item-1', fileVersion: 2,
+        contentType: 'attachment', content: '[附件] one.png (image/png)\n[Size] 3\n[Kind] image\n[Caption]\nwhat is this', fileItemId: 'item-1',
       })
       cloud.post({ chatId: '00000000-0000-4000-8000-000000000005', id: '10000000-0000-4000-8000-000000000018', seq: 3, senderUserId: HUMAN, senderType: 'human', content: '10000000-0000-4000-8000-000000000018' })
       const batches: Array<{ agentUserId: string; rows: number; units: number }> = []
@@ -1097,8 +973,8 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
       const image = injections[1]!.text
       expect(image).toContain('[附件] one.png (image/png)')
       expect(image).toContain('what is this')
-      expect(image).toContain('[Folder file gugu-file://item-1?v=2')
-      expect(image).toContain('[Not on this computer. To read or change it: message_download_file {source_message_id: "msg:10000000-0000-4000-8000-000000000008"}]')
+      expect(image).toContain('[Folder file gugu-file://item-1 —')
+      expect(image).toContain('[Not on this computer. To read or change it: download_file {file: "gugu-file://item-1"}]')
       expect(image).not.toContain('local path')
       expect(fetched).not.toHaveBeenCalled()
     } finally {
@@ -1106,29 +982,30 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     }
   })
 
-  // Every kind of attachment row gets the same last line: a folder file, a whisper's blob, an old URL attachment (the resolver
-  // reads it by its message, never by the body's public URL), and a deleted item, which says there is nothing to fetch.
-  it('folder file, whisper blob and legacy URL rows name message_download_file by their message; a deleted item says so', async () => {
+  // A folder file is fetched by its link (download_file's one argument), a whisper's blob (kept outside the folder) by its
+  // message's link; a deleted item says there is nothing to fetch. An old URL attachment's body carries its own link.
+  it('a folder file row names download_file by its link, a whisper blob by its message link; a deleted item says so; a legacy URL row has no fetch line', async () => {
     const cloud = new FakeCloud()
     cloud.addChat('00000000-0000-4000-8000-000000000008', 'group')
     cloud.join('00000000-0000-4000-8000-000000000008', AGENT, { listenMode: 'active' })
     cloud.join('00000000-0000-4000-8000-000000000008', HUMAN)
     const pkg = '[附件] poll-0.1.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 1200\n[Kind] file'
-    cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-000000000005', seq: 1, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: pkg, fileItemId: 'item-7', fileVersion: 1 })
+    cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-000000000005', seq: 1, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: pkg, fileItemId: 'item-7' })
     cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-000000000006', seq: 2, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: '[附件] a.pdf (application/pdf)\n[URL] https://example.test/a.pdf\n[Size] 3\n[Kind] file' })
-    cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-000000000004', seq: 3, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: pkg, fileItemId: null, fileVersion: 1 })
+    cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-000000000004', seq: 3, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: pkg, fileItemId: null })
     cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-00000000000c', seq: 4, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: '[附件] two.png (image/png)\n[Size] 3\n[Kind] image', fileBlobId: 'blob-9' })
     const { deps, injections } = makeDeps(cloud)
     await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ pulled: 4 })
     const byId = new Map(injections.map((entry) => [entry.messageId, entry.text]))
-    const fetchLine = (id: string) => `[Not on this computer. To read or change it: message_download_file {source_message_id: "msg:${id}"}]`
-    expect(byId.get('10000000-0000-4000-8000-000000000005')).toContain('[Folder file gugu-file://item-7?v=1 — show it again: message_send {file: "gugu-file://item-7?v=1"}')
-    expect(byId.get('10000000-0000-4000-8000-000000000005')).toContain(fetchLine('10000000-0000-4000-8000-000000000005'))
-    expect(byId.get('10000000-0000-4000-8000-000000000006')).toContain(fetchLine('10000000-0000-4000-8000-000000000006'))
-    expect(byId.get('10000000-0000-4000-8000-00000000000c')).toContain(fetchLine('10000000-0000-4000-8000-00000000000c'))
-    expect(byId.get('10000000-0000-4000-8000-00000000000c'), 'a whisper attachment is not a folder file').not.toContain('[Folder file')
+    expect(byId.get('10000000-0000-4000-8000-000000000005')).toContain('[Folder file gugu-file://item-7 — show it again: message_send {file: "gugu-file://item-7"}')
+    expect(byId.get('10000000-0000-4000-8000-000000000005')).toContain('[Not on this computer. To read or change it: download_file {file: "gugu-file://item-7"}]')
+    for (const id of ['10000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-00000000000c']) {
+      expect(byId.get(id), 'not a folder file').not.toContain('[Folder file')
+    }
+    expect(byId.get('10000000-0000-4000-8000-000000000006')).not.toContain('download_file')
+    expect(byId.get('10000000-0000-4000-8000-00000000000c')).toContain('[Not on this computer. To read or change it: download_file {file: "gugu-chat://00000000-0000-4000-8000-000000000008/10000000-0000-4000-8000-00000000000c"}]')
     expect(byId.get('10000000-0000-4000-8000-000000000004')).toContain('[Deleted: there are no bytes to fetch]')
-    expect(byId.get('10000000-0000-4000-8000-000000000004')).not.toContain('message_download_file')
+    expect(byId.get('10000000-0000-4000-8000-000000000004')).not.toContain('download_file')
   })
 
   // Only an attachment message is an attachment: a text that happens to read like an envelope gets no reference line.
@@ -1143,30 +1020,30 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ pulled: 1 })
     expect(injections[0]!.text).toContain(quoted)
     expect(injections[0]!.text).not.toContain('[Deleted')
-    expect(injections[0]!.text).not.toContain('message_download_file')
+    expect(injections[0]!.text).not.toContain('download_file')
   })
 
-  it('a pull_agent_inbox_v2 row without file_item_id / file_version / file_blob_id is refused (the database is older than this client)', () => {
-    const row = { chat_id: 'c', id: '10000000-0000-4000-8000-00000000000e', seq: 1, content: 'x', created_at: '2026-10-16T00:00:00Z', group_rules: null, named_identities: {} }
-    expect(() => unreadRowFromRpc(row)).toThrow('no file_item_id / file_version / file_blob_id')
-    expect(() => unreadRowFromRpc({ ...row, file_item_id: null, file_version: null })).toThrow('database is older than this client')
-    expect(unreadRowFromRpc({ ...row, file_item_id: 'item-1', file_version: 2, file_blob_id: null })).toMatchObject({ fileItemId: 'item-1', fileVersion: 2, fileBlobId: null })
-    expect(unreadRowFromRpc({ ...row, file_item_id: null, file_version: null, file_blob_id: 'blob-1' })).toMatchObject({ fileItemId: null, fileVersion: null, fileBlobId: 'blob-1' })
+  it('a pull_agent_inbox_v2 row without file_item_id / file_blob_id is refused (the database is older than this client)', () => {
+    const row = { chat_id: 'c', id: '10000000-0000-4000-8000-00000000000e', seq: 1, content: 'x', created_at: '2026-10-16T00:00:00Z', client_message_id: null, named_identities: {} }
+    expect(() => unreadRowFromRpc(row)).toThrow('no file_item_id / file_blob_id')
+    expect(() => unreadRowFromRpc({ ...row, file_item_id: null })).toThrow('database is older than this client')
+    expect(unreadRowFromRpc({ ...row, file_item_id: 'item-1', file_blob_id: null })).toMatchObject({ fileItemId: 'item-1', fileBlobId: null })
+    expect(unreadRowFromRpc({ ...row, file_item_id: null, file_blob_id: 'blob-1' })).toMatchObject({ fileItemId: null, fileBlobId: 'blob-1' })
   })
 
-  it('a pull_agent_inbox_v2 row carries the line rules and the named identities; without them it is refused', () => {
+  it('a pull_agent_inbox_v2 row carries its client_message_id and the named identities; without them it is refused', () => {
     const row = { chat_id: 'c', chat_kind: 'topic', id: '10000000-0000-4000-8000-00000000000e', seq: 1, content: 'x', created_at: '2026-10-16T00:00:00Z',
-      file_item_id: null, file_version: null, file_blob_id: null }
-    expect(() => unreadRowFromRpc(row)).toThrow('no group_rules / named_identities')
-    const parsed = unreadRowFromRpc({ ...row, group_rules: 'Rules', named_identities: { [AGENT]: { type: 'agent', display_name: ' Claude 1 ', gugu_number: 7 } } })
-    expect(parsed.groupRules).toBe('Rules')
+      file_item_id: null, file_blob_id: null }
+    expect(() => unreadRowFromRpc(row)).toThrow('no client_message_id / named_identities')
+    const parsed = unreadRowFromRpc({ ...row, client_message_id: 'group-rules:10000000-0000-4000-8000-00000000000e:set', named_identities: { [AGENT]: { type: 'agent', display_name: ' Claude 1 ', gugu_number: 7 } } })
+    expect(parsed.clientMessageId).toBe('group-rules:10000000-0000-4000-8000-00000000000e:set')
     expect(parsed.namedIdentities?.get(AGENT)).toEqual({ guguNumber: 7, displayName: 'Claude 1', isAgent: true })
   })
 
   it('takes the widget identity from the actor-scoped registry projection, not from the historical body', () => {
     const row = { chat_id: 'c', id: 'original', seq: 1, content_type: 'widget',
       content: JSON.stringify({ v: 2, text: 'Counter', app: 'counter', view: 'main', wid: 'another-origin' }),
-      file_item_id: null, file_version: null, file_blob_id: null, group_rules: null, named_identities: {} }
+      file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {} }
     expect(unreadRowFromRpc({ ...row, widget_id: 'original' }).widgetId).toBe('original')
     expect(unreadRowFromRpc({ ...row, widget_id: null }).widgetId).toBeNull()
     expect(unreadRowFromRpc(row).widgetId).toBeNull()
@@ -1313,50 +1190,6 @@ describe('P-E1 游标幂等:崩溃重启重拉,恰好一次注入', () => {
   })
 })
 
-describe('批失败披露与本机投影行(#4896 overdue 那一格)', () => {
-  it('本机 session-direct 投影行注入抛出时不向云端 POST 披露(它没有 chat 行;可见面是 outbox 收据),失败仍原样上抛', async () => {
-    const cloud = new FakeCloud()
-    const localRow: AgentInboxUnreadRow = {
-      chatId: 'local-session:conversation-1',
-      chatKind: 'dm',
-      chatPublicId: null,
-      chatName: null,
-      chatCreatorUserId: null,
-      listenMode: 'active',
-      notificationLevel: 'all',
-      lastReadSeq: 0,
-      id: 'direct-overdue',
-      seq: 1,
-      senderUserId: AGENT,
-      senderType: 'agent',
-      senderDisplayName: null,
-      senderGuguNumber: null,
-      content: '',
-      contentType: 'text',
-      toUserIds: [AGENT],
-      isWhisper: true,
-      replyToMessageId: null,
-      replyToSenderUserId: null,
-      replyToContent: null,
-      threadRootId: null,
-      isThreadRoot: false,
-      createdAt: '2026-09-05T09:00:00.000Z',
-      localSessionDirect: {
-        sessionId: 'conversation-1',
-        envelope: '<gugu_delivery route="session-direct" msg="msg:direct-overdue"><![CDATA[direct-overdue]]></gugu_delivery>',
-      },
-    }
-    const disclosures: string[] = []
-    const { deps } = makeDeps(cloud, {
-      fetchLocalUnread: async () => [localRow],
-      inject: async () => { throw Object.assign(new Error('gugu MCP 在预算内没有就绪'), { deliveryRejectedBeforeAdmission: true }) },
-      postDisclosure: async (input) => { disclosures.push(input.chatId) },
-    })
-    await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow('gugu MCP 在预算内没有就绪')
-    expect(disclosures).toEqual([])
-  })
-})
-
 describe('P-E2 推进时机窗口(只落已裁决的 after 支)', () => {
   it('崩在注入与推进之间:消息不丢,重复以同一稳定 id 显形', async () => {
     const cloud = new FakeCloud()
@@ -1368,16 +1201,15 @@ describe('P-E2 推进时机窗口(只落已裁决的 after 支)', () => {
     // advanceCursor 收到即停,云端游标保持原位)。
     const kill = new Error('SIGKILL between inject and advance')
     const disclosures: Array<{ chatId: string; key: string; reason: string }> = []
-    const { deps: crashDeps, injections: firstInjections, outcomes } = makeDeps(cloud, {
+    const { deps: crashDeps, injections: firstInjections } = makeDeps(cloud, {
       markRead: async () => { throw kill },
       postDisclosure: async (input) => { disclosures.push({ chatId: input.chatId, key: input.key, reason: input.reason }) },
     })
     await expect(pullAgentInbox(AGENT, crashDeps)).rejects.toThrow('SIGKILL between inject and advance')
     expect(firstInjections).toHaveLength(1)
     expect(cloud.watermark('00000000-0000-4000-8000-000000000003', AGENT)).toBe(0)
-    // The agent has the message: a read receipt that did not land is never said in the chat, nor counted as its failure.
+    // The agent has the message: a read receipt that did not land is never said in the chat.
     expect(disclosures).toEqual([])
-    expect(outcomes).toEqual([])
     // 重启 → 重拉 → 重注入:同一稳定 id 第二次出现(重是显形的),消息没有丢。
     resetAgentInboxReaderStateForTests()
     const { deps, injections } = makeDeps(cloud)
@@ -1643,7 +1475,7 @@ describe('三态判决与失败面', () => {
     const cloud = seed()
     cloud.post({ chatId: '00000000-0000-4000-8000-000000000003', id: '10000000-0000-4000-8000-000000000010', seq: 2, senderUserId: HUMAN, senderType: 'human', content: 'boom' })
     const disclosures: Array<{ chatId: string; key: string; reason: string }> = []
-    const { deps, outcomes } = makeTerminalDeps(cloud, {
+    const { deps } = makeTerminalDeps(cloud, {
       inject: async () => { throw new Error('provider exploded') },
       postDisclosure: async (input) => { disclosures.push({ chatId: input.chatId, key: input.key, reason: input.reason }) },
     })
@@ -1653,7 +1485,6 @@ describe('三态判决与失败面', () => {
     expect(disclosures[0]!.chatId).toBe('00000000-0000-4000-8000-000000000003')
     // #7103 owner 10-11:这一行给对话里所有人看 ⇒ 只带原因,❌ 内部编号、❌ 上游原文;没受理是咕咕这边的错。
     expect(disclosures.every(item => item.reason === 'deliveryRejected' && item.key.startsWith('delivery-rejected:'))).toBe(true)
-    expect(outcomes).toEqual([{ ok: false }, { ok: false }])
   })
 
   it('失败按 agent 独立结清;同一 agent 不再重投已失败来源', async () => {
@@ -1694,13 +1525,13 @@ describe('三态判决与失败面', () => {
     expect(isSaidInChat(new Error('never pulled'))).toBe(false)
   })
 
-  // #7685 额度/模型类失败是 agent 的状态位，❌ 聊天里的失败行；留成「没说」，由设备命令结果(reply_notice=context)带到界面。
+  // Approved v6: quota/model failures use the same persisted reply as the other service failures.
   it.each([
     "Internal error: You've hit your weekly limit; private trace x123",
     'insufficient_quota',
     'API Error: 400 Model private/deepseek is not available (request id: private-trace)',
     'Selected model is at capacity. Please try a different model.',
-  ])('keeps a quota or model failure out of the chat and leaves it unsaid: %s', async (reason) => {
+  ])('discloses a quota or model failure in the chat without replaying its accepted source: %s', async (reason) => {
     const cloud = seed()
     let fail!: (error: Error) => void
     const completion = new Promise<void>((_, reject) => { fail = reject })
@@ -1713,71 +1544,127 @@ describe('三态判决与失败面', () => {
     const settled = admitted.completion!.catch((error: unknown) => error)
     fail(new Error(reason))
     const thrown = await settled
-    expect(notices).toEqual([])
-    expect(isSaidInChat(thrown)).toBe(false)
+    expect(notices).toHaveLength(1)
+    expect(isSaidInChat(thrown)).toBe(true)
     expect((thrown as Error).message).toBe(reason)
     expect(cloud.markReadCalls).toHaveLength(1)
   })
 
-  it('[positive control] still says a non-quota failure in the chat', async () => {
+  it.each([
+    // The gateway's HTTP 400 response as carried in the accepted turn's error message.
+    ['{"error":{"message":"咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。","type":"invalid_request_error","param":"","code":"credits_exhausted"}}', 'creditsQuota'],
+    ['HTTP 403 POST /v1/responses: Not enough quota to pre-consume for this request: 积分 0.038526 remaining, 积分 0.268432 required', 'creditsQuota'],
+    ['Not enough quota to pre-consume for this request', 'creditsQuota'],
+    ['积分 0.038526 remaining, 积分 0.268432 required', 'creditsQuota'],
+    ['HTTP 403 Forbidden', 'authentication'],
+    ['HTTP 403 Forbidden: 积分 2 remaining, 积分 1 required', 'authentication'],
+    ['HTTP 403 Forbidden: 积分 1 remaining, 积分 1 required', 'authentication'],
+    ["HTTP 429 rate_limit_error: You've hit your 5-hour limit · resets 5:40am", 'fiveHourQuota'],
+    ["rate_limit: You’ve hit your limit · resets 8am", 'quota'],
+    ['HTTP 429 {"error":{"type":"usage_limit_reached","message":"Usage limit reached"}}', 'quota'],
+    ['HTTP 402 {"error":{"code":"quota_exceeded","message":"You have no quota"}}', 'quota'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED","details":[{"reason":"QUOTA_EXHAUSTED"}]}}', 'quota'],
+    ['HTTP 429 You have exhausted your daily quota on this model.', 'quota'],
+    ["HTTP 429: You've hit your weekly limit · resets Sunday", 'weeklyQuota'],
+    ['HTTP 429 Quota exceeded for metric generate_content_requests per minute.', 'rateLimited'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED","details":[{"reason":"RATE_LIMIT_EXCEEDED"}]}}', 'rateLimited'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED"}}', 'rateLimited'],
+    ['{"error":{"code":429}}', 'rateLimited'],
+    ['code=429', 'rateLimited'],
+    ['HTTP 429 per-model throttle: rateLimitType=five_hour, status=allowed_warning', 'rateLimited'],
+    ['HTTP 429 account window: rateLimitType=seven_day_sonnet, status=rejected', 'weeklyQuota'],
+    ['HTTP 429 Too Many Requests: exceeded token rate limit', 'rateLimited'],
+  ])('discloses the classified reason for a rejected model request: %s', async (message, reason) => {
     const cloud = seed()
     const notices: Array<{ reason: string }> = []
     const { deps } = makeDeps(cloud, {
-      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('HTTP 429 too many requests')) }),
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
       postDisclosure: async (input) => { notices.push(input) },
     })
     const admitted = await pullAgentInbox(AGENT, deps)
     expect(isSaidInChat(await admitted.completion!.catch((error: unknown) => error))).toBe(true)
-    expect(notices).toEqual([expect.objectContaining({ reason: 'rateLimited' })])
+    expect(notices).toEqual([expect.objectContaining({ reason })])
   })
 
-  // Beta 1042: the agent's message_send landed, then the provider rejected the request after it (API Error: 400) and the
-  // chat got 「Agent 本次回复出错，未能完成」 under the reply it had just read.
-  it('posts no failure row under a reply the agent already sent on that line', async () => {
+  const resetSeconds = Date.parse('2026-12-03T01:50:00+08:00') / 1000
+  it.each([
+    ['Claude Code', { errorKind: 'rate_limit', apiErrorType: 'rate_limit_error', apiError: 'usage_limit_reached', rateLimitType: 'five_hour', status: 'rejected', resetsAt: resetSeconds }, 'fiveHourQuota'],
+    ['Codex', { error: 'usage_limit_reached', resets_at: resetSeconds }, 'quota'],
+    ['Gemini', { reason: 'QUOTA_EXHAUSTED', quotaResetTimeStamp: '2026-12-03T01:50:00+08:00' }, 'quota'],
+  ])('keeps the %s quota reason and its reset on the persisted chat row', async (_engine, data, reason) => {
     const cloud = seed()
-    const asked: unknown[] = []
+    const written: ReturnType<typeof deliveryDisclosureMessage>[] = []
+    const message = errorDetail({ name: 'RequestError', message: 'HTTP 429 Too Many Requests', data })
+    const { deps } = makeDeps(cloud, {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
+      postDisclosure: async input => { written.push(deliveryDisclosureMessage(input)) },
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    await admitted.completion!.catch(() => {})
+    expect(written).toHaveLength(1)
+    expect(parseSystemNotice(written[0]!)).toEqual({ kind: 'turn-failure', reason })
+    expect(written[0]!.content).toContain('Quota resets at 2026-12-02T17:50:00.000Z')
+    expect(written[0]!.content).not.toContain('HTTP 429')
+  })
+
+  it.each([
+    ['HTTP 429 Retry-After: 30', 'rateLimited'],
+    ['HTTP 429 apiError=usage_limit_reached, resetsAt=1796233800bad', 'quota'],
+  ])('does not publish a reset time without a provider reset instant: %s', async (message, reason) => {
+    const written = vi.fn()
+    const { deps } = makeDeps(seed(), {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
+      postDisclosure: async input => { written(deliveryDisclosureMessage(input)) },
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    await admitted.completion!.catch(() => {})
+    const row = written.mock.calls[0]?.[0]
+    expect(parseSystemNotice(row)).toEqual({ kind: 'turn-failure', reason })
+    expect(row.content).not.toContain('Quota resets at')
+  })
+
+  it.each([{ named: null }, { named: [AGENT] }, { named: ['*'] }])('answers a group source\'s human author only when it addressed the agent: $named', async ({ named }) => {
+    const cloud = seed()
+    cloud.rows[0]!.toUserIds = named ? [...named] : null
+    const notices: Array<Parameters<NonNullable<AgentInboxReaderDeps['postDisclosure']>>[0]> = []
+    const { deps } = makeDeps(cloud, {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('HTTP 429 too many requests')) }),
+      postDisclosure: async row => { notices.push(row) },
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    await admitted.completion!.catch(() => {})
+    expect(notices[0]!.addressed).toEqual(named ? [{ userId: HUMAN, messageIds: [cloud.rows[0]!.id] }] : [])
+    expect(cloud.markReadCalls).toHaveLength(1)
+    expect((await pullAgentInbox(AGENT, deps)).injected).toBe(0)
+  })
+
+  it('with the owner\'s auto-reply off, says nothing in the chat and leaves the failure to the owner', async () => {
+    const cloud = seed()
+    cloud.rows[0]!.toUserIds = [AGENT]
+    const notices: unknown[] = []
+    const { deps } = makeDeps(cloud, {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('HTTP 429 rate_limit_error: You\'ve hit your 5-hour limit')) }),
+      postDisclosure: async row => { notices.push(row) },
+      failureAutoReply: async () => false,
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    const failure = await admitted.completion!.catch((error: unknown) => error)
+    expect(notices).toEqual([])
+    expect(failure).toMatchObject({ disclosedInChat: false, reason: 'fiveHourQuota' })
+  })
+
+  // Owner 11-30 (「失败不就是失败, 和有没有回复有毛线关系」): a turn that failed is said as failed in its chat, though the
+  // agent's message_send there had landed before the provider rejected the next request (Beta 1042's case).
+  it('says a failed turn in its chat whatever the agent sent there before it failed', async () => {
+    const cloud = seed()
     const notices: unknown[] = []
     const { deps } = makeDeps(cloud, {
       inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('API Error: 400 Invalid request parameters.')) }),
-      agentSpokeAfter: async (input) => { asked.push(input); return true },
       postDisclosure: async (input) => { notices.push(input) },
     })
     const admitted = await pullAgentInbox(AGENT, deps)
-    const error = await admitted.completion!.catch((failure: unknown) => failure)
-    expect(asked).toEqual([{ agentUserId: AGENT, chatId: '00000000-0000-4000-8000-000000000003', threadRootId: null, afterSeq: 1 }])
-    expect(notices).toEqual([])
-    // The chat holds its answer: the host adds no notice of its own either.
-    expect(isSaidInChat(error)).toBe(true)
-  })
-
-  it('still says the failure when the agent did not answer, or when that cannot be read', async () => {
-    for (const spoke of [async () => false, async () => { throw new Error('history read refused') }]) {
-      resetAgentInboxReaderStateForTests()
-      const cloud = seed()
-      const notices: unknown[] = []
-      const { deps } = makeDeps(cloud, {
-        inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('API Error: 400 Invalid request parameters.')) }),
-        agentSpokeAfter: spoke,
-        postDisclosure: async (input) => { notices.push(input) },
-      })
-      const admitted = await pullAgentInbox(AGENT, deps)
-      await admitted.completion!.catch(() => {})
-      expect(notices).toEqual([expect.objectContaining({ chatId: '00000000-0000-4000-8000-000000000003', reason: 'generic' })])
-    }
-  })
-
-  it('does not ask whether the agent answered a batch that was never admitted', async () => {
-    const cloud = seed()
-    const asked: unknown[] = []
-    const notices: unknown[] = []
-    const { deps } = makeDeps(cloud, {
-      inject: async () => { throw new Error('runtime not ready') },
-      agentSpokeAfter: async (input) => { asked.push(input); return true },
-      postDisclosure: async (input) => { notices.push(input) },
-    })
-    await pullAgentInbox(AGENT, deps).catch(() => {})
-    expect(asked).toEqual([])
-    expect(notices).toHaveLength(1)
+    await admitted.completion!.catch(() => {})
+    expect(notices).toEqual([expect.objectContaining({ chatId: '00000000-0000-4000-8000-000000000003', reason: 'generic' })])
   })
 
   it('keeps a completion failure unsaid if its durable notice could not be written', async () => {
@@ -1833,11 +1720,6 @@ describe('三态判决与失败面', () => {
   })
 
 })
-
-// @@@5856 「must-reply 违约判定」那一组随**老 active 档**一起删了:两档之后留下的 active 是
-// 「叫得醒它,回不回它自己判断」,对它判「该回没回」判出来的全是假违约,而那盏灯喂的是
-// recordDeliverOutcome(异常计数)。判据没了对象,测试跟着走,❌ 不留一组永远绿的空壳。
-
 
 describe('#6036 unread scan pagination', () => {
   // 资格判断在 RPC 里(#6077):不该交给这个 agent 的行根本不回来,「一页被不相干的行占满」在 reader
@@ -1937,27 +1819,6 @@ describe('#6036 unread scan pagination', () => {
     expect(injections.map((row) => row.messageId)).toEqual([...backlogIds(80), '10000000-0000-4000-8000-000000000012', '40000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000015', '10000000-0000-4000-8000-000000000016'])
   })
 
-  it('does not count local pending rows toward cloud page fullness', async () => {
-    const cloud = seed(0)
-    let requests = 0
-    const { deps } = makeDeps(cloud, {
-      fetchUnread: async (input) => { requests += 1; return cloud.fetchUnread(input) },
-      fetchLocalUnread: async () => Array.from({ length: 80 }, (_, i) => ({
-        ...awaitlessRow(), id: `local-${i}`, localSessionDirect: { sessionId: 'local', envelope: 'local' },
-      })),
-      markLocalRead: async () => {},
-    })
-    function awaitlessRow(): AgentInboxUnreadRow {
-      return { chatId: 'local', chatKind: 'dm', chatPublicId: null, chatName: null, chatCreatorUserId: null,
-        listenMode: 'active', notificationLevel: 'all', lastReadSeq: 0, id: 'local', seq: 1,
-        senderUserId: HUMAN, senderType: 'human', senderDisplayName: 'Ada', senderGuguNumber: null,
-        content: 'hi', contentType: 'text', toUserIds: [AGENT], isWhisper: false,
-        replyToMessageId: null, replyToSenderUserId: null, replyToContent: null,
-        threadRootId: null, isThreadRoot: false, createdAt: cloud.now }
-    }
-    expect((await pullAgentInbox(AGENT, deps)).injected).toBe(82)
-    expect(requests).toBe(1)
-  })
 })
 
 describe('#6264 合并触发的合账', () => {
@@ -2007,22 +1868,6 @@ describe('a failure notice from another agent reaches the agent whose message it
     expect(cloud.markReadCalls.map((call) => call.messageId)).toEqual([NOTICE, LATER])
   })
 
-  it('a group-rules plan that cannot be made leaves the batch unadmitted and says nothing in the chat', async () => {
-    const cloud = seed()
-    const disclosures: Array<{ chatId: string; reason: string }> = []
-    const { deps, injections, outcomes } = makeDeps(cloud, {
-      groupRulesLedger: { read: async () => { throw new Error('group rules ledger unreadable') }, write: async () => {} },
-      postDisclosure: async (input) => { disclosures.push({ chatId: input.chatId, reason: input.reason }) },
-    })
-    const thrown = await pullAgentInbox(AGENT, deps).then(() => null, (error: unknown) => error)
-    expect((thrown as Error).message).toBe('group rules ledger unreadable')
-    expect(isSaidInChat(thrown)).toBe(false)
-    expect(injections).toEqual([])
-    expect(disclosures).toEqual([])
-    expect(cloud.markReadCalls).toEqual([])
-    expect(outcomes).toEqual([])
-  })
-
   it('writes a new notice under a UUID derived from its key; its marker still names it and links reach it', async () => {
     const post = vi.fn<typeof fetch>(async () => new Response('', { status: 201 }))
     vi.stubGlobal('fetch', post)
@@ -2042,32 +1887,213 @@ describe('a failure notice from another agent reaches the agent whose message it
   })
 })
 
-describe('agentSpokeAfterViaRpc', () => {
-  const input = { agentUserId: AGENT, chatId: 'chat-1', threadRootId: null, afterSeq: 5 }
-  const reply = (rows: unknown[]) => (async () => new Response(JSON.stringify(rows), { status: 200 })) as unknown as typeof fetch
-
-  beforeEach(() => {
-    vi.stubEnv('GUGU_SUPABASE_URL', 'https://db.test')
-    vi.stubEnv('GUGU_SUPABASE_ANON_KEY', 'anon')
-    return () => { vi.unstubAllEnvs() }
+describe('admission of an attachment send', () => {
+  const chatId = '60000000-0000-4000-8000-000000000021'
+  const otherChat = '60000000-0000-4000-8000-000000000022'
+  const row = (seq: number, chat = chatId): CloudRow => ({
+    chatId: chat,
+    id: `62000000-0000-4000-8000-${String(seq).padStart(12, '0')}`,
+    seq,
+    senderUserId: HUMAN,
+    senderType: 'human',
+    content: `message ${seq}`,
   })
 
-  it('reads the line as the agent and counts only its own non-system message after the batch', async () => {
-    let body: unknown
-    const spy = (async (_url: string, init: RequestInit) => { body = JSON.parse(String(init.body)); return new Response('[]') }) as unknown as typeof fetch
-    await agentSpokeAfterViaRpc(input, 'token', spy)
-    expect(body).toEqual({ p_chat_id: 'chat-1', p_as_user_id: AGENT, p_thread_root_id: null, p_limit: 20 })
-    const others = [
-      { seq: 7, sender_user_id: AGENT, content_type: 'system' },
-      { seq: 5, sender_user_id: AGENT, content_type: 'text' },
-      { seq: 8, sender_user_id: 'someone-else', content_type: 'text' },
-    ]
-    await expect(agentSpokeAfterViaRpc(input, 'token', reply(others))).resolves.toBe(false)
-    await expect(agentSpokeAfterViaRpc(input, 'token', reply([...others, { seq: 6, sender_user_id: AGENT, content_type: 'text' }]))).resolves.toBe(true)
+  function groupedCloud() {
+    const cloud = new FakeCloud()
+    for (const id of [chatId, otherChat]) {
+      cloud.addChat(id, 'dm')
+      cloud.join(id, AGENT)
+    }
+    const fetchUnread = async (input: AgentInboxFetchInput) =>
+      (await cloud.fetchUnread(input)).map(entry => entry.chatId === chatId && entry.seq <= 2
+        ? { ...entry, sendGroupId: 'the-send', sendGroupSize: 2 }
+        : entry)
+    return { cloud, fetchUnread }
+  }
+
+  it('holds a partial send and its later messages while unrelated chats proceed', async () => {
+    const { cloud, fetchUnread } = groupedCloud()
+    for (const entry of [row(1), row(3), row(4, otherChat)]) cloud.post(entry)
+    const { deps, injections } = makeDeps(cloud, { fetchUnread })
+
+    expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 1, verdict: 'accepted' })
+    expect(injections.map(input => input.messageId)).toEqual([row(4).id])
+    expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([row(4).id])
+
+    cloud.post(row(2))
+    expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 3, verdict: 'accepted' })
+    expect(injections.map(input => input.messageId)).toEqual([row(4).id, row(1).id, row(3).id])
+    assertPerMessageAttribution(injections[1]!.text, [row(1).id, row(2).id])
+    expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([row(4).id, row(1).id, row(2).id, row(3).id])
   })
 
-  it('throws when the history cannot be read', async () => {
-    const refused = (async () => new Response('nope', { status: 403 })) as unknown as typeof fetch
-    await expect(agentSpokeAfterViaRpc(input, 'token', refused)).rejects.toThrow('message_history_as failed: HTTP 403')
+  it('releases a stalled send and later messages when the wait elapses', async () => {
+    vi.useFakeTimers()
+    try {
+      const { cloud, fetchUnread } = groupedCloud()
+      cloud.post(row(1))
+      cloud.post(row(3))
+      const { deps, injections } = makeDeps(cloud, { fetchUnread })
+
+      expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 0, verdict: 'accepted' })
+      await vi.advanceTimersByTimeAsync(59_999)
+      expect(injections).toEqual([])
+      await vi.advanceTimersByTimeAsync(51)
+      expect(injections.map(input => input.messageId)).toEqual([row(1).id, row(3).id])
+    } finally {
+      resetAgentInboxReaderStateForTests()
+      vi.useRealTimers()
+    }
+  })
+
+  it('hands a complete send to the queue together and leaves its read receipts with the queue', async () => {
+    const { cloud, fetchUnread } = groupedCloud()
+    cloud.post(row(1))
+    cloud.post(row(2))
+    const inject = vi.fn(async (_input: AgentInboxInjectionInput) => 'enqueued' as const)
+    const { deps } = makeDeps(cloud, { fetchUnread, queuesInbox: () => true, inject })
+
+    expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 2, verdict: 'enqueued' })
+    expect(inject).toHaveBeenCalledOnce()
+    const item = inject.mock.calls[0]![0]
+    expect(item.sources?.map(({ row }) => row.id)).toEqual([row(1).id, row(2).id])
+    assertPerMessageAttribution(item.text, [row(1).id, row(2).id])
+    expect(cloud.markReadCalls).toEqual([])
+  })
+})
+
+describe('partial batch admission', () => {
+  const chatId = '60000000-0000-4000-8000-000000000031'
+  const message = (seq: number): CloudRow => ({
+    chatId,
+    id: `62000000-0000-4000-8000-${String(seq).padStart(12, '0')}`,
+    seq,
+    senderUserId: HUMAN,
+    senderType: 'human',
+    content: `message ${seq}`,
+  })
+  function seedBatch() {
+    const cloud = new FakeCloud()
+    cloud.addChat(chatId, 'dm')
+    cloud.join(chatId, AGENT)
+    for (const seq of [1, 2, 3]) cloud.post(message(seq))
+    return cloud
+  }
+
+  it('returns the earlier completion when a later row stops admission', async () => {
+    const cloud = seedBatch()
+    const work = Promise.withResolvers<void>()
+    const inject = vi.fn<AgentInboxReaderDeps['inject']>()
+      .mockResolvedValueOnce({ verdict: 'accepted', completion: work.promise })
+      .mockResolvedValueOnce('not-live')
+    const { deps, wakes } = makeDeps(cloud, { inject })
+
+    const result = await pullAgentInbox(AGENT, deps)
+    expect(result).toMatchObject({ injected: 1, verdict: 'not-live' })
+    expect(inject).toHaveBeenCalledTimes(2)
+    expect(wakes).toEqual([AGENT])
+    expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([message(1).id])
+    expect(result.completion).toBeInstanceOf(Promise)
+    work.resolve()
+    await expect(result.completion).resolves.toBeUndefined()
+  })
+
+  it('propagates a busy failure store before disclosure or further admissions', async () => {
+    const cloud = seedBatch()
+    const refused = new Error('provider refused the row')
+    const busy = Object.assign(new Error('receipt store is busy'), { code: 'SQLITE_BUSY' })
+    const inject = vi.fn<AgentInboxReaderDeps['inject']>().mockRejectedValueOnce(refused)
+    const recordFailure = vi.fn<NonNullable<AgentInboxReaderDeps['recordFailure']>>().mockRejectedValueOnce(busy)
+    const postDisclosure = vi.fn<NonNullable<AgentInboxReaderDeps['postDisclosure']>>()
+    const { deps } = makeDeps(cloud, { inject, recordFailure, postDisclosure })
+
+    await expect(pullAgentInbox(AGENT, deps)).rejects.toBe(busy)
+    expect(inject).toHaveBeenCalledOnce()
+    expect(recordFailure).toHaveBeenCalledWith(expect.objectContaining({ agentUserId: AGENT }), refused)
+    expect(postDisclosure).not.toHaveBeenCalled()
+    expect(cloud.markReadCalls).toEqual([])
+  })
+
+  it('continues later admissions when recording the rejected row fails without a busy error', async () => {
+    const cloud = seedBatch()
+    const refused = new Error('provider refused the row')
+    const inject = vi.fn<AgentInboxReaderDeps['inject']>().mockResolvedValue('accepted').mockRejectedValueOnce(refused)
+    const recordFailure = vi.fn<NonNullable<AgentInboxReaderDeps['recordFailure']>>().mockRejectedValueOnce(new Error('failure store unavailable'))
+    const postDisclosure = vi.fn(async () => {})
+    const { deps } = makeDeps(cloud, { inject, recordFailure, postDisclosure })
+
+    await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow(refused.message)
+    expect(recordFailure).toHaveBeenCalledOnce()
+    expect(postDisclosure).toHaveBeenCalledOnce()
+    expect(inject.mock.calls.map(([item]) => item.sourceMessageId)).toEqual([1, 2, 3].map(seq => message(seq).id))
+    expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([message(2).id, message(3).id])
+  })
+})
+
+describe('group rules on the next delivery (the session context said what the session knows)', () => {
+  const room = '70000000-0000-4000-8000-000000000001'
+  const msg = (seq: number) => `71000000-0000-4000-8000-${String(seq).padStart(12, '0')}`
+
+  function rig(rules: { text: string }, overrides: Partial<AgentInboxReaderDeps> = {}) {
+    const cloud = new FakeCloud()
+    cloud.addChat(room, 'group')
+    cloud.join(room, AGENT)
+    const post = (seq: number) => cloud.post({ chatId: room, id: msg(seq), seq, senderUserId: HUMAN, senderType: 'human', content: `m${seq}` })
+    const readChatFacts = vi.fn(async () => ({ kind: 'group', source_chat_id: null, group_prompt: rules.text }))
+    const d = makeDeps(cloud, { readChatFacts, postDisclosure: async () => {}, ...overrides })
+    const told = () => d.injections.map((entry) => {
+      const match = /<group_rules( removed="true")?\/?>(?:<!\[CDATA\[([\s\S]*?)\]\]><\/group_rules>)?/.exec(entry.text)
+      return match ? (match[1] ? 'removed' : match[2]) : null
+    })
+    return { ...d, post, readChatFacts, told }
+  }
+
+  it('a session with no context read on this host is told nothing here, and the rules are not even read', async () => {
+    const d = rig({ text: 'Rule A' })
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    expect({ told: d.told(), reads: d.readChatFacts.mock.calls.length }).toEqual({ told: [null], reads: 0 })
+  })
+
+  it('tells changed rules once, then nothing while they stay; a cleared rule is said as removed', async () => {
+    const rules = { text: 'Rule A' }
+    const d = rig(rules)
+    recordSessionContextRules(AGENT, [[room, 'Rule A']])
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    rules.text = 'Rule B'
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(3)
+    await pullAgentInbox(AGENT, d.deps)
+    rules.text = ''
+    d.post(4)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual([null, 'Rule B', null, 'removed'])
+  })
+
+  it('a room new to the session since its context was read is told with its first delivery, once per batch', async () => {
+    const d = rig({ text: 'Rule A' })
+    recordSessionContextRules(AGENT, [])
+    d.post(1)
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Rule A', null])
+  })
+
+  it('a delivery the session did not take leaves the rules untold for the next one', async () => {
+    let live = false
+    const d = rig({ text: 'Rule A' }, { inject: async (input) => {
+      if (!live) return 'not-live'
+      d.injections.push({ messageId: input.sourceMessageId, text: input.text })
+      return 'accepted'
+    } })
+    recordSessionContextRules(AGENT, [])
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    live = true
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Rule A'])
   })
 })

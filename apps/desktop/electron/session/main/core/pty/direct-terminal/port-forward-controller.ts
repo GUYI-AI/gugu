@@ -63,7 +63,7 @@ function spawnSsh(command: string, args: string[], env: Record<string, string>):
   };
 }
 
-export const portForwards = createPortForwards({
+const portForwards = createPortForwards({
   resolve: async ({ deviceId, sessionId, localPort, remotePort }) => {
     const resolver = directSshResolver();
     if (!resolver) return null;
@@ -92,7 +92,7 @@ export const portForwards = createPortForwards({
 });
 
 /** #6264 终端 / agent 输出里发现的端口(detected-ports.ts)。 */
-export const detectedPorts = createDetectedPorts({
+const detectedPorts = createDetectedPorts({
   onChanged: (deviceId) => events.emit(remotePortsChangedChannel, { deviceId }, deviceId),
 });
 

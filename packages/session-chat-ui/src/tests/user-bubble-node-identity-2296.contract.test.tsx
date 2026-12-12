@@ -16,11 +16,11 @@ import { until } from '../../../../tests/support/awaitCondition'
  * receipt-correlated echo), and on commit the host reconciles history in one batch that seeds the
  * finished turn and clears the retained live frame.
  *
- * Rows are rendered per visible index. Any intermediate units view in which the bubble's index is empty
- * (or held by another unit) unmounts that row and mounts a new one a pass later, so the assertions are:
- *  - the bubble card, its row and the per-index wrapper are the same nodes in every phase;
- *  - no row wrapper is removed and re-added for the same index within one synchronous flush (an index read
- *    as an undefined unit for one pass);
+ * Rows are keyed by unit id. Any intermediate units view in which the bubble's unit is missing unmounts
+ * its row and mounts a new one a pass later, so the assertions are:
+ *  - the bubble card, its row and its row wrapper are the same nodes in every phase;
+ *  - no row is removed and re-added within one synchronous flush: neither the same node (a move, which drops a
+ *    selection inside it) nor a new node for the same item (a unit read as missing for one pass);
  *  - a selection made in the bubble while it is sending is still there, with the same text, once the turn
  *    has settled into history.
  */
@@ -91,20 +91,31 @@ describe.each([
       const row = card?.closest('[data-row-kind]') ?? null
       return { count: host.querySelectorAll(selector).length, card, row, wrapper: row?.closest('[data-index]') ?? null }
     }
-    const canvas = host.querySelector('[data-chat-canvas]')!
+    const rowsLayer = host.querySelector('[data-chat-canvas] [data-chat-rows]')!
     const remounted: string[] = []
     const phase = async (name: string, act: () => void) => {
-      // One delivery holds the mutations of one synchronous flush. A wrapper removed and added again for the same
-      // index there is a row whose unit was read as undefined (or as another unit) for one pass. Rows leaving and
-      // re-entering the overscan window across frames are ordinary virtualization and arrive in separate deliveries.
+      // One delivery holds the mutations of one synchronous flush. A row removed and added again for the same item
+      // there is a row whose unit was read as missing for one pass. Rows leaving and re-entering the overscan window
+      // across frames are ordinary virtualization and arrive in separate deliveries.
       const observer = new MutationObserver(records => {
+        const itemOf = (node: HTMLElement) => node.querySelector('[data-item-id]')?.getAttribute('data-item-id')
         const removed = new Set<string>()
+        const removedNodes = new Set<Node>()
         for (const record of records) {
-          for (const node of record.removedNodes) if (node instanceof HTMLElement && node.dataset.index) removed.add(node.dataset.index)
-          for (const node of record.addedNodes) if (node instanceof HTMLElement && node.dataset.index && removed.has(node.dataset.index)) remounted.push(`${name}: index ${node.dataset.index}`)
+          for (const node of record.removedNodes) {
+            removedNodes.add(node)
+            const item = node instanceof HTMLElement ? itemOf(node) : undefined
+            if (item) removed.add(item)
+          }
+          for (const node of record.addedNodes) {
+            if (!(node instanceof HTMLElement)) continue
+            const item = itemOf(node)
+            if (removedNodes.has(node)) remounted.push(`${name}: moved ${item}`)
+            else if (item && removed.has(item)) remounted.push(`${name}: ${item}`)
+          }
         }
       })
-      observer.observe(canvas, { childList: true })
+      observer.observe(rowsLayer, { childList: true })
       act()
       await frames()
       observer.disconnect()

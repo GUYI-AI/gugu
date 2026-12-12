@@ -1,29 +1,27 @@
 // #1931 A release build ships the client's trust table for compiled market releases
 // (apps/desktop/src/session/shared/extensions/release/release-keys.json). An App it names installs only as a release
-// signed with one of its keys, so a slot left empty (`publicKey: null`) means that App never installs and the assistant has
-// no trusted rules. This gate stops a production build in that state: build-env-preflight.mts runs it whenever the build
-// targets the production database, and `pnpm release:trust-keys` runs it on its own.
+// signed with one of its keys, so a slot left empty (`publicKey: null`) means that App never installs or updates. This gate
+// stops a production build in that state: build-env-preflight.mts runs it whenever the build targets the production
+// database, and `pnpm release:trust-keys` runs it on its own. No App is required to be in the table: the one that was (the
+// personal assistant's, whose product rules came from its signed release) retired with the assistant.
 import { createPublicKey } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const RELEASE_TRUST_TABLE = 'apps/desktop/src/session/shared/extensions/release/release-keys.json'
-/** Apps a release must be able to install whatever the table says: the assistant's rules come from this one. */
-export const RELEASE_REQUIRED_APPS: readonly string[] = Object.freeze(['gugu-assistant'])
 
 interface Entry { id?: unknown; appId?: unknown; sourceRepo?: unknown; publicKey?: unknown; revoked?: unknown }
 
-/** Why a release may not ship with this table: per App it names (and per required App), no usable Ed25519 key. */
-export function releaseTrustKeyProblems(table: unknown, required: readonly string[] = RELEASE_REQUIRED_APPS): string[] {
+/** Why a release may not ship with this table: per App it names, no usable Ed25519 key. */
+export function releaseTrustKeyProblems(table: unknown): string[] {
   const keys = (table as { schemaVersion?: unknown; keys?: unknown } | null)
   if (!keys || keys.schemaVersion !== 1 || !Array.isArray(keys.keys)) return ['the release trust table is not { schemaVersion: 1, keys: [...] }']
   const entries = keys.keys as Entry[]
-  const apps = [...new Set([...required, ...entries.map((entry) => String(entry.appId))])].sort()
+  const apps = [...new Set(entries.map((entry) => String(entry.appId)))].sort()
   const problems: string[] = []
   for (const app of apps) {
     const own = entries.filter((entry) => entry.appId === app)
-    if (!own.length) { problems.push(`${app}: the table has no entry for it`); continue }
     const usable = own.filter((entry) => {
       if (typeof entry.publicKey !== 'string' || entry.revoked === true) return false
       try { return createPublicKey(entry.publicKey).asymmetricKeyType === 'ed25519' } catch { return false }

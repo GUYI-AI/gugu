@@ -4,7 +4,8 @@ import { Check, ChevronRight } from '@/lib/icons'
 import { PhoneComposerSheet } from '@/mobile/composer/PhoneComposerControls'
 import { SettingsSelect } from './SettingsSelect'
 
-type Choice<Value extends string> = { value: Value; label: string }
+/** `detail`: a second line under the label in the phone sheet. */
+type Choice<Value extends string> = { value: Value; label: string; detail?: string }
 
 export function SettingsChoice<Value extends string>({ id, testId, label, mobile, value, options, onChange }: {
   id: string
@@ -41,7 +42,10 @@ export function SettingsChoice<Value extends string>({ id, testId, label, mobile
               setOpen(false)
               if (!selected) onChange(option.value)
             }}>
-            <span className="min-w-0 flex-1">{option.label}</span>{selected && <Check aria-hidden />}
+            {option.detail
+              ? <span className="flex min-w-0 flex-1 flex-col"><span>{option.label}</span><span className="text-xs text-[var(--muted-fg)]">{option.detail}</span></span>
+              : <span className="min-w-0 flex-1">{option.label}</span>}
+            {selected && <Check aria-hidden />}
           </Button>
         })}
       </div>

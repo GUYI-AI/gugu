@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mobileAccountClosureV2, type MobileAccountClosureV2Bridge } from '../../../../apps/desktop/src/platform/mobileAccountClosureV2'
-import type { AccountClosureV2Snapshot } from '../../../../apps/desktop/src/platform/accountClosureV2'
+import type { AccountClosureV2Snapshot } from '../../../../apps/desktop/shared/account-closure-v2'
 
 const uuid = '11111111-1111-4111-8111-111111111111'
 const handle = { localOperationId: uuid, nativeGeneration: uuid, localRevision: 3 }

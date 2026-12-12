@@ -12,7 +12,7 @@ export interface LegacyWechatRecord {
   cursor: { updatesBuf?: string; contextToken?: string | null }
 }
 
-export interface SecretCodec {
+interface SecretCodec {
   decrypt: (data: Buffer) => string
 }
 

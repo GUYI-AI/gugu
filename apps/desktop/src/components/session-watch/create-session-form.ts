@@ -11,7 +11,7 @@ import type {
   SessionpageSessionSummary,
 } from '@gugu/session-core/session-record/contract'
 import { createModelName } from './session-model-menu'
-import { canUseOwnCreateModels, defaultCreateModel, offeredInCreateMenu } from '@/lib/createModelDefault'
+import { canUseOwnCreateModels, defaultCreateModel, offeredInCreateMenu } from '../../../shared/create-model-default'
 import { PREFERRED_SESSION_PROVIDERS } from '@/session/shared/core/sessions/new-session-defaults'
 
 /**
@@ -77,7 +77,7 @@ export function harnessBlockReason(
  */
 export function defaultSelection(options: SessionpageSessionCreateOptions): CreateSelection {
   const usable = options.harnesses.filter(harnessUsable)
-  const harness = PREFERRED_SESSION_PROVIDERS.map((id) => usable.find((h) => h.id === id)).find(Boolean) ?? usable[0] ?? null
+  const harness = PREFERRED_SESSION_PROVIDERS.map((id) => usable.find((h) => h.id === id)).find(Boolean) ?? usable.at(0)
   return {
     harness: harness?.id ?? null,
     model: null,
@@ -211,7 +211,7 @@ export function createPillLabel(
   return parts.length > 0 ? parts.join(metadataSeparator()) : null
 }
 
-export type CreateBlocker = 'no_usable_harness' | 'pick_harness'
+type CreateBlocker = 'no_usable_harness' | 'pick_harness'
 
 /**
  * 为什么现在还不能发。null = 能发。

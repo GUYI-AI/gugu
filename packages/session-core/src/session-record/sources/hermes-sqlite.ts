@@ -2,8 +2,8 @@ import Database from 'better-sqlite3';
 
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
 
-import type { RecordBoundary, RecordEntry, SessionRecordLocator, SessionRecordResume, SessionRecordSource } from '../contract';
-import { asRecord, boundaryEntry, type SessionRecordSourceOptions, toolCallStart, toolCallResult, toolKindTable } from './shared';
+import type { RecordBoundary, RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
+import { asRecord, boundaryEntry, parseJson, type SessionRecordSourceOptions, toolCallStart, toolCallResult, toolKindTable } from './shared';
 import { SqlitePollSource, openSessionDb } from './sqlite-db';
 
 
@@ -19,6 +19,7 @@ type MessageRow = {
   reasoning: string | null;
   reasoning_content: string | null;
   display_kind: string | null;
+  _compressed_summary: number;
 };
 
 /**
@@ -27,10 +28,10 @@ type MessageRow = {
  * `active = 0, compacted = 0`(「人收回了」,Hermes 自己也不再显示)。
  */
 const VISIBLE = 'session_id = ? and (active = 1 or compacted = 1) and _compressed_summary = 0';
-const COLUMNS = 'id, role, content, tool_call_id, tool_calls, tool_name, timestamp, finish_reason, reasoning, reasoning_content, display_kind';
+/** What is read: the visible rows, and each compaction's summary row, read as that compaction (it is not counted in `seen`). */
+const READ = 'session_id = ? and (active = 1 or compacted = 1)';
+const COLUMNS = 'id, role, content, tool_call_id, tool_calls, tool_name, timestamp, finish_reason, reasoning, reasoning_content, display_kind, _compressed_summary';
 const READ_PAGE_ROWS = 500;
-// 2: times are whole milliseconds; state saved before that carries fractions.
-const HERMES_RESUME_VERSION = 2;
 
 /** Hermes 自己替人塞进对话的用户行(`tui_gateway/server.py` 的显示投影同样不把它们画成用户说的话)。 */
 const SYNTHETIC_USER_KINDS = new Set(['hidden', 'model_switch', 'auto_continue', 'async_delegation_complete']);
@@ -65,31 +66,7 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
   }
 
   protected open(): { db: Database.Database; dbPath: string } {
-    return openSessionDb({ name: 'hermes state.db', dbPaths: this.locator.roots, table: 'sessions', sessionId: this.locator.providerSessionId });
-  }
-
-  /** resume-tail: continue after row `afterId`. A turn cut in half there is matched away by the fill. */
-  protected restore(resume: SessionRecordResume): void {
-    const data = resume.data as { version?: number; afterId?: number } | undefined;
-    if (data?.version !== HERMES_RESUME_VERSION || !Number.isSafeInteger(data.afterId)) return;
-    this.watermark = data.afterId!;
-    this.seen = (this.db!.prepare(`select count(*) as n from messages where ${VISIBLE} and id <= ?`)
-      .get(this.locator.providerSessionId, this.watermark) as { n: number }).n;
-    this.openTurn = null;
-  }
-
-  /** `position` is a row id (`RecordEntry.position`): the read continues with the rows after it. 0 = from the start. */
-  async startingAt(position: number): Promise<SessionRecordResume | null> {
-    return position > 0 ? { data: { version: HERMES_RESUME_VERSION, afterId: position }, fingerprint: `hermes:${this.locator.providerSessionId}:${position}` } : null;
-  }
-
-  /** `SessionRecordSource.checkAt`: how many of this session's rows are at or before `position`, and the last of them. */
-  async checkAt(position: number): Promise<string | null> {
-    return this.query((db) => {
-      const rows = db.prepare(`select max(id) as id, count(*) as n from messages where ${VISIBLE} and id <= ?`)
-        .get(this.locator.providerSessionId, position) as { id: number | null; n: number };
-      return `hermes:${rows.id ?? 0}:${rows.n}`;
-    });
+    return openSessionDb({ name: 'hermes state.db', dbPaths: this.locator.roots, tables: ['sessions'], sessionId: this.locator.providerSessionId });
   }
 
   /** The database is shared by every Hermes session: this session's own newest row, row count and end. */
@@ -121,30 +98,26 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
   }
 
   private readNew(): void {
-    // A page at a time: a session's whole history is never one result set (resume-tail).
-    const page = this.db!.prepare(`select ${COLUMNS} from messages where ${VISIBLE} and id > ? order by id limit ${READ_PAGE_ROWS}`);
+    // A page at a time: a session's whole history is never one result set.
+    const page = this.db!.prepare(`select ${COLUMNS} from messages where ${READ} and id > ? order by id limit ${READ_PAGE_ROWS}`);
     for (;;) {
       const rows = page.all(this.locator.providerSessionId, this.watermark) as MessageRow[];
       const entries: RecordEntry[] = [];
       for (const row of rows) {
         this.watermark = row.id;
-        this.seen += 1;
+        if (!row._compressed_summary) this.seen += 1;
         entries.push(...this.decode(row));
       }
-      if (rows.length < READ_PAGE_ROWS) { this.finishNew(entries); return; }
+      const lastPage = rows.length < READ_PAGE_ROWS;
+      // 会话关了(`ended_at`)还没收尾的那一轮,就停在了它最后一行的形状上。
+      if (lastPage && this.openTurn) {
+        const session = this.db!.prepare('select ended_at from sessions where id = ?')
+          .get(this.locator.providerSessionId) as { ended_at: number | null } | undefined;
+        if (session?.ended_at != null) entries.push(this.close(this.openTurn, millis(session.ended_at)));
+      }
       if (entries.length > 0) this.events!.onEntries(entries);
+      if (lastPage) return;
     }
-  }
-
-  private finishNew(entries: RecordEntry[]): void {
-    // 会话关了(`ended_at`)还没收尾的那一轮,就停在了它最后一行的形状上。
-    if (this.openTurn) {
-      const session = this.db!.prepare('select ended_at from sessions where id = ?').get(this.locator.providerSessionId) as
-        | { ended_at: number | null }
-        | undefined;
-      if (session?.ended_at != null) entries.push(this.close(this.openTurn, millis(session.ended_at)));
-    }
-    if (entries.length > 0) this.events!.onEntries(entries);
   }
 
   private close(open: OpenTurn, at: number): RecordEntry {
@@ -158,21 +131,30 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
     const at = millis(row.timestamp);
     const key = (index: number) => `hermes:${row.id}#${index}`;
     const out: RecordEntry[] = [];
-    const push = (event: NormalizedEvent) => out.push({ key: key(out.length), at, position: row.id - 1, event });
+    const push = (event: NormalizedEvent) => out.push({ key: key(out.length), at, event });
     const text = contentText(row.content);
+
+    // The summary an in-place compaction inserts (#38763): that compaction, done, at the point it happened. Hermes keeps
+    // no trigger or token counts on the row.
+    if (row._compressed_summary) {
+      push({ kind: 'compaction', compactionId: `hermes:${row.id}`, status: 'completed', ...(text ? { summary: text } : {}) });
+      return out;
+    }
 
     if (row.role === 'user') {
       if (isSyntheticUser(row, text)) return [];
       // 上一轮没收尾就来了下一句用户话 ⇒ 上一轮停在了它最后一行的形状上。
       if (this.openTurn) out.push(this.close(this.openTurn, at));
-      if (text) push({ kind: 'message', role: 'user', messageId: key(0), text });
+      // The row id is Hermes' own id for the message: its live answer gives the same one (`userMessageId`).
+      if (text) push({ kind: 'message', role: 'user', messageId: String(row.id), text });
       this.openTurn = { rowId: row.id, kind: 'user' };
       return out;
     }
 
     if (row.role === 'tool') {
       if (row.tool_call_id) {
-        push(toolCallResult(row.tool_call_id, 'completed', text ? { text } : {}));
+        const output = toolOutput(row.tool_name, text);
+        push(toolCallResult(row.tool_call_id, 'completed', output ? { text: output } : {}));
       }
       this.openTurn = { rowId: row.id, kind: 'tool' };
       return out;
@@ -194,17 +176,20 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
       return out;
     }
     this.openTurn = null;
-    // Hermes 自己把 `error` / `agent_error` / `content_filter` 都算作出错(`hermes_state.py` 的 finish_reason 分类);
-    // 这里把 `content_filter` 细分成 ACP 的「被拒」(`refusal`),Hermes 的分类里没有这一档。
-    const boundary: RecordBoundary =
-      row.finish_reason === 'content_filter'
-        ? { kind: 'turn_end', stopReason: 'refusal' }
-        : row.finish_reason === 'error' || row.finish_reason === 'agent_error'
-          ? { kind: 'turn_failed' }
-          : { kind: 'turn_end', stopReason: 'end_turn' };
+    const boundary = finishedTurnBoundary(row);
     out.push(boundaryEntry(`hermes:${row.id}`, at, boundary));
     return out;
   }
+}
+
+function finishedTurnBoundary(row: MessageRow): RecordBoundary {
+  // Hermes 自己把 `error` / `agent_error` / `content_filter` 都算作出错(`hermes_state.py` 的 finish_reason 分类);
+  // 这里把 `content_filter` 细分成 ACP 的「被拒」(`refusal`),Hermes 的分类里没有这一档。
+  return row.finish_reason === 'content_filter'
+    ? { kind: 'turn_end', stopReason: 'refusal' }
+    : row.finish_reason === 'error' || row.finish_reason === 'agent_error'
+      ? { kind: 'turn_failed' }
+      : { kind: 'turn_end', stopReason: 'end_turn' };
 }
 
 // ─── 映射 ────────────────────────────────────────────────────────────────────
@@ -227,9 +212,25 @@ function contentText(content: string | null): string {
   }
   if (!Array.isArray(parts)) return '';
   return parts
-    .map((part) => (typeof part === 'string' ? part : (asRecord(part)?.text as string | undefined) ?? ''))
+    .map((part: unknown) => (typeof part === 'string' ? part : (asRecord(part)?.text as string | undefined) ?? ''))
     .filter(Boolean)
     .join('\n');
+}
+
+/** Hermes's wrapper around a high-risk tool's text (`mcp_*`, `browser_*`, web): a fixed one-line preamble, then the text. */
+const UNTRUSTED_BLOCK = /<untrusted_tool_result source="[^"]*">\n[^\n]*\n\n([\s\S]*?)\n<\/untrusted_tool_result>/g;
+
+/**
+ * A tool's own result from the row Hermes wrote for its model. Hermes wraps a high-risk tool's text in
+ * `<untrusted_tool_result …>` (`agent/tool_dispatch_helpers.py` `_maybe_wrap_untrusted`; the text inside has any such
+ * token defanged, so a block cannot end early), and renders an MCP tool's result as `{"result": <text>, …}`
+ * (`tools/mcp/handlers.py` `_render_call_tool_result`). Readers expect the tool's own words, as every other harness
+ * records them (a send's receipt is `sent (id=…)`), so both layers come off here.
+ */
+function toolOutput(toolName: string | null, text: string): string {
+  const unwrapped = text.replace(UNTRUSTED_BLOCK, '$1');
+  const rendered = toolName?.startsWith('mcp_') ? parseJson(unwrapped)?.result : undefined;
+  return typeof rendered === 'string' ? rendered : unwrapped;
 }
 
 /** OpenAI 形状的 `tool_calls`(`[{id, function:{name, arguments}}]`,arguments 是 JSON 字符串)。 */
@@ -242,7 +243,7 @@ function toolCallsOf(raw: string | null): NormalizedEvent[] {
     return [];
   }
   if (!Array.isArray(calls)) return [];
-  return calls.flatMap((value): NormalizedEvent[] => {
+  return calls.flatMap((value: unknown): NormalizedEvent[] => {
     const call = asRecord(value);
     const fn = asRecord(call?.function);
     if (typeof call?.id !== 'string') return [];

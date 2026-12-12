@@ -52,7 +52,7 @@
   transform-origin: var(--origin);
   animation: gg-phone-menu-pop 340ms var(--gg-phone-menu-ease) both;
 }
-.gg-phone-menu-reactions { border-radius: 24px; padding: 2px 4px; box-sizing: border-box; max-width: calc(100vw - 16px); }
+.gg-phone-menu-reactions { border-radius: 24px; padding: 4px; box-sizing: border-box; max-width: calc(100vw - 16px); }
 /* Seven touch-size buttons are wider than a 300 px page (a phone at a large system font size): they share the row instead. */
 .gg-phone-menu-reactions [role='group'] > * { width: 100%; max-width: var(--control-h-touch); min-width: 0; }
 .gg-phone-menu-reactions[data-expanded] { width: min(366px, calc(100vw - 16px)); border-radius: var(--radius-surface); padding: 8px; }
@@ -64,7 +64,8 @@
 .gg-phone-menu-reactions [role='group'] > :nth-child(5) { animation-delay: 88ms; }
 .gg-phone-menu-reactions [role='group'] > :nth-child(6) { animation-delay: 110ms; }
 .gg-phone-menu-reactions [role='group'] > :nth-child(7) { animation-delay: 132ms; }
-.gg-phone-menu-list { width: 212px; padding: 4px; border-radius: var(--radius-surface); animation-delay: 40ms; }
+/* Its width is the shared phone menu's (phoneMenuListWidth, Menu.tsx): a fixed one cut longer labels at a large font. */
+.gg-phone-menu-list { padding: 4px; border-radius: var(--radius-surface); animation-delay: 40ms; }
 .gg-phone-menu[data-ending-style] :is(.gg-phone-menu-reactions, .gg-phone-menu-list) { animation: gg-phone-menu-leave 150ms ease-in both; }
 
 @keyframes gg-phone-menu-fade { from { opacity: 0; } }

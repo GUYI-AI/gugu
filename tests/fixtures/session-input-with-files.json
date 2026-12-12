@@ -1,0 +1,38 @@
+{
+  "ownerId": "11111111-1111-4111-8111-111111111111",
+  "input": {
+    "conversationId": "22222222-2222-4222-8222-222222222222",
+    "clientRequestId": "33333333-3333-4333-8333-333333333333",
+    "text": "Read the attachment",
+    "files": [
+      {
+        "itemId": "55555555-5555-4555-8555-555555555555",
+        "name": "proof.txt",
+        "mimeType": "text/plain",
+        "sizeBytes": 4,
+        "promptText": "[附件] proof.txt (text/plain)\n[Size] 4\n[Kind] file\n[Folder file gugu-file://55555555-5555-4555-8555-555555555555 — show it again: message_send {file: \"gugu-file://55555555-5555-4555-8555-555555555555\"}; to change the file: download_file {file: \"gugu-file://55555555-5555-4555-8555-555555555555\"} gives it as it is now and the file link file_put takes to replace it, never a new copy]\n[Not on this computer. To read or change it: download_file {file: \"gugu-file://55555555-5555-4555-8555-555555555555\"}]"
+      }
+    ]
+  },
+  "job": {
+    "id": "88cac9a4-63ff-5ca4-a363-1cf209154640",
+    "agentUserId": "44444444-4444-4444-8444-444444444444",
+    "clientMessageId": "33333333-3333-4333-8333-333333333333",
+    "inputFingerprint": "61f4106b-057d-5bbb-a2d2-f27b8ae93471",
+    "prompt": "Read the attachment",
+    "files": [
+      {
+        "itemId": "55555555-5555-4555-8555-555555555555",
+        "name": "proof.txt",
+        "mimeType": "text/plain",
+        "sizeBytes": 4,
+        "promptText": "[附件] proof.txt (text/plain)\n[Size] 4\n[Kind] file\n[Folder file gugu-file://55555555-5555-4555-8555-555555555555 — show it again: message_send {file: \"gugu-file://55555555-5555-4555-8555-555555555555\"}; to change the file: download_file {file: \"gugu-file://55555555-5555-4555-8555-555555555555\"} gives it as it is now and the file link file_put takes to replace it, never a new copy]\n[Not on this computer. To read or change it: download_file {file: \"gugu-file://55555555-5555-4555-8555-555555555555\"}]"
+      }
+    ],
+    "route": {
+      "kind": "task",
+      "senderUserId": "11111111-1111-4111-8111-111111111111",
+      "personalAdmission": "owner-input"
+    }
+  }
+}

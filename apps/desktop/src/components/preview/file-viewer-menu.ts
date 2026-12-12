@@ -7,7 +7,7 @@ import {
 import type { ResourceContext } from '@/session/shared/resource-actions';
 import { resourceMenuItems, runResourceAction } from '@/lib/resourceActions';
 
-export interface FileViewerSnapshot {
+interface FileViewerSnapshot {
   resource?: ResourceContext;
   quote: (selection: FileViewerSelection | null) => Promise<void> | void;
   selection?: FileViewerSelection;
@@ -34,12 +34,13 @@ export function bindFileViewerMenu(
     if (!pending || pending.requestId !== detail.requestId) return;
     const captured = pending.snapshot;
     pending = null;
+    if (detail.action === 'comment-selection') return; // Handled by the preview panel's captured selection.
     if (detail.action === 'copy-resource-url' || detail.action === 'send-resource-url') {
       if (captured.resource) void runResourceAction(detail.action, captured.resource);
       return;
     }
     try {
-      void Promise.resolve(captured.quote(detail.action === 'quote-selection' ? detail.selection : null)).catch(onError);
+      void Promise.resolve(captured.quote(null)).catch(onError);
     } catch (error) {
       onError(error);
     }

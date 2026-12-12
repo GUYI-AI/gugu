@@ -11,7 +11,7 @@
  * origin, so storage is separated per extension and CSP can be pinned to it.
  * `gugu` is taken by the deeplink handler and `gugu-app` by the renderer.
  */
-export const EXTENSION_SCHEME = 'gugu-ext';
+export const APP_SCHEME = 'gugu-ext';
 
 /** Extension partitions are namespaced away from browser ones (persist:gugu-browser-*). */
-export const EXTENSION_PARTITION_PREFIX = 'persist:gugu-extension-';
+export const APP_PARTITION_PREFIX = 'persist:gugu-extension-';

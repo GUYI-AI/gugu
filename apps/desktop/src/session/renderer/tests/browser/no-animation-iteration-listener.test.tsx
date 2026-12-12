@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
-import '@/lib/no-animation-iteration-listeners'
+import '../../../../lib/platform/no-animation-iteration-listeners'
 
 // Guards a React upgrade: if React stops marking its root `_reactListening*` before adding listeners, or wires animation
 // events another way, the iteration listener is no longer dropped and this fails instead of the idle frames silently

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import type { ChatChannelList } from '@gugu/core/cloud/chatChannels'
-import { rendererChatChannelsClient } from '@/lib/chatChannels'
+import { rendererChatChannelsClient } from '@/lib/messages/chatChannels'
 import { useEntry, useReplica } from '@/lib/replica'
 import { chatChannels } from '@/components/connections/connection-replicas'
 import { useAuth } from '../../../store/auth'

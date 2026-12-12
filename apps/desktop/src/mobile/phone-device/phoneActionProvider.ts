@@ -15,7 +15,7 @@ import {
   type PhoneOsState,
 } from './phoneActionCatalog'
 
-export interface PhoneActionProviderDeps {
+interface PhoneActionProviderDeps {
   action: (name: string) => PhoneActionDefinition | undefined
   /** 用户此刻在咕咕里开没开这一组(连同总开关)。 */
   granted: (group: PhoneActionGroup) => boolean

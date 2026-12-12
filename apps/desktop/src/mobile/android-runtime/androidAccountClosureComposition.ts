@@ -1,10 +1,10 @@
-import type { AccountClosureNative } from '@/platform/accountClosure'
+import type { AccountClosureNative } from '../../../shared/account-closure'
 import type { AndroidClosurePreparation } from '@/platform/androidAccountClosure'
 import { composePhoneAccountClosure, type AccountClosureRequestActions } from '@/components/settings/accountDeletion/accountClosureComposition'
 import type { AccountClosureJournal } from '@/components/settings/accountDeletion/accountClosureLocalCleanup'
 import type { PhoneCloseAcknowledgement } from '@/components/settings/accountDeletion/phoneAccountClosureFlow'
 
-export interface AndroidClosureDependencies {
+interface AndroidClosureDependencies {
   native: AccountClosureNative
   preparation: AndroidClosurePreparation
   currentOwnerId: () => string | null

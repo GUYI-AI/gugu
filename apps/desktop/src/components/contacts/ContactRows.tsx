@@ -17,7 +17,6 @@ export type ContactsRowHandlers = {
   onSelectGroup: (g: ContactGroupChat) => void
   onStartChat?: (contact: ContactUser) => void
   onPin?: (contact: ContactUser) => void
-  onMarkUnread?: (contact: ContactUser) => void
   onToggleNotif?: (contact: ContactUser) => void
   onRemove?: (contact: ContactUser) => void
   contactPinned?: Map<string, boolean>
@@ -32,13 +31,13 @@ export type ContactsRowHandlers = {
 
 export function useContactRowRenderers(h: ContactsRowHandlers) {
   const groupFacts = useGroupRowFacts()
-  const hasContactMenu = !!(h.onPin && h.onMarkUnread && h.onToggleNotif && h.onRemove)
+  const hasContactMenu = !!(h.onPin && h.onToggleNotif && h.onRemove)
   const contactMenu = (c: ContactUser): ContactRowMenuActions | undefined => !hasContactMenu ? undefined : {
     removeLabel: h.getContactRemoveLabel(c), contact: c, // #5645 → 「设置备注」
     onStartChat: h.onStartChat ? () => h.onStartChat!(c) : undefined,
     isPinned: h.contactPinned?.get(c.id) ?? false,
     notifMuted: h.contactNotifMuted?.get(c.id) ?? false,
-    onPin: () => h.onPin!(c), onMarkUnread: () => h.onMarkUnread!(c), onToggleNotif: () => h.onToggleNotif!(c), onRemove: () => h.onRemove!(c),
+    onPin: () => h.onPin!(c), onToggleNotif: () => h.onToggleNotif!(c), onRemove: () => h.onRemove!(c),
   }
   // 解散群聊不进右键(menu-table.ts @@@menu-order),只在群设置页最底下;成员的「退出群聊」确认 + 动作在父层 onGroupLeave。
   const groupMenu = (g: ContactGroupChat): ContactRowMenuActions | undefined => !(h.onGroupPin && h.onGroupToggleNotif && h.onGroupLeave) ? undefined : {

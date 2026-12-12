@@ -14,7 +14,7 @@ import { keepNativePromptReceipts } from './native-prompt-receipts';
 import { noteSwitchedModelReply } from './switched-model-memory';
 import { persistWithTurnSettlement } from './turn-settlement';
 
-export type CommittedTurnSource = 'live' | 'replay' | 'revision' | 'backfill';
+type CommittedTurnSource = 'live' | 'replay' | 'revision' | 'backfill';
 type Committed = { sessionId: string; source: CommittedTurnSource; turn: TranscriptTurn };
 
 /**

@@ -1,4 +1,4 @@
-// Session-page delivery for OpenCode's serve/attach leg. Never writes to a PTY.
+// Session-page delivery for the OpenCode family's serve/attach leg (Kilo Code, MiMo Code). Never writes to a PTY.
 //
 // 与 droid 同形(每条映射会话拥有一个 sidecar),差在一处**说得出来的重量**:droid 的 daemon queue 把投递
 // 收据吃掉了(add_user_message 落进耐久队列,返回 boolean 就够);opencode 的 `prompt_async` 204 只证「已入店」、
@@ -24,7 +24,7 @@ const serveLogger = () => createLogger('sessionpage/opencode-serve')
 type Binding = {
   agentUserId: string
   sessionId: string
-  /** The harness this serve runs for (opencode / mimocode share the adapter); names the declared `tui` cell. */
+  /** The harness this serve runs for (kilocode / mimocode share the adapter); names the declared `tui` cell. */
   providerId: string
   cwd: string
   /** The opencode executable + env used to (re)boot the serve process (carries OPENCODE_CONFIG_CONTENT). */
@@ -47,7 +47,7 @@ type Binding = {
 }
 
 /** What the serve leg hands main.ts so it can build the user-facing `attach <url> --session <id>` argv. */
-export interface OpencodeServeHandle {
+interface OpencodeServeHandle {
   url: string
   providerSessionId: string
 }
@@ -57,10 +57,11 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
   readonly deliveryTargetName = 'opencode-serve-attach-v1'
   readonly hostAdapter = 'opencode-serve-attach-v1' as const
   private readonly bindings = new Map<string, Binding>()
+  private liveHooks: { onLive: (registration: { guguAgentUserId: string; sessionId: string }) => void } | null = null
   private readonly serves = new Map<string, OpencodeServeSession>()
   /**
    * agentUserId → conversationId for a serve that is still booting. This is **not** a claim — it never
-   * answers `liveSessionIdByAgent`, so the router still sees exactly one owner (the offline blocker).
+   * answers `boundSessionIdByAgent`, so the router still sees exactly one owner (the offline blocker).
    * It exists only so teardown can reach the child: every release path is agent-keyed
    * (`releaseAgentClaim`), and between `startSession` and `promoteSessionpageDeliveryOwner` there is a real
    * await (the host persists the native session id). A cancel landing in that gap would otherwise find
@@ -85,17 +86,22 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
   register(binding: Binding): void {
     this.bindings.set(binding.sessionId, binding)
     this.booting.delete(binding.agentUserId)
+    this.liveHooks?.onLive({ guguAgentUserId: binding.agentUserId, sessionId: binding.sessionId })
   }
 
-  /** Boot the serve, create/resume/fork its session, and hand back where attach should connect. */
+  /** The claim is published once the channel takes messages, so registering is this channel's live edge. */
+  setLiveHooks(hooks: { onLive: (registration: { guguAgentUserId: string; sessionId: string }) => void } | null): void {
+    this.liveHooks = hooks
+  }
+
+  /** Boot the serve, create or resume its session, and hand back where attach should connect. */
   async startSession(
     binding: Binding,
     resumeProviderSessionId: string | null,
-    forkFromProviderSessionId?: string,
   ): Promise<OpencodeServeHandle> {
     this.booting.set(binding.agentUserId, binding.sessionId)
     try {
-      const serve = await this.ensureServe(binding, resumeProviderSessionId, forkFromProviderSessionId)
+      const serve = await this.ensureServe(binding, resumeProviderSessionId)
       return { url: serve.url, providerSessionId: serve.providerSessionId! }
     } catch (error) {
       this.booting.delete(binding.agentUserId)
@@ -109,7 +115,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
     return Boolean(serve?.providerSessionId && serve.isAlive())
   }
 
-  liveSessionIdByAgent(agentUserId: string): string | null {
+  boundSessionIdByAgent(agentUserId: string): string | null {
     return [...this.bindings.values()].find((b) => b.agentUserId === agentUserId)?.sessionId ?? null
   }
 
@@ -165,7 +171,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
 
   /** Cancel the in-flight turn for this agent (POST /session/{id}/abort). false = nothing was running. */
   async cancelTurn(agentUserId: string): Promise<boolean> {
-    const sessionId = this.liveSessionIdByAgent(agentUserId)
+    const sessionId = this.boundSessionIdByAgent(agentUserId)
     if (!sessionId) return false
     const serve = this.serves.get(sessionId)
     if (!serve) return false
@@ -176,11 +182,11 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
     return this.serves.get(sessionId)?.isTurnInFlight() ?? false
   }
 
-  releaseAgentClaim(agentUserId: string): void {
+  releaseAgentClaim(agentUserId: string, preserveSessionId?: string): void {
     // A booting serve is released too: it is not a claim, but it IS a child process this adapter owns.
     const sessionId = [...this.bindings.values()].find((b) => b.agentUserId === agentUserId)?.sessionId
       ?? this.booting.get(agentUserId)
-    if (sessionId) {
+    if (sessionId && sessionId !== preserveSessionId) {
       void this.unregisterSession(sessionId).catch((error: unknown) => {
         serveLogger().error(
           { sessionId, err: error },
@@ -259,7 +265,6 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
   private async ensureServe(
     binding: Binding,
     resumeProviderSessionId: string | null,
-    forkFromProviderSessionId?: string,
   ): Promise<OpencodeServeSession> {
     let existing = this.serves.get(binding.sessionId)
     // 手上那台已经死了:❌ 把它当活的复用(投进去的每一条都会石沉大海)—— 摘掉,按同一原生会话重起。
@@ -270,7 +275,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
       existing = undefined
     }
     if (existing) {
-      if (forkFromProviderSessionId || !existing.providerSessionId || (resumeProviderSessionId && existing.providerSessionId !== resumeProviderSessionId)) {
+      if (!existing.providerSessionId || (resumeProviderSessionId && existing.providerSessionId !== resumeProviderSessionId)) {
         throw new Error(`opencode serve session ${binding.sessionId} cannot reuse a different or unready native session`)
       }
       return existing
@@ -287,7 +292,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
       ...(tmuxBackendDepsForTest ? { tmuxBackendDeps: tmuxBackendDepsForTest } : {}),
       onSessionTitle: binding.onSessionTitle,
     }
-    const adopted = tmuxBackendName && !forkFromProviderSessionId
+    const adopted = tmuxBackendName
       ? await this.adoptSurvivor(binding, tmuxBackendName, resumeProviderSessionId, options)
       : null
     if (adopted) return adopted
@@ -295,7 +300,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
     const serve = new OpencodeServeSession(port, options)
     this.serves.set(binding.sessionId, serve)
     try {
-      await serve.start(resumeProviderSessionId, forkFromProviderSessionId)
+      await serve.start(resumeProviderSessionId)
     } catch (error) {
       this.serves.delete(binding.sessionId)
       throw error

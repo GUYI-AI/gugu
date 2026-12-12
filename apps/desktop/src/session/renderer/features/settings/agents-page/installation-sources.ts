@@ -27,7 +27,7 @@ import { resolveActiveInstallation } from '@shared/core/agents/agent-payload';
  * mirror never demands its own installation, and `resolveActiveInstallation` answering with a
  * same-method copy from elsewhere is the correct answer, not a fallback to work around. #4271
  */
-export function findInstallation(
+function findInstallation(
   installs: Installation[],
   ref: SelectedSource,
 ): Installation | undefined {
@@ -127,7 +127,7 @@ export function looksLikeAbsolutePath(value: string): boolean {
   return /^(?:[a-zA-Z]:[\\/]|\\\\|\/)/.test(value.trim());
 }
 
-export function refFromUsed(used: SelectedSource | undefined): SelectedSource {
+function refFromUsed(used: SelectedSource | undefined): SelectedSource {
   return used ?? { kind: 'auto' };
 }
 

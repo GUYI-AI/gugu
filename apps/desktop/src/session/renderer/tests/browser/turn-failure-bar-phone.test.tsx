@@ -9,6 +9,8 @@ import '@/styles/tokens.css'
 vi.mock('@/lib/supabase', async original => ({ ...(await original<object>()), requeueErroredDeviceCommand: vi.fn(async () => false) }))
 
 const { AgentTurnFailureBar } = await import('@/components/AgentTurnFailureBar')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state')
 
 let root: Root | null = null
 let host: HTMLDivElement | null = null
@@ -32,7 +34,7 @@ it.each(['zh-CN', 'en-US'] as const)('%s: a long agent name leaves a readable ph
   root.render(
     <LocalizationProvider>
       <AgentTurnFailureBar
-        failure={{ agentUserId: 'agent-1', commandId: 'command-1', at: 1, reason: 'generic' }}
+        failure={{ agentUserId: 'agent-1', commandId: 'command-1', at: 1, reason: 'generic', detail: 'Unsupported parameter: reasoning.summary is not supported with this model.' }}
         displayName="接手 Codex 114：#589 + 钉钉脚本 + 云电脑换版"
         avatar={null}
         onDismiss={() => {}}

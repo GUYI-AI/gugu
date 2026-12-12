@@ -87,7 +87,7 @@ final class GuguIOSRealtimeHost {
         guard !stopped, (try? check()) != nil, peers[asker]?.joined == true, let request = request(value) else { return }
         peers[asker]?.lastAsked = Date()
         guard request.type == "taskhost.call", let body = request.body as? [String: Any], let channel = body["channel"] as? String, let args = body["args"] as? [Any] else {
-            reply(peerName(asker), request, error(request.type.hasPrefix("device.action") ? "device_scope_mismatch" : "unknown_method", "请通过这台手机上的任务 Agent 委托本机工作")); return
+            reply(peerName(asker), request, error(request.type.hasPrefix("device.action") ? "device_scope_mismatch" : "unknown_method", "请通过这台手机上的任务智能体委托本机工作")); return
         }
         do {
             let fingerprint = try GuguHostJournal.digest(["channel": channel, "args": args])

@@ -1,0 +1,23 @@
+{"level":30,"time":0,"pid":0,"scope":"golden","count":3,"ok":true,"msg":"plain line"}
+{"level":30,"time":0,"pid":0,"scope":"golden","inputTokens":1200,"maxTokens":4096,"tokenCount":5,"signatureValid":"«redacted»","usage":{"output_tokens":7},"msg":"token counts"}
+{"level":30,"time":0,"pid":0,"scope":"golden","githubToken":"«redacted»","apiKey":"«redacted»","password":"«redacted»","credentialSource":"«redacted»","signature":"«redacted»","msg":"string values under secret-ish names"}
+{"level":30,"time":0,"pid":0,"scope":"golden","credentials":"«redacted»","msg":"nested secret object"}
+{"level":30,"time":0,"pid":0,"scope":"golden","token":"«redacted»","nested":{"password":"«redacted»","depth":{"secret":"«redacted»"}},"accessToken":"«redacted»","apiKey":"«redacted»","msg":"exact session names"}
+{"level":30,"time":0,"pid":0,"scope":"golden","token":"«redacted»","refreshToken":"«redacted»","sessionId":"b6c1f0de-2b4a-4c8e-9a51-0d2f0c7e1a11","msg":"null and undefined under secret names"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"auth failed for https://user:«redacted»@git.example.com/repo.git with Bearer «token»"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"jwt «jwt» here"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"key «sk-key» and «sk-key»"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"gh «gh-token» «gh-token» «gh-token»"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"vendors [REDACTED_GITLAB_TOKEN] [REDACTED_NPM_TOKEN] [REDACTED_STRIPE_KEY] [REDACTED_SLACK_TOKEN] «aws-key»"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"request headers Cookie: [REDACTED]"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"private key «private-key»"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"certificate [REDACTED_PEM_BLOCK]"}
+{"level":30,"time":0,"pid":0,"scope":"golden","argv":["gh","auth","login","--with-token","«redacted»","--key","/Users/alice/.ssh/id"],"msg":"spawn"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"user alice@example.com at 192.168.1.20 from /Users/alice/project mac 00:1A:2B:3C:4D:5E ipv6 fe80::1:2:3 clock 01:44:02 version 1.2.3.4 port 127.0.0.1:5173"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"retry with token=«redacted» and password: [REDACTED]"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"authorization: Basic [REDACTED] passphrase=[REDACTED]"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"Authorization: Bearer «token»"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"payload {\"token\":\"«redacted»\",\"n\":1}"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"git clone git@github.com:org/repo.git"}
+{"level":30,"time":0,"pid":0,"scope":"golden","err":{"type":"Object","message":"failed with «sk-key» at /Users/alice/x","stack":"Error: failed with «sk-key» at /Users/alice/x\n    at run (/Users/alice/app/main.js:10:5)","name":"Error"},"msg":"error object"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"home paths C:\\Users\\alice\\app and /home/alice/app"}

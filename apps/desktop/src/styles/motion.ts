@@ -17,9 +17,9 @@ export const DUR_SLOW_MS = 300
 /** `--ease*` 三条曲线的控制点。framer-motion 的 `ease` 直接吃这个四元组。 */
 export const EASE = [0.2, 0.8, 0.2, 1] as const
 export const EASE_SPRING = [0.22, 1, 0.36, 1] as const
-export const EASE_POP = [0.16, 1, 0.3, 1] as const
+const EASE_POP = [0.16, 1, 0.3, 1] as const
 
-export type EaseCurve = typeof EASE | typeof EASE_SPRING | typeof EASE_POP
+type EaseCurve = typeof EASE | typeof EASE_SPRING | typeof EASE_POP
 
 /** framer-motion 的 transition 字面量，省得每个调用点自己把秒和曲线拼一遍。 */
 export function tween(durationMs: number, ease: EaseCurve = EASE) {

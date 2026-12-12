@@ -45,6 +45,3 @@ export const workspaceConfig = defineVersionedSchema()
 
 /** The TypeScript type for the latest (v2) workspace config. */
 export type WorkspaceConfig = typeof workspaceConfig.Type;
-
-/** The TypeScript type for the `workspace` field of a v2 config. */
-export type WorkspaceTarget = z.infer<typeof workspaceTargetSchema>;

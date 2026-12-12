@@ -5,7 +5,7 @@
 import { egress } from '@gugu/core/shared/egress'
 import { removeDevice, type DeviceRpcClient } from '@gugu/core/cloud/devices'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient'
 import { clearStoredServerSession, readStoredServerSession } from './server-auth'
 import { deviceIdForAccount } from './server-login'
 import { runUnregister } from './server-unregister'
@@ -34,7 +34,7 @@ export async function unregisterAccountNow(userId: string, out: (line: string) =
     },
     deviceId: (accessToken) => deviceIdForAccount(userId, accessToken),
     removeDevice: async (accessToken, deviceId) => {
-      const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${accessToken}` } })
+      const client = createBearerSupabaseClient(accessToken, 'identity')
       await removeDevice(client as unknown as DeviceRpcClient, deviceId, { cascade: false })
     },
     revoke: async (accessToken) => {

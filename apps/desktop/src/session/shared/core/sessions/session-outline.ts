@@ -12,7 +12,7 @@ import { messageReferenceId } from '@gugu/session-core/acp/client';
  * It lists candidates (`timelineRailCandidates`): the reader's own identity directory decides which of them its rail
  * shows, exactly as it does for loaded turns.
  */
-export type SessionOutlineSender = Pick<DeliveryReadFacts, 'route' | 'from' | 'fromId' | 'fromType' | 'chatKind' | 'sourceLink'>;
+type SessionOutlineSender = Pick<DeliveryReadFacts, 'route' | 'from' | 'fromId' | 'fromType' | 'chatKind' | 'sourceLink'>;
 export type SessionOutlineInput = {
   /** The user message, by the id it has in a loaded turn. */
   itemId: string;

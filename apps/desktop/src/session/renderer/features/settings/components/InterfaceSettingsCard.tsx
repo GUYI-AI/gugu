@@ -23,12 +23,6 @@ const InterfaceSettingsCard: React.FC = () => {
         description={translate('settings.confirmBeforeArchiveDescription')}
         control={<SettingSwitch api={interfaceSettings} field="confirmBeforeArchive" resetLabel={translate('settings.confirmBeforeArchiveAsk')} />}
       />
-      {/* owner 2026-09-23:「取消回合并发送」的确认与归档同一个形状 —— 确认框里勾「不再询问」,这里反悔。 */}
-      <SettingsRow
-        title={translate('settings.confirmBeforeCancelAndSend')}
-        description={translate('settings.confirmBeforeCancelAndSendDescription')}
-        control={<SettingSwitch api={interfaceSettings} field="confirmBeforeCancelAndSend" resetLabel={translate('settings.confirmBeforeArchiveAsk')} />}
-      />
     </SettingsGroup>
   );
 };

@@ -47,7 +47,7 @@ export const browserAppShortcutChannel = defineEvent<{
 export const notificationFocusSessionChannel = defineEvent<{
   projectId: string;
   sessionId: string;
-  /** On the screen view: beside what is there, the layout kept (a task card's click). */
+  /** On the screen view: beside what is there, the layout kept (an Agent card's click). */
   beside?: true;
   /** Receipt for one group participant click; ordinary task opens never carry it. */
   groupParticipantRequestId?: string;
@@ -92,8 +92,10 @@ export const sessionOpenBrowserInPaneChannel = defineEvent<{
   url: string;
   linkTarget?: GuguLinkTarget;
   intent: 'preview' | 'pinned';
-  /** Browser Use resolves a persisted tab before restoring its page; ordinary open_in_tab still opens a URL. */
-  acquire?: { browserId?: string; createIfMissing: boolean; deadline: number; mapped?: true };
+  /** Resolves a persisted tab before restoring its page, for an agent or an App; ordinary open_in_tab still opens a URL. */
+  /** `tabId`: the tab the App asked for; absent = the tab the person looked at last. */
+  /** `newTab`: a tab of its own for `url`, whatever is open. */
+  acquire?: { tabId?: string; createIfMissing: boolean; newTab?: boolean; deadline: number };
 }>('session:open-browser-in-pane');
 
 /** Renderer acknowledgement for a host-requested browser tab. */
@@ -102,16 +104,31 @@ export const sessionOpenBrowserInPaneResultChannel = defineEvent<{
   success: boolean;
   error?: string;
   browserId?: string;
-  /** Browser Use 这一次新开了页签(会话原来一个浏览器页签都没有):宿主据此把它记成这条会话的产出。 */
+  /** 这一次新开了页签(会话原来一个浏览器页签都没有):宿主据此把它记成这条会话的产出。 */
   created?: boolean;
   tabs?: SessionPaneTab[];
 }>('session:open-browser-in-pane-result');
 
-/** Cancel a Browser Use acquisition that timed out or whose caller ended before the pane replied. */
+/** Cancel an acquisition that timed out or whose caller ended before the pane replied. */
 export const sessionCancelBrowserAcquireChannel = defineEvent<{ requestId: string }>('session:cancel-browser-acquire');
 
+/** One read of local native panes, never a public tool or a source of membership. */
+export type ComputerPaneTab = {
+  scope: 'session' | 'chat'; scopeId: string; tabId: string; title: string;
+  kind: 'browser' | 'app' | 'file'; browserId?: string; slot?: string;
+  /** An App's page at a phone's width. */
+  phone?: boolean;
+};
+export type ComputerPaneRequest = { projectId: string; sessionId: string; chatIds: string[]; close?: string; wake?: string; rest?: string };
+export const computerPaneReadChannel = defineEvent<ComputerPaneRequest & { requestId: string }>('session:computer-pane-read');
+export const computerPaneResultChannel = defineEvent<{
+  requestId: string; tabs: ComputerPaneTab[];
+}>('session:computer-pane-result');
+
 export const sessionManageTabsChannel = defineEvent<{
-  requestId: string; projectId: string; sessionId: string; tabId?: string;
+  requestId: string; projectId: string; sessionId: string;
+  /** Close the browser tab holding this page (an App closing the page it was lent). */
+  browserId: string;
 }>('session:manage-tabs');
 
 export const sessionManageTabsResultChannel = defineEvent<SessionPaneTabsResult & {
@@ -162,7 +179,7 @@ export const remotePreviewReadResultChannel = defineEvent<{
  * `tabKind` is the runtime `<extension-id>.<tab-name>` string; the renderer opens it
  * through the pane layout, which is what takes a runtime kind.
  */
-export const sessionOpenExtensionInPaneChannel = defineEvent<{
+export const sessionOpenAppInPaneChannel = defineEvent<{
   requestId: string;
   projectId: string;
   sessionId: string;
@@ -181,10 +198,12 @@ export const sessionOpenExtensionInPaneChannel = defineEvent<{
    * left where it is and as it is — ❌ moved beside the conversation again, ❌ brought forward.
    */
   ifAbsent?: boolean;
+  /** A page of its own at a phone's width. */
+  phone?: boolean;
 }>('session:open-extension-in-pane');
 
 /** Renderer acknowledgement for a host-requested extension tab. */
-export const sessionOpenExtensionInPaneResultChannel = defineEvent<{
+export const sessionOpenAppInPaneResultChannel = defineEvent<{
   tabs?: SessionPaneTab[];
   requestId: string;
   success: boolean;
@@ -195,7 +214,7 @@ export const ptyStartedChannel = defineEvent<{
   id: string;
 }>('pty:started');
 
-export type PlanEvent = {
+type PlanEvent = {
   type: 'write_blocked' | 'remove_blocked';
   root: string;
   path: string;
@@ -204,13 +223,6 @@ export type PlanEvent = {
 };
 
 export const planEventChannel = defineEvent<PlanEvent>('plan:event');
-
-export const ptyDataChannel = defineEvent<string>('pty:data');
-
-export const ptyExitChannel = defineEvent<{
-  exitCode: number;
-  signal?: number;
-}>('pty:exit');
 
 /** Emitted when an agent installation status changes (probe, install, update, or selection change). */
 export const agentInstallationStatusUpdatedChannel = defineEvent<AgentInstallationStatus>(

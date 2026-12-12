@@ -9,7 +9,7 @@ import type { ImageViewerItem } from '@/lib/imageViewer'
 // 形状变到大图的形状,裁切和圆角都是框自己的,天然连续。替身在飞时 PhotoSwipe 的根整个透明(手势照收),
 // 落地后换回 PhotoSwipe 本体。电脑上不走这里。
 
-export interface Box { x: number; y: number; width: number; height: number }
+interface Box { x: number; y: number; width: number; height: number }
 
 /** 往下拖过屏高的五分之一,或松手时往下的速度超过这个数(CSS px/s),就关。 */
 const CLOSE_DISTANCE_RATIO = 1 / 5
@@ -20,21 +20,21 @@ const SPEED_WINDOW_MS = 100
 const DRAG_MAX_RADIUS = 25
 const DRAG_RADIUS_PER_SHRINK = 70
 
-export function dragScale(dy: number, viewportHeight: number): number {
+function dragScale(dy: number, viewportHeight: number): number {
   return 1 - Math.min(1, Math.max(0, dy / viewportHeight)) * DRAG_SHRINK
 }
 
 /** 背景跟着拖动距离变透,往上往下都算;拖到四成屏高时剩一成五。 */
-export function dragBackdrop(dy: number, viewportHeight: number): number {
+function dragBackdrop(dy: number, viewportHeight: number): number {
   return 1 - Math.min(1, Math.abs(dy) / (viewportHeight * 0.4)) * 0.85
 }
 
-export function shouldCloseOnRelease(dy: number, speedY: number, viewportHeight: number): boolean {
+function shouldCloseOnRelease(dy: number, speedY: number, viewportHeight: number): boolean {
   return dy > 0 && (dy > viewportHeight * CLOSE_DISTANCE_RATIO || speedY > CLOSE_SPEED)
 }
 
 /** 按图的宽高比,放进 area 里能放下的最大框,居中。 */
-export function containBox(aspect: number, area: Box): Box {
+function containBox(aspect: number, area: Box): Box {
   if (!(aspect > 0) || area.width <= 0 || area.height <= 0) return area
   const width = Math.min(area.width, area.height * aspect)
   const height = width / aspect
@@ -45,7 +45,7 @@ export function containBox(aspect: number, area: Box): Box {
  * 缩略图看上去的圆角:图自己的圆角;没有就往上找真把它裁出圆角的那层 —— 那层得裁(overflow 不是 visible)
  * 而且角和图的角对齐。聊天气泡的圆角在外圈、和图之间隔着内边距,图本身是直角(#3311 真界面对照量到的),不算。
  */
-export function thumbRadius(thumb: Element | null | undefined): number {
+function thumbRadius(thumb: Element | null | undefined): number {
   if (!thumb) return 0
   const own = Number.parseFloat(getComputedStyle(thumb).borderTopLeftRadius)
   if (own > 0) return own
@@ -63,15 +63,15 @@ export function thumbRadius(thumb: Element | null | undefined): number {
 }
 
 /** 往下拖时替身的圆角:越小越圆,最多 25px(原型:拖到缩成六成五左右圆到顶)。和缩略图自己的圆角无关,缩回去时再变成它的。 */
-export function dragRadius(scale: number): number {
+function dragRadius(scale: number): number {
   return Math.min(DRAG_MAX_RADIUS, Math.max(0, 1 - scale) * DRAG_RADIUS_PER_SHRINK)
 }
 
 /** 原型(#3311 设计稿)三段用的弹簧:刚度 k、阻尼 c,质量 1,从静止出发。 */
-export interface SpringSpec { k: number; c: number }
-export const OPEN_SPRING: SpringSpec = { k: 240, c: 29 }
-export const CLOSE_SPRING: SpringSpec = { k: 300, c: 31 }
-export const SPRING_BACK: SpringSpec = { k: 320, c: 30 }
+interface SpringSpec { k: number; c: number }
+const OPEN_SPRING: SpringSpec = { k: 240, c: 29 }
+const CLOSE_SPRING: SpringSpec = { k: 300, c: 31 }
+const SPRING_BACK: SpringSpec = { k: 320, c: 30 }
 
 const FRAME_S = 1 / 60
 const SUBSTEPS = 8
@@ -81,7 +81,7 @@ const curves = new Map<string, { duration: number; easing: string }>()
  * 弹簧从 0 走到 1 的曲线,写成 CSS linear() 缓动:和原型一样每帧分 8 小步积分,
  * 离终点不到 0.002、速度也小到 0.06 就算停;每帧取一个点,时长 = 帧数。
  */
-export function springCurve({ k, c }: SpringSpec): { duration: number; easing: string } {
+function springCurve({ k, c }: SpringSpec): { duration: number; easing: string } {
   const key = `${k}/${c}`
   const cached = curves.get(key)
   if (cached) return cached
@@ -200,7 +200,7 @@ export function wirePhoneFlight(pswp: PhotoSwipe, items: readonly ImageViewerIte
     const thumb = thumbOf(index)
     if (thumb?.isConnected) return visibleBox(thumb)
     const rect = index === openedIndex ? items[index]?.thumbRect : undefined
-    return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null
+    return rect ? boxOf(rect) : null
   }
   const hideThumb = (index: number) => {
     showThumb()
@@ -227,21 +227,21 @@ export function wirePhoneFlight(pswp: PhotoSwipe, items: readonly ImageViewerIte
   // 没挂进页面,量出来是 0×0,替身就飞向左上角。
   const contentBox = (): Box | null => {
     const slide = pswp.currSlide
-    const holder = slide?.holderElement
-    if (!slide || !holder) return null
-    const origin = holder.getBoundingClientRect()
+    if (!slide?.holderElement) return null
+    const origin = slide.holderElement.getBoundingClientRect()
     const rect = { x: origin.x + slide.pan.x, y: origin.y + slide.pan.y, width: slide.width * slide.currZoomLevel, height: slide.height * slide.currZoomLevel }
     if (!(rect.width > 0 && rect.height > 0)) return null
     // 尺寸还不知道的那张按视口占位:按缩略图的比例放进去,别把替身拉成整屏。
     const img = thumbImage(items[pswp.currIndex])
-    const sized = (pswp.currSlide?.data as { sizeKnown?: boolean } | undefined)?.sizeKnown !== false
+    const sized = (slide.data as { sizeKnown?: boolean } | undefined)?.sizeKnown !== false
     return !sized && img?.naturalWidth ? containBox(img.naturalWidth / img.naturalHeight, rect) : rect
   }
+  const thumbSource = (index: number, img = thumbImage(items[index])) =>
+    img?.currentSrc || img?.src || items[index]?.url || ''
   const sourceFor = (index: number): string => {
     const shown = pswp.currSlide?.content.element
     if (shown instanceof HTMLImageElement && shown.complete && shown.naturalWidth > 0) return shown.currentSrc || shown.src
-    const img = thumbImage(items[index])
-    return img?.currentSrc || img?.src || items[index]?.url || ''
+    return thumbSource(index)
   }
   const open = (box: Box, radius: number, backdrop: number, src: string): Flight => {
     if (flight) { flight.image.src = src; stop(flight); return flight }
@@ -256,8 +256,8 @@ export function wirePhoneFlight(pswp: PhotoSwipe, items: readonly ImageViewerIte
     image.alt = ''
     image.decoding = 'sync'
     image.src = src
-    const objectPosition = thumbImage(items[pswp.currIndex]) ? getComputedStyle(thumbImage(items[pswp.currIndex])!).objectPosition : ''
-    if (objectPosition) image.style.objectPosition = objectPosition
+    const thumb = thumbImage(items[pswp.currIndex])
+    if (thumb) image.style.objectPosition = getComputedStyle(thumb).objectPosition
     document.body.append(layer)
     flight = { layer, backdrop: backdropEl, frame, image, running: [] }
     place(flight, box, radius, backdrop)
@@ -277,8 +277,7 @@ export function wirePhoneFlight(pswp: PhotoSwipe, items: readonly ImageViewerIte
     showViewer(false)
     hideThumb(pswp.currIndex)
     const img = thumbImage(items[pswp.currIndex])
-    const src = img?.currentSrc || img?.src || items[pswp.currIndex]?.url || ''
-    fly(open(from, thumbRadius(img ?? thumbOf(pswp.currIndex)), 0, src), to, 0, 1, OPEN_SPRING, () => {
+    fly(open(from, thumbRadius(img ?? thumbOf(pswp.currIndex)), 0, thumbSource(pswp.currIndex, img)), to, 0, 1, OPEN_SPRING, () => {
       if (!closing) landInViewer()
     })
   })
@@ -346,11 +345,11 @@ export function wirePhoneFlight(pswp: PhotoSwipe, items: readonly ImageViewerIte
       return
     }
     closing = true
-    const from = flight ? current(flight).box : contentBox()
+    const previous = flight && current(flight)
+    const from = previous ? previous.box : contentBox()
     if (!from) { land(); showThumb(); return }
-    const backdrop = flight ? current(flight).backdrop : 1
     const radius = thumbRadius(thumbImage(items[pswp.currIndex]) ?? thumbOf(pswp.currIndex))
-    const target = open(from, flight ? current(flight).radius : 0, backdrop, sourceFor(pswp.currIndex))
+    const target = open(from, previous?.radius ?? 0, previous?.backdrop ?? 1, sourceFor(pswp.currIndex))
     hideThumb(pswp.currIndex)
     fly(target, to, radius, 0, CLOSE_SPRING, () => { showThumb(); land() })
   })

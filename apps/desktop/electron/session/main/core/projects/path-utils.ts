@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { isFileNotFoundException } from '@gugu/session-core/files';
 
-export type DirectoryStatus =
+type DirectoryStatus =
   | { kind: 'directory' }
   | { kind: 'not-directory' }
   | { kind: 'inspect-failed'; message: string };

@@ -62,16 +62,17 @@ export const HtmlContentRenderer = observer(function HtmlContentRenderer({
         // 会话所在的机器没有浏览器格(只经云端连着的机器):开这台电脑的系统浏览器。
         if (workspaceBackend(projectId).browser.available) pane.open('browser', { initialUrl: externalUrl });
         else openBrowserUrlExternally(externalUrl);
-        return;
+        return true;
       }
       const target = resolveWorkspaceResourcePath({
         workspacePath,
         containingFilePath: filePath,
         resourcePath: href,
       });
-      if (!target) return;
+      if (!target) return false;
       // 任何本机文件都开 —— 标签页自己会挑渲染器(图片/PDF/CSV/文本)。
       surface.openFile(target);
+      return true;
     },
     [filePath, workspacePath, pane, projectId, surface]
   );

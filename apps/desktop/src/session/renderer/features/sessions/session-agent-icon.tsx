@@ -10,17 +10,13 @@ import { AgentIcon } from '@renderer/lib/components/agent-icon';
 export function SessionAgentIcon({
   providerId,
   isAcp,
-  size = 16,
-  className,
 }: {
   providerId: string;
   isAcp: boolean;
-  size?: number;
-  className?: string;
 }) {
   return (
-    <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
-      <AgentIcon id={providerId} size={size} className={className} />
+    <span className="relative inline-flex shrink-0" style={{ width: 16, height: 16 }}>
+      <AgentIcon id={providerId} size={16} />
       {isAcp && (
         <span
           title="ACP chat"

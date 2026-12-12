@@ -1,8 +1,8 @@
 import type { IpcMain, IpcMainInvokeEvent, BrowserWindow } from 'electron'
-import type { AccountClosureErrorCode, AccountClosureScope } from '../../src/platform/accountClosure'
+import type { AccountClosureErrorCode, AccountClosureScope } from '../../shared/account-closure'
 import type { createDesktopClosureService } from './service'
 
-export const DESKTOP_CLOSURE_CHANNEL = 'account-closure:local'
+const DESKTOP_CLOSURE_CHANNEL = 'account-closure:local'
 const codes = new Set<AccountClosureErrorCode>(['closure_context_missing', 'closure_not_prepared', 'wrong_local_owner', 'scope_conflict', 'receipt_missing', 'invalid_scope', 'closure_storage_unavailable'])
 type Service = ReturnType<typeof createDesktopClosureService>
 export function isNativeAccountSender(event: IpcMainInvokeEvent, host: BrowserWindow | null): boolean {

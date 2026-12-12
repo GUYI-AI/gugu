@@ -34,13 +34,7 @@ import type { ModelAccessProtocol } from '@gugu/core/shared/agentModelSelection'
 import { createLogger } from './lib/logger'
 
 export type {
-  CredentialCarrier,
-  CredentialSink,
-  InjectionProcess,
-  InjectionSurface,
-  ModelSlot,
-  TokenLifetime,
-  TokenReuseProbe,
+  InjectionSurface
 } from '@gugu/session-core/agents/plugins'
 
 /**

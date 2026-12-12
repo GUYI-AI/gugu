@@ -1,4 +1,3 @@
-import type { Version3Client, Version3Models } from 'jira.js';
 import z from 'zod';
 import { credentialString } from '../../helpers/credentials';
 
@@ -12,9 +11,30 @@ export const jiraCredentialsSchema = z.object({
 
 export type JiraCredentials = z.infer<typeof jiraCredentialsSchema>;
 
-export type JiraClient = Version3Client;
+/** Atlassian Document Format, as Jira Cloud returns rich text such as an issue's description. */
+export type JiraAdfNode = {
+  type?: string;
+  text?: string;
+  content?: JiraAdfNode[];
+};
 
-export type JiraIssue = Version3Models.Issue;
+/** The fields read from Jira Cloud's REST API (`/rest/api/3`); the rest of each response is ignored. */
+export type JiraUser = {
+  displayName?: string;
+  name?: string;
+};
+
+export type JiraIssue = {
+  key: string;
+  fields: {
+    summary?: string;
+    description?: JiraAdfNode | string | null;
+    status?: { name?: string } | null;
+    assignee?: JiraUser | null;
+    project?: { name?: string } | null;
+    updated?: string;
+  };
+};
 
 export type JiraVerifiedConnection = {
   displayName?: string;

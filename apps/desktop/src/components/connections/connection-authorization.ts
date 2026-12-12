@@ -50,7 +50,7 @@ export function createConnectionAuthorization(input: { client: ConnectionClient;
       const matching = accountId === null ? [] : (snapshot.items ?? []).filter(row => row.scopeKey === scopeKey
         && row.data.providerId === providerId && row.data.accountId === accountId)
       if (matching.length > 1) throw new ConnectionError('ambiguous-resource','CONNECTION_RESOURCE_AMBIGUOUS')
-      const item = matching[0]
+      const item = matching.at(0)
       // An absent known account still uses the service's provider resolver.
       const resourceKey = item?.resourceKey ?? null,expectedRevision = item?.revision ?? null
       const ticket = await input.client.recreateBegin({ operationId,scopeKey,resourceKey,expectedRevision,deviceId,

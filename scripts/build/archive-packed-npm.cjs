@@ -8,7 +8,7 @@ const {
   FORMAT_VERSION,
   parseBundleManifest,
   safeRelativePath
-} = require('../../apps/desktop/electron/bundled-npm/format.cjs')
+} = require('../../apps/desktop/electron/foundation/bundled-npm/format.cjs')
 
 /** Pack the already-filtered, closure-checked npm tree. No network or dependency resolution here. */
 async function archivePackedNpm({ appDir }) {

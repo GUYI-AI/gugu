@@ -12,7 +12,7 @@ const GITIGNORE_PATH = '.gitignore';
  * 包成 `HarnessStartupError`,起任务失败时照原话上屏,带上项目里的相对路径(#7103 谁拒绝谁说话)。
  * 咕咕托管的 agent-home 根不走这里:那是咕咕自己的目录,写不进去算咕咕这一侧。
  */
-export function userWorkspaceFs(sessionPath: string): PluginFs {
+function userWorkspaceFs(sessionPath: string): PluginFs {
   const fs = createPluginFs(sessionPath);
   const said = (verb: string, path: string) => (error: unknown): never => {
     if (error instanceof HarnessStartupError) throw error;

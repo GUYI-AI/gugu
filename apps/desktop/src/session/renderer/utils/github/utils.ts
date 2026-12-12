@@ -1,4 +1,3 @@
-import { formatRelativeTime as formatAppRelativeTime } from '@/i18n/format';
 import type { CheckRun, CheckRunsSummary } from './types';
 
 export type CheckRunBucket = 'pass' | 'fail' | 'pending' | 'skipping' | 'cancel';
@@ -58,10 +57,6 @@ export function computeCheckRunsSummary(checks: CheckRun[]): CheckRunsSummary {
   }
   summary.completed = summary.total - summary.pending;
   return summary;
-}
-
-export function formatRelativeTime(dateStr: string): string {
-  return formatAppRelativeTime(dateStr, { mode: 'elapsed' }) ?? '';
 }
 
 export function formatCheckDuration(startedAt?: string, completedAt?: string): string | null {

@@ -15,19 +15,17 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
  */
 const CHAT = '33000000-0000-4000-8000-000000000003';
 const state = vi.hoisted(() => ({ pages: [] as Record<string, unknown>[], reports: [] as unknown[], searched: [] as string[] }));
-vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({
-  ExtensionSharedSlot: (props: Record<string, unknown>) => { state.pages.push(props); return <div data-testid="app-page" />; },
+vi.mock('@renderer/features/apps/app-shared-slot', () => ({
+  AppSharedSlot: (props: Record<string, unknown>) => { state.pages.push(props); return <div data-testid="app-page" />; },
 }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ searchInChat: (chatId: string) => state.searched.push(chatId) }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: { reportConversationSurface: async (args: unknown) => { state.reports.push(args); return { success: true }; } } } }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { navigation: { navigate: vi.fn() } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 
-// The panel's own pages and their reads (app-host-layer.tsx): not this test's; their modules read the cloud on import.
-vi.mock('@renderer/features/assistant/assistant-data', () => ({ useAssistantMachine: () => ({ data: undefined }) }));
-vi.mock('@/components/assistant/AssistantProjectsLibrary', () => ({ AssistantProjectsLibrary: () => null }));
-vi.mock('@renderer/features/apps/assistant-app-counts', () => ({ AssistantAppCountsSource: () => null }));
 const { AppConversationFrame } = await import('./app-conversation-frame');
-const { applyExtensionHostAction } = await import('@renderer/features/extensions/host-action-handlers');
+const { applyAppHostAction } = await import('@renderer/features/apps/host-action-handlers');
 const { installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
 const { installAppConversationSurfaceBridge, publishAppConversationSurfaces } = await import('@/lib/appConversationSurfaceBridge');
 const { CONVERSATION_SURFACE_PANEL_INSET: INSET } = await import('@shared/extensions/unread-binding');
@@ -104,7 +102,7 @@ describe('an App\'s main page beside its bound conversation', () => {
     const anchor = find('app-conversation-panel')!.querySelector('[data-app-page-anchor]');
     expect(anchor?.contains(find('app-page'))).toBe(true);
     const { readFileSync } = await import('node:fs');
-    const css = readFileSync(`${process.cwd()}/apps/desktop/src/session/renderer/features/assistant/assistant-today.css`, 'utf8');
+    const css = readFileSync(`${process.cwd()}/apps/desktop/src/session/renderer/features/apps/app-conversation.css`, 'utf8');
     const panel = /\n\.ta-panel \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(panel).toContain('border: 1px solid var(--ta-panel-border);');
     expect(panel).toContain('border-radius: var(--ta-radius-panel);');
@@ -126,11 +124,11 @@ describe('an App\'s main page beside its bound conversation', () => {
     expect(find('app-conversation-panel-expand')).toBeNull();
     expect(lastReport()).toMatchObject({ shown: { chatId: CHAT, collapsed: false } });
     // The App's `gugu.bindings.setPanel`, main having checked the page is drawn there: the window's host action.
-    await act(async () => { await applyExtensionHostAction({ origin: { pageId: null, extensionId: 'today', sessionId: null, tabId: 'dock' }, action: { kind: 'conversationPanel', collapsed: true } }); });
+    await act(async () => { await applyAppHostAction({ origin: { pageId: null, extensionId: 'today', sessionId: null, tabId: 'dock', chatId: null }, action: { kind: 'conversationPanel', collapsed: true } }); });
     expect(find('app-conversation-panel')).toBeNull();
     expect(lastReport()).toMatchObject({ shown: { collapsed: true } });
     // Another App's action is that App's panel, not this one's.
-    await act(async () => { await applyExtensionHostAction({ origin: { pageId: null, extensionId: 'other', sessionId: null, tabId: 'dock' }, action: { kind: 'conversationPanel', collapsed: false } }); });
+    await act(async () => { await applyAppHostAction({ origin: { pageId: null, extensionId: 'other', sessionId: null, tabId: 'dock', chatId: null }, action: { kind: 'conversationPanel', collapsed: false } }); });
     expect(find('app-conversation-panel')).toBeNull();
     // Opened again later: as it was left.
     await act(async () => root.unmount());

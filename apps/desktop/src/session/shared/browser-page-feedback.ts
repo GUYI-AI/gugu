@@ -1,5 +1,5 @@
 import type { ProjectionPresentation, ProjectionTarget } from './extensions/projection-presentation';
-import { FALLBACK_LOCALE, matchSupportedLocale } from '@/i18n/locale';
+import { FALLBACK_LOCALE, matchSupportedLocale } from '../../../shared/locale';
 import { hostCatalog } from '../../../shared/host-localization';
 
 type Point = { x: number; y: number; click?: string };

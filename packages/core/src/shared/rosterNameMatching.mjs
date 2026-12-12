@@ -1,10 +1,6 @@
 const ASCII_WORD = /^[A-Za-z0-9_]$/
 const WHITE_SPACE = /^\p{White_Space}$/u
 
-function isAsciiOnly(value) {
-  return Array.from(value).every((character) => character.codePointAt(0) <= 0x7f)
-}
-
 function codePointBefore(text, index) {
   if (index <= 0) return undefined
   const last = text.charCodeAt(index - 1)
@@ -27,45 +23,52 @@ function hasAsciiWordBoundary(text, start, end) {
 // behavior intact; the human composer adds only the opening-slot and fuzzy-normalization policy below.
 export function findRosterNameHits(users, content) {
   const text = String(content ?? '').normalize('NFC')
-  const byName = new Map()
-  for (const user of users) {
-    if (!user.display_name) continue
-    const name = String(user.display_name).normalize('NFC')
-    if (Array.from(name).length < 2) continue
-    const entry = byName.get(name) ?? { memberIds: new Set(), agentIds: new Set() }
-    entry.memberIds.add(String(user.id))
-    if (user.type === 'agent') entry.agentIds.add(String(user.id))
-    byName.set(name, entry)
-  }
-  const candidates = [...byName.entries()]
-    .map(([name, entry]) => ({
-      name,
-      memberIds: [...entry.memberIds].sort(),
-      agentIds: [...entry.agentIds].sort(),
-    }))
-    .sort((left, right) => (
-      Array.from(right.name).length - Array.from(left.name).length ||
-      (left.name < right.name ? -1 : left.name > right.name ? 1 : 0) ||
-      (left.memberIds[0] < right.memberIds[0] ? -1 : left.memberIds[0] > right.memberIds[0] ? 1 : 0)
-    ))
+  const candidates = collectRosterNames(users, (user) => user.display_name ? String(user.display_name).normalize('NFC') : '')
   const claimed = []
   const hits = []
-  for (const candidate of candidates) {
-    let from = 0
-    let matched = false
-    for (;;) {
-      const start = text.indexOf(candidate.name, from)
-      if (start < 0) break
-      const end = start + candidate.name.length
-      from = start + 1
-      if (claimed.some(([claimedStart, claimedEnd]) => start < claimedEnd && end > claimedStart)) continue
-      if (isAsciiOnly(candidate.name) && !hasAsciiWordBoundary(text, start, end)) continue
-      claimed.push([start, end])
-      matched = true
-    }
-    if (matched && candidate.agentIds.length) hits.push({ name: candidate.name, ids: candidate.agentIds })
+  for (const { name, agentIds, ascii } of candidates) {
+    if (claimOccurrences(text, name, ascii, claimed) && agentIds.length) hits.push({ name, ids: agentIds })
   }
   return hits
+}
+
+function collectRosterNames(members, nameOf) {
+  const byName = new Map()
+  for (const member of members) {
+    const name = nameOf(member)
+    const characters = Array.from(name)
+    if (characters.length < 2) continue
+    const entry = byName.get(name) ?? { name, characters, memberIds: new Set(), agentIds: new Set() }
+    const id = String(member.id)
+    entry.memberIds.add(id)
+    if (member.type === 'agent') entry.agentIds.add(id)
+    byName.set(name, entry)
+  }
+  return [...byName.values()].map(({ name, characters, memberIds, agentIds }) => ({
+    name,
+    characters,
+    memberIds: [...memberIds].sort(),
+    agentIds: [...agentIds].sort(),
+    ascii: characters.every((character) => character.codePointAt(0) <= 0x7f),
+  })).sort((left, right) => right.characters.length - left.characters.length ||
+    (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
+}
+
+/** Claims every unclaimed, word-bounded occurrence of name in text; true when at least one was claimed. */
+function claimOccurrences(text, name, ascii, claimed) {
+  let from = 0
+  let matched = false
+  for (;;) {
+    const start = text.indexOf(name, from)
+    if (start < 0) break
+    const end = start + name.length
+    from = start + 1
+    if (claimed.some(([claimedStart, claimedEnd]) => start < claimedEnd && end > claimedStart)) continue
+    if (ascii && !hasAsciiWordBoundary(text, start, end)) continue
+    claimed.push([start, end])
+    matched = true
+  }
+  return matched
 }
 
 function normalizedName(value) {
@@ -122,28 +125,7 @@ function compactOpening(value) {
 }
 
 export function buildRosterNameIndex(members) {
-  const byName = new Map()
-  for (const member of members) {
-    const name = normalizedName(member.name)
-    if (Array.from(name).length < 2) continue
-    const entry = byName.get(name) ?? { name, memberIds: new Set(), agentIds: new Set() }
-    entry.memberIds.add(String(member.id))
-    if (member.type === 'agent') entry.agentIds.add(String(member.id))
-    byName.set(name, entry)
-  }
-  return [...byName.values()]
-    .map((entry) => ({
-      name: entry.name,
-      characters: Array.from(entry.name),
-      memberIds: [...entry.memberIds].sort(),
-      agentIds: [...entry.agentIds].sort(),
-      ascii: isAsciiOnly(entry.name),
-    }))
-    .sort((left, right) => (
-      right.characters.length - left.characters.length ||
-      (left.name < right.name ? -1 : left.name > right.name ? 1 : 0) ||
-      (left.memberIds[0] < right.memberIds[0] ? -1 : left.memberIds[0] > right.memberIds[0] ? 1 : 0)
-    ))
+  return collectRosterNames(members, (member) => normalizedName(member.name))
 }
 
 export function resolveOpeningAgentCall(index, content) {

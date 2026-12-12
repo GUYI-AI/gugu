@@ -32,26 +32,26 @@ export type ScheduleOutcome =
   | { status: 'missing'; scheduleId: string };
 
 /** What an interrupted change is recognised by when its operation id is asked again: the time it resolved to. */
-export type PendingScheduleChange = { trigger?: TriggerConfig };
+type PendingScheduleChange = { trigger?: TriggerConfig };
 
 /** Either what the change already is (no effect), or the one effect to make — checked, before anything is written. */
-export type ScheduleChangePlan = { outcome: ScheduleOutcome } | { pending: PendingScheduleChange; apply(): Promise<ScheduleOutcome> };
+type ScheduleChangePlan = { outcome: ScheduleOutcome } | { pending: PendingScheduleChange; apply(): Promise<ScheduleOutcome> };
 
 const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
 const iso = (at: number | null | undefined) => (at == null ? null : new Date(at).toISOString());
 const IN_FLIGHT = new Set(['creating_session', 'launching_session', 'starting_agent']);
 
 export async function agentScheduleHome(sessionId: string): Promise<AgentScheduleHome | null> {
-  const [row] = await db
+  const row = (await db
     .select({ id: sessions.id, projectId: sessions.projectId, provider: sessions.provider, runtime: sessions.runtime, archivedAt: sessions.archivedAt })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
-    .limit(1);
+    .limit(1)).at(0);
   return row && row.archivedAt == null ? { sessionId: row.id, projectId: row.projectId, provider: row.provider ?? null, runtime: row.runtime ?? null } : null;
 }
 
 /** Opaque, and different whenever anything the App sees or decides on is: a change names the one it was decided on. */
-export function scheduleRevision(automation: Automation): string {
+function scheduleRevision(automation: Automation): string {
   const facts = [automation.updatedAt, automation.enabled, automation.name, automation.agentConfig?.prompt ?? '', automation.triggerConfig ?? null];
   return createHash('sha256').update(JSON.stringify(facts)).digest('base64url').slice(0, 22);
 }
@@ -62,7 +62,7 @@ function lastRunOf(run: AutomationRun | null): AppBoundSchedule['lastRun'] {
   return { status, at: iso(run.finishedAt ?? run.startedAt ?? run.scheduledAt) };
 }
 
-export function appScheduleOf(automation: Automation, next: AutomationRun | null, last: AutomationRun | null): AppBoundSchedule {
+function appScheduleOf(automation: Automation, next: AutomationRun | null, last: AutomationRun | null): AppBoundSchedule {
   const trigger = automation.triggerConfig;
   return {
     id: encodeTypedId('schedule', automation.id),

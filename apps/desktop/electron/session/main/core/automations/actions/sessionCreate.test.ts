@@ -37,7 +37,7 @@ vi.mock('@main/core/sessions/getSessions', () => ({
   // As the real reader maps it: the created row, its creation turns included (the launch admits them from it).
   getSessions: async () => [createdSession()],
 }));
-vi.mock('@main/embedded-boot', () => ({
+vi.mock('@main/core/acp/acp-start-input', () => ({
   acpStartInputFor: (session: { id: string }, workspaceId: string, cwd: string) => ({
     sessionId: session.id,
     workspaceId,
@@ -226,6 +226,22 @@ describe('executeSessionCreate', () => {
       code: 'project_not_found',
     });
     expect(prepareCreateSession).not.toHaveBeenCalled();
+  });
+
+  it.each(['updating', 'missing'] as const)('records the harness preflight reason %s before committing the session', async reason => {
+    const onStepCompleted = vi.fn<OnStepCompleted>();
+    const detail = `Harness is ${reason}`;
+    vi.mocked(prepareCreateSession).mockResolvedValueOnce({ success: false, error: {
+      type: 'harness-unavailable', reason, providerId: 'claude', harnessName: 'Claude Code', detail,
+    } });
+
+    await expect(executeSessionCreate(automation, run, onStepCompleted)).resolves.toEqual({
+      success: false, error: 'harness-unavailable',
+    });
+    expect(markRunFailed).toHaveBeenCalledExactlyOnceWith(run.id, { step: 'create_session', code: `harness_${reason}`, message: detail });
+    expect(onStepCompleted).toHaveBeenCalledExactlyOnceWith({ ...run, status: 'failed' });
+    expect(commitCreateSession).not.toHaveBeenCalled();
+    expect(markRunLaunchingSession).not.toHaveBeenCalled();
   });
 
   it('marks run failed when launch fails', async () => {

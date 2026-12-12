@@ -55,14 +55,16 @@ const labelOf = (models: readonly { id: string; label?: string; displayName?: st
   return (entry?.label ?? entry?.displayName)?.trim() || id;
 };
 
+function preferredPlatformReviewer(input: ClaudeReviewInput, preference: Extract<AutoReviewModel, { kind: 'platform' }>): ClaudeReviewResolution {
+  if (input.route !== 'platform') return { ok: false, reason: 'platformReviewerNeedsPlatformSession' };
+  const model = input.platformModels.find(candidate => candidate.id === preference.modelId);
+  return model && model.enabled !== false && !model.requiresMembership && isAutoReviewCapable(model.id)
+    ? { ok: true, reviewer: { kind: 'platform', modelId: model.id, label: labelOf(input.platformModels, model.id) } }
+    : { ok: false, reason: 'preferenceUnavailable' };
+}
+
 function preferredReviewer(input: ClaudeReviewInput, preference: NonNullable<AutoReviewModel>): ClaudeReviewResolution {
-  if (preference.kind === 'platform') {
-    if (input.route !== 'platform') return { ok: false, reason: 'platformReviewerNeedsPlatformSession' };
-    const model = input.platformModels.find(candidate => candidate.id === preference.modelId);
-    return model && model.enabled !== false && !model.requiresMembership && isAutoReviewCapable(model.id)
-      ? { ok: true, reviewer: { kind: 'platform', modelId: model.id, label: labelOf(input.platformModels, model.id) } }
-      : { ok: false, reason: 'preferenceUnavailable' };
-  }
+  if (preference.kind === 'platform') return preferredPlatformReviewer(input, preference);
   const connection = input.connections.find(candidate => candidate.id === preference.connectionId);
   if (!connection || connection.removed || !connection.keySaved || !connection.anthropicEndpoint
     || !connection.models.some(model => model.id === preference.modelId) || !isAutoReviewCapable(preference.modelId)) {
@@ -109,10 +111,7 @@ export function resolveClaudeReviewer(input: ClaudeReviewInput): ClaudeReviewRes
 export function nativeClaudeReviewEnv(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
   if (env.CLAUDE_CODE_OAUTH_TOKEN || (!env.ANTHROPIC_API_KEY && !env.ANTHROPIC_AUTH_TOKEN)) return {};
   const official = new URL(env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').hostname === 'api.anthropic.com';
-  if (official && env.ANTHROPIC_API_KEY) return { CLAUDE_CODE_AUTO_MODE_MODEL: DEFAULT_CLAUDE_REVIEWER, CLAUDE_CODE_AUTO_MODE_SERVER: '0' };
-  const model = env.ANTHROPIC_MODEL?.trim();
-  if (!official && model && isAutoReviewCapable(model) && (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN)) {
-    return { CLAUDE_CODE_AUTO_MODE_MODEL: model, CLAUDE_CODE_AUTO_MODE_SERVER: '0' };
-  }
-  return {};
+  const model = official ? (env.ANTHROPIC_API_KEY ? DEFAULT_CLAUDE_REVIEWER : undefined) : env.ANTHROPIC_MODEL?.trim();
+  return model && (official || isAutoReviewCapable(model))
+    ? { CLAUDE_CODE_AUTO_MODE_MODEL: model, CLAUDE_CODE_AUTO_MODE_SERVER: '0' } : {};
 }

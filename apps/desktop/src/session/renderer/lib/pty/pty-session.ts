@@ -3,9 +3,9 @@ import { events, rpc } from '@renderer/lib/ipc';
 import { FrontendPty, loadXterm } from '@renderer/lib/pty/pty';
 import { ptyStartedChannel } from '@shared/events/appEvents';
 
-export type PtySessionStatus = 'disconnected' | 'connecting' | 'ready';
+type PtySessionStatus = 'disconnected' | 'connecting' | 'ready';
 
-export type PtySessionOptions = {
+type PtySessionOptions = {
   clearOnBackendStart?: boolean;
   onGridMeasured?: (dims?: { cols: number; rows: number }) => void;
 };

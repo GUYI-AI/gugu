@@ -28,7 +28,8 @@ export class TerminalManagerStore implements IDisposable {
     this.sessionId = sessionId;
 
     this.list = new Resource<Terminal[]>(
-      () => rpc.terminals.getTerminalsForSession(sessionId),
+      // The project id only routes the call to the machine that has them (another machine's is its alias).
+      () => rpc.terminals.getTerminalsForSession(sessionId, projectId),
       [{ kind: 'demand' }]
     );
 
@@ -73,6 +74,15 @@ export class TerminalManagerStore implements IDisposable {
 
   get isLoaded(): boolean {
     return this.list.data !== null;
+  }
+
+  /** Why the terminals could not be read back at all (their machine is unreachable); null once read or while reading. */
+  failure(_terminalId: string): string | null {
+    return this.list.data === null && !this.list.loading ? (this.list.error ?? null) : null;
+  }
+
+  retry(_terminalId: string): void {
+    this.list.invalidate();
   }
 
   /**

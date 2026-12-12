@@ -14,7 +14,7 @@ vi.mock('@/store/auth', async original => ({ ...(await original<object>()), useA
 vi.mock('@/components/chat/useConversationVisibility', () => ({ useConversationVisibility: () => ({ ref: useRef(null), shown: true }) }))
 vi.mock('@/components/appSlot/appsHere', () => ({ appsHere: {} }))
 vi.mock('@/components/appSlot/PhoneAppFrame', () => ({ PhoneAppFrame: () => <iframe title="preloaded widget" data-testid="widget-frame" /> }))
-vi.mock('@/session/renderer/features/extensions/installed-extensions', async original => {
+vi.mock('@/session/renderer/features/apps/installed-apps', async original => {
   const installed = {
   isLoaded: true, isEnabled: () => true,
   manifestFor: () => ({ id: 'vote', version: '1.0.0', contributes: { tabs: [{ name: 'poll', widget: { height: 64 } }] } }),

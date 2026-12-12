@@ -1,0 +1,18 @@
+import type { RoomKind } from './conversationChannel'
+
+type Listener = (viewerId: string, chatId: string, kind: RoomKind) => void
+const listeners = new Set<Listener>()
+
+/**
+ * @@@room-changes — a kind of an open conversation's room information moved past the version this client read
+ * (its channel's `room`, delivery contract §3): the surface that shows that kind reads it again, with its own read.
+ * Only an open conversation's channel carries these; a surface shown without it opened reads when it is shown.
+ */
+export function subscribeRoomChanges(listener: Listener): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+export function announceRoomChange(viewerId: string, chatId: string, kind: RoomKind): void {
+  for (const listener of listeners) listener(viewerId, chatId, kind)
+}

@@ -5,6 +5,7 @@ import type { useConversationQueue } from '@/components/chat/useConversationQueu
 import { useSessionMessageQuotes } from '@renderer/features/sessions/acp/use-session-message-quotes'
 import { useSessionPromptEditor } from '@renderer/features/sessions/acp/use-session-prompt-editor'
 import { useSessionSourceMessage } from '@renderer/features/sessions/acp/use-session-source-message'
+import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt, type SessionQuoteDraft } from '@renderer/features/sessions/acp/session-quote-draft'
 import { toast } from '@renderer/lib/hooks/use-toast'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { AgentWatchTimeline } from './agent-watch-store'
@@ -15,7 +16,7 @@ const PHONE_ACTIONS = { phone: true }
 export function usePhoneSessionQuotes(input: {
   deviceId: string; sessionId: string; timeline: AgentWatchTimeline;
   draftText: string; setDraftText(text: string): void;
-  queue: ReturnType<typeof useConversationQueue>['props']; onLoadOlder(): Promise<void>;
+  queue: ReturnType<typeof useConversationQueue>['props']; onLoadOlder(until?: string): Promise<void>;
   editor: MutableRefObject<PromptEditorRef | null>; view: MutableRefObject<ChatView | null>;
 }) {
   const latest = useRef(input)
@@ -31,9 +32,9 @@ export function usePhoneSessionQuotes(input: {
     get chatState() { return { uri: sessionId, transcript: { state: { committedTurns: latest.current.timeline.turns, activeTurnSnapshot: null } } } },
     get canLoadOlderHistory() { return latest.current.timeline.hasOlder },
     historyManagedByHost: true,
-    loadOlderHistory: async () => {
+    loadOlderHistory: async (until?: string) => {
       const before = new Set(latest.current.timeline.turns.map(turn => turn.id))
-      await latest.current.onLoadOlder()
+      await latest.current.onLoadOlder(until)
       // The host publishes and lays out the fetched page; do not prepend it twice.
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
       return latest.current.timeline.turns.filter(turn => !before.has(turn.id))
@@ -47,6 +48,12 @@ export function usePhoneSessionQuotes(input: {
   [menus.onMessageTextMount, menus.restorePrompt, source.reveal, source.flashMessageId])
   return {
     composer,
+    /** The quote card's quote at the moment a send starts, and its prompt; `sent` clears the card unless a newer quote replaced it. */
+    quote: useMemo(() => ({
+      take: () => getSessionQuote(owner),
+      prompt: (text: string, quote: SessionQuoteDraft | null) => quotedSessionPrompt(text, quote),
+      sent: (quote: SessionQuoteDraft | null) => consumeSessionQuote(owner, quote),
+    }), [owner]),
     loadOlder: () => owner.canLoadOlderHistory ? source.loadOlder() : Promise.resolve([]),
     commands,
   }

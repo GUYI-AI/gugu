@@ -26,7 +26,7 @@ export function retryInboxFailure(agentUserId: string, error: unknown, pull: () 
     retry.timer = undefined
     pull()
   }, delayMs)
-  retry.timer.unref?.()
+  retry.timer.unref()
   retries.set(agentUserId, retry)
   log.warn({ agentUserId, attempt: retry.attempts, delayMs, err: error instanceof Error ? error.message : String(error) },
     'agent inbox pull retry scheduled; unread rows will be pulled without another message')
@@ -38,7 +38,7 @@ export function retryInboxFailure(agentUserId: string, error: unknown, pull: () 
  * receipt lands: a pull succeeding says nothing about the receipt, which the host writes without waiting. Bounded;
  * after the last round the next ordinary trigger settles it.
  */
-export const RECEIPT_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000]
+const RECEIPT_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000]
 const receiptRetries = new Map<string, Retry>()
 
 export function retryInboxReceipt(agentUserId: string, error: unknown, pull: () => void): void {
@@ -46,7 +46,7 @@ export function retryInboxReceipt(agentUserId: string, error: unknown, pull: () 
   receiptRetries.set(agentUserId, retry)
   // Several rows failing in one round schedule one re-pull.
   if (retry.timer) return
-  const delayMs = RECEIPT_RETRY_DELAYS_MS[retry.attempts]
+  const delayMs = RECEIPT_RETRY_DELAYS_MS.at(retry.attempts)
   const err = error instanceof Error ? error.message : String(error)
   if (delayMs === undefined) {
     log.error({ agentUserId, attempts: retry.attempts, err }, 'agent read receipt still failing; no more re-pulls until the next trigger')
@@ -58,7 +58,7 @@ export function retryInboxReceipt(agentUserId: string, error: unknown, pull: () 
     retry.timer = undefined
     pull()
   }, delayMs)
-  retry.timer.unref?.()
+  retry.timer.unref()
   log.warn({ agentUserId, attempt: retry.attempts, delayMs, err }, 'agent read receipt failed; re-pull scheduled')
 }
 

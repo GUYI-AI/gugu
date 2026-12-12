@@ -3,11 +3,11 @@ import type { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
+import { CallToolResultSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 
 vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }))
 vi.mock('@gugu/session-shared', () => ({ onErrorEvent: (emitter: EventEmitter, listener: (error: Error) => void) => emitter.on('error', listener) }))
-vi.mock('../../../../apps/desktop/electron/session/main/lib/stable-endpoint', () => ({ agentEndpointServer: (handler: Parameters<typeof createServer>[0]) => createServer(handler) }))
+vi.mock('../../../../apps/desktop/electron/foundation/stable-endpoint', () => ({ agentEndpointServer: (handler: Parameters<typeof createServer>[0]) => createServer(handler) }))
 vi.mock('@gugu/session-plugins/integrations', async () => ({
   integrationMcpTransport: (await import('../../../../packages/session-plugins/src/integrations/helpers/mcp-transport')).integrationMcpTransport,
 }))
@@ -75,5 +75,53 @@ describe('permanent connected-apps MCP', () => {
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['healthy__search'])
     entries = [broken]
     await expect(client.listTools()).rejects.toThrow('unavailable: broken')
+  })
+  it.each(['caller', 'grant'])('cancels the upstream request before disconnecting on %s cancellation', async (source) => {
+    const started = Promise.withResolvers<number>()
+    const late = Promise.withResolvers<Response>()
+    const closed = Promise.withResolvers<void>()
+    const cancelled: number[] = []
+    const upstream: typeof fetch = async (_url, init) => {
+      if (!init?.body) return new Response(null, { status: 405 })
+      const { method, id, params } = JSON.parse(String(init.body))
+      if (method === 'initialize') return Response.json({ jsonrpc: '2.0', id, result: {
+        protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' },
+      } })
+      if (method === 'tools/call') {
+        init.signal!.addEventListener('abort', () => closed.resolve(), { once: true })
+        started.resolve(id)
+        return late.promise
+      }
+      if (method === 'notifications/cancelled') {
+        init.signal?.throwIfAborted()
+        cancelled.push(params.requestId)
+      }
+      return new Response(null, { status: 202 })
+    }
+    const host = createIntegrationMcpHost()
+    cleanup.push(() => host.dispose())
+    const [config] = await buildIntegrationBridge(host, 'session', 'owner', 'subject', [{
+      integrationId: 'remote', upstream: { kind: 'remote', endpoint: async () => ({ url: 'https://fixture.invalid', headers: {}, fetch: upstream }) },
+    }])
+    const client = new Client({ name: 'fixture', version: '1' })
+    cleanup.push(() => client.close())
+    await client.connect(new StreamableHTTPClientTransport(new URL(config.url!), { requestInit: { headers: Object.fromEntries(config.headers!.map(({ name, value }) => [name, value])) } }))
+    const calls = vi.spyOn(Client.prototype, 'callTool')
+    cleanup.push(async () => calls.mockRestore())
+    const caller = new AbortController()
+    const result = client.request({ method: 'tools/call', params: { name: 'remote__work' } }, CallToolResultSchema, { signal: caller.signal }).catch((error: unknown) => error)
+    const id = await started.promise
+    const revoked = source === 'caller' ? caller.abort() : await host.revoke('session:connected-apps').catch((error: unknown) => error)
+    await closed.promise
+    expect(cancelled).toEqual([id])
+    late.resolve(Response.json({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'late' }] } }))
+    expect(calls).toHaveBeenCalledOnce()
+    expect(calls.mock.calls[0][2]?.signal?.aborted).toBe(true)
+    const failure = await calls.mock.results[0].value.catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(Error)
+    // Revocation drains active calls; only this cancellation may surface in the aggregate.
+    if (revoked) expect(revoked).toMatchObject({ errors: [failure] })
+    await client.close()
+    expect(await result).toBeInstanceOf(Error)
   })
 })
