@@ -8,7 +8,8 @@ import { createElement } from 'react'
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query'
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest'
 import { createConnectionRouting,type ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
-import type { ConnectionClient,ConnectionCommit,ConnectionSnapshot } from '@gugu/core/cloud/connections'
+import { CloudComputerError } from '@gugu/core/cloud/cloudComputer'
+import { ConnectionError,type ConnectionClient,type ConnectionCommit,type ConnectionSnapshot } from '@gugu/core/cloud/connections'
 import { clickElement,createReactHarness,typeInto } from '../../../support/testHarness'
 
 const fixture = vi.hoisted(() => ({ bridge: {} as Record<string,unknown>,notify: vi.fn(),
@@ -51,7 +52,7 @@ function setup() {
   const host = ownerConnectionActions(base,connectionLibraryHost(base,store,async () => {}),'device-1',route)
   fixture.platform.saveCredential.mockResolvedValue({ ok: true })
   fixture.platform.list.mockResolvedValue([{ provider: 'amap',accounts: [{ accountId: 'amap-account',connected: true,updatedAt: '2026-11-09T00:00:00Z' }] }])
-  return { host,native,recreateBegin,commit }
+  return { host,native,recreateBegin,commit,snapshot: vi.mocked(client.snapshot) }
 }
 
 async function submit(host: LibraryHost,integration: string,values: Record<string,string>,editAccount?: { accountId: string; fields: Record<string,string> }) {
@@ -72,6 +73,32 @@ beforeEach(() => {
 afterEach(() => { harness.cleanup(); queries.clear() })
 
 describe('owner protocol-1 form submission reaches authorization preparation and the credential request', () => {
+  it.each([
+    ['42501',undefined,/cannot manage connections|不能管理连接/],
+    ['unavailable',403,/cannot manage connections|不能管理连接/],
+    ['PT409',409,/switching|正在切换/],
+  ] as const)('reports owner snapshot %s once without asking for new credentials', async (code,status,title) => {
+    const test = setup()
+    test.snapshot.mockRejectedValueOnce(new ConnectionError(code,'denied',status))
+    const { onSuccess } = await submit(test.host,'amap',{ apiKey: 'fixture' })
+    await vi.waitFor(() => expect(fixture.notify).toHaveBeenCalledOnce())
+    expect(fixture.notify).toHaveBeenCalledWith(expect.objectContaining({ tier: 'error',title: expect.stringMatching(title) }))
+    expect(test.recreateBegin).not.toHaveBeenCalled()
+    expect(fixture.platform.saveCredential).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+  it.each([
+    [422,'auth_failed',/Authorize it again|重新授权/],
+    [403,'forbidden',/Try again later|稍后重试/],
+  ] as const)('distinguishes credential rejection from a service error (%s)', async (status,code,title) => {
+    const test = setup()
+    fixture.platform.saveCredential.mockRejectedValueOnce(new CloudComputerError(status,code,'denied'))
+    const { onSuccess } = await submit(test.host,'amap',{ apiKey: 'fixture' })
+    await vi.waitFor(() => expect(fixture.notify).toHaveBeenCalledOnce())
+    expect(fixture.notify).toHaveBeenCalledWith(expect.objectContaining({ tier: 'error',title: expect.stringMatching(title) }))
+    expect(test.commit).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
   it('first save of a platform-kept form', async () => {
     const test = setup(),{ onSuccess } = await submit(test.host,'amap',{ apiKey: 'amap-secret' })
     await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
