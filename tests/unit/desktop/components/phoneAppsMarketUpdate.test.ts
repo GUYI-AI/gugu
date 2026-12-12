@@ -10,6 +10,7 @@ import { createReactHarness } from '../../../support/testHarness'
 const NOTHING_NEWER = { success: true, data: { checkedAt: '', updates: {}, yanked: {}, deprecated: {} } }
 const phone = vi.hoisted(() => ({
   ready: vi.fn(async () => undefined),
+  reload: vi.fn(async () => { tell() }),
   marketUpdates: vi.fn(async (): Promise<unknown> => ({ success: true, data: { checkedAt: '', updates: {}, yanked: {}, deprecated: {} } })),
   installFromMarket: vi.fn(async (): Promise<unknown> => ({ success: true, data: { installed: true, outcome: 'confirmed', id: 'notes', name: 'Notes', version: '1.1.0' } })),
   uninstall: vi.fn(async () => ({ success: true, data: null })),
@@ -49,11 +50,12 @@ const store = {
   origins: { notes: 'market', vote: 'attachment' } as Record<string, string>,
   disabled: [] as string[],
   autoUpdateOff: [] as string[],
+  unreadable: null as string | null,
 }
 const listed = () => ({
   extensions: store.manifests.map((manifest) => ({ ...manifest })), invalid: [], icons: {}, appIcons: {}, dock: [], hiddenTabs: {},
   disabled: [...store.disabled], autoUpdateOff: [...store.autoUpdateOff], quit: [], disclosure: {}, origins: { ...store.origins }, openWith: {},
-  publishers: { notes: { id: 'gugu' }, vote: { id: 'alice', name: 'Alice' } }, unreadable: null,
+  publishers: { notes: { id: 'gugu' }, vote: { id: 'alice', name: 'Alice' } }, unreadable: store.unreadable,
 }) as never
 definePhoneStore({
   list: async () => { await phone.ready(); return listed() },
@@ -219,6 +221,59 @@ describe('「App」 on the phone: an App’s settings page', () => {
     await act(async () => { tell() })
     await act(async () => { page('[data-testid="app-manage-action"]')!.click() })
     expect(phone.setEnabled).toHaveBeenLastCalledWith('notes', true)
+  })
+
+  it('closes the manage layer only when a successful inventory omits its App', async () => {
+    try {
+      await harness.render(createElement(Apps))
+      await marketAnswered(1)
+      await open('notes')
+      const saved = store.manifests
+      try {
+        store.manifests = saved.filter(manifest => manifest.id !== 'notes')
+        await act(async () => tell())
+        expect(page('[data-testid="phone-app-manage-missing"]')).toBeNull()
+        store.manifests = saved
+        await act(async () => tell())
+        expect(page('[data-testid="app-manage-page"]')).toBeNull()
+      } finally { store.manifests = saved }
+    } finally { await act(async () => tell()) }
+  })
+
+  it('an unreadable inventory does not close the App manager and can be retried', async () => {
+    await harness.render(createElement(Apps))
+    await marketAnswered(1)
+    await open('notes')
+    const saved = store.manifests
+    try {
+      store.manifests = []
+      store.unreadable = 'SYNTHETIC_INVENTORY_DIAGNOSTIC'
+      await act(async () => tell())
+      const notice = page('[data-testid="phone-app-manage-missing"]')
+      expect(notice?.textContent).toContain('读取已安装的应用失败')
+      expect(notice?.textContent).not.toContain(store.unreadable)
+      store.manifests = saved
+      store.unreadable = null
+      await act(async () => { Array.from(notice!.querySelectorAll('button')).find(button => button.textContent === '重试')!.click() })
+      await until("notes' settings return after retry", () => page('[data-testid="app-manage-page"]') !== null)
+    } finally {
+      store.manifests = saved
+      store.unreadable = null
+      await act(async () => tell())
+    }
+  })
+
+  it('retains the selected App if an inventory refresh rejects, then retries the same read', async () => {
+    await harness.render(createElement(Apps))
+    await marketAnswered(1)
+    await open('notes')
+    phone.ready.mockRejectedValueOnce(new Error('SYNTHETIC_REPLICA_DIAGNOSTIC'))
+    await act(async () => { await installedApps.refresh('phone').catch(() => undefined) })
+    const notice = page('[data-testid="phone-app-manage-missing"]')
+    expect(notice?.textContent).toContain('读取已安装的应用失败')
+    expect(notice?.textContent).not.toContain('SYNTHETIC_REPLICA_DIAGNOSTIC')
+    await act(async () => { Array.from(notice!.querySelectorAll('button')).find(button => button.textContent === '重试')!.click() })
+    await until("notes' settings return after retry", () => page('[data-testid="app-manage-page"]') !== null)
   })
 
   it('one gugu ships has no switch and no uninstall: its link opens the page, and pressing nothing can only fail', async () => {

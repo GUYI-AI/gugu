@@ -5,7 +5,7 @@ const test = vi.hoisted(() => ({
   ownerId: 'mode-owner', authenticated: true, state: { ownerId: '', deviceId: '', status: 'ready', ready: true, sessions: [] } as PhoneAgentHostState,
   configure: vi.fn(), stopHost: vi.fn(), hostState: vi.fn(), grants: vi.fn(), register: vi.fn(), rpcHost: vi.fn(), subscribe: vi.fn(),
   select: vi.fn(), readEq: vi.fn(), read: vi.fn(), update: vi.fn(), updateEq: vi.fn(), updated: vi.fn(), remove: vi.fn(),
-  deviceInfo: vi.fn(), checkPermissions: vi.fn(),
+  deviceInfo: vi.fn(), checkPermissions: vi.fn(), warn: vi.fn(),
 }))
 // Exercise the external store directly; no React tree is involved in lifecycle ordering.
 vi.mock('react', () => ({ useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot() }))
@@ -22,7 +22,7 @@ vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
 }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { removeDevice: test.remove } }))
 vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({ subscribeAuthenticatedRealtimeChannel: test.subscribe, unsubscribeAuthenticatedRealtimeChannel: async () => {} }))
-vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn() }) }))
+vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ warn: test.warn, info: vi.fn(), error: vi.fn() }) }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {} }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', () => ({ nativePhoneActions: {
   deviceInfo: test.deviceInfo,
@@ -126,6 +126,20 @@ describe('one phone endpoint owns registration and RPC', () => {
     expect(test.subscribe).not.toHaveBeenCalled()
     expect(test.update).not.toHaveBeenCalled()
     expect(test.remove).not.toHaveBeenCalled()
+  })
+
+  it('logs a sanitized reason when the periodic native host read fails', async () => {
+    vi.useFakeTimers()
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    stop = start(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(test.configure).toHaveBeenCalled()
+    const token = 'SYNTHETIC_TOKEN_MUST_NOT_APPEAR'
+    test.hostState.mockRejectedValueOnce(new Error(`Native host status unavailable: Authorization: Bearer ${token}`))
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(readSnapshot().host?.status).toBe('failed')
+    expect(test.warn).toHaveBeenCalledWith({ error: expect.stringContaining('Native host status unavailable:') }, 'phone agent host status read failed')
+    expect(JSON.stringify(test.warn.mock.calls)).not.toContain(token)
   })
 
   it.each([false, true])('restarts after native exit without reading or removing the device row (snapshot unreadable: %s)', async (unreadable) => {
