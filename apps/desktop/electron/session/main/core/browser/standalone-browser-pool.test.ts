@@ -180,6 +180,57 @@ describe('standalone browser profile lifetime', () => {
     await f.pool.dispose();
   });
 
+  it('binds close, reopen, close in the same queue to their respective tab registrations', async () => {
+    const f = fixture();
+    await f.open('same');
+    const closing = f.pool.closeTab('same');
+    const reopened = f.open('same');
+    const newClosing = f.pool.closeTab('same');
+    await Promise.all([closing, reopened, newClosing]);
+    expect(f.drivers).toHaveLength(2);
+    expect(f.drivers[0]!.closeSession).toHaveBeenCalledExactlyOnceWith('same');
+    expect(f.drivers[1]!.closeSession).toHaveBeenCalledExactlyOnceWith('same');
+    expect(f.pool.inUse).toBe(false);
+  });
+
+  it('keeps two queued reopens on one new registration and closes it once', async () => {
+    const f = fixture();
+    await f.open('same');
+    const closing = f.pool.closeTab('same');
+    const first = f.open('same');
+    const second = f.open('same');
+    const newClosing = f.pool.closeTab('same');
+    await Promise.all([closing, first, second, newClosing]);
+    expect(f.drivers).toHaveLength(2);
+    expect(f.drivers[1]!.pageFor).toHaveBeenCalledTimes(2);
+    expect(f.drivers[1]!.closeSession).toHaveBeenCalledExactlyOnceWith('same');
+    expect(f.pool.inUse).toBe(false);
+  });
+
+  it('replaces the URL listener when a reused tab ID gets a new live target', async () => {
+    const f = fixture();
+    await f.open('anchor');
+    const driver = f.drivers[0]!;
+    const old = { state: () => ({ url: 'https://example.test/old' }), on: vi.fn(), off: vi.fn() };
+    const replacement = { state: () => ({ url: 'https://example.test/new' }), on: vi.fn(), off: vi.fn() };
+    vi.mocked(driver.existingPage).mockResolvedValueOnce(old);
+    await f.open('same');
+    vi.mocked(driver.existingPage).mockResolvedValueOnce(replacement);
+    await f.open('same');
+    expect(old.off).toHaveBeenCalledWith('state', old.on.mock.calls[0]![1]);
+    expect(replacement.on).toHaveBeenCalledOnce();
+  });
+
+  it('prefers the live target’s current URL to cached state during reset', async () => {
+    const f = fixture();
+    await f.open('same');
+    const driver = f.drivers[0]!;
+    vi.mocked(driver.existingPage).mockResolvedValueOnce({ state: () => ({ url: 'https://example.test/live' }) });
+    await f.pool.resetProfile(profile, async () => {});
+    expect(f.drivers[1]!.pageFor).toHaveBeenCalledWith('same', 'https://example.test/live', expect.any(AbortSignal), undefined);
+    await f.pool.dispose();
+  });
+
   it('retries an explicit close that failed without falsely releasing the profile', async () => {
     const f = fixture();
     await f.open('old');

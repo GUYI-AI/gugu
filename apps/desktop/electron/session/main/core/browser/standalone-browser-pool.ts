@@ -23,11 +23,12 @@ type Options<Page, Screen extends StandaloneProfilePage> = {
   installation(): Promise<Installation | null>;
   create(input: Installation & { profile: string }): StandaloneBrowserDriver<Page, Screen>;
 };
-type Reservation = { partition: string };
-type Tab = { url?: string; unwatch?: () => void };
+type Reservation = { partition: string; opens: number; explicit?: boolean; retiring?: boolean; retired?: boolean };
+type Tab<Screen> = { url?: string; owner?: Reservation; screen?: Screen; unwatch?: () => void };
+type ReopenTab = { browserId: string; url: string; owner?: Reservation };
 type Entry<Page, Screen extends StandaloneProfilePage> = {
   browser: StandaloneBrowserDriver<Page, Screen>;
-  tabs: Map<string, Tab>;
+  tabs: Map<string, Tab<Screen>>;
   closing?: boolean;
   exitFlight?: Promise<void>;
 };
@@ -56,7 +57,7 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   }
 
   reserveTab(browserId: string, partition: string): void {
-    this.registerTab(browserId, partition);
+    this.registerTab(browserId, partition).explicit = true;
   }
 
   private registerTab(browserId: string, partition: string): Reservation {
@@ -67,9 +68,9 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     const previous = this.partitionsByTab.get(browserId);
     if (previous) {
       if (previous.partition !== partition) throw new Error('The browser tab belongs to another profile');
-      return previous;
+      if (!previous.retiring) return previous;
     }
-    const reservation = { partition };
+    const reservation = { partition, opens: 0 };
     this.partitionsByTab.set(browserId, reservation);
     return reservation;
   }
@@ -77,17 +78,17 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   async pageFor(input: OpenTab): Promise<Page> {
     input.signal.throwIfAborted();
     const { browserId, partition } = input;
-    const hadReservation = this.partitionsByTab.has(browserId);
-    const initial = this.registerTab(browserId, partition);
+    const registration = this.registerTab(browserId, partition);
+    registration.opens++;
     return this.serial(partition, async () => {
-      const registration = this.registerTab(browserId, partition);
-      try { return await this.open(input); }
+      try { return await this.open(input, registration); }
       catch (error) {
-        if ((!hadReservation || initial !== registration) && !this.profiles.get(partition)?.tabs.has(browserId)) {
+        const tab = this.profiles.get(partition)?.tabs.get(browserId);
+        if (registration.opens === 1 && !registration.explicit && tab?.owner !== registration) {
           this.release(browserId, registration);
         }
         throw error;
-      }
+      } finally { registration.opens--; }
     });
   }
 
@@ -100,9 +101,14 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   async closeTab(browserId: string): Promise<void> {
     const registration = this.partitionsByTab.get(browserId);
     if (!registration) return;
+    registration.retiring = true;
     await this.serial(registration.partition, async () => {
-      if (this.partitionsByTab.get(browserId) !== registration) return;
+      const current = this.partitionsByTab.get(browserId);
+      if (registration.retired || current?.partition !== registration.partition) return;
+      const tab = this.profiles.get(registration.partition)?.tabs.get(browserId);
+      if (tab && tab.owner !== registration) return;
       await this.closePage(registration.partition, browserId);
+      registration.retired = true;
       this.release(browserId, registration);
     });
   }
@@ -117,7 +123,7 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     await this.serial(partition, async () => {
       if (this.shutdown.signal.aborted) throw new Error('The standalone browser pool is closed');
       const entry = this.profiles.get(partition);
-      const reopen: { browserId: string; url: string }[] = [];
+      const reopen: ReopenTab[] = [];
       const errors = [];
       try {
         if (entry?.closing) await this.stopProfile(partition, entry);
@@ -125,7 +131,7 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
         await clean(operation => this.withHost(partition, operation));
       } catch (error) { errors.push(error); }
       for (const tab of reopen) {
-        try { await this.open({ ...tab, partition, signal: AbortSignal.timeout(30_000) }); }
+        try { await this.open({ ...tab, partition, signal: AbortSignal.timeout(30_000) }, tab.owner); }
         catch (error) { errors.push(error); }
       }
       throwErrors(errors, 'The profile could not be cleared and reopened');
@@ -133,12 +139,14 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   }
 
   private async closeForReset(
-    partition: string, entry: Entry<Page, Screen>, reopen: { browserId: string; url: string }[],
+    partition: string, entry: Entry<Page, Screen>, reopen: ReopenTab[],
   ): Promise<void> {
-    const snapshot = Array.from(entry.tabs, ([browserId, tab]) => {
-      if (!tab.url) throw new Error('The previous browser page URL is unavailable');
-      return { browserId, url: tab.url };
-    });
+    const snapshot = await Promise.all(Array.from(entry.tabs, async ([browserId, tab]) => {
+      const screen = await entry.browser.existingPage(browserId);
+      const url = screen?.state().url || tab.url;
+      if (!url) throw new Error('The previous browser page URL is unavailable');
+      return { browserId, url, owner: tab.owner };
+    }));
     for (const tab of snapshot) {
       try { await this.closePage(partition, tab.browserId); }
       finally { if (!entry.tabs.has(tab.browserId)) reopen.push(tab); }
@@ -154,12 +162,17 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
     throwErrors(results.flatMap(result => result.status === 'rejected' ? [result.reason] : []), 'Some standalone browsers did not exit');
   }
 
-  private async open(input: OpenTab): Promise<Page> {
+  private async open(input: OpenTab, owner?: Reservation): Promise<Page> {
     const signal = anySignal([input.signal, this.shutdown.signal]);
     signal.throwIfAborted();
     let entry = this.profiles.get(input.partition);
     if (entry?.closing) {
       await this.stopProfile(input.partition, entry);
+      entry = this.profiles.get(input.partition);
+    }
+    const oldTab = entry?.tabs.get(input.browserId);
+    if (oldTab && oldTab.owner !== owner) {
+      await this.closePage(input.partition, input.browserId);
       entry = this.profiles.get(input.partition);
     }
     signal.throwIfAborted();
@@ -171,12 +184,12 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
       this.profiles.set(input.partition, entry);
     }
     const previous = entry.tabs.get(input.browserId);
-    const tab = previous ?? { url: input.url };
+    const tab: Tab<Screen> = previous ?? { url: input.url, owner };
     entry.tabs.set(input.browserId, tab);
     try {
       const page = await entry.browser.pageFor(input.browserId, input.url, signal, input.popup);
       signal.throwIfAborted();
-      if (!previous && !input.browserId.startsWith(PROFILE_TAB)) await this.watchLocation(entry.browser, input.browserId, tab, signal);
+      if (!input.browserId.startsWith(PROFILE_TAB)) await this.watchLocation(entry.browser, input.browserId, tab, signal);
       signal.throwIfAborted();
       return page;
     } catch (error) {
@@ -186,11 +199,13 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   }
 
   private async watchLocation(
-    browser: StandaloneBrowserDriver<Page, Screen>, browserId: string, tab: Tab, signal: AbortSignal,
+    browser: StandaloneBrowserDriver<Page, Screen>, browserId: string, tab: Tab<Screen>, signal: AbortSignal,
   ): Promise<void> {
     const screen = await browser.existingPage(browserId);
     signal.throwIfAborted();
-    if (!screen) return;
+    if (!screen || screen === tab.screen) return;
+    tab.unwatch?.();
+    tab.screen = screen;
     const remember = () => { const { url } = screen.state(); if (url) tab.url = url; };
     remember();
     screen.on?.('state', remember);
