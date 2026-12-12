@@ -21,6 +21,8 @@ type Input = MentionJumpScope & {
   entry: CapturedUnreadEntry | null | undefined
   messages: readonly MessageItem[]
   isAtBottomRef: RefObject<boolean>
+  /** At the conversation's real tail, not the bottom of a loaded window with newer still to load. */
+  atTail: boolean
   scrollerRef: RefObject<HTMLElement | null>
   onError: (error: unknown) => void
 }
@@ -37,7 +39,7 @@ export type MentionPill = { count: number; below: boolean; busy: boolean; onJump
  * writes the read watermark.
  */
 export function useMentionJump(input: Input) {
-  const { accountId, chatId, entry, messages, presented, isAtBottomRef, scrollerRef, onError } = input
+  const { accountId, chatId, entry, messages, presented, isAtBottomRef, atTail, scrollerRef, onError } = input
   const [cursor, setCursor] = useState<CallStopCursor | null>(null)
   const [busy, setBusy] = useState(false)
   const [below, setBelow] = useState(false)
@@ -45,7 +47,7 @@ export function useMentionJump(input: Input) {
   cursorRef.current = cursor
   const presentedRef = useRef(presented)
   presentedRef.current = presented
-  // Left the bottom since this opening's stops began: coming back to it reads them as seen.
+  // Left the bottom since this opening's stops began (scrolled up, or a press): coming back to the tail reads them as seen.
   const leftBottomRef = useRef(false)
 
   // Another conversation starts empty; a new opening with something unread starts from its entry. The stops outlive the
@@ -66,10 +68,8 @@ export function useMentionJump(input: Input) {
     setCursor(current => current && startCallStops(current.chatId, null))
     entry?.consume()
   }, [entry])
-  const onAtBottomChange = useCallback((atBottom: boolean) => {
-    if (!atBottom) { leftBottomRef.current = true; return }
-    if (leftBottomRef.current && remainingCallStops(cursorRef.current) > 0) dismiss()
-  }, [dismiss])
+  const onAtBottomChange = useCallback((atBottom: boolean) => { if (!atBottom) leftBottomRef.current = true }, [])
+  useEffect(() => { if (atTail && leftBottomRef.current && remainingCallStops(cursorRef.current) > 0) dismiss() }, [atTail, dismiss])
 
   // Which way the next stop is from what is on screen, kept as the reader scrolls.
   const stop = currentCallStop(cursor) ?? (cursor?.more ? cursor.asked + 1 : undefined)

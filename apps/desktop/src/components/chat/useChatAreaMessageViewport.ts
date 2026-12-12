@@ -7,7 +7,7 @@ export function useChatAreaMessageViewport(options: Parameters<typeof useMessage
   const viewport = useMessageListViewport(options)
   const { mentions, dismissUnread, onAtBottomChange: mentionsAtBottom } = useMentionJump({ ...mentionScope, chatId: options.chatId,
     entry: options.line.unreadEntry, messages: options.line.messages, isAtBottomRef: options.isAtBottomRef, scrollerRef: viewport.scrollerRef,
-    onError: options.onError })
+    atTail: viewport.atTail, onError: options.onError })
   const listAtBottom = viewport.onAtBottomChange
   const onAtBottomChange = useCallback((atBottom: boolean) => { listAtBottom(atBottom); mentionsAtBottom(atBottom) }, [listAtBottom, mentionsAtBottom])
   const emptyMessageViewport = useRef<HTMLDivElement>(null)
