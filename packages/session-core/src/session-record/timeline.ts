@@ -656,6 +656,7 @@ class RecordTimeline implements SessionTimeline {
     const reached = (turn: TranscriptTurn) => turn.id === until || turn.items.some((item) => item.id === until || messageReferenceId(turn, item.id) === until);
     const epoch = this.epochValue;
     const resident = this.currentTurns();
+    const revision = this.echoes.revision;
     const at = resident.findIndex((turn) => turn.id === input.beforeTurnId);
     const before = at >= 0 ? resident[at]!.seq : this.knownSeq.get(input.beforeTurnId) ?? await this.storedSeqOf(input.beforeTurnId);
     // 基准轮已经不在这份时间线里（分叉/回滚掉了）：如实说「前面没有了」，
@@ -672,6 +673,11 @@ class RecordTimeline implements SessionTimeline {
       rows = from;
     }
     if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
+    // An earlier segment can retire a placeholder already collected further down this very page.
+    if (this.echoes.revision !== revision) {
+      const hidden = new Set([...this.ownInsertTurns.values()].filter(row => this.echoes.has(row.input.id)).map(row => row.turn.id));
+      turns = turns.filter(turn => !hidden.has(turn.id));
+    }
     const page = turns.slice(found >= 0 ? found : Math.max(0, turns.length - limit));
     for (const turn of page) if (turn.seq < this.residentFrom()) this.knownSeq.set(turn.id, turn.seq);
     return { epoch, turns: page, hasOlder: turns.length > page.length || rows > 0 };

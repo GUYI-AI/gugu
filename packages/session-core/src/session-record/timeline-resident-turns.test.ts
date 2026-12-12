@@ -227,7 +227,7 @@ it('retires a visible placeholder as an older segment first supplies its message
   const history = whole.getSnapshot({ limit: 500 }).turns;
   const id = history[5]!.items.find(item => item.kind === 'message' && item.role === 'user')!.id;
   const timeline = await open(root, { store, archive });
-  const inputs = [{ place: null, insert: { id, text: 'delayed', sentAt: START + 301 * 60_000, undelivered: true as const } }];
+  const inputs = [{ place: null, insert: { id, text: 'delayed', sentAt: START + 291 * 60_000, undelivered: true as const } }];
   timeline.syncInserts(inputs);
   const placeholder = 'pending:' + id + ':turn';
   const visible = () => timeline.getSnapshot().turns.some(row => row.id === placeholder);
@@ -236,8 +236,9 @@ it('retires a visible placeholder as an older segment first supplies its message
   const stop = timeline.subscribe(timeline.getCursor(), change => {
     if (change.ok) removed.push(...change.batch.removedTurnIds);
   });
-  const page = await timeline.getOlder({ beforeTurnId: history[16]!.id, limit: 16 });
-  expect(page.turns.map(row => row.id)).toEqual(history.slice(0, 16).map(row => row.id));
+  // The placeholder is already in the collected tail when the same read reaches its echo.
+  const page = await timeline.getOlder({ beforeTurnId: history[299]!.id, until: history[0]!.id });
+  expect(page.turns.map(row => row.id)).toEqual(history.slice(0, 299).map(row => row.id));
   expect(removed).toEqual([placeholder]);
   expect(visible()).toBe(false);
   // Neither visiting the resident turns nor evicting an old segment withdraws its evidence.
