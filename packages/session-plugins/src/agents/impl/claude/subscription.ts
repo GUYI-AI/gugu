@@ -140,6 +140,8 @@ export async function readClaudeUsage(
   if (plan.payer === 'not-signed-in') return usageUnavailable('not-signed-in');
   if (plan.payer === 'custom-endpoint') return usageUnavailable('custom-endpoint');
   if (plan.payer !== 'subscription') return usageUnavailable('not-reported');
+  // The terminal's own sign-in: only `claude` opens that credential, so there is no usage reading.
+  if (ctx.env.CLAUDE_SECURESTORAGE_CONFIG_DIR !== undefined) return usageUnavailable('not-reported');
   try {
     const token = await readClaudeAccessToken(ctx);
     if (!token) return usageUnavailable('error', { message: '没有可读取的 Claude 订阅凭据，请重新登录。' });

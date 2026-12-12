@@ -44,6 +44,8 @@ export type ClaudeAuthSlotPaths = {
   /** 记下上一次换进活动根的是哪个连接、哪个账号(不含凭据)。 */
   liveStateFile: string;
   store: ClaudeCredentialStore;
+  /** The native connection's credential is the terminal's own (first run): the active root holds none for it, so switching back to it only takes the other account out. */
+  nativeUsesTerminal?: boolean;
   /** 锁被 CLI 拿着时重试几次(缺省约等十几秒);测试传 0。 */
   lockRetries?: number;
 };
@@ -335,7 +337,7 @@ async function swapUnderLock(
   const incomingText = await paths.store.read(vault(paths, targetId));
   const incomingOauth = oauthOf(incomingText);
   const incomingAccount = await readAccount(vaultConfig(paths, targetId));
-  const emptyNative = Boolean(migration && !incomingAccount && (!incomingText || (parseCredential(incomingText) && !incomingOauth)));
+  const emptyNative = targetId === NATIVE && paths.nativeUsesTerminal || Boolean(migration && !incomingAccount && (!incomingText || (parseCredential(incomingText) && !incomingOauth)));
   if ((!incomingOauth || !incomingAccount) && !emptyNative) {
     throw new Error('The selected Claude account has no saved sign-in; sign in to it again');
   }
