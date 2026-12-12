@@ -54,16 +54,14 @@ export const codebuddySessionBundleDescriptor = {
   platform: harnessPlatform,
   credentialLifecycle: {
     'acp': {
-      delivery: 'process-config',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
       sourceChangeSession: 'preserve',
     },
     'tui': {
-      delivery: 'process-config',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',

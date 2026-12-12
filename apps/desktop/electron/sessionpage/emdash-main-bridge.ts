@@ -160,7 +160,6 @@ export {
   setPlatformRecoveryReadyGate,
   setEmdashPlatformCheckpoint,
   setEmdashPlatformRelease,
-  withEmdashPlatformSessionRestart,
   // 模型目录第二遍探测的占位凭据注入口(实现在宿主的 harness-catalog-probe-env.ts)。
   setProbePlatformEnvResolver,
   setNativeHistoryProviderResolver,

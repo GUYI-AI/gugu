@@ -44,12 +44,10 @@ interface SessionpagePlatformRecoveryDeps {
   bootTasks?: SessionBootTasks
   isExpired(sessionId: string): boolean
   resolveTarget(sessionId: string): SessionpagePlatformRecoveryTarget | null | Promise<SessionpagePlatformRecoveryTarget | null>
-  reopen(target: SessionpagePlatformRecoveryTarget): Promise<void>
-  refresh?(target: SessionpagePlatformRecoveryTarget): Promise<void>
+  /** Rotate the lease behind the live provider process. */
+  refresh(target: SessionpagePlatformRecoveryTarget): Promise<void>
   /** Wait for the provider's own post-reopen admission signal before publishing live. */
   waitUntilReady?(target: SessionpagePlatformRecoveryTarget): Promise<void>
-  /** Keep an already-running provider turn on its existing owner until its terminal event. */
-  isTurnInFlight?(target: SessionpagePlatformRecoveryTarget): boolean | Promise<boolean>
   /** Resolve the static descriptor capability; the coordinator never imports the plugin registry. */
   credentialLifecycleFor?(target: SessionpagePlatformRecoveryTarget): SessionCredentialLifecycle | null
   /** A live local proxy validates the current lease before forwarding any model request. */
@@ -197,21 +195,11 @@ export class SessionpagePlatformRecoveryCoordinator {
     if (next?.status === 'failed') return { status: 'failed', error: next.error ?? 'platform credential recovery failed' }
     if (next?.status !== 'expired') return { status: 'ready' }
 
-    // An active turn belongs to the old inference owner. Reopening it here would preserve only
-    // history and necessarily interrupt the provider's in-flight work. Leave the state expired so
-    // the same gate runs again at the turn boundary, then rotate the lease before the next turn.
-    if (lifecycle?.originalProcessRefresh !== 'supported') {
-      const turnInFlight = this.deps.isTurnInFlight
-        ? await this.deps.isTurnInFlight(target)
-        : false
-      if (turnInFlight) return { status: 'ready' }
-    }
-
     const existing = this.flights.get(sessionId)
     if (existing) return requestManaged ? { status: 'ready' } : this.waitForFlight(sessionId)
     const run = Symbol(sessionId)
     this.runs.set(sessionId, run)
-    const flight = this.reopenOne(target, run, lifecycle)
+    const flight = this.reopenOne(target, run)
     this.flights.set(sessionId, flight)
     const completed = flight.finally(() => {
       if (this.flights.get(sessionId) === flight) this.flights.delete(sessionId)
@@ -263,12 +251,13 @@ export class SessionpagePlatformRecoveryCoordinator {
   private async reopenOne(
     target: SessionpagePlatformRecoveryTarget,
     run: symbol,
-    lifecycle: SessionCredentialLifecycle | null,
   ): Promise<SessionpageSessionReadyResult> {
     const { sessionId, credentialGeneration: expectedGeneration } = target
     const generationFor = (stored?: string) => this.deps.currentGeneration ? this.deps.currentGeneration(sessionId) : stored
     let admittedGeneration = expectedGeneration
-    const operation = lifecycle?.originalProcessRefresh === 'supported' ? 'issue' : 'reopen'
+    // Every harness takes its credential from the host per request, so recovery rotates the lease behind the live
+    // process; it never restarts the provider.
+    const operation = 'issue'
     const observationFor = (
       current: SessionpagePlatformRecoveryTarget, generation: string | null | undefined,
       outcome: 'success' | 'failure', classification: string,
@@ -293,12 +282,7 @@ export class SessionpagePlatformRecoveryCoordinator {
     }
     this.publish(target, { status: 'reopening' })
     try {
-      if (operation === 'issue') {
-        if (!this.deps.refresh) throw new Error('platform credential recovery has no original-process refresh entry')
-        await this.deps.refresh(target)
-      } else {
-        await this.deps.reopen(target)
-      }
+      await this.deps.refresh(target)
       if (this.runs.get(sessionId) !== run) throw new Error('platform credential recovery was released')
       admittedGeneration = this.deps.currentGeneration
         ? this.deps.currentGeneration(sessionId) ?? undefined
@@ -324,7 +308,7 @@ export class SessionpagePlatformRecoveryCoordinator {
       // is removed. Publish a terminal failure for the generation that is actually current;
       // the next user action can retry against that generation.
       const failedTarget = { ...target, credentialGeneration: generation ?? undefined }
-      const observation = observationFor(target, generation, 'failure', operation === 'issue' ? 'refresh-failed' : 'reopen-failed')
+      const observation = observationFor(target, generation, 'failure', 'refresh-failed')
       this.publish(failedTarget, observation ? { status: 'failed', error: message, observation } : { status: 'failed', error: message })
       return { status: 'failed', error: message }
     }

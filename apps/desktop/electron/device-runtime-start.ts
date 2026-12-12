@@ -18,7 +18,6 @@ import { storedCliSkills } from './sessionpage/host-api/session-state'
 import { refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
 import { settleResidualPlatformModelAccess } from './model-access'
 import { platformRelaySessionsRestored } from './sessionpage/sessionpage-platform-model'
-import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
 import { platformWebSearchForSession } from './sessionpage/sessionpage-platform-search'
 import {
   setSessionIntegrationBridge,
@@ -156,7 +155,7 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
       // @@@4467 上一轮退出(或中途撤销失败)没结清的平台票,在属主身份就绪时结清。会话页的平台票只由主账号签发。
       // #6264 等开机认回(还在 tmux 里跑的那几张已改记本进程)落定,再结清其余的 —— 顺序反了,结清会把正在用的票撤掉。
       void platformRelaySessionsRestored()
-        .then(() => settleResidualPlatformModelAccess(hostAuthProvider, liveTmuxSessionIds)).then((result) => {
+        .then(() => settleResidualPlatformModelAccess(hostAuthProvider)).then((result) => {
         const log = createLogger('sessionpage/platform-model')
         if (result.failed.length) log.error({ ownerUserId, ...result }, '上一轮残留平台票结清失败,账本保留,下次启动再试')
         else log.info({ ownerUserId, ...result }, '上一轮残留平台票结清')

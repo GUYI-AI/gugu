@@ -29,11 +29,18 @@ record({
   argv: process.argv.slice(2),
   managed: JSON.parse(fs.readFileSync(path.join(process.env.HERMES_MANAGED_DIR, 'config.yaml'), 'utf8')),
   env: {
+    platformKeyCommand: process.env.GUGU_HERMES_PLATFORM_KEY_COMMAND ?? null,
     platformKey: process.env.GUGU_HERMES_PLATFORM_KEY ?? null,
     secret0: process.env.GUGU_HERMES_SECRET_0 ?? null,
     bridgeInputsLeaked: ['GUGU_HERMES_BIN', 'GUGU_PLATFORM_MODELS', 'GUGU_HERMES_PLATFORM_MODEL'].filter((k) => k in process.env),
   },
 })
+const failure = process.env.FAKE_FAILURE
+const diagnostic = process.env.FAKE_DIAGNOSTIC
+if (failure === 'start') {
+  fs.writeSync(2, diagnostic)
+  process.exit(17)
+}
 const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 })
 wss.on('listening', () => process.stdout.write('HERMES_BACKEND_READY port=' + wss.address().port + '\n'))
 wss.on('connection', (ws, req) => {
@@ -61,6 +68,11 @@ wss.on('connection', (ws, req) => {
     history.push({ role: 'user', text })
     record({ kind: 'turn', reasoning: info.reasoning_effort })
     event('message.start', {})
+    if (failure === 'turn') {
+      event('error', { message: diagnostic })
+      event('notification.show', { level: 'warn', text: diagnostic })
+      return event('message.complete', { status: 'error', text: diagnostic, error: diagnostic, error_surface: { detail: diagnostic } })
+    }
     if (text.includes('APPROVE')) {
       event('tool.start', { tool_id: 'tool-1', name: 'terminal', args: { command: 'rm -rf x' } })
       record({ kind: 'approval-answer', answer: await ask('approval', { session_id: 'rt-1', request_id: 'req-1', command: 'rm -rf x', description: 'recursive delete', allow_session: true, allow_permanent: false, choices: ['once', 'session', 'deny'] }) })
@@ -89,6 +101,10 @@ wss.on('connection', (ws, req) => {
     record({ kind: 'rpc', method: m.method, params: m.params })
     const reply = (result) => send({ jsonrpc: '2.0', id: m.id, result })
     const p = m.params ?? {}
+    if (failure === 'create' && m.method === 'session.create') {
+      ws.send(diagnostic)
+      return send({ jsonrpc: '2.0', id: m.id, error: { code: -32009, message: diagnostic, data: { detail: diagnostic } } })
+    }
     switch (m.method) {
       case 'client.capabilities':
         return reply({ server_requests: ['approval', 'clarify'] })
@@ -140,7 +156,7 @@ afterEach(async () => {
 
 const PLATFORM_ENV = {
   GUGU_HERMES_PLATFORM_BASE_URL: 'https://relay.test.invalid/v1',
-  GUGU_HERMES_PLATFORM_KEY: 'platform-key-123',
+  GUGU_HERMES_PLATFORM_KEY_COMMAND: "/bin/sh '/tmp/gugu-platform-credential-1-test.sh'",
   GUGU_HERMES_PLATFORM_MODEL: 'glm-5.3',
   GUGU_PLATFORM_MODELS: JSON.stringify([
     { id: 'glm-5.3', displayName: 'GLM-5.3', contextWindow: 200000, efforts: ['low', 'high', 'max'] },
@@ -198,6 +214,27 @@ async function newSession(bridge: ReturnType<typeof startBridge>) {
 }
 
 describe('hermes serve bridge', () => {
+  it.each(['start', 'create', 'turn'])('keeps vendor diagnostics out of stderr and ACP on %s failure', async failure => {
+    const marker = 'synthetic-private-marker'
+    const bridge = startBridge({ ...PLATFORM_ENV, FAKE_FAILURE: failure, FAKE_DIAGNOSTIC: marker })
+    const { child } = bridge
+    let stderr = '', stdout = ''
+    child.stderr.on('data', chunk => { stderr += chunk })
+    child.stdout.on('data', chunk => { stdout += chunk })
+    const created = await newSession(bridge)
+    const result = failure === 'turn'
+      ? await bridge.request('session/prompt', { sessionId: 'stored-1', prompt: [{ type: 'text', text: 'go' }] })
+      : created
+    const closed = new Promise(resolve => child.once('close', resolve))
+    child.stdin.end()
+    await closed
+    expect(result.error?.code).toBe(failure === 'create' ? -32009 : -32603)
+    expect({ stderr: stderr.includes(marker), acp: stdout.includes(marker) }).toEqual({ stderr: false, acp: false })
+    if (failure === 'start') expect(result.error?.message).toContain('code=17')
+    if (failure === 'create') expect(result.error?.message).toContain('session.create')
+    if (failure === 'turn') expect(stderr).toContain('warn')
+  })
+
   it('a platform session: the managed overlay carries Gugu provider + MCP with secrets only in env; the system block is a hidden seed row', async () => {
     const bridge = startBridge(PLATFORM_ENV)
     const created = await newSession(bridge)
@@ -205,10 +242,11 @@ describe('hermes serve bridge', () => {
     expect((created.result as { sessionId: string }).sessionId).toBe('stored-1')
     const spawned = bridge.records().find((r) => r.kind === 'spawn')
     expect(spawned.argv).toEqual(['serve', '--isolated', '--host', '127.0.0.1', '--port', '0'])
-    expect(spawned.managed.providers['gugu-platform']).toMatchObject({ base_url: 'https://relay.test.invalid/v1', api_key: '${GUGU_HERMES_PLATFORM_KEY}', transport: 'codex_responses' })
+    // The key is minted per request by the host's ticket command; no static key exists anywhere.
+    expect(spawned.managed.providers['gugu-platform']).toMatchObject({ base_url: 'https://relay.test.invalid/v1', key_cmd: "/bin/sh '/tmp/gugu-platform-credential-1-test.sh'", transport: 'codex_responses' })
+    expect(spawned.managed.providers['gugu-platform']).not.toHaveProperty('api_key')
     expect(spawned.managed.mcp_servers.gugu).toEqual({ url: 'http://127.0.0.1:44100/mcp', headers: { Authorization: '${GUGU_HERMES_SECRET_0}' } })
-    expect(spawned.env).toEqual({ platformKey: 'platform-key-123', secret0: 'Bearer mcp-secret', bridgeInputsLeaked: [] })
-    expect(JSON.stringify(spawned.managed)).not.toContain('platform-key-123')
+    expect(spawned.env).toEqual({ platformKeyCommand: null, platformKey: null, secret0: 'Bearer mcp-secret', bridgeInputsLeaked: [] })
     expect(bridge.rpcs('session.create')[0]).toEqual({
       cwd: dir,
       source: 'acp',
@@ -225,6 +263,21 @@ describe('hermes serve bridge', () => {
     await awaitFact('commands', () => bridge.updates.find((u) => u.sessionUpdate === 'available_commands_update'))
     const commands = bridge.updates.find((u) => u.sessionUpdate === 'available_commands_update')!.availableCommands as { name: string }[]
     expect(commands.map((c) => c.name)).toEqual(['compress', 'my-skill'])
+  })
+
+  it('keeps a custom connection on its own endpoint with its key in the child environment only', async () => {
+    const bridge = startBridge({
+      GUGU_HERMES_PLATFORM_BASE_URL: 'https://custom.test.invalid/v1',
+      GUGU_HERMES_PLATFORM_KEY: 'fixture-connection',
+      GUGU_HERMES_PLATFORM_MODEL: 'custom-1',
+    })
+    expect((await newSession(bridge)).error).toBeUndefined()
+    const spawned = bridge.records().find((r) => r.kind === 'spawn')
+    const provider = spawned.managed.providers['gugu-platform']
+    expect(provider).toMatchObject({ base_url: 'https://custom.test.invalid/v1', api_key: '${GUGU_HERMES_PLATFORM_KEY}' })
+    expect(provider).not.toHaveProperty('key_cmd')
+    expect(spawned.env).toMatchObject({ platformKeyCommand: null, platformKey: 'fixture-connection' })
+    expect(JSON.stringify([spawned.managed, spawned.argv])).not.toContain('fixture-connection')
   })
 
   it('effort, model and approvals are session-scoped config.set calls, the way Hermes Desktop sets them', async () => {

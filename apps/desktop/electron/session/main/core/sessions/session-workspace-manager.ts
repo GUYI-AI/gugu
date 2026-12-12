@@ -94,7 +94,7 @@ async function executeTeardown(
     // @@@4467 任务结束有**两条腿**。上面那条是 `SessionMount` 手里的 PTY 会话;ACP 会话不在它手里 ——
     // 它们活在 ACP worker 的 session manager 里,只认自己的 `stopSession`。少了这条腿,归档在用户眼里
     // 结束了,而那条会话的**平台令牌从没被结清**:那份带中转令牌的 0600 settings 文档留在盘上,
-    // 续期定时器每两分钟替一条不存在的会话续命(#4467 实测 3/3)。
+    // 预留一直占着额度窗口直到 TTL(#4467 当时还有续期定时器替不存在的会话续命,实测 3/3)。
     // ❌ 不在这里另写一套结清:结清挂在 `stopSession` 上(runtime 的 removeRecord 通知宿主 release),
     // 一个 producer 一个真相 —— 这里只负责让这条腿也走一遍它自己的 stop。
     if (stopAcpSessionsForSession) {

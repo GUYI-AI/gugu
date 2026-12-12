@@ -284,8 +284,8 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // @@@2503 会话结束 / ACP 运行时消失 → 结清令牌并删掉那份带令牌的 0600 settings 文档。
     // conversationId 为 null = 运行时整个没了,把 Chat UI 这一批全结清(终端会话那批的进程还活着,
     // 一起撤会把它们打成每轮 401)。
-    emdash.setEmdashPlatformRelease((sessionId, expectedAccessSessionId, intent) =>
-      sessionpagePlatformHooks.release(sessionId, expectedAccessSessionId, intent),
+    emdash.setEmdashPlatformRelease((sessionId, expectedAccessSessionId) =>
+      sessionpagePlatformHooks.release(sessionId, expectedAccessSessionId),
       (sessionId, generation) => sessionpagePlatformHooks.releaseForClosure?.(sessionId, generation)
         ?? Promise.reject(new Error('Platform closure release unavailable')))
     emdash.setEmdashPlatformCheckpoint((sessionId) => sessionpagePlatformHooks.checkpoint(sessionId))

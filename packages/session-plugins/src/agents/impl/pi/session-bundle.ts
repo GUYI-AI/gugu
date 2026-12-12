@@ -20,13 +20,16 @@ import { renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import {
   GUGU_PI_AUTONOMY_ENV,
   GUGU_PI_MCP_SERVERS_ENV,
+  GUGU_PI_PLATFORM_BASE_URL_ENV,
+  GUGU_PI_PLATFORM_PROVIDER_ENV,
   GUGU_PI_SYSTEM_PROMPT_ENV,
   PI_EXTENSION_CONTENT,
+  PI_PLATFORM_BASE_URL_UNSET,
 } from './plugin-file';
 import { PI_AGENT_DIR_LEAF, PI_CONFIG_DIR_NAME, piAgentDir } from './agent-dir';
 
 const PI_GUGU_PACKAGE_ID = 'gugu-product-pi';
-const PI_GUGU_PACKAGE_VERSION = '1.0.0';
+const PI_GUGU_PACKAGE_VERSION = '1.1.0';
 export const PI_GUGU_EVENT_MODULE_PATH = '.pi/extensions/gugu-hook.ts';
 
 export const PI_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
@@ -81,6 +84,14 @@ function piCustomProviderId({ connectionId, routeId }: { connectionId: string; r
   return routeId ? `gugu-${connectionId}-${routeId}` : `gugu-${connectionId}`;
 }
 
+/**
+ * A Gugu platform session reaches its own relay route; an API key connection (`providerName`, `customModels`) reaches the
+ * user's endpoint, the same for every session. Only the former must not be written into the shared models.json.
+ */
+function routedPerSession(model: Pick<SessionModelCapability, 'providerName' | 'customModels'>): boolean {
+  return !model.customModels && !model.providerName;
+}
+
 function piProviderId(model: Pick<SessionModelCapability, 'providerName' | 'customModels'>): string {
   if (model.customModels) return piCustomProviderId(model.customModels);
   return model.providerName ? model.providerName.replaceAll('/', '-') : PI_PLATFORM_PROVIDER_ID;
@@ -125,8 +136,7 @@ export const piSessionBundleDescriptor = {
     // 所以 lifecycle 声明两条腿同值。漏掉 ACP 腿会让会话页凭据闸在「从联系人进聊天」这条路上
     // 直接报 "credential lifecycle is undeclared for pi/acp"。
     'acp': {
-      delivery: 'child-process-env',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
@@ -136,8 +146,7 @@ export const piSessionBundleDescriptor = {
       sourceChangeSession: 'preserve',
     },
     'tui': {
-      delivery: 'child-process-env',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
@@ -414,7 +423,8 @@ function modelArtifact(
           name: model.providerName || 'Gugu platform quota',
           api,
           ...piProviderCompat(api),
-          baseUrl: model.platformProvider.baseUrl,
+          // Per-session route: overlaid by the Gugu extension from GUGU_PI_PLATFORM_BASE_URL (see plugin-file).
+          baseUrl: routedPerSession(model) ? PI_PLATFORM_BASE_URL_UNSET : model.platformProvider.baseUrl,
           apiKey: '${GUGU_PI_API_KEY}',
           authHeader: true,
           models: entries.map((entry) => ({
@@ -551,6 +561,10 @@ export function materializePiModelConfig(
       throw new Error('Pi platform model requires pi-models-json, a selected model and relay credentials');
     }
     env.GUGU_PI_API_KEY = model.platformProvider.apiKey;
+    if (routedPerSession(model)) {
+      env[GUGU_PI_PLATFORM_BASE_URL_ENV] = model.platformProvider.baseUrl;
+      env[GUGU_PI_PLATFORM_PROVIDER_ENV] = piProviderId(model);
+    }
   }
   // The terminal leg without a platform model runs on the person's own Pi root: nothing of Gugu's to write.
   if (surface === 'tui' && !model) return { env, artifacts: [] };

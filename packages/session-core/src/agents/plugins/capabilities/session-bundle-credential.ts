@@ -7,13 +7,14 @@ import type { HarnessSessionSurface } from './session-bundle-delivery';
  * consumes a credential and which recovery shape is supported, never whether a token is valid.
  */
 export type SessionCredentialLifecycle = {
-  delivery:
-    | 'child-process-env'
-    | 'process-config'
-    | 'child-process-env+process-config'
-    | 'credential-helper'
-    | 'credential-proxy';
-  originalProcessRefresh: 'supported' | 'unsupported';
+  /**
+   * How the harness gets its gateway credential — always from the host, per request, so a lease is renewed or
+   * rotated behind the live process and never needs a reopen.
+   * `credential-proxy` = the harness sends its requests to the host's loopback relay with the host secret.
+   * `credential-helper` = the harness talks to the gateway itself and runs a ticket command before a request once
+   *   its last ticket is due (for a harness that treats a loopback base URL as a local model server: hermes).
+   */
+  delivery: 'credential-proxy' | 'credential-helper';
   recovery: 'reopen' | 'none';
   inferenceOwner: 'provider-process' | 'app-server-process-thread' | 'serve-process-descendants';
   reopenEntry: 'host-session-reload';

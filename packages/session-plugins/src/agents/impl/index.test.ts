@@ -114,6 +114,8 @@ function channelProbeBundle(
             platformProvider: {
               baseUrl: 'http://127.0.0.1:44100/native-channel-relay/v1',
               apiKey: 'native-channel-relay-token',
+              // What the host hands a `credential-helper` harness (hermes) alongside; the others ignore it.
+              apiKeyCommand: "/bin/sh '/tmp/native-channel-ticket.sh'",
             },
             // 宿主对 gemini-env 还会把协议表原话(裸 relay 根 + key)写进 platformSettingsEnv;
             // 物化器只认它、缺了就 throw(#4700:拿上面带 /v1 的 baseUrl 当 GOOGLE_GEMINI_BASE_URL

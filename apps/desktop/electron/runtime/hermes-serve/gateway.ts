@@ -11,11 +11,10 @@ export type Gateway = {
 
 export class GatewayError extends Error {
   code: number;
-  data: unknown;
-  constructor(method: string, error: { code?: number; message?: string; data?: unknown }) {
-    super(`hermes ${method}: ${error.message ?? 'request failed'}`);
+  constructor(method: string, error: { code?: number }) {
+    // Only the local method and numeric code are diagnostics. Vendor message/data may contain credentials.
+    super(`hermes ${method}: request failed`);
     this.code = typeof error.code === 'number' ? error.code : -32603;
-    this.data = error.data;
   }
 }
 
@@ -52,7 +51,7 @@ export function connectGateway(port: number, token: string, handlers: {
       try {
         message = JSON.parse(String(event.data)) as Json;
       } catch {
-        process.stderr.write(`[hermes-serve-acp] non-JSON gateway frame: ${String(event.data).slice(0, 200)}\n`);
+        process.stderr.write('[hermes-serve-acp] non-JSON gateway frame\n');
         return;
       }
       const id = message.id;

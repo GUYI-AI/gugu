@@ -8,7 +8,9 @@
 // 登录态(RuntimeAuthProvider)、身份供给(SessionpageProvisionDeps),两样在两种宿主里都有。❌ 不在网页版另写一份:两份就会漂,而这正是 #5012 要消灭的那个形状。
 //
 // ⚠️ 本模块 ❌ 不碰 BrowserWindow / ipcMain / app,只被宿主接线调用。
-import type { RuntimeAuthProvider } from '@gugu/core'
+import { cachedAgentModelSelection, type RuntimeAuthProvider } from '@gugu/core'
+import { hostCopy } from '../host-locale-store'
+import { localAgentForSession } from './sessionpage-session-agent'
 import { hasCredentialSink, requireInjectionContract, shouldReuseHeldPlatformToken } from '../engine-injection-contract'
 import { findInjectionContract } from '../engine-injection-contract'
 import {
@@ -23,7 +25,6 @@ import { notOnPlatform } from './connection-model-launch'
 import { platformEnvelopeKind } from '../platform-envelope'
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract'
 import type { EmdashPlatformInjection, EmdashPlatformClosureAck } from '../session/main/core/acp/emdash-platform-injector'
-import { emdashPlatformReleaseIntent } from '../session/main/core/acp/emdash-platform-injector'
 
 /**
  * ACP 注入器真正读到的那几格 —— 只声明**用到的**,❌ 不复用任何一侧的完整 start-info 类型。
@@ -50,7 +51,6 @@ import type { EmdashPtySessionpageStartInfo } from '../session/main/core/session
 import { awaitSessionpageCloudIdentity, provisionSessionpageAgentForSession, type SessionpageProvisionDeps } from './emdash-agent-provisioning'
 import {
   checkpointPlatformModelForSession,
-  expiredPlatformModelSessions,
   codexPlatformInjection,
   heldPlatformModelForSession,
   platformModelForSession,
@@ -136,21 +136,12 @@ interface SessionpagePlatformHooksDeps {
    * 无头宿主没有 sidecar ⇒ 缺省恒 false(与「表上没有这个引擎 ⇒ 不复用」同侧)。
    */
   inferenceProcessLive?: (sessionId: string) => boolean
-  /** Mark a session expired; the host recovery coordinator reopens it on actual use. */
-  onPlatformCredentialExpired?: (target: {
-    sessionId: string
-    projectId: string
-    providerId: string
-    surface: SessionpageSessionSurface
-    expiresAt: string
-    credentialGeneration?: string
-  }) => void | Promise<void>
   onPlatformCredentialObservation?: (
     sessionId: string,
     observation: PlatformCredentialRuntimeObservation,
   ) => void
   onPlatformSessionEnded?: (sessionId: string) => void
-  /** Re-arm provider turn waiters before expiry reconciliation after host wake. */
+  /** Re-arm provider turn waiters after host wake. An expired lease is no event: the next request rotates it. */
   onHostResume?: () => void
   /**
    * 这条会话**不上平台**时,这一家选中的那把「走模型注入」的 API Key 连接落成的启动值(#2507),没有 = null。
@@ -187,7 +178,7 @@ export interface SessionpagePlatformHooks {
   acpInjector(info: SessionpagePlatformAcpInfo): Promise<EmdashPlatformInjection | null>
   /** PTY 腿的**平台那一半**:复用判定 + 解析。宿主自己决定怎么与它的 provider hook 叠。 */
   ptyPlatform(info: EmdashPtySessionpageStartInfo): Promise<{ platform: SessionpagePlatformModel; reusedHeld: boolean }>
-  release(sessionId: string | null, expectedAccessSessionId?: string, intent?: 'end' | 'restart'): Promise<void>
+  release(sessionId: string | null, expectedAccessSessionId?: string): Promise<void>
   releaseForClosure?(sessionId: string, generation: string): Promise<EmdashPlatformClosureAck>
   checkpoint(sessionId: string): Promise<void>
   targetForSession(sessionId: string): {
@@ -433,6 +424,20 @@ function codexAcpLaunch(
   }
 }
 
+// A previous host could detach these CLIs with a static ticket and no relay route. A tmux attach
+// cannot replace their settings. Never interrupt active work: only the person's Stop, followed by
+// a normal fresh spawn of the same conversation, can install a new route and resume its native id.
+async function requireAttachableTerminal(context: PlatformHooksContext, info: EmdashPtySessionpageStartInfo) {
+  if (info.start !== 'reattach' || (info.providerId !== 'qwen' && info.providerId !== 'pi')) return
+  if (info.platformModel === null) return
+  if (info.platformModel === undefined) {
+    const owner = (await context.authProvider()?.getAuth())?.userId
+    const agent = await localAgentForSession(info.sourceSessionId ?? info.sessionId, context.env, owner)
+    if (!agent || cachedAgentModelSelection(agent).source !== 'platform') return
+  }
+  throw Object.assign(new Error(hostCopy().sessionPlatform.stopOldTerminal), { awaitsPerson: true })
+}
+
 async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPtySessionpageStartInfo) {
   const { deps, env, provisionDeps, authProvider } = context
   // Startup wake can precede tmux lease recovery. Reuse follows the engine contract: Codex binds the
@@ -449,6 +454,7 @@ async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPty
   // #6264 接回 tmux 里还在跑的 agent(不会起新的):它手里就是当初那份凭据,原样交回,❌ 另签一张
   // (重签会先撤掉、删掉它正在用的那份)。接回还是新起由起进程的那一处判定(`info.start`),这里不再问 tmux。
   if (held && info.start === 'reattach') return { platform: held, reusedHeld: true }
+  await requireAttachableTerminal(context, info)
   const platform = await orConnectionModel(context, await platformModelForSession({
     sessionId: info.sessionId,
     providerId: info.providerId,
@@ -482,7 +488,6 @@ async function releasePlatformHook(
   { deps, sessionTargets }: PlatformHooksContext,
   sessionId: string | null,
   expectedAccessSessionId?: string,
-  intent = emdashPlatformReleaseIntent(sessionId, expectedAccessSessionId),
 ) {
   // conversationId 为 null = 运行时整个没了,把 Chat UI 这一批全结清(终端会话那批的进程还活着,
   // 一起撤会把它们打成每轮 401)。
@@ -498,7 +503,7 @@ async function releasePlatformHook(
   }
   const generation = platformCredentialGenerationForSession(sessionId)
   if (expectedAccessSessionId !== undefined && generation && generation !== expectedAccessSessionId) return
-  if (intent === 'end') deps.onPlatformSessionEnded?.(sessionId)
+  deps.onPlatformSessionEnded?.(sessionId)
   await releasePlatformModelForSession(sessionId, expectedAccessSessionId)
   if (!platformCredentialGenerationForSession(sessionId)) sessionTargets.delete(sessionId)
 }
@@ -512,24 +517,6 @@ function currentPlatformTarget({ sessionTargets }: PlatformHooksContext, session
     ...target,
     credentialGeneration: held?.accessSessionId ?? undefined,
     expiresAt: held?.expiresAt ?? undefined,
-  }
-}
-
-// Reconcile only active, expired platform generations; tracking PTYs at startup also covers Claude credentials carried in spawnEnv.
-async function resumePlatformHooks({ deps, sessionTargets }: PlatformHooksContext) {
-  deps.onHostResume?.()
-  const expired = expiredPlatformModelSessions()
-  createLogger('sessionpage/platform').info({ expired, targetCount: sessionTargets.size }, '平台凭据恢复对账开始')
-  for (const sessionId of expired) {
-    const target = sessionTargets.get(sessionId)
-    const held = heldPlatformModelForSession(sessionId)
-    if (!target || !held?.expiresAt) continue
-    createLogger('sessionpage/platform').info({ sessionId, target }, '平台凭据恢复命中过期会话')
-    await deps.onPlatformCredentialExpired?.({
-      ...target,
-      expiresAt: held.expiresAt,
-      credentialGeneration: platformCredentialGenerationForSession(sessionId) ?? undefined,
-    })
   }
 }
 
@@ -569,12 +556,14 @@ export function createSessionpagePlatformHooks(deps: SessionpagePlatformHooksDep
 
     acpInjector: (info) => injectAcpPlatform(context, info),
     ptyPlatform: (info) => resolvePtyPlatform(context, info),
-    release: (sessionId, expectedAccessSessionId, intent) => releasePlatformHook(context, sessionId, expectedAccessSessionId, intent),
+    release: (sessionId, expectedAccessSessionId) => releasePlatformHook(context, sessionId, expectedAccessSessionId),
     releaseForClosure: (sessionId, generation) => releasePlatformModelForClosure(sessionId, generation),
     checkpoint: (sessionId) => checkpointPlatformModelForSession(sessionId),
 
     targetForSession: (sessionId) => currentPlatformTarget(context, sessionId),
-    onHostResume: () => resumePlatformHooks(context),
+    async onHostResume() {
+      deps.onHostResume?.()
+    },
   }
 }
 

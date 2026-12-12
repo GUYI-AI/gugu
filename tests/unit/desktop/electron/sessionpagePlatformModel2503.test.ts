@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { createServer, ServerResponse } from 'node:http'
+import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -35,6 +36,34 @@ const configPathOf = (helper: string): string => {
   return match[1]
 }
 const legacyHelper = vi.hoisted(() => ({ enabled: false }))
+/** A `credential-helper` session's ticket command (hermes's `key_cmd`), from the provider the host handed out. */
+const ticketCommandOf = (platform: { platformProvider: { apiKeyCommand?: string } | null }): string => {
+  const command = platform.platformProvider?.apiKeyCommand
+  if (!command) throw new Error('expected a credential-helper session')
+  return command
+}
+/** What the ticket command prints: the OAuth token shape a key command answers with. */
+const ticketOutput = (token: string) =>
+  expect.stringMatching(new RegExp(`^\\{"access_token":"${token}","expires_in":\\d+\\}\\n$`))
+/**
+ * A Claude settings document on the relay (@@@relay-key-off-argv): the key never appears in it (the ACP adapter inlines
+ * the document into claude's argv); `apiKeyHelper` prints it, and both static keys are '' so the user's own cannot win.
+ */
+async function expectRelayKeyOnlyThroughHelper(settingsPath: string, relayKey: string | undefined): Promise<void> {
+  expect(relayKey).toMatch(/^[0-9a-f-]{72}$/)
+  const text = await readFile(settingsPath, 'utf8')
+  expect(text).not.toContain(relayKey!)
+  expect(text).not.toContain('sk-session')
+  const settings = JSON.parse(text) as { env: Record<string, string>; apiKeyHelper?: string }
+  expect(settings.env.ANTHROPIC_AUTH_TOKEN).toBe('')
+  expect(settings.env.ANTHROPIC_API_KEY).toBe('')
+  expect(settings.apiKeyHelper).toMatch(/^\/bin\/sh '/)
+  const keyFile = settings.apiKeyHelper!.replace(/^\/bin\/sh '(.*)'$/, '$1')
+  expect((await stat(keyFile)).mode & 0o777).toBe(0o600)
+  // Claude runs the command through a shell and reads its stdout.
+  const { stdout } = await execFileAsync('/bin/sh', ['-c', settings.apiKeyHelper!])
+  expect(stdout).toBe(`${relayKey}\n`)
+}
 const reviewPreference = vi.hoisted(() => ({ value: null as unknown }))
 const managedModelPolicy = vi.hoisted(() => ({ value: { available: null as string[] | null, denied: [] as string[], exact: false } }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/agents/claude-managed-settings', () => ({
@@ -53,7 +82,7 @@ vi.mock('@gugu/session-plugins/agents', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@gugu/session-plugins/agents')>()
   return { ...actual, resolveSessionpageCredentialLifecycle: (...args: Parameters<typeof actual.resolveSessionpageCredentialLifecycle>) => {
     const lifecycle = actual.resolveSessionpageCredentialLifecycle(...args)
-    // Persisted pre-proxy helper sessions still need their original recovery path.
+    // Drives the ticket-command (`credential-helper`) path through a harness the tests already set up; hermes is its real user.
     return legacyHelper.enabled && args[0] === 'claude' && lifecycle
       ? { ...lifecycle, delivery: 'credential-helper' as const } : lifecycle
   } }
@@ -74,8 +103,8 @@ vi.mock('../../../../apps/desktop/electron/model-access', async (importOriginal)
   resolveAgentModelLaunch: (...args: unknown[]) => resolveAgentModelLaunch(...args),
   revokePlatformModelAccess: (...args: unknown[]) => revokePlatformModelAccess(...args),
   renewPlatformModelAccess: (...args: unknown[]) => renewPlatformModelAccess(...args),
+  claimPlatformAccessForThisProcess: async () => undefined,
   markPlatformAccessDetached: (...args: unknown[]) => markPlatformAccessDetached(...args),
-  settleAdoptedPlatformAccessAtExit: async () => undefined,
 }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/getSessions', () => ({
   getSessions: (...args: unknown[]) => getSessions(...args),
@@ -89,8 +118,12 @@ vi.mock('../../../../apps/desktop/electron/session/main/core/agents/harness-mode
 }))
 const {
   checkpointPlatformModelForSession,
-  claudeCredentialHelperFile,
-  dynamicClaudeSettings,
+  credentialHelperFile,
+  relayKeyHelperFile,
+  heldPlatformSessionsThatOutliveHost,
+  configurePlatformRelayPersistence,
+  restorePlatformRelaySessions,
+  resetPlatformRelayPersistenceForTest,
   heldPlatformModelForSession,
   claudePlatformSearchSession,
   platformRequestsUseCredentialProxy,
@@ -107,7 +140,6 @@ const {
   configurePlatformMembershipListener,
   configurePlatformCredentialRefusalSink,
   credentialIssueBackoffMs,
-  renewedLifetimeMs,
   resetPlatformIssueBackoffsForTest,
   clearPlatformIssueBackoff,
   credentialForRuntimeRequest,
@@ -304,13 +336,16 @@ describe('#2503 session-page sessions carry the designated model', () => {
       await rm(home, { recursive: true, force: true })
     }
   })
-  it('does not treat a legacy Claude helper as a request-time proxy', async () => {
+  it('treats a ticket-command session as request-time admitted, like a relay session', async () => {
     legacyHelper.enabled = true
     agentOnThisSession()
     loadEngine.mockResolvedValue({ id: 'claude', modelConfigInjection: 'provider-env' })
     platformLaunch('glm-5.2-claude')
-    await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV })
-    expect(platformRequestsUseCredentialProxy(SESSION)).toBe(false)
+    const platform = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV })
+    // It talks to the gateway itself and holds no ticket: the command asks the host for one per request.
+    expect(platform.platformProvider).toMatchObject({ baseUrl: 'https://relay.example/v1', apiKey: '' })
+    expect(JSON.stringify(platform)).not.toContain('sk-session')
+    expect(platformRequestsUseCredentialProxy(SESSION)).toBe(true)
     expect(platformRequestsUseCredentialProxy('not-a-platform-session')).toBe(false)
   })
   it('reports the model the quota designated, not the one the composer picked', async () => {
@@ -326,6 +361,35 @@ describe('#2503 session-page sessions carry the designated model', () => {
     expect(platform.spawnEnv).toEqual({})
     expect(platform.platformProvider?.baseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/gugu-platform-relay\/[a-f0-9-]+\/v1$/)
   })
+  it.each(['x-goog-api-key', 'x-api-key'] as const)('admits the host secret in %s at the relay and forwards the ticket in that header (gemini / dsh)', async (carrier) => {
+    const seen: Array<Record<string, unknown>> = []
+    const upstream = createServer((request, response) => {
+      seen.push({ ...request.headers })
+      request.resume()
+      request.on('end', () => response.end('ok'))
+    })
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+    const relayUrl = `http://127.0.0.1:${(upstream.address() as { port: number }).port}`
+    agentOnThisSession()
+    loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
+    platformLaunch('glm-5.2-codex', 60_000, 1_000_000, [], 'sess-1', relayUrl, 'sk-ticket')
+    try {
+      const platform = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      const local = platform.platformProvider!
+      const refused = await fetch(`${local.baseUrl}/models`, { headers: { [carrier]: 'not-the-secret' } })
+      expect(refused.status).toBe(401)
+      const admitted = await fetch(`${local.baseUrl}/models`, { headers: { [carrier]: local.apiKey } })
+      expect(await admitted.text()).toBe('ok')
+      expect(seen).toHaveLength(1)
+      expect(seen[0][carrier]).toBe('sk-ticket')
+      expect(seen[0].authorization).toBeUndefined()
+      expect(JSON.stringify(seen)).not.toContain(local.apiKey)
+    } finally {
+      await releasePlatformModelForSession(SESSION).catch(() => undefined)
+      await new Promise<void>((resolve) => upstream.close(() => resolve()))
+    }
+  })
+
   it('returns the current runtime lease and rejects requests after its session is released', async () => {
     agentOnThisSession()
     loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
@@ -359,6 +423,118 @@ describe('#2503 session-page sessions carry the designated model', () => {
       expect(failures).toEqual([[expect.objectContaining({ generation: 'sess-1', classification: 'serviceUnavailable' })]])
     } finally {
       await releasePlatformModelForSession(SESSION)
+    }
+  })
+
+  const replacementFor = (relayUrl: string) => ({
+    accessSessionId: 'replacement', relayUrl, token: 'fixture', model: 'glm-5.2-codex',
+    modelId: 'glm-5.2', protocol: 'openai-responses', expiresAt: new Date(Date.now() + 900_000).toISOString(),
+    contextWindow: 1_000_000, switchableModels: [], membershipLocked: [],
+  })
+
+  it.each([900_000, -1])('renews the admitted lease during an open stream (initial expiry %i ms) and stops on close', async ttl => {
+    let finish!: () => void
+    const upstream = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data: one\\n\\n')
+      finish = () => res.end()
+    })
+    await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+    const relayUrl = 'http://127.0.0.1:' + (upstream.address() as { port: number }).port
+    // Keep the socket timers real; advance only the relay's deadline, not the HTTP stack's idle timeout.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const arm = vi.spyOn(globalThis, 'setTimeout')
+    const stop = vi.spyOn(globalThis, 'clearTimeout')
+    try {
+      agentOnThisSession()
+      platformLaunch('glm-5.2-codex', ttl, 1_000_000, [], 'first', relayUrl)
+      issuePlatformModelAccess.mockResolvedValue(replacementFor(relayUrl))
+      renewPlatformModelAccess.mockImplementation(async () => ({
+        expiresAt: new Date(Date.now() + 900_000).toISOString(), membershipLocked: [],
+      }))
+      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      const response = await fetch(local!.baseUrl + '/responses', {
+        method: 'POST', headers: { authorization: 'Bearer ' + local!.apiKey }, body: '{}',
+      })
+      expect(response.status).toBe(200)
+      const first = arm.mock.calls.findIndex(([, ms]) => ms === 450_000)
+      expect(first).toBeGreaterThanOrEqual(0)
+      expect(renewPlatformModelAccess).not.toHaveBeenCalled()
+      clearTimeout(arm.mock.results[first]!.value)
+      vi.setSystemTime(Date.now() + 450_001)
+      const renew = arm.mock.calls[first]![0]
+      if (typeof renew !== 'function') throw new Error('Missing keep-alive callback')
+      renew()
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(renewPlatformModelAccess).toHaveBeenCalledExactlyOnceWith(authProvider, ttl < 0 ? 'replacement' : 'first')
+      const next = arm.mock.calls.findIndex(([, ms], index) => index > first && ms === 450_000)
+      expect(next).toBeGreaterThan(first)
+      finish()
+      await response.text()
+      expect(stop.mock.calls.some(([id]) => id === arm.mock.results[next]!.value)).toBe(true)
+    } finally {
+      finish?.()
+      arm.mockRestore()
+      stop.mockRestore()
+      vi.useRealTimers()
+      await releasePlatformModelForSession(SESSION)
+      upstream.closeAllConnections()
+      upstream.close()
+    }
+  })
+
+  it('does not replay a broken stream; a removed route and a stopped listener fail differently', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'gugu-relay-outage-'))
+    const boot = async () => {
+      configurePlatformRelayPersistence({ dataDir, log: createLogger('test') })
+      return restorePlatformRelaySessions({ authProvider, liveSessions: async () => new Set([SESSION]) })
+    }
+    let received = 0
+    const upstream = createServer((_req, res) => {
+      received++
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write('data: one\\n\\n')
+      if (received > 1) res.end()
+    })
+    await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+    try {
+      resetPlatformRelayPersistenceForTest()
+      await boot()
+      const relayUrl = 'http://127.0.0.1:' + (upstream.address() as { port: number }).port
+      agentOnThisSession()
+      platformLaunch('glm-5.2-codex', 900_000, 1_000_000, [], 'first', relayUrl)
+      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId: SESSION, providerId: 'codex', authProvider })
+      const send = () => fetch(local!.baseUrl + '/responses', {
+        method: 'POST', headers: { authorization: 'Bearer ' + local!.apiKey, connection: 'close' }, body: '{}',
+      })
+      const response = await send()
+      const reader = response.body!.getReader()
+      expect((await reader.read()).done).toBe(false)
+      resetPlatformRelayPersistenceForTest()
+      await expect(reader.read()).rejects.toThrow()
+      // No pool: this is a new TCP connection in the gap before rebind.
+      const probe = createConnection(Number(new URL(local!.baseUrl).port), '127.0.0.1')
+      const result = await new Promise<string | undefined>(resolve => {
+        probe.once('connect', () => resolve('connected'))
+        probe.once('error', (error: NodeJS.ErrnoException) => resolve(error.code))
+      })
+      probe.destroy()
+      expect(result).toBe('ECONNREFUSED')
+      expect((await boot()).restored).toEqual([SESSION])
+      expect(received).toBe(1)
+      issuePlatformModelAccess.mockResolvedValue(replacementFor(relayUrl))
+      const later = await send()
+      expect(later.status).toBe(200)
+      await later.text()
+      await releasePlatformModelForSession(SESSION)
+      expect((await send()).status).toBe(404)
+      expect(received).toBe(2)
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+      resetPlatformRelayPersistenceForTest()
+      await rm(dataDir, { recursive: true, force: true })
+      upstream.closeAllConnections()
+      upstream.close()
     }
   })
 
@@ -740,6 +916,19 @@ describe('#2503 session-page sessions carry the designated model', () => {
       await releasePlatformModelForSession(runtimeViewId)
     }
   })
+  it.each(['linux', 'win32'] as const)('writes the relay key helper as a data file on %s (@@@relay-key-off-argv)', (os) => {
+    const secret = `${'a'.repeat(8)}-bbbb-cccc-dddd-${'e'.repeat(12)}${'1'.repeat(8)}-2222-3333-4444-${'5'.repeat(12)}`
+    const helper = relayKeyHelperFile(os, { basePath: '/tmp/gugu-platform-credential-1-abcd', secret })
+    expect(helper.contents).toContain(secret)
+    expect(helper.command).not.toContain(secret)
+    if (os === 'win32') {
+      expect(helper.path.endsWith('.cmd')).toBe(true)
+      expect(helper.command).toBe(helper.path)
+    } else {
+      expect(helper.command).toBe(`/bin/sh '${helper.path}'`)
+    }
+    expect(() => relayKeyHelperFile(os, { basePath: '/tmp/x', secret: "a'; rm -rf /" })).toThrow(/hex\/uuid/)
+  })
   it('hands claude the settings override on its own argv', async () => {
     agentOnThisSession()
     platformLaunch('glm-5.2-claude')
@@ -754,11 +943,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
     expect(settingsPath).not.toContain('sk-session')
     const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as { env: Record<string, string> }
     expect(settings.env.ANTHROPIC_BASE_URL).toBe(platform.platformProvider?.baseUrl.replace(/\/v1$/, ''))
-    // Override both user credential sources: only the stable loopback secret reaches Claude.
-    expect(settings.env.ANTHROPIC_AUTH_TOKEN).toBe(platform.platformProvider?.apiKey)
-    expect(settings.env.ANTHROPIC_AUTH_TOKEN).not.toBe('sk-session')
-    expect(settings.env.ANTHROPIC_API_KEY).toBe('')
-    expect((JSON.parse(await readFile(settingsPath, 'utf8')) as { apiKeyHelper?: unknown }).apiKeyHelper).toBeUndefined()
+    await expectRelayKeyOnlyThroughHelper(settingsPath, platform.platformProvider?.apiKey)
     expect(settings.env.ANTHROPIC_CUSTOM_MODEL_OPTION).toBe('glm-5.2-claude')
     expect(settings.env.ANTHROPIC_CUSTOM_MODEL_OPTION_NAME).toBe('glm-5.2-claude')
     expect((await stat(settingsPath)).mode & 0o777).toBe(0o600)
@@ -802,11 +987,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
     if (!settingsPath) return
     const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as { env: Record<string, string> }
     expect(settings.env.ANTHROPIC_BASE_URL).toBe(platform.platformProvider?.baseUrl.replace(/\/v1$/, ''))
-    // Override both user credential sources: only the stable loopback secret reaches Claude.
-    expect(settings.env.ANTHROPIC_AUTH_TOKEN).toBe(platform.platformProvider?.apiKey)
-    expect(settings.env.ANTHROPIC_AUTH_TOKEN).not.toBe('sk-session')
-    expect(settings.env.ANTHROPIC_API_KEY).toBe('')
-    expect((JSON.parse(await readFile(settingsPath, 'utf8')) as { apiKeyHelper?: unknown }).apiKeyHelper).toBeUndefined()
+    await expectRelayKeyOnlyThroughHelper(settingsPath, platform.platformProvider?.apiKey)
     expect(settings.env.ANTHROPIC_CUSTOM_MODEL_OPTION).toBe('glm-5.2-claude')
     expect(settings.env.ANTHROPIC_CUSTOM_MODEL_OPTION_NAME).toBe('glm-5.2-claude')
     expect((await stat(settingsPath)).mode & 0o777).toBe(0o600)
@@ -952,6 +1133,17 @@ describe('#2503 session-page sessions carry the designated model', () => {
     expect(config.provider['gugu-platform'].options.apiKey).not.toBe('sk-session')
   })
   // #7103 内部不变量坏了:界面只说「咕咕这边出错了」,写给开发者的那句只进日志。
+  it.each(['codebuddy', 'dsh'])('does not create a Claude key command for %s', async providerId => {
+    agentOnThisSession()
+    platformLaunch('glm-5.2', 900_000, 1_000_000)
+    try {
+      const model = await platformModelForSession({ surface: 'cui', sessionId: SESSION, providerId, authProvider })
+      expect(model.platformProvider?.apiKeyCommand === undefined).toBe(true)
+    } finally {
+      await releasePlatformModelForSession(SESSION)
+    }
+  })
+
   it('rejects an OpenCode platform launch without a context window before spawning', async () => {
     agentOnThisSession()
     platformLaunch('glm-5.2-codex')
@@ -959,6 +1151,8 @@ describe('#2503 session-page sessions carry the designated model', () => {
     await expect(platformModelForSession({
       surface: 'tui', sessionId: SESSION, providerId: 'opencode', authProvider,
     })).rejects.toThrow('gugu-models:service-unavailable')
+    expect(revokePlatformModelAccess).toHaveBeenCalledExactlyOnceWith(authProvider, 'sess-1')
+    expect(heldPlatformModelForSession(SESSION)).toBeNull()
   })
   it('refuses to start an engine it cannot pin, instead of spending the turn', async () => {
     agentOnThisSession()
@@ -1118,53 +1312,56 @@ describe('#2503 composer 的选择就是这个会话的决定', () => {
     expect(resolveAgentModelLaunch).not.toHaveBeenCalled()
   })
 })
-describe('#4467 宿主退出只留 tmux 里仍在跑、凭据不经宿主供给的票', () => {
+describe('#4467 宿主退出只留下一个宿主认得回来的票', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     revokePlatformModelAccess.mockResolvedValue(undefined)
     markPlatformAccessDetached.mockResolvedValue(undefined)
     getSessions.mockResolvedValue([])
     listAgents.mockResolvedValue([
-      { gugu_user_id: 'agent-env', cache: { emdash_session_id: 'conv-env' } },
+      { gugu_user_id: 'agent-pi', cache: { emdash_session_id: 'conv-pi' } },
       { gugu_user_id: 'agent-proxy', cache: { emdash_session_id: 'conv-proxy' } },
     ])
   })
   afterEach(async () => {
-    await releasePlatformModelForSession('conv-env').catch(() => undefined)
+    await releasePlatformModelForSession('conv-pi').catch(() => undefined)
     await releasePlatformModelForSession('conv-proxy').catch(() => undefined)
   })
   async function startBoth(): Promise<void> {
-    // pi:凭据写进子进程环境(宿主退出后进程仍能用);codex:经宿主的回环代理取票(宿主一退就断)。
-    platformLaunch('glm-5.2', 600_000, 1_000_000, [], 'sess-env')
-    await platformModelForSession({ surface: 'tui', sessionId: 'conv-env', providerId: 'pi', authProvider })
+    // pi 与 codex 都经宿主的回环中转取票:宿主一退,两条都要不到票,直到下一个宿主认回 route。
+    platformLaunch('glm-5.2', 600_000, 1_000_000, [], 'sess-pi')
+    await platformModelForSession({ surface: 'tui', sessionId: 'conv-pi', providerId: 'pi', authProvider })
     loadEngine.mockResolvedValue({ id: 'codex', modelConfigInjection: 'codex-config-flags' })
     platformLaunch('glm-5.2-codex', 600_000, 1_000_000, [], 'sess-proxy')
     await platformModelForSession({ surface: 'tui', sessionId: 'conv-proxy', providerId: 'codex', authProvider })
   }
 
-  it('keeps the env-delivered ticket of a live tmux session and releases the host-served one', async () => {
+  it.each([
+    ['live in tmux', new Set(['conv-pi', 'conv-proxy'])],
+    ['tmux unreadable', null],
+    ['gone', new Set<string>()],
+  ] as const)('without a persisted route no ticket outlives the host (%s): every one is settled', async (_label, live) => {
     await startBoth()
-    await releasePlatformModelsAtExit(new Set(['conv-env', 'conv-proxy']))
-    expect(markPlatformAccessDetached).toHaveBeenCalledWith('sess-env')
-    expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-proxy')
-    expect(revokePlatformModelAccess).not.toHaveBeenCalledWith(authProvider, 'sess-env')
-    expect(heldPlatformModelForSession('conv-env')).toBeNull()
-  })
-
-  it('keeps the env-delivered candidate when tmux cannot be read, for the next start to decide', async () => {
-    await startBoth()
-    await releasePlatformModelsAtExit(null)
-    expect(markPlatformAccessDetached).toHaveBeenCalledWith('sess-env')
-    expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-proxy')
-    expect(revokePlatformModelAccess).not.toHaveBeenCalledWith(authProvider, 'sess-env')
-  })
-
-  it('releases the env-delivered ticket too once its tmux session is gone', async () => {
-    await startBoth()
-    await releasePlatformModelsAtExit(new Set())
+    await releasePlatformModelsAtExit(live)
     expect(markPlatformAccessDetached).not.toHaveBeenCalled()
-    expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-env')
+    expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-pi')
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-proxy')
+    expect(heldPlatformModelForSession('conv-pi')).toBeNull()
+  })
+  it('names the held sessions that keep running past the host: terminal ones whose route persists', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'gugu-relay-persist-'))
+    configurePlatformRelayPersistence({ dataDir, log: createLogger('test') })
+    try {
+      await restorePlatformRelaySessions({ authProvider, liveSessions: async () => new Set() })
+      expect(heldPlatformSessionsThatOutliveHost()).toEqual([])
+      await startBoth()
+      expect(heldPlatformSessionsThatOutliveHost().sort()).toEqual(['conv-pi', 'conv-proxy'])
+      await releasePlatformModelForSession('conv-proxy')
+      expect(heldPlatformSessionsThatOutliveHost()).toEqual(['conv-pi'])
+    } finally {
+      resetPlatformRelayPersistenceForTest()
+      await rm(dataDir, { recursive: true, force: true })
+    }
   })
 })
 
@@ -1194,45 +1391,52 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       onCredentialObservation,
     })
   }
-  it('renews at half the remaining lifetime, and again from the new expiry', async () => {
+  it('renews on use once past half-life, never before and never without a use', async () => {
     const observations = vi.fn()
-    await startSession(observations)
+    const helper = await startClaudeHelperSession(observations)
     expect(observations).toHaveBeenCalledWith(expect.objectContaining({ generation: 'sess-1', operation: 'issue', outcome: 'success' }))
     renewPlatformModelAccess.mockImplementation(async () => ({
       expiresAt: new Date(Date.now() + TTL_MS).toISOString(),
       membershipLocked: [],
     }))
     await vi.advanceTimersByTimeAsync(TTL_MS / 2 - 1_000)
+    await expect(runApiKeyHelper(helper)).resolves.toMatchObject({ stdout: ticketOutput('sk-session') })
     expect(renewPlatformModelAccess).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(renewPlatformModelAccess).toHaveBeenCalledTimes(1)
+    await expect(runApiKeyHelper(helper)).resolves.toMatchObject({ stdout: ticketOutput('sk-session') })
+    await vi.waitFor(() => expect(renewPlatformModelAccess).toHaveBeenCalledTimes(1))
     expect(renewPlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-1')
-    expect(observations).toHaveBeenCalledWith(expect.objectContaining({ generation: 'sess-1', operation: 'renew', outcome: 'success' }))
-    await vi.advanceTimersByTimeAsync(TTL_MS / 2 + 1_000)
-    expect(renewPlatformModelAccess).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(observations).toHaveBeenCalledWith(expect.objectContaining({ generation: 'sess-1', operation: 'renew', outcome: 'success' })))
+    // No use, no renewal: an idle lease is left to expire and be settled.
+    await vi.advanceTimersByTimeAsync(4 * TTL_MS)
+    expect(renewPlatformModelAccess).toHaveBeenCalledTimes(1)
+    expect(issuePlatformModelAccess).not.toHaveBeenCalled()
   })
   // #7056 会员中途到期:续期回了被收掉的别名 ⇒ 告诉宿主一次(界面刷新目录、下一轮之前停下);续上了再告诉一次。
   it('tells the host once when renewal reports models locked behind a membership, and again when it clears', async () => {
     const changes = vi.fn()
     configurePlatformMembershipListener(changes)
     try {
-      await startSession()
-      renewPlatformModelAccess.mockImplementation(async () => ({
+      const helper = await startClaudeHelperSession()
+      const renewWith = (locked: string[]) => renewPlatformModelAccess.mockImplementation(async () => ({
         expiresAt: new Date(Date.now() + TTL_MS).toISOString(),
-        membershipLocked: ['glm-5.2-codex'],
+        membershipLocked: locked,
       }))
-      await vi.advanceTimersByTimeAsync(TTL_MS / 2 + 1_000)
-      expect(changes).toHaveBeenCalledTimes(1)
-      expect(changes).toHaveBeenLastCalledWith({ sessionId: SESSION, locked: ['glm-5.2-codex'] })
+      const useAfterHalfLife = async (renewals: number) => {
+        await vi.advanceTimersByTimeAsync(TTL_MS / 2 + 1_000)
+        await runApiKeyHelper(helper)
+        await vi.waitFor(() => expect(renewPlatformModelAccess).toHaveBeenCalledTimes(renewals))
+      }
+      renewWith(['glm-5.2-claude'])
+      await useAfterHalfLife(1)
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledTimes(1))
+      expect(changes).toHaveBeenLastCalledWith({ sessionId: SESSION, locked: ['glm-5.2-claude'] })
       // 同样的结果再续一次:不重复广播。
-      await vi.advanceTimersByTimeAsync(TTL_MS / 2 + 1_000)
+      await useAfterHalfLife(2)
       expect(changes).toHaveBeenCalledTimes(1)
-      renewPlatformModelAccess.mockImplementation(async () => ({
-        expiresAt: new Date(Date.now() + TTL_MS).toISOString(),
-        membershipLocked: [],
-      }))
-      await vi.advanceTimersByTimeAsync(TTL_MS / 2 + 1_000)
-      expect(changes).toHaveBeenCalledTimes(2)
+      renewWith([])
+      await useAfterHalfLife(3)
+      await vi.waitFor(() => expect(changes).toHaveBeenCalledTimes(2))
       expect(changes).toHaveBeenLastCalledWith({ sessionId: SESSION, locked: [] })
     } finally {
       configurePlatformMembershipListener(null)
@@ -1268,42 +1472,19 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     expect(checkpointPlatformModelAccess).toHaveBeenCalledTimes(2)
     expect(revokePlatformModelAccess).not.toHaveBeenCalled()
   })
-  it('defers a renewal failure to the next real relay request, and says so out loud', async () => {
-    await startSession()
+  it('a failed renewal keeps serving the still-valid ticket, says so, and the next use rotates', async () => {
+    const helper = await startClaudeHelperSession()
     const logged = vi.spyOn(createLogger('sessionpage/platform-model'), 'error').mockImplementation(() => undefined)
     renewPlatformModelAccess.mockRejectedValueOnce(new Error('control plane unreachable'))
+    issuePlatformModelAccess.mockResolvedValue(replacementLease('sess-2', 'sk-replacement'))
     await vi.advanceTimersByTimeAsync(TTL_MS / 2 + 1_000)
+    await expect(runApiKeyHelper(helper)).resolves.toMatchObject({ stdout: ticketOutput('sk-session') })
+    await vi.waitFor(() => expect(logged.mock.calls.some(([, message]) => String(message).includes('下一次请求时重新签发'))).toBe(true))
     expect(renewPlatformModelAccess).toHaveBeenCalledTimes(1)
-    expect(logged.mock.calls.some(([, message]) => String(message).includes('下一次 credential helper/relay')))
-      .toBe(true)
-    await vi.advanceTimersByTimeAsync(TTL_MS / 4 + 2_000)
+    // No blind retry on a timer: the next use rotates instead.
+    await expect(runApiKeyHelper(helper)).resolves.toMatchObject({ stdout: ticketOutput('sk-replacement') })
+    expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
     expect(renewPlatformModelAccess).toHaveBeenCalledTimes(1)
-    logged.mockRestore()
-  })
-  it('keeps a failed renewal bounded until a real relay request arrives', async () => {
-    await startSession()
-    const logged = vi.spyOn(createLogger('sessionpage/platform-model'), 'error').mockImplementation(() => undefined)
-    renewPlatformModelAccess.mockRejectedValue(new Error('control plane unreachable'))
-    await vi.advanceTimersByTimeAsync(TTL_MS)
-    const attempts = renewPlatformModelAccess.mock.calls.length
-    expect(attempts).toBe(1)
-    expect(logged.mock.calls.some(([, message]) => String(message).includes('下一次 credential helper/relay')))
-      .toBe(true)
-    logged.mockRestore()
-  })
-  it('never calls renew after the absolute eight-hour lifetime cap', async () => {
-    const startedAt = Date.now()
-    await startSession()
-    const calledAt: number[] = []
-    renewPlatformModelAccess.mockImplementation(async () => {
-      calledAt.push(Date.now())
-      return { expiresAt: new Date(Date.now() + TTL_MS).toISOString(), membershipLocked: [] }
-    })
-    const logged = vi.spyOn(createLogger('sessionpage/platform-model'), 'error').mockImplementation(() => undefined)
-    await vi.advanceTimersByTimeAsync(8 * 60 * 60_000 + TTL_MS)
-    expect(calledAt.length).toBeGreaterThan(0)
-    expect(calledAt.every((time) => time < startedAt + 8 * 60 * 60_000)).toBe(true)
-    expect(logged.mock.calls.some(([, message]) => String(message).includes('达到续期寿命上限'))).toBe(true)
     logged.mockRestore()
   })
   it('rotates an expired Claude lease behind the same live process', async () => {
@@ -1316,7 +1497,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     })
     const settingsPath = platform.settingsDocumentPath
     if (!settingsPath) throw new Error('expected Claude settings document')
-    const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as { apiKeyHelper: string }
+    const settings = { apiKeyHelper: ticketCommandOf(platform) }
     // 网关令牌不落盘:helper 旁边没有令牌文件,令牌只在宿主内存里,经回环端点按需交出。
     const tokenFileOfOldBuilds = helperPathOf(settings.apiKeyHelper).replace(/\.sh$/, '.token')
     await expect(stat(tokenFileOfOldBuilds)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -1346,11 +1527,11 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     })
     const settingsPath = platform.settingsDocumentPath
     if (!settingsPath) throw new Error('expected Claude settings document')
-    const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as { apiKeyHelper: string }
+    const settings = { apiKeyHelper: ticketCommandOf(platform) }
     const helperPath = helperPathOf(settings.apiKeyHelper)
     // 一个执行位都不许有:macOS 对新可执行文件的首次执行要排执行准入,每条会话都付一次。
     expect((await stat(helperPath)).mode & 0o111).toBe(0)
-    await expect(runApiKeyHelper(settings.apiKeyHelper)).resolves.toMatchObject({ stdout: 'sk-session\n' })
+    await expect(runApiKeyHelper(settings.apiKeyHelper)).resolves.toMatchObject({ stdout: ticketOutput('sk-session') })
     // 端点 secret 只在 0600 的 curl 配置里:helper 的内容与 apiKeyHelper 命令行(= 进程 argv)都不带它。
     const helper = await readFile(helperPath, 'utf8')
     const configPath = configPathOf(helper)
@@ -1368,7 +1549,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     })
     const settingsPath = platform.settingsDocumentPath
     if (!settingsPath) throw new Error('expected Claude settings document')
-    const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as { apiKeyHelper: string }
+    const settings = { apiKeyHelper: ticketCommandOf(platform) }
     // `-i` 让 curl 把响应头一起打到 stdout —— claude 读到的就不是票。
     const home = await mkdtemp(join(tmpdir(), 'gugu-curlrc-'))
     await writeFile(join(home, '.curlrc'), '-i\n')
@@ -1384,7 +1565,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       for (const broken of [withoutQ, qNotFirst]) {
         await expect(execFileAsync('sh', ['-c', broken], { env })).resolves.toMatchObject({ stdout: expect.stringMatching(/^HTTP\//) })
       }
-      await expect(runApiKeyHelper(settings.apiKeyHelper, { env })).resolves.toMatchObject({ stdout: 'sk-session\n' })
+      await expect(runApiKeyHelper(settings.apiKeyHelper, { env })).resolves.toMatchObject({ stdout: ticketOutput('sk-session') })
     } finally {
       await rm(home, { recursive: true, force: true })
     }
@@ -1397,37 +1578,17 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     })
     const settingsPath = platform.settingsDocumentPath
     if (!settingsPath) throw new Error('expected Claude settings document')
-    const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as { apiKeyHelper: string }
-    await expect(runApiKeyHelper(settings.apiKeyHelper)).resolves.toMatchObject({ stdout: 'sk-session\n' })
+    const settings = { apiKeyHelper: ticketCommandOf(platform) }
+    await expect(runApiKeyHelper(settings.apiKeyHelper)).resolves.toMatchObject({ stdout: ticketOutput('sk-session') })
+    vi.setSystemTime(Date.now() + TTL_MS + 1)
     issuePlatformModelAccess.mockResolvedValue({
       accessSessionId: 'sess-2', relayUrl: 'https://relay.example', token: 'sk-replacement',
       model: 'glm-5.2-claude', modelId: 'glm-5.2', protocol: 'anthropic-messages',
       expiresAt: new Date(Date.now() + TTL_MS).toISOString(), contextWindow: null, switchableModels: [], membershipLocked: [],
     })
-    vi.setSystemTime(Date.now() + TTL_MS + 1)
-    await expect(runApiKeyHelper(settings.apiKeyHelper)).resolves.toMatchObject({ stdout: 'sk-replacement\n' })
+    await expect(runApiKeyHelper(settings.apiKeyHelper)).resolves.toMatchObject({ stdout: ticketOutput('sk-replacement') })
     expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-1')
-  })
-  it('turns a Claude renewal failure into a request-time replacement instead of blind timer retries', async () => {
-    loadEngine.mockResolvedValue({ id: 'claude', modelConfigInjection: 'provider-env' })
-    platformLaunch('glm-5.2-claude', TTL_MS)
-    const platform = await platformModelForSession({ surface: 'tui',
-      sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV,
-    })
-    const settingsPath = platform.settingsDocumentPath
-    if (!settingsPath) throw new Error('expected Claude settings document')
-    const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as { apiKeyHelper: string }
-    renewPlatformModelAccess.mockRejectedValueOnce(new Error('gateway unavailable'))
-    issuePlatformModelAccess.mockResolvedValue({
-      accessSessionId: 'sess-2', relayUrl: 'https://relay.example', token: 'sk-replacement',
-      model: 'glm-5.2-claude', modelId: 'glm-5.2', protocol: 'anthropic-messages',
-      expiresAt: new Date(Date.now() + TTL_MS).toISOString(), contextWindow: null, switchableModels: [], membershipLocked: [],
-    })
-    await vi.advanceTimersByTimeAsync(TTL_MS / 2)
-    expect(renewPlatformModelAccess).toHaveBeenCalledTimes(1)
-    await expect(runApiKeyHelper(settings.apiKeyHelper)).resolves.toMatchObject({ stdout: 'sk-replacement\n' })
-    expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
   })
   it('keeps the loopback credential helper direct even when the harness inherits a proxy', async () => {
     loadEngine.mockResolvedValue({ id: 'claude', modelConfigInjection: 'provider-env' })
@@ -1437,7 +1598,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     })
     const settingsPath = platform.settingsDocumentPath
     if (!settingsPath) throw new Error('expected Claude settings document')
-    const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as { apiKeyHelper: string }
+    const settings = { apiKeyHelper: ticketCommandOf(platform) }
     const proxy = 'http://127.0.0.1:1'
     const env = {
       ...process.env,
@@ -1453,33 +1614,24 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     await expect(execFileAsync('sh', ['-c', withoutBypass], { env }))
       .rejects.toMatchObject({ code: 7 })
     await expect(runApiKeyHelper(settings.apiKeyHelper, { env }))
-      .resolves.toMatchObject({ stdout: 'sk-session\n' })
+      .resolves.toMatchObject({ stdout: ticketOutput('sk-session') })
   })
-  it.each(['success', 'failure'] as const)('ignores a late renewal %s from a replaced Claude lease', async (result) => {
-    loadEngine.mockResolvedValue({ id: 'claude', modelConfigInjection: 'provider-env' })
-    platformLaunch('glm-5.2-claude', TTL_MS)
-    const platform = await platformModelForSession({ surface: 'tui',
-      sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV,
-    })
-    const settingsPath = platform.settingsDocumentPath
-    if (!settingsPath) throw new Error('expected Claude settings document')
-    const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as { apiKeyHelper: string }
+  it.each(['success', 'failure'] as const)('ignores a late renewal %s from a replaced lease', async (result) => {
+    const helper = await startClaudeHelperSession()
     const renewal = deferred<{ expiresAt: string; membershipLocked: readonly string[] }>()
     renewPlatformModelAccess.mockImplementationOnce(() => renewal.promise)
-    await vi.advanceTimersByTimeAsync(TTL_MS / 2)
+    await vi.advanceTimersByTimeAsync(TTL_MS / 2 + 1_000)
+    await expect(runApiKeyHelper(helper)).resolves.toMatchObject({ stdout: ticketOutput('sk-session') })
+    await vi.waitFor(() => expect(renewPlatformModelAccess).toHaveBeenCalledTimes(1))
     vi.setSystemTime(Date.now() + TTL_MS)
     const expiresAt = new Date(Date.now() + TTL_MS).toISOString()
-    issuePlatformModelAccess.mockResolvedValue({
-      accessSessionId: 'sess-2', relayUrl: 'https://relay.example', token: 'sk-replacement',
-      model: 'glm-5.2-claude', modelId: 'glm-5.2', protocol: 'anthropic-messages',
-      expiresAt, contextWindow: null, switchableModels: [], membershipLocked: [],
-    })
+    issuePlatformModelAccess.mockResolvedValue({ ...replacementLease('sess-2', 'sk-replacement'), expiresAt })
     await expect(reissueExpiredPlatformModelForSession(SESSION)).resolves.toBe(true)
     if (result === 'success') renewal.resolve({ expiresAt: new Date(Date.now() + 1_000).toISOString(), membershipLocked: [] })
     else renewal.reject(new Error('old lease renewal failed'))
     await vi.advanceTimersByTimeAsync(0)
     expect(heldPlatformModelForSession(SESSION)?.expiresAt).toBe(expiresAt)
-    await expect(runApiKeyHelper(settings.apiKeyHelper)).resolves.toMatchObject({ stdout: 'sk-replacement\n' })
+    await expect(runApiKeyHelper(helper)).resolves.toMatchObject({ stdout: ticketOutput('sk-replacement') })
     expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
     expect(renewPlatformModelAccess).toHaveBeenCalledTimes(1)
   })
@@ -1523,8 +1675,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       sessionId: SESSION, providerId: 'claude', authProvider, env: CLAUDE_TEST_ENV,
       ...(observations ? { onCredentialObservation: observations } : {}),
     })
-    if (!platform.settingsDocumentPath) throw new Error('expected Claude settings document')
-    return (JSON.parse(await readFile(platform.settingsDocumentPath, 'utf8')) as { apiKeyHelper: string }).apiKeyHelper
+    return ticketCommandOf(platform)
   }
   const replacementLease = (accessSessionId: string, token: string) => ({
     accessSessionId, relayUrl: 'https://relay.example', token,
@@ -1617,34 +1768,33 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
   }
 
   // 2026-09-25 d22:12 小时的 claude 编程会话在宿主重启后永远拿不到票(rotate 过了上限拒签,curl 每秒重打)。
-  it('past the blind-renewal cap, the next real request re-issues through the normal issue path and the session goes on', async () => {
+  it('a use long after expiry re-issues through the normal issue path and the session goes on', async () => {
     const helper = await startClaudeHelperSession()
     vi.setSystemTime(Date.now() + EIGHT_HOURS_MS + TTL_MS)
-    issuePlatformModelAccess.mockResolvedValue(replacementLease('sess-2', 'sk-after-cap'))
-    await expect(runApiKeyHelper(helper)).resolves.toMatchObject({ stdout: 'sk-after-cap\n' })
+    issuePlatformModelAccess.mockResolvedValue(replacementLease('sess-2', 'sk-after-idle'))
+    await expect(runApiKeyHelper(helper)).resolves.toMatchObject({ stdout: ticketOutput('sk-after-idle') })
     expect(issuePlatformModelAccess).toHaveBeenCalledTimes(1)
     expect(issuePlatformModelAccess).toHaveBeenCalledWith(expect.objectContaining({ keepFromAccessSessionId: 'sess-1' }))
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-1')
-    // 新签的票开一条新链:盲续从这一刻重新起算,而不是一签完就撞上老上限。
+    // The new lease renews on use from its own half-life.
     renewPlatformModelAccess.mockImplementation(async () => ({ expiresAt: new Date(Date.now() + TTL_MS).toISOString(), membershipLocked: [] }))
     await vi.advanceTimersByTimeAsync(TTL_MS / 2 + 1)
-    expect(renewPlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-2')
+    await runApiKeyHelper(helper)
+    await vi.waitFor(() => expect(renewPlatformModelAccess).toHaveBeenCalledWith(authProvider, 'sess-2'))
   })
-  it('the host recovery gate may also re-issue past the cap (it only runs on real use)', async () => {
+  it('the host recovery gate re-issues an expired lease too (it only runs on real use)', async () => {
     await startClaudeHelperSession()
     vi.setSystemTime(Date.now() + EIGHT_HOURS_MS + 1)
-    issuePlatformModelAccess.mockResolvedValue(replacementLease('sess-2', 'sk-after-cap'))
+    issuePlatformModelAccess.mockResolvedValue(replacementLease('sess-2', 'sk-after-idle'))
     await expect(reissueExpiredPlatformModelForSession(SESSION)).resolves.toBe(true)
     expect(heldPlatformModelForSession(SESSION)?.accessSessionId).toBe('sess-2')
   })
-  it('the blind timer alone never crosses the cap: an unused session just lets its ticket expire', async () => {
+  it('an unused session is never renewed or re-issued: its ticket just expires', async () => {
     await startClaudeHelperSession()
-    renewPlatformModelAccess.mockImplementation(async () => ({ expiresAt: new Date(Date.now() + TTL_MS).toISOString(), membershipLocked: [] }))
-    const logged = vi.spyOn(createLogger('sessionpage/platform-model'), 'error').mockImplementation(() => undefined)
     await vi.advanceTimersByTimeAsync(EIGHT_HOURS_MS + 4 * TTL_MS)
+    expect(renewPlatformModelAccess).not.toHaveBeenCalled()
     expect(issuePlatformModelAccess).not.toHaveBeenCalled()
     expect(heldPlatformModelForSession(SESSION)?.accessSessionId).toBe('sess-1')
-    logged.mockRestore()
   })
   it.each([
     ['membership', new ModelAccessHttpError('model glm-5.2 requires a membership', 403, 'membership_required'), '咕咕:当前使用的咕咕模型需要开通会员'],
@@ -1673,7 +1823,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     // 窗口过了再试一次;这次恢复了,会话照常继续,退避清零。
     vi.setSystemTime(Date.now() + 10_001)
     issuePlatformModelAccess.mockResolvedValue(replacementLease('sess-2', 'sk-recovered'))
-    await expect(runApiKeyHelper(helper)).resolves.toMatchObject({ stdout: 'sk-recovered\n' })
+    await expect(runApiKeyHelper(helper)).resolves.toMatchObject({ stdout: ticketOutput('sk-recovered') })
     expect(issuePlatformModelAccess).toHaveBeenCalledTimes(2)
     logged.mockRestore()
   })
@@ -1722,7 +1872,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
       expect(told).toEqual(['gugu-models:membership-required', null])
       expect(statuses, '撤掉还挂着,票不能先交出去').toEqual([403])
       held.resolve({ delivered: true })
-      await expect(recovered).resolves.toMatchObject({ stdout: 'sk-recovered\n' })
+      await expect(recovered).resolves.toMatchObject({ stdout: ticketOutput('sk-recovered') })
       expect(statuses).toEqual([403, 200])
     } finally {
       restore()
@@ -1794,7 +1944,7 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
 })
 
 
-describe('claude 的 apiKeyHelper 按平台分叉(#windows-credential-helper)', () => {
+describe('取票命令按平台分叉(#windows-credential-helper)', () => {
   const input = {
     basePath: '/tmp/gugu-platform-credential-1234-abcdef12',
     secret: '11111111-2222-3333-4444-555555555555aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
@@ -1807,7 +1957,7 @@ describe('claude 的 apiKeyHelper 按平台分叉(#windows-credential-helper)', 
    * 于是平台模型一个凭据来源都不剩,每轮 401。所以 Windows 必须是 `.cmd`。
    */
   it('win32 出 .cmd,并且用绝对路径的 curl(不依赖 PATH)', () => {
-    const helper = claudeCredentialHelperFile('win32', input)
+    const helper = credentialHelperFile('win32', input)
     expect(helper.path).toBe(`${input.basePath}.cmd`)
     expect(helper.command).toBe(helper.path)
     expect(helper.path.endsWith('.sh')).toBe(false)
@@ -1827,7 +1977,7 @@ describe('claude 的 apiKeyHelper 按平台分叉(#windows-credential-helper)', 
 
   it('非 win32 仍出 .sh(不回归)', () => {
     for (const platform of ['darwin', 'linux'] as const) {
-      const helper = claudeCredentialHelperFile(platform, input)
+      const helper = credentialHelperFile(platform, input)
       expect(helper.path).toBe(`${input.basePath}.sh`)
       expect(helper.command).toBe(`/bin/sh '${input.basePath}.sh'`)
       expect(helper.contents.startsWith('#!/bin/sh')).toBe(true)
@@ -1842,45 +1992,12 @@ describe('claude 的 apiKeyHelper 按平台分叉(#windows-credential-helper)', 
   it('cmd 元字符一律拒绝,不写可注入的 helper', () => {
     for (const bad of ['a"b', 'a%PATH%b', 'a&calc b', 'a|b', 'a<b', 'a>b', 'a^b', 'a\nb']) {
       // secret 进了 curl 配置文件,那里只收 hex/uuid;url 与配置路径仍在 cmd 命令行上,守卫保留。
-      expect(() => claudeCredentialHelperFile('win32', { ...input, secret: bad })).toThrow(/hex\/uuid/)
-      expect(() => claudeCredentialHelperFile('win32', { ...input, url: bad })).toThrow(/metacharacters/)
-      expect(() => claudeCredentialHelperFile('win32', { ...input, basePath: `C:/tmp/${bad}` })).toThrow(/metacharacters/)
+      expect(() => credentialHelperFile('win32', { ...input, secret: bad })).toThrow(/hex\/uuid/)
+      expect(() => credentialHelperFile('win32', { ...input, url: bad })).toThrow(/metacharacters/)
+      expect(() => credentialHelperFile('win32', { ...input, basePath: `C:/tmp/${bad}` })).toThrow(/metacharacters/)
     }
     // 阴性对照:正常取值不许炸
-    expect(() => claudeCredentialHelperFile('win32', input)).not.toThrow()
-  })
-})
-
-describe('平台会话的 settings:静态 key 要置空,不能只删(#static-key-outranks-helper)', () => {
-  /**
-   * chole 实测:只 `delete` 时,claude 会把用户自己 `~/.claude/settings.json` 里的静态
-   * `ANTHROPIC_API_KEY` 合并进来并**压过 apiKeyHelper**,于是平台会话拿用户的 key 打咕咕网关 → 401。
-   */
-  it('两个键都在,且值是空串(不是 undefined、不是缺席)', () => {
-    const out = dynamicClaudeSettings({ env: { FOO: 'bar' } }, 'C:/tmp/h.cmd') as Record<string, unknown>
-    const env = out.env as Record<string, unknown>
-    expect(Object.prototype.hasOwnProperty.call(env, 'ANTHROPIC_API_KEY')).toBe(true)
-    expect(Object.prototype.hasOwnProperty.call(env, 'ANTHROPIC_AUTH_TOKEN')).toBe(true)
-    expect(env.ANTHROPIC_API_KEY).toBe('')
-    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('')
-    expect(env.FOO).toBe('bar')            // 其它 env 不动
-    expect(out.apiKeyHelper).toBe('C:/tmp/h.cmd')
-  })
-
-  it('文档里原本带着静态 key 时也要被盖成空串', () => {
-    const out = dynamicClaudeSettings(
-      { env: { ANTHROPIC_API_KEY: 'sk-user-static', ANTHROPIC_AUTH_TOKEN: 'sk-user-static' } },
-      '/tmp/h.sh',
-    ) as Record<string, unknown>
-    const env = out.env as Record<string, unknown>
-    expect(env.ANTHROPIC_API_KEY).toBe('')
-    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('')
-  })
-
-  it('document 没有 env 时也要造出这两个键', () => {
-    const env = (dynamicClaudeSettings({}, '/tmp/h.sh') as Record<string, unknown>).env as Record<string, unknown>
-    expect(env.ANTHROPIC_API_KEY).toBe('')
-    expect(env.ANTHROPIC_AUTH_TOKEN).toBe('')
+    expect(() => credentialHelperFile('win32', input)).not.toThrow()
   })
 })
 
@@ -1991,13 +2108,6 @@ describe('按需签发失败:分类、退避与盲续上限的测试口', () => 
   it('backs off 10s, 20s, 40s … and never waits more than five minutes', () => {
     expect([1, 2, 3, 4, 5, 6, 7, 50].map(credentialIssueBackoffMs))
       .toEqual([10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000, 300_000])
-  })
-  it('only the test seam shortens the blind-renewal cap', () => {
-    expect(renewedLifetimeMs({})).toBe(8 * 60 * 60_000)
-    expect(renewedLifetimeMs({ GUGU_TEST_PLATFORM_RENEW_LIFETIME_MS: '120000' })).toBe(120_000)
-    for (const bad of ['0', '-5', 'abc', '1.5']) {
-      expect(renewedLifetimeMs({ GUGU_TEST_PLATFORM_RENEW_LIFETIME_MS: bad })).toBe(8 * 60 * 60_000)
-    }
   })
 })
 

@@ -16,8 +16,7 @@ const target: SessionpagePlatformRecoveryTarget = {
 
 describe('SessionpagePlatformRecoveryCoordinator', () => {
   const lifecycle = {
-    delivery: 'process-config' as const,
-    originalProcessRefresh: 'unsupported' as const,
+    delivery: 'credential-proxy' as const,
     recovery: 'reopen' as const,
     inferenceOwner: 'serve-process-descendants' as const,
     reopenEntry: 'host-session-reload' as const,
@@ -34,24 +33,20 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     classification: 'issued',
   })
 
-  it('refreshes a helper credential without reopening the inference owner', async () => {
+  it('refreshes the credential behind the live inference owner', async () => {
     let generation = 'generation-1'
     const resolveTarget = () => ({ ...target, credentialGeneration: generation })
-    const reopen = vi.fn()
     const refresh = vi.fn(async () => { generation = 'generation-2' })
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => generation === 'generation-1',
       resolveTarget,
       currentGeneration: () => generation,
-      credentialLifecycleFor: () => ({ ...lifecycle, originalProcessRefresh: 'supported' }),
-      isTurnInFlight: () => true,
-      reopen,
+      credentialLifecycleFor: () => lifecycle,
       refresh,
       waitUntilReady: vi.fn(async () => undefined),
     })
     await expect(coordinator.ensureReady(target.sessionId)).resolves.toEqual({ status: 'ready' })
     expect(refresh).toHaveBeenCalledTimes(1)
-    expect(reopen).not.toHaveBeenCalled()
     expect(coordinator.stateFor(target.sessionId)).toMatchObject({
       status: 'live',
       credentialGeneration: 'generation-2',
@@ -75,9 +70,9 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
       isExpired: () => generation === 'generation-1',
       resolveTarget: () => ({ ...target, credentialGeneration: generation }),
       currentGeneration: () => generation,
-      credentialLifecycleFor: () => ({ ...lifecycle, originalProcessRefresh: 'supported' }),
+      credentialLifecycleFor: () => lifecycle,
       requestCredentialsManaged: () => requestManaged,
-      reopen: vi.fn(), refresh, waitUntilReady: async () => undefined,
+      refresh, waitUntilReady: async () => undefined,
       onStateChange: (_target, state) => { if (state.status === 'live') finished() },
     })
     let admitted = false
@@ -106,7 +101,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => true,
       resolveTarget: () => target,
-      reopen: async () => gate,
+      refresh: async () => gate,
     })
     const pending = coordinator.ensureReady(target.sessionId)
     await Promise.resolve()
@@ -121,7 +116,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
       isExpired: () => false,
       resolveTarget: () => null,
       currentGeneration: () => null,
-      reopen: vi.fn(),
+      refresh: vi.fn(),
     })
     expect(coordinator.recordObservation(target.sessionId, issue('generation-1'))).toBe(false)
   })
@@ -133,7 +128,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
       isExpired: () => false,
       resolveTarget: () => platformTarget,
       credentialLifecycleFor: () => declared ? lifecycle : null,
-      reopen: vi.fn(),
+      refresh: vi.fn(),
     })
     coordinator.recordObservation(target.sessionId, issue('generation-1'))
     await expect(coordinator.ensureReady(target.sessionId)).resolves.toMatchObject({ status: 'failed' })
@@ -141,29 +136,23 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     await expect(coordinator.ensureReady(target.sessionId)).resolves.toMatchObject({ status: 'failed' })
   })
 
-  it('defers owner reopen while a turn is in flight and recovers at the turn boundary', async () => {
+  it('rotates mid-turn: the provider process keeps its turn, the next request carries the new lease', async () => {
+    // Every harness takes its credential from the host per request, so nothing waits for a turn boundary.
     const codexTarget = { ...target, providerId: 'codex', credentialGeneration: 'generation-1' }
     let generation = 'generation-1'
-    let turnInFlight = true
-    const reopen = vi.fn(async () => { generation = 'generation-2' })
+    const refresh = vi.fn(async () => { generation = 'generation-2' })
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => generation === 'generation-1',
       resolveTarget: () => ({ ...codexTarget, credentialGeneration: generation }),
       currentGeneration: () => generation,
       credentialLifecycleFor: () => lifecycle,
-      isTurnInFlight: () => turnInFlight,
-      reopen,
+      refresh,
       waitUntilReady: vi.fn(async () => undefined),
     })
     coordinator.markExpired(codexTarget)
 
     await expect(coordinator.ensureReady(codexTarget.sessionId)).resolves.toEqual({ status: 'ready' })
-    expect(reopen).not.toHaveBeenCalled()
-    expect(coordinator.stateFor(codexTarget.sessionId)?.status).toBe('expired')
-
-    turnInFlight = false
-    await expect(coordinator.ensureReady(codexTarget.sessionId, 'turn-end')).resolves.toEqual({ status: 'ready' })
-    expect(reopen).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(1)
     expect(coordinator.stateFor(codexTarget.sessionId)).toMatchObject({
       status: 'live',
       credentialGeneration: 'generation-2',
@@ -180,7 +169,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
       resolveTarget: () => ({ ...target, credentialGeneration: generation }),
       currentGeneration: () => generation,
       credentialLifecycleFor: () => lifecycle,
-      reopen: async () => { generation = replaced ? 'generation-4' : 'generation-2' },
+      refresh: async () => { generation = replaced ? 'generation-4' : 'generation-2' },
       waitUntilReady: async () => {
         if (!replaced) { replaced = true; generation = 'generation-3'; await gate }
       },
@@ -204,7 +193,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => false,
       resolveTarget: () => opencodeTarget,
-      reopen: vi.fn(),
+      refresh: vi.fn(),
       credentialLifecycleFor: () => lifecycle,
     })
     expect(coordinator.recordObservation(opencodeTarget.sessionId, issue('generation-1'))).toBe(true)
@@ -221,7 +210,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => true,
       resolveTarget: () => codexTarget,
-      reopen: vi.fn(),
+      refresh: vi.fn(),
       credentialLifecycleFor: () => null,
     })
     await expect(coordinator.ensureReady(codexTarget.sessionId)).resolves.toEqual({
@@ -240,7 +229,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => true,
       resolveTarget: () => opencodeTarget,
-      reopen: vi.fn(),
+      refresh: vi.fn(),
       waitUntilReady: vi.fn(async () => undefined),
       credentialLifecycleFor: () => lifecycle,
       currentGeneration: () => 'generation-1',
@@ -263,7 +252,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => false,
       resolveTarget: () => codexTarget,
-      reopen: vi.fn(),
+      refresh: vi.fn(),
       currentGeneration: () => currentGeneration,
     })
     coordinator.markExpired(codexTarget)
@@ -308,18 +297,18 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     let expired = true
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
-    const reopen = vi.fn(async () => { await gate; expired = false })
+    const refresh = vi.fn(async () => { await gate; expired = false })
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => expired,
       resolveTarget: () => target,
-      reopen,
+      refresh,
     })
     coordinator.markExpired(target)
 
     const first = coordinator.ensureReady(target.sessionId, 'chat-send')
     const second = coordinator.ensureReady(target.sessionId, 'session-direct')
     await Promise.resolve()
-    expect(reopen).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(1)
     release()
     await expect(first).resolves.toEqual({ status: 'ready' })
     await expect(second).resolves.toEqual({ status: 'ready' })
@@ -330,12 +319,12 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     let expired = true
     let releaseReady!: () => void
     const ready = new Promise<void>((resolve) => { releaseReady = resolve })
-    const reopen = vi.fn(async () => { expired = false })
+    const refresh = vi.fn(async () => { expired = false })
     const waitUntilReady = vi.fn(async () => ready)
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => expired,
       resolveTarget: () => target,
-      reopen,
+      refresh,
       waitUntilReady,
     })
     coordinator.markExpired(target)
@@ -343,7 +332,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     let settled = false
     const pending = coordinator.ensureReady(target.sessionId).then(() => { settled = true })
     await vi.waitFor(() => expect(waitUntilReady).toHaveBeenCalledWith(target))
-    expect(reopen).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(1)
     expect(waitUntilReady).toHaveBeenCalledWith(target)
     expect(settled).toBe(false)
     expect(coordinator.stateFor(target.sessionId)).toEqual({ status: 'reopening' })
@@ -359,7 +348,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => true,
       resolveTarget: () => target,
-      reopen: async () => {
+      refresh: async () => {
         attempts += 1
         throw new Error('gateway rejected replacement credential')
       },
@@ -384,9 +373,9 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
       isExpired: () => true,
       resolveTarget: () => ({ ...target, credentialGeneration: 'generation-1' }),
       currentGeneration: () => 'generation-1',
-      credentialLifecycleFor: () => ({ ...lifecycle, delivery: 'credential-proxy', originalProcessRefresh: 'supported' }),
+      credentialLifecycleFor: () => lifecycle,
       requestCredentialsManaged: () => true,
-      reopen: vi.fn(), refresh, waitUntilReady: async () => undefined,
+      refresh, waitUntilReady: async () => undefined,
       onStateChange: (_target, state) => {
         if (state.status === 'failed') reentrant = coordinator.ensureReady(target.sessionId, 'agent-inbox')
       },
@@ -404,7 +393,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => expired,
       resolveTarget: () => target,
-      reopen: async () => {
+      refresh: async () => {
         attempts += 1
         if (attempts === 1) throw new Error('replacement credential unavailable')
         expired = false
@@ -426,7 +415,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
       if (sessionId === 'broken') throw new Error('target fixture refusal')
       return { ...target, sessionId }
     })
-    const coordinator = new SessionpagePlatformRecoveryCoordinator({ bootTasks: sessions, resolveTarget, isExpired: () => true, reopen: vi.fn() })
+    const coordinator = new SessionpagePlatformRecoveryCoordinator({ bootTasks: sessions, resolveTarget, isExpired: () => true, refresh: vi.fn() })
     coordinator.markExpired({ ...target, sessionId: 'broken' })
     coordinator.markExpired({ ...target, sessionId: 'healthy' })
     await expect(coordinator.reconcileExpired()).resolves.toBeUndefined()
@@ -447,21 +436,21 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
   it('admits an idle group @-inbox after the lease expired, reopening through the gugu-acp admission waiter', async () => {
     let generation = 'generation-1'
     let expired = true
-    const reopen = vi.fn(async () => { generation = 'generation-2'; expired = false })
+    const refresh = vi.fn(async () => { generation = 'generation-2'; expired = false })
     const waitUntilReady = vi.fn(async () => undefined)
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => expired,
       resolveTarget: () => ({ ...acpTarget, credentialGeneration: generation }),
       currentGeneration: () => generation,
       credentialLifecycleFor: () => lifecycle,
-      reopen,
+      refresh,
       waitUntilReady,
     })
     coordinator.markExpired({ ...acpTarget, credentialGeneration: 'generation-1' })
     // The group @-inbox gate (ensureSessionReady 'chat-inbox') must resolve ready only after reopen + the native
     // owner's admission waiter — the step that used to throw `gugu-acp has no admission waiter`.
     await expect(coordinator.ensureReady(acpTarget.sessionId, 'chat-inbox')).resolves.toEqual({ status: 'ready' })
-    expect(reopen).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(1)
     expect(waitUntilReady).toHaveBeenCalledTimes(1)
     expect(coordinator.stateFor(acpTarget.sessionId)).toMatchObject({ status: 'live', credentialGeneration: 'generation-2' })
   })
@@ -475,8 +464,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
       isExpired: () => expired,
       resolveTarget: () => ({ ...acpTarget, credentialGeneration: generation }),
       currentGeneration: () => generation,
-      credentialLifecycleFor: () => ({ ...lifecycle, originalProcessRefresh: 'supported' }),
-      reopen: vi.fn(),
+      credentialLifecycleFor: () => lifecycle,
       refresh,
       waitUntilReady: vi.fn(async () => undefined),
     })
@@ -501,7 +489,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
   it('clears a failed renewal through the generation-switch cleanup even without a prior observation', async () => {
     let generation = 'generation-1'
     let expired = true
-    const reopen = vi.fn(async () => {
+    const refresh = vi.fn(async () => {
       if (generation === 'generation-1') throw new Error('gateway rejected replacement credential')
       expired = false
     })
@@ -510,7 +498,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
       resolveTarget: () => ({ ...acpTarget, credentialGeneration: generation }),
       currentGeneration: () => generation,
       credentialLifecycleFor: () => lifecycle,
-      reopen,
+      refresh,
       waitUntilReady: vi.fn(async () => undefined),
     })
     coordinator.markExpired({ ...acpTarget, credentialGeneration: 'generation-1' })
@@ -525,13 +513,13 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
   it('settles the recovered gate once: concurrent inbox triggers share one reopen and later ones re-use live', async () => {
     let generation = 'generation-1'
     let expired = true
-    const reopen = vi.fn(async () => { generation = 'generation-2'; expired = false })
+    const refresh = vi.fn(async () => { generation = 'generation-2'; expired = false })
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => expired,
       resolveTarget: () => ({ ...acpTarget, credentialGeneration: generation }),
       currentGeneration: () => generation,
       credentialLifecycleFor: () => lifecycle,
-      reopen,
+      refresh,
       waitUntilReady: vi.fn(async () => undefined),
     })
     coordinator.markExpired({ ...acpTarget, credentialGeneration: 'generation-1' })
@@ -545,7 +533,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     expect(b).toEqual({ status: 'ready' })
     // A later trigger finds the session already live and admits without another reopen.
     await expect(coordinator.ensureReady(acpTarget.sessionId, 'chat-inbox')).resolves.toEqual({ status: 'ready' })
-    expect(reopen).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 
 })

@@ -47,9 +47,6 @@ export function sessionpagePlatformHooksOptions(deps: SessionpagePlatformHooksOp
     inferenceProcessLive: (sessionId) =>
       codexPtyProvisioning.hasLiveSession(sessionId)
       || opencodeServeAttachSessionDelivery.hasLiveServe(sessionId),
-    onPlatformCredentialExpired: async (target) => {
-      sessionpagePlatformRecovery()?.markExpired(target)
-    },
     onPlatformCredentialObservation: (sessionId, observation) => {
       sessionpagePlatformRecovery()?.recordObservation(sessionId, observation)
     },
@@ -87,7 +84,7 @@ export interface SessionpagePlatformRecoveryOptionsDeps {
 
 /** The options object `new SessionpagePlatformRecoveryCoordinator` receives in main.ts; the callbacks run later. */
 export function sessionpagePlatformRecoveryOptions(deps: SessionpagePlatformRecoveryOptionsDeps): SessionpagePlatformRecoveryOptions {
-  const { emdash, sessionpagePlatformRecoveryHooks, mainWindow, loadEmdashBridge, getSessionpageLocalDelivery } = deps
+  const { emdash, sessionpagePlatformRecoveryHooks, mainWindow, getSessionpageLocalDelivery } = deps
   /** The conversation-keyed owner of a credential target, if it declares that target's provider × surface. */
   const credentialOwnerOf = async (target: { sessionId: string; providerId: string; surface: string }) => {
     const owner = await getSessionpageLocalDelivery().deliveryTargetForSession(target.sessionId)
@@ -106,19 +103,6 @@ export function sessionpagePlatformRecoveryOptions(deps: SessionpagePlatformReco
         throw new Error('platform credential original-process refresh did not establish a new lease')
       }
     },
-    reopen: async (target) => {
-      const emdash = loadEmdashBridge()
-      if (!emdash) throw new Error('任务页运行时不可用，无法恢复平台会话')
-      const reload = () => emdash.reloadEmdashSession({
-        sessionId: target.sessionId,
-        reason: 'platform-credential-expired',
-      })
-      if (target.credentialGeneration) {
-        await emdash.withEmdashPlatformSessionRestart(target.sessionId, target.credentialGeneration, reload)
-      } else {
-        await reload()
-      }
-    },
     waitUntilReady: async (target) => {
       // Native owners must expose an admission waiter. Lookup is the router's own conversation-keyed owner and its
       // declared session surface, never a provider-specific lifecycle branch.
@@ -128,10 +112,6 @@ export function sessionpagePlatformRecoveryOptions(deps: SessionpagePlatformReco
         throw new Error(`sessionpage owner ${owner.deliveryTargetName ?? 'unknown'} has no admission waiter`)
       }
       await owner.waitUntilReady(target.sessionId)
-    },
-    isTurnInFlight: async (target) => {
-      const owner = await credentialOwnerOf(target)
-      return owner?.isSessionTurnInFlight ? await owner.isSessionTurnInFlight(target.sessionId) : false
     },
     onStateChange: (target, state) => {
       createLogger('sessionpage/platform').info({

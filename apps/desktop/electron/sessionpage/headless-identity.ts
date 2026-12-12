@@ -150,14 +150,13 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     return applyPlatformToPtyLaunch(info, resolved)
   })
   setEmdashPtySessionpageTeardown(async (sessionId) => {
-    // 会话真的结束 ⇒ 结清这条会话握着的平台令牌。不撤销就一直在网关上占额度,而且续期定时器会把
-    // 「一个 TTL 之后自愈的泄漏」续成永久泄漏。
+    // 会话真的结束 ⇒ 结清这条会话握着的平台令牌。不撤销就一直在网关上占额度,直到 TTL 到期。
     await platform.release(sessionId)
   })
   setEmdashPlatformInjector((info) => platform.acpInjector(info),
     async (info) => (await platform.acpPlatformModel(info)).accessSessionId)
-  setEmdashPlatformRelease((sessionId, expectedAccessSessionId, intent) =>
-    platform.release(sessionId, expectedAccessSessionId, intent),
+  setEmdashPlatformRelease((sessionId, expectedAccessSessionId) =>
+    platform.release(sessionId, expectedAccessSessionId),
     (sessionId, generation) => platform.releaseForClosure?.(sessionId, generation)
       ?? Promise.reject(new Error('Platform closure release unavailable')))
   setEmdashPlatformCheckpoint((sessionId) => platform.checkpoint(sessionId))

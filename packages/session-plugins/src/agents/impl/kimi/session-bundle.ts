@@ -9,6 +9,7 @@ import {
 } from 'node:path';
 import {
   materializeAcpSessionBundle,
+  sessionConfigRootView,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
 } from '../../helpers/session-bundle';
 import { agentHomeSegments, platformModelAcceptsImages, positiveWindow } from '@gugu/session-core/agents/plugins';
@@ -48,8 +49,8 @@ function kimiWorkspaceTrustPath(cwd: string): string {
  * (独立 home)。机制在 `session-core` 的 `capabilities/config-root.ts` + `helpers/agent-home.ts`。
  *
  * The explicit import step copies selected local configuration into Gugu's root.
- * OAuth credentials and session history stay out. Sign-in and session launch share
- * the same KIMI_CODE_HOME through resolveSpawnContext; sources are never symlinked.
+ * OAuth credentials and session history stay out of imports. Platform runs use a view of this
+ * managed root: sign-in and history stay shared, but a concurrent start cannot replace this run's route.
  */
 export const KIMI_HOME_ENV = 'KIMI_CODE_HOME';
 
@@ -187,20 +188,18 @@ export const kimiSessionBundleDescriptor = {
   platform: harnessPlatform,
   // `KIMI_CODE_HOME` 与 `CODEX_HOME` / `QWEN_HOME` 同类:用户把数据根挪过家时唯一的告知方式;它也是 `kimi login` 拿到的那份环境。
   shellEnv: { passThrough: ['KIMI_API_KEY', 'KIMI_CODE_HOME'] },
-  // 平台令牌同时在两处:咕咕自有 config.toml 的 `providers.<gugu>.api_key`(`modelConfigOverlay`)与宿主
-  // `kimi-model-env` 物化的 `KIMI_MODEL_API_KEY`。两处都只在 spawn 时读 ⇒ 到期按原形态重开。
+  // 咕咕自有 config.toml 的 `providers.<gugu>`(`modelConfigOverlay`)写的是宿主回环中转与宿主口令,
+  // spawn 时读一次;网关令牌留在宿主,到期在中转上续 / 换,进程不重开。
   credentialLifecycle: {
     'acp': {
-      delivery: 'child-process-env+process-config',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
       sourceChangeSession: 'preserve',
     },
     'tui': {
-      delivery: 'child-process-env+process-config',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
@@ -871,7 +870,7 @@ function modelConfigOverlay(bundle: SessionCapabilityBundle): TomlOverlay | null
   return {
     sourcePath: configFile,
     path: configFile,
-    // 「读写咕咕自己那份」⇒ 补丁赢。第二次会话把 default_model / 凭据改成新值是正常的。
+    // Read the managed root as the base; the caller redirects the merged file into this run's view.
     conflict: 'gugu-owns',
     mode: 0o600,
     patch: {
@@ -1029,11 +1028,8 @@ function deliversAgentFile(ctx: SessionMaterializationContext): boolean {
  *
  * MCP 那一维由通用物化直接兑现（`units.mcp.channel === 'acp-session'`，形状恰好同形）。
  *
- * ❌ 这里**不写** `KIMI_CODE_HOME`：会话声明了就由通用物化原样透传，没声明就不存在 ——
- *    咕咕不替用户改他的家。理由与逐条出处见 `KIMI_HOME_ENV` 抬头。
- * ❌ 也不再落 `SYSTEM.md`：宿主的 artifact 落点被钳在 `within(guguHome, …)`
- *    （`electron/session-materialization.ts`），而 kimi 只从 `<KIMI_CODE_HOME>/SYSTEM.md` 读 ——
- *    不合成 home 就没有一条它会去读的路径。写一份没人读的文件 = 假投递。
+ * 平台会话只把本次生成的配置放进运行视图，登录、历史等仍指向同一个托管根；其他会话保持原来的家。
+ * ❌ 不另写 `SYSTEM.md`：两腿仍各用原来的身份载体。
  */
 export function materializeKimiSessionBundle(
   ctx: SessionMaterializationContext,
@@ -1052,6 +1048,12 @@ export function materializeKimiSessionBundle(
   const editorOverlay = ctx.surface === 'tui' ? tuiEditorOverlay(bundle) : null;
   // 终端腿的 MCP:整份写进咕咕自己那份 mcp.json(协议腿走 `session/new`,不产出这个)。
   const mcpArtifact = mcpConfigArtifact(ctx, bundle);
+  const view = modelOverlay
+    ? sessionConfigRootView(bundle, 'Kimi', 'kimi', guguKimiConfigPath(bundle, ''), ['sessions'])
+    : null;
+  if (view) env[KIMI_HOME_ENV] = view.dir;
+  const scoped = <T extends { path: string }>(item: T) =>
+    view ? { ...item, path: join(view.dir, basename(item.path)) } : item;
 
   // 终端腿的身份自述:写一份 agent 档到咕咕自己的目录 + `--agent-file` 指过去。
   // ⚠️ 只在 `tui` + `fresh` 上产出 —— 见 `deliversAgentFile` 抬头,那两个条件
@@ -1074,6 +1076,7 @@ export function materializeKimiSessionBundle(
   return {
     ...base,
     env,
+    ...(view ? { symlinks: view.symlinks, directorySymlinkOverlays: view.directorySymlinkOverlays } : {}),
     ...(sessionContextPrompt ? { prompt: sessionContextPrompt } : {}),
     argsAppend: agentFile
       ? [...base.argsAppend, '--agent-file', agentFile.path]
@@ -1081,13 +1084,13 @@ export function materializeKimiSessionBundle(
     artifacts: [
       ...base.artifacts,
       ...(agentFile ? [agentFile.artifact] : []),
-      ...(mcpArtifact ? [mcpArtifact] : []),
+      ...(mcpArtifact ? [scoped(mcpArtifact)] : []),
     ],
     // ⚠️ 顺序有意:模型那条放最后 —— 既有用例用 `.at(-1)` 拿它当读数锚。
     tomlOverlays: [
       ...(base.tomlOverlays ?? []),
-      ...(editorOverlay ? [editorOverlay] : []),
-      ...(modelOverlay ? [modelOverlay] : []),
+      ...(editorOverlay ? [scoped(editorOverlay)] : []),
+      ...(modelOverlay ? [scoped(modelOverlay)] : []),
     ],
     report: {
       ...base.report,
