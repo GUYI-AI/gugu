@@ -2,7 +2,6 @@ import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-mode
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import type { HarnessCatalogState } from '@renderer/lib/stores/use-harness-model-catalog';
 import type { HarnessCatalogFailure } from '@main/core/agents/harness-model-catalog';
-import { translateSessionMessage } from '@renderer/localization/locale-store';
 
 /** 本模块用到的词表 key —— 与 messages-capabilities 里的 `harnessCatalog.*` 一一对应。 */
 type HarnessCatalogMessageKey =
@@ -54,21 +53,15 @@ export function harnessCatalogToOptions(
         ...(model.description ? { description: model.description } : {}),
       }]))
     : state.kind === 'unsupported' ? fallback : null;
-  const accounts = Object.fromEntries((state.subscriptionGroups ?? []).flatMap(group => {
-    const account = { groupLabel: group.name, ...(group.plan ? { tag: group.plan } : {}), subscriptionAccountId: group.connectionId };
-    // A sign-in Gugu cannot read stays in place, greyed, with the reason and the way out (❌ dropped as if signed out).
-    if (group.signInStore) return [[subscriptionModelOptionId(group.connectionId, 'unreadable-sign-in'), {
-      ...account,
-      name: translateSessionMessage('harnessCatalog.signInStoreUnreadable'),
-      disabled: true,
-      disabledReason: translateSessionMessage('harnessCatalog.signInStoreUnreadableDetail', { store: group.signInStore }),
-    }]];
-    return group.models.map(model => [subscriptionModelOptionId(group.connectionId, model.id), {
+  const accounts = Object.fromEntries((state.subscriptionGroups ?? []).flatMap(group =>
+    group.models.map(model => [subscriptionModelOptionId(group.connectionId, model.id), {
       name: model.name,
       ...(model.description ? { description: model.description } : {}),
-      ...account,
-    }]);
-  }));
+      groupLabel: group.name,
+      ...(group.plan ? { tag: group.plan } : {}),
+      subscriptionAccountId: group.connectionId,
+    }])
+  ));
   const options = { ...native, ...accounts };
   return Object.keys(options).length ? options : null;
 }

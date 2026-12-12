@@ -99,8 +99,6 @@ export type SubscriptionModelGroup = {
   current: boolean;
   plan?: string;
   models: HarnessModelChoice[];
-  /** The sign-in is kept in this Codex credential store (`keyring` / `auto`), which Gugu cannot read: no models, and the menu says why. */
-  signInStore?: string;
 };
 
 export type HarnessCatalogState = (

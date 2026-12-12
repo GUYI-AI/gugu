@@ -58,6 +58,7 @@ const {
   sessionHarnessConnectionId,
   setSubscriptionMigrationPreparation,
 } = await import('./harness-connections');
+const { readNativeCodexOAuth } = await import('./codex-native-auth-source');
 const { migrateCustomModelConnections } = await import('./custom-models');
 const { log } = await import('@main/lib/logger');
 
@@ -438,13 +439,15 @@ it('offers the terminal sign-in as a subscription, alone or beside a Gugu accoun
   expect(await listSignedInCodexAccounts()).toEqual([expect.objectContaining({ id: work.id, current: true })]);
 });
 
-it('lists a terminal sign-in kept in the keyring with its store, instead of dropping it', async () => {
+it('treats a terminal sign-in kept in the keyring as no sign-in', async () => {
   vi.stubEnv('HOME', state.home);
   const terminal = join(state.home, 'terminal', '.codex');
   await writeAuthAt(terminal, chatgptAuth('local'));
   await writeFile(join(terminal, 'config.toml'), 'cli_auth_credentials_store = "keyring"\n');
   await listHarnessConnections('codex');
-  expect(await listSignedInCodexAccounts()).toEqual([expect.objectContaining({ id: 'native', current: true, signInStore: 'keyring' })]);
+  expect(await readNativeCodexOAuth(terminal)).toBeNull();
+  expect(await codexTerminalSignedIn({ CODEX_HOME: terminal })).toBe(false);
+  expect(await listSignedInCodexAccounts()).toEqual([]);
 });
 
 it('leaves a legacy removed account hidden until its owner signs in again', async () => {

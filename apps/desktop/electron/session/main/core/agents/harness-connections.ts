@@ -29,7 +29,6 @@ import { readAgentHomeMarker, resolveAgentHome } from '@gugu/session-core/agents
 import {
   copyCodexUpgradeSignIn,
   assertCodexFileCredentialStore,
-  CodexCredentialStoreError,
   codexAccountUsesLegacyRoot,
   bindLegacyCodexRootForLogin,
   clearCodexLegacyAccountBinding,
@@ -315,8 +314,7 @@ async function savedCodexIdentity(root: string): Promise<string | null> {
   return usableCodexIdentity(await readNativeCodexOAuth(root));
 }
 
-/** `signInStore`: the terminal sign-in sits in this store, which Gugu cannot read, so it lists no models. */
-type SignedInCodexAccount = HarnessConnection & { plan: string; signInStore?: string };
+type SignedInCodexAccount = HarnessConnection & { plan: string };
 
 export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[]> {
   const scope = namespace('codex');
@@ -338,12 +336,9 @@ export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[
       const plan = planFromAuthJson(auth);
       return { identity, connection: { ...connectionView(row), current: row.accountId === selected,
         plan: plan.payer === 'subscription' ? plan.plan ?? 'ChatGPT' : 'ChatGPT' } };
-    } catch (error) {
-      log.warn('Could not read Codex subscription sign-in', { connectionId: row.accountId, error });
-      // The terminal's sign-in in a store Gugu cannot read is still that person's subscription: list it and say why it has no models.
-      if (!(error instanceof CodexCredentialStoreError)) return null;
-      return { identity: `store:${row.accountId}`, connection: { ...connectionView(row), current: row.accountId === selected,
-        plan: 'ChatGPT', signInStore: error.store } };
+    } catch {
+      log.warn('Could not read Codex subscription sign-in', { connectionId: row.accountId });
+      return null;
     }
   }));
   const distinct = new Map<string, SignedInCodexAccount>();
