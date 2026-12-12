@@ -513,8 +513,12 @@ function fileCacheBudget(directory: string, maxBytes: number, held: ReadonlyMap<
   /** One sha's copy: its size once (its names are links to the same bytes), and when it was last read. */
   const copyOf = async (name: string) => {
     const dir = join(directory, name)
-    const [entries, folder] = await Promise.all([readdir(dir).catch(() => [] as string[]), stat(dir).catch(() => null)])
-    const files = await Promise.all(entries.filter(file => !file.endsWith('.part')).map(file => stat(join(dir, file)).catch(() => null)))
+    // A reader can release and stamp this copy before the listing returns. Sample both clocks afterwards.
+    const entries = await readdir(dir).catch(() => [] as string[])
+    const [folder, ...files] = await Promise.all([
+      stat(dir).catch(() => null),
+      ...entries.filter(file => !file.endsWith('.part')).map(file => stat(join(dir, file)).catch(() => null)),
+    ])
     const file = files.find(info => info?.isFile())
     // Existing copies may still have their most recent access recorded only on the file.
     return file ? { size: file.size, readAt: Math.max(folder?.mtimeMs ?? 0, ...files.map(info => info?.atimeMs ?? 0)) } : null
