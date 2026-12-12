@@ -1,4 +1,4 @@
-import { sessionStateSchema, sessionSummarySchema, type SessionState, type SessionSummary } from '@gugu/session-core/acp';
+import { ACP_REPLY_GRACE_MS, sessionStateSchema, sessionSummarySchema, type SessionState, type SessionSummary } from '@gugu/session-core/acp';
 import { ReplicaState } from '@gugu/session-wire';
 import { z } from 'zod';
 import { initializeAcpRuntimeProcess } from './controller';
@@ -38,7 +38,7 @@ export async function readAcpSessionState(sessionId: string): Promise<SessionSta
 
 /**
  * @@@end-reply-before-restart - a reply still running when its session restarts is stopped the way Stop stops it,
- * and the restart waits until that turn has ended. Cancelled, the agent writes the turn as far as it went to its own
+ * and the restart gives that turn a bounded chance to end before tearing down its adapter. Cancelled, the agent writes the turn as far as it went to its own
  * record and answers the prompt. Killed mid-reply, it never writes the reply: its record holds the prompt alone, and
  * what the person was reading leaves the timeline once the runtime lets go of the turn.
  */
@@ -50,18 +50,24 @@ export async function endRunningReply(sessionId: string, cancelTurn: () => Promi
   const replica = new ReplicaState<SessionState>(handle.client.session.state({ sessionId }, 'state'), { schema: sessionStateSchema });
   try {
     await replica.ready;
-    const ended = new Promise<void>((resolve) => {
-      if (!replying(replica.current().lifecycle)) return resolve();
-      const stop = replica.onChange((state) => {
-        if (replying(state.lifecycle)) return;
-        stop();
-        resolve();
-      });
-    });
-    if (replica.current().lifecycle === 'working' && !(await cancelTurn()).success) {
-      throw new Error(`session ${sessionId} could not stop its running reply before restarting`);
+    const state = replica.current();
+    if (!replying(state.lifecycle)) return;
+    const ended = Promise.withResolvers<void>();
+    const stop = replica.onChange(next => { if (!replying(next.lifecycle)) ended.resolve(); });
+    const remaining = state.cancelDeadlineAt === undefined ? ACP_REPLY_GRACE_MS : Math.max(0, state.cancelDeadlineAt - Date.now());
+    const timer = setTimeout(ended.resolve, remaining);
+    try {
+      if (state.lifecycle === 'working') {
+        const cancel = cancelTurn().then(result => {
+          if (!result.success) throw new Error(`session ${sessionId} could not stop its running reply before restarting`);
+          return ended.promise;
+        });
+        await Promise.race([cancel, ended.promise]);
+      } else await ended.promise;
+    } finally {
+      clearTimeout(timer);
+      stop();
     }
-    await ended;
   } finally {
     void replica.dispose();
   }

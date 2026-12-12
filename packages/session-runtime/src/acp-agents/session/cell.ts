@@ -38,6 +38,7 @@ import type {
   TranscriptTurnOutcome,
 } from '@gugu/session-core/acp';
 import {
+  ACP_REPLY_GRACE_MS,
   providerRejectedMissingSession,
   AcpTranscriptParser,
   acpErr,
@@ -82,7 +83,7 @@ import { replyItems } from '@gugu/session-core/session-record/reply-process';
 import { isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
 import { findToolCall, isEmptyPayload, withoutReplayedContext, type FillSource, type ToolUpdateEvent } from './cell-history';
 import { isInvalidToken, isUnsupportedSessionClose } from './cell-provider-errors';
-import { REVERT_POINT_TIMEOUT_MS, revertAvailable, withTimeout } from './cell-revert-point';
+import { revertAvailable, withTimeout } from './cell-revert-point';
 
 export interface AcpChatHistory {
   committed: TranscriptTurn[];
@@ -263,6 +264,7 @@ export class SessionCell {
   /** 宿主要求关掉这条会话(stop / 删除 / 换运行时)。之后线断了是我们断的,在飞的那一轮是被停下,不是失败。 */
   private retrying: SessionState['retrying'] = null;
   private closeRequested = false;
+  private cancelWatch?: { deadline: number; timer: ReturnType<typeof setTimeout> };
   private preparationRetryTimer: ReturnType<typeof setTimeout> | undefined;
   private preparationRetryDelay = 1500;
   private reverting = false;
@@ -375,6 +377,7 @@ export class SessionCell {
 
   get sessionState(): SessionState {
     const state = { ...this.machine.sessionState(this.transcript.activeTurn?.id ?? null), retrying: this.retrying ? { ...this.retrying } : null };
+    if (this.cancelWatch && state.lifecycle === 'cancelling') state.cancelDeadlineAt = this.cancelWatch.deadline;
     return this.reverting ? { ...state, canSubmit: false } : state;
   }
 
@@ -1012,6 +1015,16 @@ export class SessionCell {
   /** turnId: only that turn; a cancel that arrives after it ended stops nothing (the next turn is not its target). */
   async cancel(turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
     if (turnId !== undefined && this.transcript.activeTurn?.id !== turnId) return ok({ alreadyEnded: true as const });
+    if (personStop && this.cancelWatch) return ok(null);
+    // Record the first deadline before publishing 'cancelling'. A late cancellation acknowledgement
+    // is not idle and does not buy a new grace period. Turn-bound insertions don't start this clock.
+    if (personStop && this.machine.isWorking && !this.closeRequested) {
+      const timer = setTimeout(() => {
+        if (this.cancelWatch?.timer !== timer || this.closeRequested || this.machine.phase.kind !== 'cancelling') return;
+        this.deps.callbacks?.onCancelTimeout?.();
+      }, ACP_REPLY_GRACE_MS);
+      this.cancelWatch = { deadline: Date.now() + ACP_REPLY_GRACE_MS, timer };
+    }
     const dispatchResult = this.dispatchFor<AcpCancelTurnError>({ type: 'Cancel' }, [
       'invalid_state',
     ]);
@@ -1655,6 +1668,7 @@ export class SessionCell {
 
   /** agent 停下:转录里开着的那一组按结局收口,状态回到 ready(抽干队列)。 */
   private endWork(outcome: TranscriptTurnOutcome, opts?: EndWorkOptions): boolean {
+    this.clearCancelWatch();
     if (outcome.kind === 'cancelled' || outcome.kind === 'error') this.nativeAdmissionGeneration += 1;
     const working = this.machine.isWorking;
     if (!working && this.transcript.activeTurn === null) {
@@ -1739,7 +1753,13 @@ export class SessionCell {
     this.onAgentIdle(event);
   }
 
+  private clearCancelWatch(): void {
+    clearTimeout(this.cancelWatch?.timer);
+    this.cancelWatch = undefined;
+  }
+
   private onAgentIdle(event: IdleAgentState): void {
+    this.clearCancelWatch();
     const cycle = this.activeTurnCompletion;
     const finish = (point: AcpRevertPoint | null = null) => {
       if (this.activeTurnCompletion !== cycle) return;
@@ -1756,7 +1776,7 @@ export class SessionCell {
       let point: ReturnType<typeof revert.point>;
       try { point = revert.point(this.agent, this.acpSessionId, event as unknown as Readonly<Record<string, unknown>>); }
       catch (error) { lookupFailed(error); return; }
-      if (point instanceof Promise) void withTimeout(point, REVERT_POINT_TIMEOUT_MS).then(finish, lookupFailed);
+      if (point instanceof Promise) void withTimeout(point, ACP_REPLY_GRACE_MS).then(finish, lookupFailed);
       else finish(point);
     } : () => finish();
     // Some providers report a swallowed failure on stderr, independently of their result pipe.
@@ -1899,6 +1919,7 @@ export class SessionCell {
   }
 
   dispose(): void {
+    this.clearCancelWatch();
     this.nativeAdmissionGeneration += 1;
     // 排过 preparation 重试的会话在这里收口:定时器最多 30 秒,不收掉它会攥着整个 cell,
     // 还会对已 dispose 的 cell 走出队尝试(见 retryPreparedQueue)。

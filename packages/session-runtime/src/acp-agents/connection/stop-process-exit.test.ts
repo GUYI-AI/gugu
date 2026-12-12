@@ -77,7 +77,7 @@ it.runIf(process.platform !== 'win32')('an adapter that ignores SIGTERM is kille
   } finally { await scope.dispose(); }
 }, 15_000);
 
-it.runIf(process.platform !== 'win32')('a tree stop that fails is reported in its own words, and the next stop tries again', async () => {
+it.runIf(process.platform !== 'win32')('a tree stop that refuses is escalated on that owned process and never repeated after exit', async () => {
   const refusal = new Error('taskkill /T /F 4242 failed: timed out and was killed (SIGTERM); printed nothing');
   let refuse = true;
   const { connection, child, scope } = await startOwned("process.stdout.write('ready');setInterval(()=>{},1000)", real => Object.assign(Object.create(real), {
@@ -85,8 +85,8 @@ it.runIf(process.platform !== 'win32')('a tree stop that fails is reported in it
   }));
   const exit = new Promise<unknown>(resolve => child.onExit(resolve));
   try {
-    await expect(connection.stopProcess()).rejects.toThrow(/taskkill .* timed out/);
     await expect(connection.stopProcess()).resolves.toBeUndefined();
-    await exit;
+    await expect(connection.stopProcess()).resolves.toBeUndefined();
+    await expect(exit).resolves.toMatchObject({ signal: 'SIGKILL' });
   } finally { await scope.dispose(); }
 }, 15_000);

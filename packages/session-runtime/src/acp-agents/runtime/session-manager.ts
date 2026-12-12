@@ -1789,6 +1789,12 @@ export class SessionManager implements InboundRouter {
         if (this.processingProcessClose.has(input.sessionId)) return;
         this.removeRecord(input.sessionId, true, true);
       },
+      onCancelTimeout: () => {
+        if (this.cells.get(input.sessionId) !== record || record.phase !== 'ready' || record.closing) return;
+        void this.stop(input.sessionId).then(result => {
+          if (!result.success) this.deps.logger.error('SessionManager: silent adapter did not stop', { sessionId: input.sessionId, error: result.error });
+        });
+      },
       onPromptRejected: async () => {
         await record.connectionLease?.value.stopProcess();
       },

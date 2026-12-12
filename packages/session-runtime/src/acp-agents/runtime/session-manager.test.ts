@@ -4169,3 +4169,109 @@ it.each(['harness-not-installed', 'harness-updating'] as const)(
     } finally { await rt.dispose(); }
   },
 );
+
+async function startBoundAdapter() {
+  const h = makeAcpHarness();
+  const spawn = h.fakeHost.spawn.bind(h.fakeHost);
+  vi.spyOn(h.fakeHost, 'spawn').mockImplementationOnce(async spec =>
+    Object.defineProperty(await spawn(spec), 'pid', { value: 4242, configurable: true }));
+  const rt = new AcpRuntime(h.deps);
+  const sessionId = 'bound-adapter';
+  expect((await rt.startSession(makeStartInput({ sessionId }))).success).toBe(true);
+  return { h, rt, sessionId, child: h.lastChild };
+}
+
+it.each(['refusal', 'hung', 'no exit'] as const)('requires the bound adapter to exit even after a stop with %s', async mode => {
+  const { rt, h, sessionId, child } = await startBoundAdapter();
+  if (mode === 'refusal') child.stop.mockRejectedValueOnce(new Error('fixture refusal'));
+  else if (mode === 'hung') child.stop.mockImplementationOnce(() => new Promise(() => {}));
+  else child.stop.mockResolvedValueOnce(undefined);
+  vi.useFakeTimers();
+  try {
+    let outcome: boolean | undefined;
+    const pending = rt.stopSession(sessionId).then(result => { outcome = result.success; });
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+    expect(outcome).toBe(true);
+    await pending;
+    await rt.startSession(makeStartInput({ sessionId }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.lastChild).not.toBe(child);
+    expect(h.lastChild.kill).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); await rt.dispose(); }
+});
+
+it.each(['missing', 'changed', 'unchanged'])('requires real exit and only signals the same owned process (pid: %s)', async mode => {
+  const { rt, sessionId, child } = await startBoundAdapter();
+  child.stop.mockImplementationOnce(async () => {
+    if (mode !== 'unchanged') Object.defineProperty(child, 'pid', { value: mode === 'missing' ? null : 4243 });
+    throw new Error('initial refusal');
+  });
+  child.kill.mockImplementationOnce(() => {});
+  vi.useFakeTimers();
+  try {
+    const pending = rt.stopSession(sessionId);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(await pending).toMatchObject({ success: false, error: { type: 'stop_failed' } });
+    expect(child.kill).toHaveBeenCalledTimes(mode === 'unchanged' ? 1 : 0);
+    expect(rt.adapterProvenance(sessionId)).not.toBeNull();
+  } finally { vi.useRealTimers(); child.emitExit(1); await rt.dispose(); }
+});
+
+it.each([false, true])('a person stops a silent turn without retiring a successor (idle: %s)', async idle => {
+  const { rt, h, sessionId } = await startHarness();
+  const first = Promise.withResolvers<{ stopReason: 'cancelled' }>();
+  h.agent.prompt.mockReturnValueOnce(first.promise).mockImplementation(() => new Promise(() => {}));
+  const sent = rt.sendPrompt(sessionId, { text: 'one' });
+  await h.agent.called('prompt');
+  vi.useFakeTimers();
+  try {
+    expect((await rt.cancelTurn(sessionId, undefined, true)).success).toBe(true);
+    expect(rt.getSessionState(sessionId).lifecycle).toBe('cancelling');
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(h.lastChild.stop).not.toHaveBeenCalled();
+    if (idle) {
+      first.resolve({ stopReason: 'cancelled' });
+      await sent;
+      void rt.sendPrompt(sessionId, { text: 'two' });
+    }
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(rt.getSessionState(sessionId).lifecycle).toBe(idle ? 'working' : 'closed');
+    expect(h.lastChild.stop).toHaveBeenCalledTimes(idle ? 0 : 1);
+  } finally { vi.useRealTimers(); first.resolve({ stopReason: 'cancelled' }); await rt.dispose(); }
+});
+
+it.each([true, false])('starts the grace on first Stop and shares teardown with Restart (ack: %s)', async acked => {
+  const { rt, h, sessionId, child } = await startBoundAdapter();
+  const ack = Promise.withResolvers<void>();
+  h.agent.cancel.mockReturnValueOnce(ack.promise);
+  h.agent.prompt.mockImplementation(() => new Promise(() => {}));
+  child.stop.mockImplementationOnce(() => new Promise(() => {}));
+  void rt.sendPrompt(sessionId, { text: 'one' });
+  await h.agent.called('prompt');
+  vi.useFakeTimers();
+  try {
+    const deadline = Date.now() + 5_000;
+    const cancel = rt.cancelTurn(sessionId, undefined, true);
+    await vi.advanceTimersByTimeAsync(4_900);
+    if (acked) {
+      ack.resolve();
+      await cancel;
+    }
+    await rt.cancelTurn(sessionId, undefined, true);
+    expect(h.agent.cancel).toHaveBeenCalledOnce();
+    expect(rt.getSessionState(sessionId)).toMatchObject({ lifecycle: 'cancelling', cancelDeadlineAt: deadline });
+    await vi.advanceTimersByTimeAsync(99);
+    expect(child.stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(child.stop).toHaveBeenCalledOnce();
+    const restartStop = rt.stopSession(sessionId);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await restartStop).success).toBe(true);
+    expect(child.stop).toHaveBeenCalledOnce();
+    expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+    expect(rt.getSessionState(sessionId).lifecycle).toBe('closed');
+    ack.resolve();
+    await cancel;
+  } finally { vi.useRealTimers(); await rt.dispose(); }
+});

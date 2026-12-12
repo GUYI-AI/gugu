@@ -8,6 +8,9 @@ import { promptInputSchema } from '../models/prompt';
 import { sessionNoticeCodeSchema, transcriptTurnSchema } from '../models/turns';
 import { acpApiContract, acpSessionLifecycleProcedures } from './contract';
 
+/** Grace for a final ACP reply (idle, a revert point, or a process stop), not an engine startup deadline. */
+export const ACP_REPLY_GRACE_MS = 5_000;
+
 /**
  * Process-level platform credentials for an ACP adapter.
  *

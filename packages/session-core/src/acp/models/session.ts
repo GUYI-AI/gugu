@@ -102,6 +102,8 @@ export const sessionRetryingSchema = z.object({ since: z.number().int().nonnegat
 export type SessionRetrying = z.infer<typeof sessionRetryingSchema>;
 
 export const sessionStateSchema = z.object({
+  /** Absolute grace deadline for a person's pending stop. A restart inherits it instead of restarting the timer. */
+  cancelDeadlineAt: z.number().optional(),
   /** Missing on older hosts; null means no retry has been reported for the current cycle. */
   retrying: sessionRetryingSchema.nullable().optional(),
   lifecycle: sessionLifecycleSchema,

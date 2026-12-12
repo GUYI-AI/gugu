@@ -7,11 +7,11 @@ import type {
   InitializeFailedError,
   SpawnFailedError,
 } from '@gugu/session-core/acp';
-import { acpErr } from '@gugu/session-core/acp';
+import { acpErr, ACP_REPLY_GRACE_MS } from '@gugu/session-core/acp';
 import type { AcpProcessHandle, AcpProcessHost } from '@gugu/session-core/acp/node';
 import type { AcpAgentApi, AcpErrorExplanation, AgentHostAcpSpawn, IAcpBehavior } from '@gugu/session-core/agents/plugins';
 import type { Result } from '@gugu/session-shared';
-import { ok, toSerializedError, type Serializable, type SerializedError } from '@gugu/session-shared';
+import { ok, toSerializedError, withTimeout, type Serializable, type SerializedError } from '@gugu/session-shared';
 import { noopLogger, type Logger } from '@gugu/session-shared/logger';
 import type { Scope } from '@gugu/session-wire/util';
 
@@ -65,7 +65,7 @@ export interface AcpAgentConnection {
    * 而不是「我们调过 stop 了」。
    */
   pid: number | null;
-  /** Signal the bound process and wait for its actual exit, without force escalation. */
+  /** Signal the bound process and wait for its actual exit, escalating only on this handle. */
   stopProcess(): Promise<void>;
 }
 
@@ -131,10 +131,11 @@ export async function createAcpAgentConnection(
   // 投递进程绑定 —— 宿主**实际从这个 handle 的 stdout 读回复**,所以它就是这条连接的投递进程。
   // 绑定在 spawn 当场构造,❌ 不是事后按存活/时序反推(那只会把"读数时刻挑存活 pid"的偏差换个名字)。
   // ⚠️ 只记 connectionKey / pid / 时刻:❌ 不记 env、❌ 不记 argv —— 那会把凭据带进日志(探针红线)。
+  const boundPid = handle.pid;
   logger.info('session/acp-start: delivery process bound', {
     connectionKey,
     providerId,
-    pid: handle.pid,
+    pid: boundPid,
     spawnedAt: new Date().toISOString(),
   });
 
@@ -195,6 +196,7 @@ export async function createAcpAgentConnection(
     const capabilities = initializedConnectionCapabilities(initialized);
     const agentVersion = initialized.agentInfo?.version;
     logger.debug('createAcpAgentConnection: initialized', { ...capabilities });
+    let stopping: Promise<void> | undefined;
     const ended = processExit.then((exit) => reportReadyAdapterExit(exit, {
       handle, connectionScope, stderrTail, logger, connectionKey, providerId, onClosed,
     }));
@@ -203,14 +205,9 @@ export async function createAcpAgentConnection(
       process: handle,
       ...capabilities,
       ...(agentVersion ? { agentVersion } : {}),
-      pid: typeof handle.pid === 'number' ? handle.pid : null,
-      // The tree stop owns grace and escalation and says why when the tree will not go (gd#2348: a timer here
-      // reported every such failure as `stop_pending`, and a taskkill that had failed once was never run again).
-      // Its exit edge still reaps and reports before this returns.
-      stopProcess: async () => {
-        if (!actualExitObserved) await handle.stop();
-        await ended;
-      },
+      pid: boundPid,
+      stopProcess: () => stopping ??= stopBoundAdapter(handle, boundPid, ended, () => actualExitObserved)
+        .finally(() => { stopping = undefined; }),
     });
   } catch (e) {
     // #6360 initialize 没等到回话 —— 最常见的是适配器自己先退了(配置坏、依赖缺、env 错),
@@ -306,6 +303,23 @@ function initializedConnectionCapabilities(initialized: InitializeResponse) {
     supportsSteering,
     supportsInitialConfigOptions,
   };
+}
+
+// A rejection, a hung tree stop and an acknowledgement without exit all need the same last step.
+// Never look up a process by session id: a replacement may already own that name.
+async function stopBoundAdapter(handle: AcpProcessHandle, pid: number | null, ended: Promise<void>, exited: () => boolean): Promise<void> {
+  if (exited()) return ended;
+  if (handle.pid !== pid) throw new Error('Adapter identity changed before stop');
+  try {
+    await withTimeout(handle.stop().then(() => ended), ACP_REPLY_GRACE_MS);
+  } catch (error) {
+    if (exited()) return ended;
+    if (pid === null || !Number.isSafeInteger(pid) || pid <= 0 || handle.pid !== pid) throw error;
+    handle.kill('SIGKILL');
+    // Sending a signal isn't proof. Require the exit and its reap/notification before reopening.
+    try { await withTimeout(ended, ACP_REPLY_GRACE_MS); }
+    catch (failure) { throw new AggregateError([error, failure], `Adapter ${pid} did not exit after forced stop: ${String(error)}`); }
+  }
 }
 
 async function reportReadyAdapterExit(
