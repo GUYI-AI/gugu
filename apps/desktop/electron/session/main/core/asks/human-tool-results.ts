@@ -103,11 +103,10 @@ function deliverHumanToolResult(record: HumanToolRecord, projectId?: string): Pr
     const project = projectId ?? (await import('../session-timeline/session-rows')).readSessionRow(record.sessionId)?.projectId;
     if (!project) throw new Error('Human tool result has no session project');
     const { sendMessage } = await import('../sessions/sendMessage');
-    const payload = JSON.stringify({ tool: record.tool, request_id: record.requestId, state: 'finished', result: record.result,
-      ...(record.picturesError ? { pictures_error: record.picturesError } : {}),
-      ...(record.pictures ? { pictures: record.pictures } : {}) }).replaceAll('<', '\\u003c');
+    const text = humanToolResultText({ tool: record.tool, request_id: record.requestId, result: record.result,
+      pictures_error: record.picturesError, pictures: record.pictures });
     await sendMessage({ sessionId: record.sessionId, projectId: project, clientMessageId: record.messageId,
-      kind: 'session-direct', text: humanToolResultText(payload, record.pictures),
+      kind: 'session-direct', text,
     });
     write(record.sessionId, readHumanToolRecords(record.sessionId).filter(item => item.id !== record.id));
   })();

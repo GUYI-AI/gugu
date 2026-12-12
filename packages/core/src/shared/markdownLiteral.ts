@@ -22,7 +22,7 @@ export function readMarkdownLiteral(written: string): string {
 }
 
 /** The file and custom mention form. Bare CommonMark destinations cannot contain spaces or unmatched parentheses. */
-export function bracketedMention(label: string, target: string): string {
+export function bracketedMention(label: string, target: string, encode = markdownLiteral): string {
   const dest = /[\s()]/.test(target) ? `<${target}>` : target;
-  return `@[${markdownLiteral(label)}](${dest})`;
+  return `@[${encode(label)}](${dest})`;
 }

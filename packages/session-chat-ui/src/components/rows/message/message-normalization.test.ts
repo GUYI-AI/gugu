@@ -97,15 +97,40 @@ describe('message measurement dispatch', () => {
   });
 
   it('requires the exact picture trailer and keeps extra words in the owner bubble', () => {
-    const pictures = [{ label: 'Photo 1', mime_type: 'image/png', file_path: '/tmp/Photo 1.png' }];
+    const pictures = [{ label: 'Photo 1', mime_type: 'image/png', file_path: '/fixtures/Photo 1.png' }];
     const text = '<gugu_human_tool_result>\n'
       + JSON.stringify({ tool: 'app_manage', request_id: 'request', state: 'finished', result: {}, pictures })
       + '\n</gugu_human_tool_result>\n' + instructions
-      + '\nRead the attached local pictures to inspect the result:\n@[Photo 1](</tmp/Photo 1.png>)';
+      + '\nRead the attached local pictures to inspect the result:\n@[Photo 1](</fixtures/Photo 1.png>)';
     expect(normalizeMessage({ ...sample, text }).receipt?.key).toBe('transcript.appResultReceived');
-    for (const body of [text + '\nMy words', text.replace('](</tmp/Photo 1.png>)', '](wrong)'), text.split('\n').slice(0, 4).join('\n')]) {
+    for (const body of [text + '\nMy words', text.replace('](</fixtures/Photo 1.png>)', '](wrong)'), text.split('\n').slice(0, 4).join('\n')]) {
       expect(normalizeMessage({ ...sample, text: body }).receipt).toBeUndefined();
     }
+  });
+
+  it('keeps non-host JSON in a quoted example even with the standard instructions', () => {
+    const text = delivered({ installed: true, name: 'Calendar' });
+    for (const body of [
+      text.replace('{"tool":', '{"example":true,"tool":'),
+      text.replace('{"tool":"app_install","request_id":"request"', '{"request_id":"request","tool":"app_install"'),
+      text.replace('{"tool":', '{"tool": '),
+    ]) {
+      expect(normalizeMessage({ ...sample, text: body }).receipt).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ['two\r\nlines', 'two\r\nlines'],
+    ['Image [1]_file', 'Image \\[1\\]_file'],
+    ['Image [1]_file', 'Image &#91;1&#93;\\_file'],
+  ])('reads the recorded picture label %s written as %s', (label, written) => {
+    const pictures = [{ label, mime_type: 'image/png', file_path: '/fixtures/Photo 1.png' }];
+    const text = '<gugu_human_tool_result>\n'
+      + JSON.stringify({ tool: 'app_manage', request_id: 'request', state: 'finished', result: {}, pictures })
+      + '\n</gugu_human_tool_result>\n' + instructions
+      + '\nRead the attached local pictures to inspect the result:\n@[' + written + '](</fixtures/Photo 1.png>)';
+    expect(normalizeMessage({ ...sample, text }).receipt?.key).toBe('transcript.appResultReceived');
+    expect(normalizeMessage({ ...sample, text: text + '\nMy words' }).receipt).toBeUndefined();
   });
 
   it('reserves the footer only for the final assistant reply', () => {
