@@ -429,8 +429,10 @@
 }
 /* A chat bubble's reference to a group file, topic or message (the `@` file pill and LinkPill): drawn in the line of text
    the way Zulip draws a mention — body-sized text in the body colour on a tight link-tinted fill, deeper on hover — not as
-   a boxed chip. A long label is cut with an ellipsis rather than pushing the bubble wider (a phone's width). */
-.gg-md a.gg-file-pill:not([data-mention-kind='link']) {
+   a boxed chip. A long label is cut with an ellipsis rather than pushing the bubble wider (a phone's width). The same
+   reference in the composer before it is sent (a pasted link's name, an `@` file) is drawn the same way; only a sent one
+   deepens on hover, since only it opens. */
+:is(.gg-md a.gg-file-pill, .prompt-editor-content .gg-md-mention) {
   display: inline-flex;
   box-sizing: border-box;
   max-width: 100%;
@@ -446,15 +448,15 @@
   white-space: nowrap;
   text-decoration: none;
 }
-.gg-md a.gg-file-pill:not([data-mention-kind='link']):hover { background: color-mix(in srgb, var(--md-link) 30%, transparent); }
-[data-theme='dark'] .gg-md a.gg-file-pill:not([data-mention-kind='link']) { background: color-mix(in srgb, var(--md-link) 25%, transparent); }
-[data-theme='dark'] .gg-md a.gg-file-pill:not([data-mention-kind='link']):hover { background: color-mix(in srgb, var(--md-link) 45%, transparent); }
-.gg-md a.gg-file-pill:not([data-mention-kind='link']) .gg-md-mention-icon { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.2em; vertical-align: -0.08em; }
-.gg-md a.gg-file-pill:not([data-mention-kind='link']) .gg-md-mention-icon svg { width: 100%; height: 100%; }
+.gg-md a.gg-file-pill:hover { background: color-mix(in srgb, var(--md-link) 30%, transparent); }
+[data-theme='dark'] :is(.gg-md a.gg-file-pill, .prompt-editor-content .gg-md-mention) { background: color-mix(in srgb, var(--md-link) 25%, transparent); }
+[data-theme='dark'] .gg-md a.gg-file-pill:hover { background: color-mix(in srgb, var(--md-link) 45%, transparent); }
+:is(.gg-md a.gg-file-pill, .prompt-editor-content .gg-md-mention) .gg-md-mention-icon { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.2em; vertical-align: -0.08em; }
+:is(.gg-md a.gg-file-pill, .prompt-editor-content .gg-md-mention) .gg-md-mention-icon svg { width: 100%; height: 100%; }
 /* A reference the reader cannot open (LinkPill): the link tint goes, leaving muted text on the neutral fill; the reason
    is its title. */
-.gg-md a.gg-file-pill:not([data-mention-kind='link'])[data-unavailable='true'],
-.gg-md a.gg-file-pill:not([data-mention-kind='link'])[data-unavailable='true']:hover,
+:is(.gg-md a.gg-file-pill, .prompt-editor-content .gg-md-mention)[data-unavailable='true'],
+.gg-md a.gg-file-pill[data-unavailable='true']:hover,
 :is(.gg-md, .prompt-editor-content) .gg-md-mention[data-unavailable='true'] { background: var(--md-fill-strong); color: var(--text-secondary, var(--md-muted)); }
 /* Code coloured by `paintHighlight` (the transcript's runs, App pages through gugu.markdown()): every token carries the
    dual-theme vars. A host page says dark with `data-theme`, an App page with `data-gugu-theme`. */
