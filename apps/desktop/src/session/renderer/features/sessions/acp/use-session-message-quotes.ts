@@ -42,7 +42,7 @@ type SessionMessageActions = {
 
 type TranscriptReader = { chatState: { transcript: { state: { committedTurns: readonly TranscriptTurn[]; activeTurnSnapshot?: TranscriptTurn | null } } } };
 
-export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'projectId' | 'sessionId' | 'setDraftText'> & TranscriptReader) | null | undefined, editor: MutableRefObject<PromptEditorRef | null>, actions: SessionMessageActions) {
+export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' | 'setDraftText'> & Partial<Pick<AcpChatStore, 'projectId'>> & TranscriptReader) | null | undefined, editor: MutableRefObject<PromptEditorRef | null>, actions: SessionMessageActions) {
   const { translate } = useSessionMessages();
   const latest = useRef({ store, translate, actions });
   latest.current = { store, translate, actions };
@@ -140,7 +140,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'projectId' |
               ...(source?.kind === 'session' ? { source } : {}),
               authorName: target.sender?.() ?? latest.current.translate(message.role === 'user' ? 'globalSearch.you' : 'globalSearch.agent'),
             })) } : {}),
-          ...messageLinkActions(anchor, () => sessionFilePlace(current.projectId, current.sessionId), copy, usable),
+          ...messageLinkActions(anchor, () => current.projectId ? sessionFilePlace(current.projectId, current.sessionId) : null, copy, usable),
           ...(file && carried && !unavailable ? { onOpenFile: usable(() => openSentFile(file, carried, commands)) } : {}),
           ...(editable(message, acts) ? { onEditMessage: usable(() => acts.onEdit?.(itemId)) } : {}),
           ...(acts.onForkSession ? { onForkSession: usable(acts.onForkSession) } : {}),

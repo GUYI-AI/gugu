@@ -49,7 +49,7 @@ async function mount(current: Store, actions: Actions = {}) {
   await act(async () => root.render(<Probe current={current} actions={actions} />));
 }
 
-function contextMenu(element = bubble): RendererMessageMenu {
+function contextMenu(element: HTMLElement = bubble): RendererMessageMenu {
   element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 12, clientY: 24 }));
   const menu = menus.at(-1);
   if (!menu) throw new Error('Expected a message menu');
