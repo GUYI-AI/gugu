@@ -5,21 +5,28 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
+import { ComposerLinkNames } from '@/components/chat/ComposerLinkNames'
+import { chatFileMetadata } from '@/lib/fileMetadataReplica'
 import { useChatStore } from '@/store/chatContext'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
+import '@/i18n/registerMessagingCatalog'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 
 const editors = vi.hoisted(() => ({
-  ids: [] as (string | null)[], read: Promise.resolve(), actors: [] as string[],
+  ids: [] as (string | null)[], read: Promise.resolve(), actors: [] as string[], failFiles: false,
 }))
 // The cited file's makers, as the workspace read answers them: its creator and its last editor.
 vi.mock('@/lib/supabase', async (original) => {
   const actual = await original<typeof import('@/lib/supabase')>()
   const rpc = (fn: string, { p_as_user_id }: { p_as_user_id: string }) => {
+    if (fn === 'preview_message_notifications') return Promise.resolve({ data: {
+      directed: false, everyone: false, everyoneAccepted: false, recipientIds: ['cite-agent'],
+      activeIds: ['cite-agent'], agentIds: ['cite-agent'], rawActiveCount: 1, blockedCount: 0,
+    }, error: null })
     if (fn !== 'workspace_get_as') return Promise.reject(new Error(`unexpected rpc ${fn}`))
     editors.actors.push(p_as_user_id)
-    return { select: () => ({ single: () => editors.read.then(() => ({ data: { created_by: editors.ids[0] ?? null, updated_by: editors.ids[1] ?? null }, error: null })) }) }
+    return { select: () => ({ single: () => editors.read.then(() => ({ data: { created_by: editors.ids[0] ?? null, updated_by: editors.ids[1] ?? null }, error: editors.failFiles ? new Error('file missing or denied') : null })) }) }
   }
   return { ...actual, chatDb: new Proxy(actual.chatDb, { get: (target, key, receiver) => key === 'rpc' ? rpc : Reflect.get(target, key, receiver) }) }
 })
@@ -47,6 +54,7 @@ async function mountWithCite(actor = 'cite-me') {
 beforeEach(async () => {
   publishRendererSession('SIGNED_IN', { user: { id: 'cite-me' }, access_token: 'fixture-only' } as Session)
   editors.read = Promise.resolve()
+  editors.failFiles = false
   editors.actors.length = 0
   setLocalePreference('en-US')
   await page.viewport(1000, 720)
@@ -56,7 +64,40 @@ beforeEach(async () => {
   document.body.appendChild(host)
   root = createRoot(host)
 })
-afterEach(() => { root.unmount(); host.remove(); publishRendererSession('SIGNED_OUT', null) })
+afterEach(() => { root.unmount(); host.remove(); vi.restoreAllMocks(); publishRendererSession('SIGNED_OUT', null) })
+
+it('pasting a deleted file link leaves the displayed recipients and wire recipients unchanged', async () => {
+  editors.failFiles = true
+  const metadata = vi.spyOn(chatFileMetadata, 'fetch').mockResolvedValue({ status: 'gone', sha256: null })
+  root.render(<LocalizationProvider><ComposerLinkNames account="cite-me"><ChatMessageComposer chatId="cite-room" currentUserId="cite-me"
+    isGroupChat onSend={onSend} groupMembers={members} groupAgents={[]} />
+    <Seed text="look " /></ComposerLinkNames></LocalizationProvider>)
+  const input = page.getByTestId('chat-composer')
+  const audience = page.getByTestId('composer-notification')
+  await until('starting audience renders', () => audience.elements().length === 1)
+  const original = audience.element().textContent
+  await input.click()
+  await userEvent.keyboard('{End}')
+  const clipboard = new DataTransfer()
+  clipboard.setData('text/plain', FILE)
+  input.element().dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }))
+  const status = page.getByTestId('composer-notification-status')
+  const send = page.getByRole('button', { name: 'Send message', exact: true })
+  await until('the editor resolved the denied link', () => input.element().querySelector('[data-unavailable=true]') != null)
+  await until('settled preview after paste', () => audience.elements().length === 1 && status.elements().length === 0)
+  const chip = input.element().querySelector<HTMLElement>('[data-unavailable=true]')
+  expect(chip?.textContent).toBe('File unavailable')
+  expect(chip?.title).toBe('Unavailable: removed, or you cannot see it')
+  expect(input.element().textContent).not.toContain(FILE)
+  expect(audience.element().textContent).toBe(original)
+  await send.click()
+  await until('the link was sent', () => onSend.mock.calls.length === 1)
+  expect(metadata).toHaveBeenCalledWith(FILE.slice('gugu-file://'.length, FILE.indexOf('#')))
+  expect(editors.actors, 'a normal link never looks up file authors').toEqual([])
+  expect(status.elements()).toHaveLength(0)
+  expect(onSend.mock.calls[0]?.[0]).toContain(FILE)
+  expect(onSend.mock.calls[0]?.[1]?.toUserIds).toEqual([])
+})
 
 it('sends a cite with no @ to the members who made the file, not to the sender or to non-members', async () => {
   editors.ids = ['cite-agent', 'cite-peer']

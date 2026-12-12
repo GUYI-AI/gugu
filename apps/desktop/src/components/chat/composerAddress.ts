@@ -1,4 +1,5 @@
 import { buildRosterNameIndex, resolveOpeningAgentCall } from '@gugu/core/shared/rosterNameMatching.mjs'
+import { linkPillReferences, markdownMentionReferences } from '@gugu/session-shared/markdown/dialect'
 import { withoutInlineImages } from '@gugu/session-ui/react/components'
 import { resolveMentionUserIds, type MentionCandidate, type GroupRosterCandidate } from '@/lib/mention'
 import { citedGroupFileIds } from '@/lib/citedFileEditors'
@@ -29,20 +30,28 @@ function annotationContents({ attachments, annotations }: Pick<DeliveryInput, 'a
   return { files, citations, authors, needsAttachment }
 }
 
+function namedRecipients(input: DeliveryInput, typed: string) {
+  // A link's title/URL is presentation, not a name being called in the surrounding prose.
+  const addressText = input.group ? linkPillReferences(typed, input.chatId ?? undefined).reduceRight(
+    (text, { start, end }) => text.slice(0, start) + ' ' + text.slice(end), typed) : typed
+  const namedUsers = resolveMentionUserIds(addressText, input.mentionIds, input.members, !!input.group)
+  const named = input.whisperId ? [input.whisperId] : namedUsers.length ? namedUsers :
+    input.group && !input.replyId ? resolveOpeningAgentCall(input.index, addressText) : []
+  return { namedUsers, named }
+}
+
 /** One draft plan drives Send, dispatch and preview. The server still resolves reply inheritance and active listeners. */
 export function composeDraftDelivery(input: DeliveryInput) {
   const typed = input.text.trim()
   const words = withoutInlineImages(typed).trim()
-  const namedUsers = resolveMentionUserIds(typed, input.mentionIds, input.members, !!input.group)
-  const named = input.whisperId ? [input.whisperId] : namedUsers.length ? namedUsers :
-    input.group && !input.replyId ? resolveOpeningAgentCall(input.index, typed) : []
+  const { namedUsers, named } = namedRecipients(input, typed)
   const { files, citations, authors, needsAttachment } = annotationContents(input)
   const route = needsAttachment && !input.canAttach ? 'unavailable'
     : files.length && input.canAttach ? 'attachments'
       : words || input.annotations.length ? 'text' : 'empty'
   const canSubmit = route === 'attachments' || route === 'text'
   const canCite = canSubmit && !named.length && input.group && !input.replyId && input.sender && input.chatId
-  const fileIds = canCite ? citedGroupFileIds([typed, ...citations]) : []
+  const fileIds = canCite ? citedGroupFileIds([...markdownMentionReferences(typed).map(ref => ref.target), ...citations]) : []
   const replyId = input.replyId ?? null
   const isWhisper = !!input.whisperId
   function recipients(fileAuthors: readonly string[]) {

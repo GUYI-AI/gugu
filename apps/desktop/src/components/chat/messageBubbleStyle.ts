@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { MESSAGE_BUBBLE_LAYOUT as layout } from '@gugu/core/shared/ui/messageBubbleLayout'
+export { usePhoneTextBubble } from './use-phone-text-bubble'
 
 // @@@bubble-style 消息气泡的视觉样式构造,从 MessageBubble 抽出(纯函数:只依赖 自己/悄悄话/移动端 三布尔)。
 // 抽出动机:MessageBubble 是 CI 冻结的 god file(ci.yml 行数不许增长),#2242 的容器约束修复要往里加代码,
@@ -12,6 +13,7 @@ export function buildBubbleStyle(
   isWhisper: boolean,
   compactMobile: boolean,
   joinedPrev = false,
+  bubbleless = false,
 ): CSSProperties {
   // 照 Telegram:离头像远的一侧两角都是大圆角;靠头像一侧,上角在挨着同组上一条时收小,下角总是小的 ——
   // 组里中间几条挨着下一条,组尾那条由尾巴(messageBubbleChrome.css 的 [data-bubble-tail])盖住这个角。
@@ -20,12 +22,12 @@ export function buildBubbleStyle(
   const borderRadius = isMine ? `${big} ${top} ${joined} ${big}` : `${top} ${big} ${big} ${joined}`
   return {
     position: 'relative', // 右下角的时间(BubbleTime inline)钉在气泡自己身上
-    width: 'var(--gg-message-bubble-width, fit-content)',
+    width: 'var(--gg-phone-fitted-width, var(--gg-message-bubble-width, fit-content))',
     // 桌面上同一行里给按钮条留着一格(MessageActionBar.tsx @@@message-actions),气泡最宽让出它,窄窗口里也不被压扁。
     maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))',
     minWidth: '44px',
-    // 手机、桌面都是 8×12。
-    padding: `8px ${layout.bubblePadX}px`,
+    // The signed phone bubble is 6×10 at Standard; apply the user's density on both layouts.
+    padding: `calc(${compactMobile ? 6 : 8}px + var(--message-density-padding, 0px)) calc(${compactMobile ? layout.bubblePadX.phone : layout.bubblePadX.desktop}px + var(--message-density-padding, 0px))`,
     // #7333 桌面气泡正文是「消息与长段正文」那一档(16/24);手机 15/20,一屏多放几行(≥ #1787 的移动 14 下限)。
     fontSize: compactMobile ? 'var(--font-prose-phone)' : 'var(--font-prose)',
     lineHeight: compactMobile ? 'var(--lh-prose-phone)' : 'var(--lh-prose)',
@@ -52,6 +54,7 @@ export function buildBubbleStyle(
           opacity: 0.92,
         }
       : {}),
+    ...(bubbleless ? { background: 'transparent', border: 0, opacity: 1, padding: 0 } : {}),
   }
 }
 
@@ -65,6 +68,6 @@ export function messageStatusSlot(compactMobile: boolean): CSSProperties {
   return {
     width: compactMobile ? 'var(--msg-avatar-gutter-touch)' : 15, height: compactMobile ? 'var(--msg-avatar-gutter-touch)' : 15,
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-    position: 'absolute', right: '100%', bottom: compactMobile ? -14 : 0, marginRight: compactMobile ? -8 : 4, zIndex: 1,
+    position: 'absolute', right: '100%', bottom: compactMobile ? -6 : 0, marginRight: compactMobile ? -10 : 4, zIndex: 1,
   }
 }

@@ -78,6 +78,18 @@ describe('single registered harness queries', () => {
     await settled;
     expect(hasAgentInstallsInProgress()).toBe(false);
   });
+  it('joins an install that is already running, so a window opened again sees it finish', async () => {
+    mocks.manager.install.mockClear();
+    const pending = Promise.withResolvers<{ success: boolean; error: { type: 'cancelled' } }>();
+    mocks.manager.install.mockReturnValue(pending.promise);
+    const first = agentsController.install('claude');
+    const second = agentsController.install('claude');
+    await vi.waitFor(() => expect(mocks.manager.install).toHaveBeenCalled());
+    const result = { success: false, error: { type: 'cancelled' } } as const;
+    pending.resolve(result);
+    expect(await Promise.all([first, second])).toEqual([result, result]);
+    expect(mocks.manager.install).toHaveBeenCalledTimes(1);
+  });
   it('waits for a withheld harness probe before building its installation payload', async () => {
     const probe = Promise.withResolvers<void>();
     mocks.manager.probe.mockReturnValue(probe.promise);

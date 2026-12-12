@@ -90,6 +90,13 @@ describe.skipIf(process.platform === 'win32')('opencode-family model-catalog pro
   })
 })
 
+it.each([['opencode', 'opencode.json'], ['mimocode', 'mimocode.json'], ['kilocode', 'kilo.json']])(
+  '%s: the probe declares full access, so the permission menu offers it', (pluginId, configFile) => {
+    const [file] = getPlugin(pluginId).behavior.acp!.catalogProbeOverlay!(dir, '1.19.6').files
+    expect(file!.path).toBe(join(dir, configFile))
+    expect(JSON.parse(file!.content).agent['full-access']).toMatchObject({ mode: 'primary' })
+  })
+
 describe.skipIf(process.platform === 'win32')('OpenCode 2.x model-catalog probe', () => {
   it('runs without --pure, which 2.x does not have, and reads the models', async () => {
     spawnContext.version = '2.4.3'

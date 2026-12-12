@@ -414,33 +414,6 @@ export interface IAcpBehavior {
    */
   forkSessionInStorage?(ctx: AcpStorageForkContext): Promise<{ providerSessionId: string }>;
   /**
-   * Resolve a runtime fork into a provider session that the new ACP adapter can load.
-   * The runtime manager owns the control flow; providers own the transport-specific fork.
-   */
-  resolveForkSource?(input: {
-    sourceProviderSessionId: string;
-    sourceSession: {
-      id: string;
-      title: string;
-      providerId: string;
-      providerSessionEndpoint?: string;
-    };
-    host: {
-      cwd: string;
-      workspaceId: string;
-    };
-    /**
-     * The live source ACP connection, when the parent runs on the ACP leg. The runtime resolves this
-     * from the parent's own session record; providers must fail loud when their non-HTTP fork path
-     * needs it but it is unavailable.
-     */
-    sourceConnection?: {
-      supportsForkSession: boolean;
-      agent: Pick<AcpAgentApi, 'unstable_forkSession'>;
-    };
-  }): Promise<{ loadProviderSessionId: string }>;
-
-  /**
    * 这一家的分叉**不走 ACP 的 `session/fork`**,而是走 `session/new` + 这一份 `_meta`。
    * 返回 `undefined`(缺省)= 照旧用 `session/fork`。
    * Runtime forks using this hook are created in a fresh adapter process. The metadata resumes
@@ -487,11 +460,12 @@ export interface IAcpBehavior {
 
   /**
    * Extra argv (and the files it names) for the model catalog probe, given that probe's scratch directory,
-   * which the probe deletes afterwards. Two uses today: a harness that persists every `session/new` (without it each
+   * which the probe deletes afterwards. Uses today: a harness that persists every `session/new` (without it each
    * probe leaves an empty, untitled session in the user's own history; DeepSeek Harness lists them in its app), and
-   * the opencode family, whose probe skips external plugins so a cold plugin install cannot hold up the model list
-   * (`opencodeFamilyCatalogProbeOverlay`). `harnessVersion` is what the session-start version gate read from the CLI
-   * this probe spawns (null when the harness declares no version requirement), for flags that only some versions have.
+   * the opencode family, whose probe skips external plugins so a cold plugin install cannot hold up the model list,
+   * and declares Gugu's full-access agent so the permission menu offers it (`opencode-family-catalog-probe.ts`). `harnessVersion` is
+   * what the session-start version gate read from the CLI this probe spawns (null when the harness declares no version
+   * requirement), for flags that only some versions have.
    */
   catalogProbeOverlay?(scratchDir: string, harnessVersion: string | null): { args: string[]; files: Array<{ path: string; content: string }> };
 

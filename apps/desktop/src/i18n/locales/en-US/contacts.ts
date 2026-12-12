@@ -88,7 +88,6 @@ export default {
     "next": "Next",
     "noResults": "No members found",
     "removeMember": "Remove {{name}}",
-    "skip": "Skip",
     "searchPlaceholder": "Search names, agents, groups or devices",
     "title": "New group chat"
   },
@@ -353,7 +352,6 @@ export default {
     "publicValue": "Public; people can request to join",
     "removed": "Removed",
     "removeFromGroup": "Remove from group chat",
-    "agentLeaveGroup": "Remove the Agent from this group",
     "roles": {
       "admin": "Admin",
       "member": "Member",

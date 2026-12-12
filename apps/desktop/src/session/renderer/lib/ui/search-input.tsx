@@ -33,7 +33,7 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(functio
       <Search className="pointer-events-none absolute left-2.5 size-3.5 shrink-0 text-foreground-muted" />
       <Input className={cn('bg-[var(--em-surface-input)] pl-8 [&::-webkit-search-cancel-button]:hidden', filled && 'pr-7', className)} {...props} ref={ref} />
       {filled ? (
-        <button type="button" className="absolute right-2 grid size-4 place-items-center rounded text-foreground-muted hover:text-foreground"
+        <button type="button" disabled={props.disabled} className="absolute right-2 grid size-4 place-items-center rounded text-foreground-muted hover:text-foreground"
           aria-label={translateSessionMessage('search.clear')} onClick={clear}>
           <X className="size-3.5" strokeWidth={1.5} aria-hidden />
         </button>

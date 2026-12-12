@@ -19,7 +19,7 @@ import { Mention as TipTapMention } from '@tiptap/extension-mention';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import type { SuggestionOptions } from '@tiptap/suggestion';
 import { MentionPill } from '../mention-pill';
-import { serializeMentionLabel, type MentionAttrs } from '../serialize';
+import { mentionText, type MentionAttrs } from '../serialize';
 import type { MentionItem } from '../types';
 
 export function buildMentionExtension(
@@ -43,6 +43,8 @@ export function buildMentionExtension(
         title: { default: null },
         pending: { default: false },
         annotation: { default: null },
+        linkSource: { default: null, rendered: false },
+        linkMark: { default: null, rendered: false },
       };
     },
     addNodeView() {
@@ -56,13 +58,9 @@ export function buildMentionExtension(
     // Backspace removes the whole pill (❌ TipTap's default turns it back into a bare「@」).
     deleteTriggerWithBackspace: true,
     renderText({ node }) {
-      const label = (node.attrs as MentionAttrs).label ?? (node.attrs as MentionAttrs).id ?? '';
-      const name = (node.attrs as MentionAttrs).name;
-      return serializeMentionLabel(label, (node.attrs as MentionAttrs).kind, name);
+      return mentionText(node.attrs as MentionAttrs);
     },
     renderHTML({ node }) {
-      const label = (node.attrs as MentionAttrs).label ?? (node.attrs as MentionAttrs).id ?? '';
-      const name = (node.attrs as MentionAttrs).name;
       return [
         'span',
         {
@@ -74,7 +72,7 @@ export function buildMentionExtension(
           'data-title': (node.attrs as MentionAttrs).title ?? '',
           class: 'mention-chip',
         },
-        serializeMentionLabel(label, (node.attrs as MentionAttrs).kind, name),
+        mentionText(node.attrs as MentionAttrs),
       ];
     },
     // Widen to the default SuggestionOptions to bypass the MentionNodeAttrs constraint;

@@ -66,13 +66,14 @@ import {
   prepareSessionpageDeliveryOwner,
   type SessionpageDeliveryOwnerKind,
 } from './sessionpage-delivery-owner-registry'
-import { agentNameSerial, nextAgentDefaultName, uniqueAgentDisplayName } from '@gugu/core/shared/agentDefaultName'
-import { listAgentNameSerialsViaSupabase } from '@gugu/core/cloud/agentIdentityReconcile'
+import { agentNameSerial, uniqueAgentDisplayName } from '@gugu/core/shared/agentDefaultName'
+import { noteAgentName } from './agent-naming'
 import { registerOfflineLocalSessionDelivery, unregisterLocalSessionDeliveryForAgent } from './local-session-delivery'
 import {
   birthChatSeat,
   SESSIONPAGE_SESSION_CACHE_KEY,
   SESSIONPAGE_GROUP_CHAT_CACHE_KEY,
+  SESSIONPAGE_DIRECT_CHAT_CACHE_KEY as DIRECT_CHAT_CACHE_KEY,
   SESSIONPAGE_OWNER_CACHE_KEY,
   SESSIONPAGE_PARKED_SESSION_CACHE_KEY,
   SESSIONPAGE_PROJECT_CACHE_KEY,
@@ -84,7 +85,6 @@ import {
 // 那边,键名各写一份就会在改名时无声分家 —— 读者查不到、悄悄退回点对点,正是 #4566 的病灶形状。所以键名只有一处定义。
 export const SESSION_CACHE_KEY = SESSIONPAGE_SESSION_CACHE_KEY
 const GROUP_CACHE_KEY = SESSIONPAGE_GROUP_CHAT_CACHE_KEY
-const DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
 export const PROJECT_CACHE_KEY = SESSIONPAGE_PROJECT_CACHE_KEY
 const PROVIDER_CACHE_KEY = 'sessionpage_provider_id'
 export const OWNER_CACHE_KEY = SESSIONPAGE_OWNER_CACHE_KEY
@@ -127,98 +127,7 @@ function rosterProjectIdFor(rawProjectId: string | null | undefined, env: NodeJS
   return projectId
 }
 
-/**
- * #6396 本机起号的起点:这个账号每个名字前缀在服务端已经用到几号(identity.agent_name_serials,
- * 删掉/改过名的 agent 用过的号也算)。序号只增不减,所以这份也只增不减地合并三路事实:登录时取一次、
- * 本账号 agent 有变动时取一次(主进程自己订 agent_changed)、本机刚发出去的号。
- *
- * ⚠️ 它落后了也不会发出重号 —— 服务端按自己的记录把偏低的候选往上抬(identity.provision_taskpage_agent)。
- *    这份的价值是让会话**起来时**的名字就是最终的名字,不在起来一秒后被改名。❌ 所以也不该为它挡启动链。
- */
-const serialFloorsByOwner = new Map<string, Map<string, number>>()
-
-function raiseSerialFloor(ownerUserId: string, base: string, serial: number): void {
-  const floors = serialFloorsByOwner.get(ownerUserId) ?? new Map<string, number>()
-  if ((floors.get(base) ?? 0) < serial) floors.set(base, serial)
-  serialFloorsByOwner.set(ownerUserId, floors)
-}
-
-function serialFloor(ownerUserId: string, label: string): number {
-  return serialFloorsByOwner.get(ownerUserId)?.get(label) ?? 0
-}
-
-/** 本机发出去 / 服务端定下的名字若是「<label> <n>」,n 就是用过的号。 */
-function noteAgentName(ownerUserId: string, name: string, label: string): void {
-  const serial = agentNameSerial(name, label)
-  if (serial !== null) raiseSerialFloor(ownerUserId, label, serial)
-}
-
-/**
- * The engine default name a new task is created with (`<label> <n>`): numbered past the owner's
- * roster names and the account's serial floor, and reserved so the next task gets the next number.
- */
-export async function defaultTaskAgentName(
-  providerId: string,
-  taken: readonly string[],
-  ownerUserId: string | null,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<string> {
-  const label = getAgentTypeLabel(normalizeAgentType(providerId))
-  const roster = await listAgents(env, { includeGuests: true })
-  const owned = ownerUserId ? agentsForOwner(roster, ownerUserId) : roster
-  const name = nextAgentDefaultName(owned.map((a) => ({ display_name: a.name })), label, {
-    reservedNames: taken,
-    floor: ownerUserId ? serialFloor(ownerUserId, label) : 0,
-  })
-  if (ownerUserId) noteAgentName(ownerUserId, name, label)
-  return name
-}
-
-const listAgentNameSerialsDefault = (auth: { accessToken: string; userId: string }): Promise<Map<string, number>> =>
-  listAgentNameSerialsViaSupabase({ accessToken: auth.accessToken })
-
-/**
- * 同一账号同一时刻只许一发在途。推送是成批来的(批量删 10 个 agent = 10 条 agent_changed),在途时再来的
- * 只记一笔「完了再取一次」—— 那一次取到的是这一批之后的状态,❌ 不是每条推送各打一发。
- */
-const floorRefreshByOwner = new Map<string, { again: boolean }>()
-
-function refreshSerialFloors(
-  auth: { accessToken: string; userId: string },
-  lister: (auth: { accessToken: string; userId: string }) => Promise<Map<string, number>> = listAgentNameSerialsDefault,
-): void {
-  const inFlight = floorRefreshByOwner.get(auth.userId)
-  if (inFlight) {
-    inFlight.again = true
-    return
-  }
-  const slot = { again: false }
-  floorRefreshByOwner.set(auth.userId, slot)
-  void lister(auth)
-    .then((serials) => {
-      for (const [base, highWater] of serials) raiseSerialFloor(auth.userId, base, highWater)
-    })
-    .catch((error: unknown) => {
-      createLogger('sessionpage/provision').warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        '#6396 agent_name_serials read failed — the next session numbers from local names; the server lifts a stale candidate',
-      )
-    })
-    .finally(() => {
-      if (floorRefreshByOwner.get(auth.userId) === slot) floorRefreshByOwner.delete(auth.userId)
-      if (slot.again) refreshSerialFloors(auth, lister)
-    })
-}
-
-/**
- * 起名要用的账号级事实:各前缀用到几号(#6396)。两个时刻取:登录完成后先取一次;
- * 这个账号的 agent 有变动(另一台设备建了 / 改了名 / 删了)时再取一次 —— 于是另一台刚用掉的号,
- * 本机下一条会话起来时就已经避开,❌ 不是先用重、落地后再被改名。
- * **不在启动链上**:失败只是让下一条会话照旧自己去取,❌ 不该把登录或建会话拖住。
- */
-export function refreshAgentNamingFacts(auth: { accessToken: string; userId: string }): void {
-  refreshSerialFloors(auth)
-}
+export { defaultTaskAgentName, refreshAgentNamingFacts } from './agent-naming'
 
 /**
  * #5323 「这个 agent 有没有 owner 私聊」的短时记忆。

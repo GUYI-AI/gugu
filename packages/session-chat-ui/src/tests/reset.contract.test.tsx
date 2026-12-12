@@ -134,3 +134,25 @@ describe('button reset in the contract harness host', () => {
     ).toBe(0);
   });
 });
+
+it('leaves spacing and list utilities on text and list elements working', () => {
+  const host = mountHost();
+  host.innerHTML = '<ol class="reset-contract-list"><li class="reset-contract-item">item</li></ol><p>bare</p>';
+  const sheet = document.createElement('style');
+  sheet.dataset.resetContract = 'layered-utility';
+  sheet.textContent =
+    '@layer utilities { .reset-contract-list { list-style-type: disc; padding-block: 16px; } .reset-contract-item { padding: 8px 12px; margin-bottom: 16px; } }';
+  document.head.append(sheet);
+
+  const list = host.querySelector('ol')!;
+  const item = host.querySelector('li')!;
+  expect(quad(list)).toEqual([16, 0, 16, 0]);
+  expect(getComputedStyle(list).listStyleType).toBe('disc');
+  expect(quad(item)).toEqual([8, 12, 8, 12]);
+  expect(getComputedStyle(item).marginBottom).toBe('16px');
+
+  sheet.remove();
+  expect(quad(list)).toEqual([0, 0, 0, 0]);
+  expect(getComputedStyle(list).listStyleType).toBe('none');
+  expect(getComputedStyle(host.querySelector('p')!).marginTop).toBe('0px');
+});

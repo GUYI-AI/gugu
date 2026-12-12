@@ -10,11 +10,9 @@ import { StartupMotionBoundary } from '../../../../components/StartupMotionBound
 import { i18n } from '@/i18n'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
-import { queryClient } from '@/lib/replica'
 
 vi.mock('@/lib/auth', () => ({ authService: {} }))
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: {} }))
-vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'https://auth.fixture.invalid', getSupabaseAnonKey: () => 'public-fixture-key' }))
 vi.mock('@/lib/googleLogin', () => ({ googleLogin: { available: true, subscribe: () => () => {}, getSnapshot: () => idle } }))
 const idle = { phase: 'idle', busy: false }
 const { LoginPage } = await import('@/pages/LoginPage')
@@ -72,19 +70,14 @@ beforeAll(async () => { await i18n.changeLanguage('zh-CN') })
 afterEach(async () => {
   root?.unmount(); root = undefined
   rootHost?.remove(); rootHost = undefined
-  // Each case starts on a device that has never read the sign-in methods (no answer in memory or kept across restarts).
-  queryClient.clear(); localStorage.clear()
   discardStartupMotion(); style?.remove(); style = undefined
   document.documentElement.removeAttribute('data-theme')
   vi.unstubAllGlobals(); await media(false)
 })
 
-for (const theme of ['light', 'dark']) it(`retains one real iframe from HTML through loading, provider pending, login and theme changes: ${theme}`, async () => {
+for (const theme of ['light', 'dark']) it(`retains one real iframe from HTML through loading, login and theme changes: ${theme}`, async () => {
   await page.viewport(1280, 840); await media(false)
   const boot = mountHtml(theme)
-  let release!: (response: Response) => void
-  const pending = new Promise<Response>(resolve => { release = resolve })
-  vi.stubGlobal('fetch', () => pending)
   const handle = startStartupMotion()!, frame = handle.frame, context = frame.contentWindow
   root!.render(<StartupMotionBoundary><FullScreenLoader /></StartupMotionBoundary>)
   await handle.frameReady
@@ -96,14 +89,11 @@ for (const theme of ['light', 'dark']) it(`retains one real iframe from HTML thr
   expect(rootHost!.querySelector('[data-testid=loading-indicator]')).toBeNull()
 
   root!.render(<StartupMotionBoundary><LoginPage /></StartupMotionBoundary>)
-  await until('provider placeholder has committed', () => !!rootHost!.querySelector('.gugu-auth-placeholder'))
-  expect(document.querySelector('[data-gugu-boot] iframe')).toBe(frame)
-  expect(frame.contentWindow).toBe(context)
-  expect((await snapshot(frame)).timeOrigin).toBe(first.timeOrigin)
-  release(Response.json({ external: { google: true } }))
-  await until('real email control is committed', () => !!rootHost!.querySelector('input[type=email]'))
+  await until('real email and Google controls are committed', () => !!rootHost!.querySelector('input[type=email]') && !!rootHost!.querySelector('.gugu-auth-google'))
   await until('the same frame has moved visually into the brand slot', () => document.querySelector<HTMLElement>('[data-gugu-boot]')?.style.zIndex === '1')
   expect(boot.querySelector('[data-startup-slogan]')).toBeNull()
+  expect(document.querySelector('[data-gugu-boot] iframe')).toBe(frame)
+  expect((await snapshot(frame)).timeOrigin).toBe(first.timeOrigin)
   expect(document.querySelectorAll('iframe[title=gugu]')).toHaveLength(1)
   expect(frame.contentWindow).toBe(context)
   const brandRect = rootHost!.querySelector('.gugu-auth-motion')!.getBoundingClientRect()
@@ -183,12 +173,11 @@ it('lets actual content win before an animation frame is ready, without a timed 
   expect(startStartupMotion()).toBeNull()
 })
 
-it('restores the existing login brand if native OFF discards startup during provider loading', async () => {
+it('restores the existing login brand if native OFF discards the claimed login startup', async () => {
   await page.viewport(1280, 840); await media(false); mountHtml('light')
-  vi.stubGlobal('fetch', () => new Promise<Response>(() => {}))
   const original = startStartupMotion()!.frame
   root!.render(<StartupMotionBoundary><LoginPage /></StartupMotionBoundary>)
-  await until('login owns the still-pending provider placeholder', () => !!rootHost!.querySelector('.gugu-auth-placeholder'))
+  await until('login has claimed the existing startup brand', () => document.querySelector<HTMLElement>('[data-gugu-boot]')?.style.zIndex === '1')
   discardStartupMotion()
   await until('the ordinary login brand has resumed', () => !!rootHost!.querySelector('.gugu-auth-motion iframe'))
   expect(document.querySelector('[data-gugu-boot]')).toBeNull()
@@ -208,7 +197,6 @@ for (const width of [411, 360]) it(`keeps the approved virtual canvas and limits
 
 it('finishes a held frame as the existing wide login brand when content wins before native reveal', async () => {
   await page.viewport(1280, 840); await media(false); mountHtml('light')
-  vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ external: { google: true } })))
   deferStartupMotion()
   const handle = startStartupMotion({ hold: true, attemptId: 'wide-content-wins' })!
   root!.render(<StartupMotionBoundary><FullScreenLoader /></StartupMotionBoundary>)

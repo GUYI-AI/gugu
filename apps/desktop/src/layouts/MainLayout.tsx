@@ -243,7 +243,7 @@ function openAppInChat(
       const shown = await folderOf([named, chatId]).then((folders) => chatShowingFile(named, chatId, folders), () => chatId)
       return bringUp(shown, (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
     })
-    .catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
+    .catch((error: unknown) => toast(messageForUser(error, { fallback: t('shell.toast.openChatFailed'), scope: 'chat/open-app' }), 'error'))
 }
 
 function bindShellAppEvents({

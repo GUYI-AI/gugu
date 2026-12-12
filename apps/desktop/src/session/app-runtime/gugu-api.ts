@@ -274,7 +274,7 @@ export interface GuguCloud {
 }
 
 export interface GuguSessions {
-  /** The command-line sessions recorded on a machine. */
+  /** The sessions recorded on a machine: the command line's, and those gugu runs there. */
   index(options?: AppSessionIndexOptions): Promise<AppSessionIndex>;
   /** What was said in one; `view: 'context'`: the files it had loaded. */
   read(options: AppSessionReadOptions): Promise<AppSessionRead>;
@@ -327,7 +327,7 @@ export interface GuguPageLease {
 }
 
 export interface GuguPages {
-  /** The calling task's browser page, opened at `url` when given. `tab` (API 79): that tab of it, a `tab_id` of `session_list_tabs`. @since 36 */
+  /** The calling task's browser page, opened at `url` when given. `tab` (API 79): that tab of it, by its id in this task. @since 36 */
   acquire(options?: { url?: string; tab?: string }): Promise<GuguPageLease>;
   /** Draws a leased page inside your element; clicks go to the real page. @since 36 */
   mount(element: HTMLElement, id: string, options?: { error?(error: unknown): void }): Promise<{ close(): Promise<void> }>;
@@ -400,7 +400,7 @@ export interface GuguApi {
   getContext(): Promise<Context>;
   /** Theme, language, size, visibility or place changed. */
   onContextChanged(handler: (context: Context) => void): Off;
-  /** Shown on your tab and in `app_check`'s errors. `level: 'hint'`: a note for the author only. */
+  /** Shown on your tab, and to an agent that works it. `level: 'hint'`: a note for the author only. */
   reportError(message: string, options?: { level?: 'error' | 'hint' }): Promise<void>;
 
   /** The tab's title, up to 48 characters; a file's tab shows it on hover. */
@@ -467,6 +467,10 @@ export interface GuguApi {
 
   /** A tool of your own program. `device`: on that computer; `server`: one of several programs. */
   callProgram(tool: string, args?: Json, options?: { server?: string; device?: string }): Promise<{ content: unknown[]; structuredContent?: Json; isError?: boolean }>;
+  /** Asks the person to let you run these scripts, in gugu's sheet with each one's text. @since 82 */
+  approveScripts(scripts: { name: string; script: string }[]): Promise<{ approved: boolean }>;
+  /** Runs a script they approved with `bash -s`. `on`: a `device:<id>` or `ssh:<name>`; absent: this computer. @since 82 */
+  runScript(script: string, options?: { on?: string }): Promise<{ code: number | null; stdout: string; stderr: string; ended: 'exit' | 'timeout' | 'too-much-output' }>;
   /** Your program said something. After a `tools.js` call: `tools/called`, `{ tool }`. */
   onProgramNotification(handler: (note: { server: string; method: string; params?: unknown }) => void): Off;
   /** A file of your data folder; `null`: none. */

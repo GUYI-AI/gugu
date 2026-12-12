@@ -8,7 +8,7 @@ import { conversationHeaderLayout } from './conversation-header-layout';
 
 vi.mock('../readable-label', async (importOriginal) => ({
   ...await importOriginal<typeof import('../readable-label')>(),
-  readableLabel: (text: string, _ctx: MeasureCtx, _width: number, size: number, lineHeight: number) => ({
+  conversationLabel: (text: string, _ctx: MeasureCtx, _width: number, size: number, lineHeight: number) => ({
     text, width: text.length * 8, height: lineHeight, size, lineHeight,
   }),
 }));

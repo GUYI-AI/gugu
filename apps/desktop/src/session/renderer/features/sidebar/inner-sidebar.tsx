@@ -1,4 +1,3 @@
-import { columnAgents } from './inner-sidebar-column';
 import { ChevronLeft, Search } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, type ReactNode } from 'react';
@@ -23,6 +22,7 @@ import {
   chatAgentCounts,
   chatAgentNeedsYou,
   chatAgentSection,
+  myAgentsInChat,
   myAgentsJoinedChat,
   openSessionAncestors,
   type ChatAgentEntry,
@@ -50,7 +50,6 @@ import {
 } from './sidebar-primitives';
 import { sessionDropTarget } from './session-drop-target';
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
-import { SampleInnerSidebar } from './sample-inner-sidebar';
 import { SidebarSessionItem } from './sidebar-session-item';
 import { MicroLabel } from '@renderer/lib/ui/label';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
@@ -76,22 +75,15 @@ export { innerSidebarChat };
 export { chatScope, mySidebarAgents } from './inner-sidebar-scope';
 
 /**
- * The screen's shared column (@@@screen-home, home-column.tsx): its home group's, or the sample's. The head row is lit
+ * The screen's shared column (@@@screen-home, home-column.tsx): its home group's. The head row is lit
  * while the block shows that group itself (`active`), ❌ a topic or a task of it.
  */
-export const HomeColumnBody = observer(function HomeColumnBody({ home, active, place }: { home: InnerSidebarRoomAnchor | 'sample'; active: boolean; place: string }) {
+export const HomeColumnBody = observer(function HomeColumnBody({ home, active, place }: { home: InnerSidebarRoomAnchor; active: boolean; place: string }) {
   const summaries = useChatSummaries();
   const families = sidebarFamilies.get();
   // 「全部」只对那一个对话:这一列走了,它的「全部」也收回。
-  const chatId = home === 'sample' ? null : home.chatId;
+  const chatId = home.chatId;
   useEffect(() => () => { if (chatId && readInnerSidebarTopicsAll() === chatId) setInnerSidebarTopicsAll(null); }, [chatId]);
-  if (home === 'sample') {
-    return (
-      <InnerSidebarFrame kind="sample">
-        <SampleInnerSidebar />
-      </InnerSidebarFrame>
-    );
-  }
   // 换一个对话 = 新的一列(分区收起都是这一个对话的);同一个对话里切「全部 / 返回」不重建,滚动位置留着。
   return (
     <InnerSidebarColumn
@@ -100,7 +92,7 @@ export const HomeColumnBody = observer(function HomeColumnBody({ home, active, p
       summary={summaries.get(home.chatId) ?? null}
       headActive={active}
       place={place}
-      agents={columnAgents(home, families, summaries, null, chatScope)}
+      agents={myAgentsInChat(families.entries, chatScope(home, summaries))}
       joined={myAgentsJoinedChat(families.entries, chatScope(home, summaries), new Set(summaries.get(home.chatId)?.memberUserIds ?? []))}
     />
   );
@@ -138,7 +130,7 @@ const InnerSidebarColumn = observer(function InnerSidebarColumn({
 });
 
 /**
- * 这一列本身(群 / 示例都是它):一块里正文左边那一列(home-column);里面是头一行(这一列顶上那条带)与分区。
+ * 群的这一列本身:一块里正文左边那一列(home-column);里面是头一行(这一列顶上那条带)与分区。
  * 宽度由那一块的那一格给(拖它右边缘调 #2642),这一列只铺满它;收起时它照旧挂着,那一格收到 0 宽。
  */
 const InnerSidebarFrame = observer(function InnerSidebarFrame({
@@ -146,7 +138,7 @@ const InnerSidebarFrame = observer(function InnerSidebarFrame({
   chatId,
   children,
 }: {
-  kind: InnerSidebarRoomAnchor['kind'] | 'sample';
+  kind: InnerSidebarRoomAnchor['kind'];
   chatId?: string;
   children: ReactNode;
 }) {

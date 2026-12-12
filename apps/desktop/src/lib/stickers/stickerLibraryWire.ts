@@ -96,6 +96,21 @@ export function parseStickerFile(value: unknown, expectedId: string) {
   return { name: text(wire.name, 64), addedAt: date(wire.added_at), picture: raster(wire.picture_b64, wire.picture_type, MAX_STICKER_BYTES, 512) }
 }
 
+export function parseStickerUndoCopy(value: unknown, expectedId: string) {
+  const { picture } = parseStickerFile(value, expectedId)
+  const wire = row(value)
+  // A delete snapshot must retain all metadata, even when the stored values are empty.
+  if (['description', 'search_terms', 'usage_scenarios', 'image_text'].some(key => !Object.hasOwn(wire, key))) throw invalid()
+  const field = (raw: unknown, max: number) => {
+    if (typeof raw !== 'string' || [...raw].length > max) throw invalid()
+    return raw
+  }
+  return { picture, metadata: {
+    description: field(wire.description, 512), search_terms: within(wire.search_terms, 16).map(term => field(term, 40)),
+    usage_scenarios: within(wire.usage_scenarios, 8).map(term => field(term, 80)), image_text: field(wire.image_text, 1024),
+  } }
+}
+
 function uploadReceipt(raw: unknown, ids: string[]): StickerUploadResult {
   const r = row(raw)
   const key = id(r.id)
