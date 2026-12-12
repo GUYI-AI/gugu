@@ -3,13 +3,13 @@ import path from 'node:path';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { isBrowserPartition } from './webview-security';
 
-export type StandaloneHostCommand = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
+export type StandaloneHostCommand = (method: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
 export type StandaloneProfilePage = {
   state(): { url: string };
   on?(event: 'state', listener: () => void): unknown;
   off?(event: 'state', listener: () => void): unknown;
 };
-export type StandalonePoolPage = { hostCommand?(method: string, params: Record<string, unknown>): Promise<unknown> };
+export type StandalonePoolPage = { hostCommand?(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> };
 export type StandaloneBrowserDriver<Page, Screen extends StandaloneProfilePage> = {
   pageFor(id: string, url: string | undefined, signal: AbortSignal, popup?: string): Promise<Page>;
   existingPage(id: string): Promise<Screen | null>;
@@ -286,14 +286,23 @@ export class StandaloneBrowserPool<Page extends StandalonePoolPage, Screen exten
   private async withHost(partition: string, operation: (command: StandaloneHostCommand) => Promise<void>): Promise<void> {
     const id = PROFILE_TAB + randomUUID();
     const errors = [];
+    let interrupted = false;
     try {
       const page = await this.open({ browserId: id, partition, signal: AbortSignal.timeout(30_000) });
       if (!page.hostCommand) throw new Error('The standalone browser host connection is unavailable');
       const hostCommand = page.hostCommand.bind(page);
-      await operation((method, params = {}) => hostCommand(method, params));
+      await operation(async (method, params = {}, signal) => {
+        try { return await hostCommand(method, params, signal); }
+        finally { interrupted ||= signal?.aborted === true; }
+      });
     } catch (error) { errors.push(error); }
-    try { await this.closePage(partition, id); }
-    catch (error) {
+    try {
+      const entry = this.profiles.get(partition);
+      // A dead host reply may leave the same pipe unable to confirm page close.
+      // The temporary tab has an exclusive process; rely on confirmed process exit instead.
+      if (interrupted && entry?.tabs.has(id)) await this.stopProfile(partition, entry);
+      else await this.closePage(partition, id);
+    } catch (error) {
       errors.push(error);
       const entry = this.profiles.get(partition);
       if (entry && !entry.closing) {
