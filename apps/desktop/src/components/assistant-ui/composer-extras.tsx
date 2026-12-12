@@ -23,10 +23,12 @@ import type { DraftAttachmentReplace } from '../chat/useDraftAttachmentPreview'
  * 摆在外面不会报错，只会让「回到底部」少算这一块（它自己的源码就是这么算的）。
  */
 type ComposerStop = { onStop: () => void; stopping: boolean }
+/** The phone tray's scope (a draft), and whether its keys work now. */
+type PhoneTraySlot = { scope: string; enabled: boolean }
 
-type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; above: ReactNode; inputHeader: ReactNode; tail: ReactNode; placeholder: string | null; stop: ComposerStop | null; phoneExpressions: ReactNode; replaceAttachment?: DraftAttachmentReplace; composer?: typeof ChatComposer; beforeSubmit?: () => boolean }
+type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; above: ReactNode; inputHeader: ReactNode; tail: ReactNode; placeholder: string | null; stop: ComposerStop | null; phoneTray: PhoneTraySlot | null; replaceAttachment?: DraftAttachmentReplace; composer?: typeof ChatComposer; beforeSubmit?: () => boolean }
 
-const ComposerSlotsContext = createContext<Slots>({ inline: null, above: null, inputHeader: null, tail: null, placeholder: null, stop: null, phoneExpressions: null })
+const ComposerSlotsContext = createContext<Slots>({ inline: null, above: null, inputHeader: null, tail: null, placeholder: null, stop: null, phoneTray: null })
 
 export function ComposerExtrasProvider({
   children,
@@ -37,7 +39,7 @@ export function ComposerExtrasProvider({
   placeholder = null,
   stop = null,
   editorApiRef,
-  phoneExpressions = null,
+  phoneTray = null,
   replaceAttachment,
   composer,
   beforeSubmit,
@@ -66,22 +68,22 @@ export function ComposerExtrasProvider({
    * ❌ 不借官方的 isRunning/onCancel：那会锁输入框（发送在途与 agent 运行是两份不同的事实）。
    */
   stop?: ComposerStop | null
-  /** The phone's expression key in the composer's one row of actions (mic, expressions, attach or send), as in a group chat. */
-  phoneExpressions?: ReactNode
+  /** The phone composer's one tray (expressions, photos, camera, file), as in every chat. */
+  phoneTray?: PhoneTraySlot | null
   replaceAttachment?: DraftAttachmentReplace
   composer?: typeof ChatComposer
   /** Returning false leaves the composer and its attachments exactly as they are. */
   beforeSubmit?: () => boolean
 }) {
   return (
-    <ComposerSlotsContext.Provider value={{ inline: extras, above, inputHeader, tail, placeholder, stop, phoneExpressions, editorApiRef, replaceAttachment, composer, beforeSubmit }}>
+    <ComposerSlotsContext.Provider value={{ inline: extras, above, inputHeader, tail, placeholder, stop, phoneTray, editorApiRef, replaceAttachment, composer, beforeSubmit }}>
       {children}
     </ComposerSlotsContext.Provider>
   )
 }
 
-export function useComposerPhoneExpressions() {
-  return useContext(ComposerSlotsContext).phoneExpressions
+export function useComposerPhoneTray() {
+  return useContext(ComposerSlotsContext).phoneTray
 }
 
 /** 宿主指定的占位文字；没给就 null，官方那份退回 copy.ts 的默认。 */

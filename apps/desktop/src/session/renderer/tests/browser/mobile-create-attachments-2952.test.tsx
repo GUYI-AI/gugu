@@ -282,6 +282,20 @@ it('opening the new task model list refreshes the directory without re-probing t
   expect(fixture.models.mock.calls).toEqual([[fixture.device.device_id, 'codex', null, null]])
   expect(document.querySelector(`[data-option-id="${nativeModel}"]`)?.getAttribute('aria-checked')).toBe('true')
 })
+// The new-agent page is a phone composer like every chat's: expressions and attachments open the same tray below the draft.
+it('New task opens expressions and attachments in the chat tray, not a sheet', async () => {
+  await mount('light')
+  // The same 44px keys as every conversation's phone composer.
+  const box = (testId: string) => { const rect = host!.querySelector(`[data-testid="${testId}"]`)!.getBoundingClientRect(); return [Math.round(rect.width), Math.round(rect.height)] }
+  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[44, 44], [44, 44]])
+  const panel = () => host!.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  await page.getByTestId('chat-composer-expressions').click()
+  await until('the expressions in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-expression-panel"]'))
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  await page.getByTestId('chat-composer-attach-menu').click()
+  await until('the attachments in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-attach-panel"]'))
+  expect(['photos', 'camera', 'file'].map(entry => !!panel()!.querySelector(`[data-testid="chat-composer-attach-${entry}"]`))).toEqual([true, true, true])
+})
 it.each(['light', 'dark'] as const)('%s: New task opens its picker without a draft, retains a File and removes it without creating', async theme => {
   await mount(theme)
   const attach = host!.querySelector<HTMLElement>('[data-phone-attachment]')!
@@ -289,7 +303,8 @@ it.each(['light', 'dark'] as const)('%s: New task opens its picker without a dra
   expect(host!.querySelector('[data-testid="phone-attachment-menu"]')).toBeNull()
   expect(host!.querySelector('[contenteditable]')?.textContent).toBe('')
   const picker = host!.querySelector<HTMLInputElement>('input[type="file"]')!, click = vi.spyOn(picker, 'click').mockImplementation(() => {})
-  await page.elementLocator(attach).click(); expect(click).toHaveBeenCalledTimes(1)
+  // The chat's one tray: photos, camera and File, and File is this page's own picker.
+  await page.elementLocator(attach).click(); await page.getByTestId('chat-composer-attach-file').click(); expect(click).toHaveBeenCalledTimes(1)
   await page.screenshot({ path: `__screenshots__/owner-phone-regression/A-${theme}-create-empty.png` })
   const file = new File(['original bytes'], 'original.txt', { type: 'text/plain' })
   await choose(file)

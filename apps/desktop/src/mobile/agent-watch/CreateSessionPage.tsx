@@ -57,7 +57,6 @@ import { creationThinking } from '../../components/session-watch/creation-thinki
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
-import { useSessionComposerExpressions } from '@/components/chat/useSessionComposerExpressions'
 import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
@@ -463,8 +462,8 @@ function CreateOnMachine({
   })
 
   const editorApi = useRef<PromptEditorRef | null>(null)
-  // The same one row of phone actions as a group chat (owner 12-06: one input in and outside groups).
-  const expressions = useSessionComposerExpressions(editorApi, !creating, JSON.stringify([device.device_id, draftKey]))
+  // The same one composer and tray as every chat (owner 12-06: one input in and outside groups).
+  const phoneTray = { scope: JSON.stringify([device.device_id, draftKey]), enabled: !creating }
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
     ? async (id: string, file: File, caption: string) => {
         const composer = runtime.thread.composer
@@ -629,11 +628,10 @@ function CreateOnMachine({
           draftKey={draftKey ?? ''} groupName={agentCardGroup?.name} controls={controls} folderChosen={!!cwd}
           prompts={online && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
-          <ComposerExtrasProvider phoneExpressions={expressions.expressions} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
+          <ComposerExtrasProvider phoneTray={phoneTray} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
             placeholder={t('agentWatch.create.placeholder')} extras={null}>
             <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
           </ComposerExtrasProvider>
-          {expressions.panel}
         </AgentCreationBody>
       </AssistantRuntimeProvider>
     </AgentWatchScreen>

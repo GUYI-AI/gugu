@@ -1,5 +1,5 @@
 import { notify } from '@/lib/notices';
-import { sessionPhoneActions } from '@/components/chat/useSessionComposerExpressions';
+import { useSessionPhoneTray } from '@/components/chat/useSessionPhoneTray';
 import { messageForUser } from '@/lib/userFacingError';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
 import { ChatComposer, MessageProvider, formatAttachmentSize, type ComposerAttachment, type PromptEditorRef } from "@gugu/session-ui/react/components";
@@ -29,7 +29,7 @@ import {
   ToolGroupRoot,
   ToolGroupTrigger,
 } from "./tool-group.aui";
-import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerPhoneExpressions, useComposerAttachmentReplace, useComposerBeforeSubmit, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
+import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerPhoneTray, useComposerAttachmentReplace, useComposerBeforeSubmit, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
 import { useAuiCopy } from "./copy";
 import { TooltipIconButton } from "./tooltip-icon-button";
 import { Button } from "@/components/ui/Button";
@@ -66,6 +66,7 @@ import {
   type ComponentType,
   type FC,
   type PropsWithChildren,
+  type RefObject,
 } from "react";
 
 type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
@@ -327,6 +328,19 @@ const ThreadSuggestionItem: FC = () => {
   );
 };
 
+/** The thread's phone tray: it picks, and the files go to the runtime's own attachment entry, which gives them their ids. */
+function useThreadPhoneTray({ mobile, disabled, attachable, editor, picker, addFiles, files, remove }: {
+  mobile: boolean; disabled: boolean; attachable: boolean
+  editor: RefObject<PromptEditorRef | null>; picker: RefObject<HTMLInputElement | null>
+  addFiles: (files: File[]) => void; files: (File | undefined)[]; remove: (file: File) => void
+}) {
+  const slot = useComposerPhoneTray();
+  const tray = useSessionPhoneTray({ mobile, enabled: mobile && !disabled && (slot?.enabled ?? true), shown: true,
+    session: slot?.scope ?? 'thread', editor, fileInput: picker, addFiles, draft: { holds: (file) => files.includes(file), remove } });
+  const actions = mobile ? { expressions: tray.actions.expressions, attachment: attachable ? tray.actions.attachment : undefined } : undefined;
+  return { ...tray, actions };
+}
+
 export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { autoFocus: boolean; submitOnEnter: boolean; sendDisabled: boolean }) {
   const beforeSubmit = useComposerBeforeSubmit();
   const c = useAuiCopy();
@@ -339,7 +353,6 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
   const fileSelection = useAttachmentFileSelection(attachments, composer);
   const { isRunning, isDisabled, capabilities } = useAuiState((s) => s.thread);
   const hostStop = useComposerStop();
-  const phoneExpressions = useComposerPhoneExpressions();
   const replaceAttachment = useComposerAttachmentReplace();
   const draftPreview = useDraftAttachmentPreview(null, mobile, (id) => attachments.find((attachment) => attachment.id === id)?.file, replaceAttachment);
   const placeholder = useComposerPlaceholder() ?? c.placeholder;
@@ -386,24 +399,30 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
     });
   });
   const dropFiles = capabilities.attachments ? addFiles : undefined;
+  const phoneTray = useThreadPhoneTray({ mobile, disabled: isDisabled, attachable: capabilities.attachments, editor, picker, addFiles,
+    files: attachments.map((attachment) => attachment.file), remove: (file) => {
+      for (const attachment of attachments) if (attachment.file === file) void composer.attachment({ id: attachment.id }).remove();
+    } });
   const { dataDropTypes, onDataDropped } = useSessionMentionDrop({ provider: mentionProvider, editorApiRef: editor, attachFiles: dropFiles });
   return (
     <SessionUiTheme theme={theme}>
       <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
         {capabilities.attachments && <input ref={picker} type="file" multiple hidden onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />}
         <Composer editorApiRef={receiveEditor} mobile={mobile} placeholder={placeholder}
-          editorOptions={{ enterBehavior: submitOnEnter ? 'submit' : 'newline', clearOnSubmit: false }}
+          editorOptions={{ enterBehavior: submitOnEnter ? 'submit' : 'newline', clearOnSubmit: false, inputRef: phoneTray.inputRef }}
           disabled={isDisabled} canSubmit={!sendDisabled && canSend && (!isRunning || capabilities.queue)}
           isWorking={!!hostStop && isEmpty} stopDisabled={hostStop?.stopping}
           onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => { if (beforeSubmit?.() !== false) composer.send(); }}
           onAttach={capabilities.attachments && !mobile ? () => picker.current?.click() : undefined}
-          phoneChatActions={mobile ? sessionPhoneActions(phoneExpressions, capabilities.attachments ? { disabled: isDisabled, onClick: () => picker.current?.click() } : undefined) : undefined}
+          phoneChatActions={phoneTray.actions}
           onFilesDropped={dropFiles} onImageFilesDropped={dropFiles}
           attachments={chips} onViewAttachment={mobile ? draftPreview.open : undefined}
           onAttachmentsChange={capabilities.attachments ? (next) => { for (const attachment of attachments) if (!next.some((chip) => chip.id === attachment.id)) void composer.attachment({ id: attachment.id }).remove(); } : undefined}
           onRetryAttachment={(id) => { const file = attachments.find((attachment) => attachment.id === id)?.file; if (file) void composer.attachment({ id }).remove().then(() => composer.addAttachment(file)); }}
           toolbarExtra={<ComposerExtras />} inputHeader={<ComposerInputHeader />} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
           dataDropTypes={dataDropTypes} onDataDropped={onDataDropped} />
+        {phoneTray.photoInputs}
+        {phoneTray.panel}
         {draftPreview.panel}
       </MessageProvider>
     </SessionUiTheme>
