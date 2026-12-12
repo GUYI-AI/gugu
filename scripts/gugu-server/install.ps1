@@ -102,7 +102,7 @@ if not defined SELECTED exit /b 78
 "%GUGU_SERVER_HOME%\versions\%SELECTED%\bin\gugu-server.cmd" %*
 '@, [Text.Encoding]::ASCII)
     $userPath = [Environment]::GetEnvironmentVariable('Path','User')
-    if (($userPath -split ';') -notcontains $bin) { [Environment]::SetEnvironmentVariable('Path', "$bin;$userPath", 'User') }
+    if (!$NoService -and ($userPath -split ';') -notcontains $bin) { [Environment]::SetEnvironmentVariable('Path', "$bin;$userPath", 'User') }
     if (($env:Path -split ';') -notcontains $bin) { $env:Path = "$bin;$env:Path" }
     if (!$NoService) {
         if ($previous -and $previous -ne $Version) { Invoke-Server $shim @('stop') }

@@ -154,7 +154,7 @@ function pointCurrent(home, directory, platform = process.platform) {
     const name = path.basename(target)
     if (!version(name)) throw new Error('Invalid Windows server version pointer')
     fs.writeFileSync(temporary, name + '\n', { flag: 'wx' })
-  } else fs.symlinkSync(path.relative(home, target), temporary)
+  } else fs.symlinkSync(path.relative(fs.realpathSync(home), target), temporary)
   fs.renameSync(temporary, path.join(home, 'current'))
 }
 function live(pid) {
