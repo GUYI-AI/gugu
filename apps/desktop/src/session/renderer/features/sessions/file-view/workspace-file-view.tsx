@@ -104,7 +104,7 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
       source: {
         kind: 'hosted',
         key: `${workspaceId}:${path}@${revision}`,
-        read: () => readWorkspaceFileBytes(projectId, workspaceId, path, inWorkspace, takeBegunRead?.()),
+        read: (progress) => readWorkspaceFileBytes(projectId, workspaceId, path, inWorkspace, takeBegunRead?.(), progress),
         registerHtml: (documentHtml) => registerHtmlPreview(documentHtml, (content) => workspaceRpc(projectId).files.createPreview(projectId, workspaceId, absolutePath, content)),
         quote: (selection) => conversation ? citeIntoConversation(conversation, selectionCite(conversation, reference, selection && viewerPick(selection))) : Promise.resolve(),
         selectable: { conversation, file: reference, cite: (cite) => conversation ? citeIntoConversation(conversation, cite) : undefined, sends: true },
