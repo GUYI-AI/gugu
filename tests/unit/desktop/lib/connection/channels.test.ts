@@ -631,3 +631,26 @@ describe('a heartbeat answered, then the socket ends (统筹 12-12)', () => {
     expect(changes[0]).toBe('unknown') // the first word on it; the probes after it may find it down
   })
 })
+
+describe('while the link is down, joins and leaves wait (冷审 12-12)', () => {
+  it('the OS offline over a socket that is open but cut: nothing is said on it; back, what changed meanwhile is said once', async () => {
+    const { listen, link, channels } = start()
+    listen('a')
+    const stopB = listen('b')
+    await wait(300)
+    const socket = server.sockets[0]!, said = () => socket.frames.filter(frame => frame.event !== 'heartbeat').length
+    server.cut = true
+    link.os(false)
+    const before = said()
+    listen('c')
+    stopB()
+    await wait(500)
+    expect(said()).toBe(before)
+    server.cut = false
+    link.os(true)
+    await wait(500)
+    const after = socket.frames.slice(before).filter(frame => frame.event !== 'heartbeat').map(frame => `${frame.topic} ${frame.event}`)
+    expect(after.sort()).toEqual(['b phx_leave', 'c phx_join'])
+    expect([channels.stands('a'), channels.stands('b'), channels.stands('c')]).toEqual([true, false, true])
+  })
+})
