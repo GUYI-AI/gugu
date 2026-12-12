@@ -14,7 +14,7 @@ vi.mock('../settings/settings-service', () => ({
   appSettingsService: { get: async () => ({ kernel: settings.kernel }), update: settings.update },
 }));
 vi.mock('./standalone-kernel-installer', () => ({
-  browserUseInstaller: () => ({ program: '/same/installer.mjs', provider: 'ready', digest: provider.digest }),
+  engineInstaller: () => ({ program: '/same/installer.mjs', provider: 'ready', digest: provider.digest }),
   readStandaloneKernelAsset: provider.info,
 }));
 
@@ -68,7 +68,7 @@ describe('device browser installation', () => {
     expect(await service.status()).toMatchObject({ installation: null, needsRepair: true });
   });
 
-  it('refuses an empty marker on both publication and reuse, as Browser Use does', async () => {
+  it('refuses an empty marker on both publication and reuse, as Computer Use does', async () => {
     const item = await install();
     await writeFile(path.join(item.directory, 'INSTALLATION_COMPLETE'), '');
     await expect(publishInstallation(root, item)).rejects.toThrow();
