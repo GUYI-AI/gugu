@@ -69,6 +69,7 @@ function sentPreview(message: MessageItem): Preview {
   return {
     id: message.id, seq: message.seq, created_at: message.created_at, sender_user_id: message.sender_user_id, content_type: message.content_type,
     preview: words.slice(0, 100), ...(message.send_group_size ? { send_group_size: message.send_group_size } : {}),
+    ...(message.is_sticker === true && message.content_type === 'attachment' ? { is_sticker: true } : {}),
     ...(refers ? { preview_source: words.slice(0, 1024), ...(words.length > 1024 ? { preview_source_truncated: true } : {}) } : {}),
   }
 }

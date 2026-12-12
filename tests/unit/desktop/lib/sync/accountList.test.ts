@@ -367,6 +367,17 @@ describe('what left my list', () => {
   })
 })
 
+describe('my message as the server took it (冷审 12-12)', () => {
+  it('a sticker I sent is said as an image in the list before its push comes', async () => {
+    const account = await start()
+    await wait(1_000)
+    account.account.sent({ id: 'mine-sticker', chat_id: 'dm1', seq: 900, created_at: new Date().toISOString(), sender_user_id: 'me',
+      content: 'sticker.webp', content_type: 'attachment', is_sticker: true } as never)
+    await wait()
+    expect(account.row('dm1')).toMatchObject({ last_message_preview: 'sticker.webp', last_message_is_sticker: true })
+  })
+})
+
 describe('one I just opened', () => {
   const opened = { id: 'new', kind: 'dm' as const, name: '', peer_user_id: 'peer-of-new', created_at: new Date().toISOString() }
   it('is drawn at once; the server\'s word for it brings its row, and nothing is read', async () => {

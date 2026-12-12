@@ -25,8 +25,8 @@ export const ownSettings = replica({
   scope: 'account',
   read: (userId: string, scope: Scope) => readRow(userId, scope, readSignal()),
   fresh: 10_000,
-  // ❌ A retry here: the data client already reads a failed request again quietly (postgrest-js, 1 s / 2 s / 4 s); a second
-  // layer multiplies how long a failure takes to be said (the account page: about 32 s instead of 4 s).
+  // ❌ A retry here: a failed read is tried again on the fetch layer's one clock (@@@one-retry-layer); a second layer
+  // multiplies how long a failure takes to be said.
   // Display values (an occupation, which hints were seen): their first frame after a restart.
   persist: { maxBytes: 1024, maxEntries: 4 },
 })
