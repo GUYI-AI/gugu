@@ -568,8 +568,9 @@ it('checks the selected account before stopping sessions and ignores another acc
   await expect(assertHarnessConnectionSelectable('codex', 'missing')).rejects.toThrow('no longer exists');
   await writeFile(join(state.codexRoot, 'config.toml'), 'cli_auth_credentials_store = "keyring"\n');
   await assertHarnessConnectionSelectable('codex', work.id);
+  // A sign-in kept in the keyring is one Gugu cannot read: the account has no sign-in, like any signed-out one.
   await writeFile(join(vault(work.id), 'config.toml'), 'cli_auth_credentials_store = "keyring"\n');
-  await expect(assertHarnessConnectionSelectable('codex', work.id)).rejects.toThrow('keyring');
+  await expect(assertHarnessConnectionSelectable('codex', work.id)).rejects.toThrow('no saved sign-in');
   // 只是预检:用户根原样。
   expect(await readFile(join(state.codexRoot, 'auth.json'), 'utf8')).toBe(chatgptAuth('original'));
 
