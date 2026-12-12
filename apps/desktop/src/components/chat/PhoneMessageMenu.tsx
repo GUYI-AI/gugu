@@ -1,19 +1,23 @@
 import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Menu, MenuItem, MenuSeparator, phoneMenuListWidth } from '../ui/Menu'
+import { ChevronLeft, MoreHorizontal } from '@/lib/icons'
+import { Menu, MenuItem, MenuSeparator } from '../ui/Menu'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
 import type { MessageActionItem } from './messageActionItems'
-import { LIFT_SCALE, phoneMenuLayout, type PhoneMenuLayout, type Rect } from './phoneMessageMenuLayout'
+import { LIFT_SCALE, phoneMenuGrid, phoneMenuLayout, type PhoneMenuLayout, type Rect } from './phoneMessageMenuLayout'
 import './phoneMessageMenu.css'
 
 /** A long press lifts the selected bubble and opens the shared message actions. */
 // Owner 11-05 chose the dimmed backdrop and lifted bubble. Reuse the desktop actions, placed around the bubble because phones have no hover.
-export function PhoneMessageMenu({ open, bubble, touchY, mine, items, reactionsDisabled, onReact, onClose }: {
+// Owner 12-12: the actions are a grid of icon cells under the bubble, not a column of rows, so the bubble keeps the height.
+export function PhoneMessageMenu({ open, bubble, touchY, mine, top, more, reactionsDisabled, onReact, onClose }: {
   open: boolean
   bubble: RefObject<HTMLElement | null>
   touchY: number
   mine: boolean
-  items: MessageActionItem[]
+  /** The message table laid out by menuLayout (menu-table.ts): the same order and 更多 as the desktop menu. */
+  top: MessageActionItem[]
+  more: MessageActionItem[]
   reactionsDisabled: boolean
   onReact: (emoji: string) => void
   onClose: () => void
@@ -21,12 +25,15 @@ export function PhoneMessageMenu({ open, bubble, touchY, mine, items, reactionsD
   const { t } = useTranslation('messaging')
   return <Menu open={open} x={0} y={0} ariaLabel={t('message.actions.more')} onClose={onClose}
     popupClassName="gg-phone-menu" backdropClassName="gg-phone-menu-scrim">
-    <PhoneMenuBody bubble={bubble} touchY={touchY} mine={mine} items={items} reactionsDisabled={reactionsDisabled} onReact={onReact} onClose={onClose} />
+    <PhoneMenuBody bubble={bubble} touchY={touchY} mine={mine} top={top} more={more} reactionsDisabled={reactionsDisabled} onReact={onReact} onClose={onClose} />
   </Menu>
 }
 
-function PhoneMenuBody({ bubble, touchY, mine, items, reactionsDisabled, onReact, onClose }: Omit<Parameters<typeof PhoneMessageMenu>[0], 'open'>) {
+function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onReact, onClose }: Omit<Parameters<typeof PhoneMessageMenu>[0], 'open'>) {
+  const { t } = useTranslation('messaging')
   const [expanded, setExpanded] = useState(false)
+  // 「更多」点开:格子换成它那几行(带返回),浮层不关。
+  const [showMore, setShowMore] = useState(false)
   const [layout, setLayout] = useState<PhoneMenuLayout & { from: number }>()
   const frameRef = useRef<HTMLDivElement>(null)
   const reactionsRef = useRef<HTMLDivElement>(null)
@@ -66,7 +73,8 @@ function PhoneMenuBody({ bubble, touchY, mine, items, reactionsDisabled, onReact
       const next = phoneMenuLayout({
         bubble, touchY: touchY - host.top, mine,
         // frame 在浮层里按安全区内缩;浮层本身和屏幕一样大,所以安全区在屏幕上的位置 = frame.top - host.top,再换回浮层坐标。
-        viewport: { top: frame.top - 2 * host.top, width: frame.width, height: frame.height },
+        // 横向同理:定位器会把浮层往里挪(碰撞留白),整屏宽的格子要按屏幕的左右边收,❌ 按浮层的。
+        viewport: { top: frame.top - 2 * host.top, left: frame.left - 2 * host.left, width: frame.width, height: frame.height },
         reactions: size(reactionsRef.current),
         list: size(listRef.current),
       })
@@ -77,7 +85,8 @@ function PhoneMenuBody({ bubble, touchY, mine, items, reactionsDisabled, onReact
     for (const el of [frameRef.current, reactionsRef.current, listRef.current]) if (el) observer.observe(el)
     return () => observer.disconnect()
   }, [expanded, touchY, mine])
-  const danger = items.findIndex((item) => item.danger)
+  const grid = phoneMenuGrid(top, more)
+  const cells = grid.cells.length + (grid.more.length > 0 ? 1 : 0)
   return <>
     <div ref={frameRef} className="gg-phone-menu-frame" aria-hidden />
     <div ref={previewRef} className="gg-phone-menu-preview" aria-hidden onClick={onClose}
@@ -90,15 +99,36 @@ function PhoneMenuBody({ bubble, touchY, mine, items, reactionsDisabled, onReact
       </div>
     )}
     {!expanded && (
-      <div ref={listRef} className={`gg-phone-menu-list ${phoneMenuListWidth}`} data-testid="message-action-menu"
+      <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu"
         style={placePhoneMenuBox(layout?.list, { '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
-        {renderPhoneMenuActions(items, danger, onClose)}
+        {showMore ? <>
+          <MenuItem icon={<ChevronLeft size={18} />} closeOnClick={false} className="gg-phone-menu-back" data-testid="message-action-more-back"
+            onClick={() => setShowMore(false)}>{t('message.actions.more')}</MenuItem>
+          {renderPhoneMenuRows(grid.more, onClose)}
+        </> : (
+          // Five cells or fewer make one row; more make rows of four (two at most: phoneMenuGrid).
+          <div className="gg-phone-menu-grid" style={{ '--gg-phone-menu-columns': cells <= 5 ? cells : 4 } as CSSProperties}>
+            {grid.cells.map((item) => <PhoneMenuCell key={item.key} item={item} onClose={onClose} />)}
+            {grid.more.length > 0 && (
+              <MenuItem icon={<MoreHorizontal size={22} />} closeOnClick={false} className="gg-phone-menu-cell" data-testid="message-action-more"
+                onClick={() => setShowMore(true)}><>{t('message.actions.more')}</></MenuItem>
+            )}
+          </div>
+        )}
       </div>
     )}
   </>
 }
 
-function renderPhoneMenuActions(items: MessageActionItem[], danger: number, onClose: () => void) {
+function PhoneMenuCell({ item, onClose }: { item: MessageActionItem; onClose: () => void }) {
+  const { onSelect } = item
+  // A fragment, not the plain label: a cell's label wraps to two lines instead of being cut to one (MenuTextLabel).
+  return <MenuItem icon={<item.icon size={22} />} disabled={item.disabled} danger={item.danger} className="gg-phone-menu-cell" data-testid={`message-action-${item.key}`}
+    onClick={onSelect ? () => { onSelect(); onClose() } : undefined}><>{item.label}</></MenuItem>
+}
+
+function renderPhoneMenuRows(items: MessageActionItem[], onClose: () => void) {
+  const danger = items.findIndex((item) => item.danger)
   return items.map((item, index) => {
     const { onSelect } = item
     return <Fragment key={item.key}>

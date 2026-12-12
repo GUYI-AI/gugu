@@ -14,6 +14,20 @@ export type PhoneMenuLayout = {
   list: { top: number; left: number }
 }
 
+/** At most this many cells under the bubble: two rows of four (owner 12-12). */
+const PHONE_MENU_CELLS = 8
+
+/**
+ * Which actions are cells and which wait behind 更多. The order and the folded rows are the shared table's (menuLayout);
+ * a 更多 that would hold one row shows it in place, as ui/Menu MenuFold does. When the cells do not fit, the first seven
+ * stay and the rest join 更多 in front of the folded rows.
+ */
+export function phoneMenuGrid<T>(top: readonly T[], more: readonly T[]): { cells: T[]; more: T[] } {
+  if (more.length < 2 && top.length + more.length <= PHONE_MENU_CELLS) return { cells: [...top, ...more], more: [] }
+  const cells = top.slice(0, PHONE_MENU_CELLS - 1)
+  return { cells, more: [...top.slice(cells.length), ...more] }
+}
+
 const GAP = 8
 const PAD = 8
 /** 再长的消息也至少露出这么高,认得出是哪条。 */
@@ -25,7 +39,7 @@ export function phoneMenuLayout({ bubble, touchY, viewport, reactions, list, min
   bubble: Rect
   touchY: number
   /** 能用的那块屏幕(扣掉刘海 / 手势条的安全区)。 */
-  viewport: { top: number; width: number; height: number }
+  viewport: { top: number; left: number; width: number; height: number }
   reactions: { width: number; height: number }
   list: { width: number; height: number }
   mine: boolean
@@ -37,7 +51,7 @@ export function phoneMenuLayout({ bubble, touchY, viewport, reactions, list, min
   const clipTop = height < bubble.height ? clamp(touchY - bubble.top - height / 2, 0, bubble.height - height) : 0
   const top = clamp(bubble.top + clipTop, viewport.top + PAD + reactions.height + gap, viewport.top + viewport.height - PAD - list.height - gap - height)
   // 横向:贴着气泡那一侧(我发的靠右,别人发的靠左),碰到屏幕边就往里收。
-  const along = (width: number) => clamp(mine ? bubble.left + bubble.width - width : bubble.left, PAD, viewport.width - PAD - width)
+  const along = (width: number) => clamp(mine ? bubble.left + bubble.width - width : bubble.left, viewport.left + PAD, viewport.left + viewport.width - PAD - width)
   return {
     preview: { top, left: bubble.left, width: bubble.width, height },
     clipTop,
