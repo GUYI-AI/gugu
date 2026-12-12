@@ -468,7 +468,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   //   开销:主进程按 provider 缓存、不等 harness(冷缓存在后台探);远端按会话所在那台机器问(hook 自己选线)。
   const [catalogMenuSession, setCatalogMenuSession] = useState<string | null>(null);
   const readOwnCatalog = providerId === 'codex' || route !== 'own' || !store.session || catalogMenuSession === store.sessionId;
-  const harnessCatalog = useHarnessModelCatalog(readOwnCatalog ? providerId : null, 'acp');
+  const harnessCatalog = useHarnessModelCatalog(readOwnCatalog ? providerId : null, 'acp', store.sessionId);
   const modelPreparationNotice = useCodexPreparationNotice(harnessCatalog.preparation);
   const onModelMenuOpen = () => {
     platformCatalog.refresh();
