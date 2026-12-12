@@ -23,7 +23,7 @@ import '@renderer/index.css';
 // The panel is the real one; only the host seams are stubbed, and the host reload is a spy.
 const active = vi.hoisted(() => ({
   store: null as unknown, source: null as unknown, agents: [] as AgentPayload[],
-  reload: vi.fn(), read: vi.fn(),
+  reload: vi.fn(), read: vi.fn(), live: vi.fn(),
 }));
 vi.mock('@renderer/features/sessions/request-session-reload', () => ({ requestSessionReload: active.reload }));
 vi.mock('@renderer/features/tabs/pane-context', () => ({
@@ -57,8 +57,16 @@ Object.defineProperty(window, 'electronAPI', {
   value: {
     invoke: async (channel: string, ...args: unknown[]) => channel === 'sessionTimeline.sessionCreateModels' ? active.read(...args)
       : channel === 'agents.modelCatalog' ? { state: { kind: 'unknown' }, refreshing: false }
+      : channel === 'mcp.sessionMcpStatus' ? active.live(...args)
       : channel === 'mcp.sessionPanel' ? { success: true, data: {
-        servers: [{ name: 'github', enabled: true }], skills: [], toggleSupported: true, dialect: 'claude', granularity: 'per-server',
+        providerId: active.agents[0].id, skills: [], toggleSupported: true, dialect: active.agents[0].id, granularity: 'per-server',
+        servers: [
+          { name: 'gugu', enabled: true, readOnly: true },
+          { name: 'github', enabled: true },
+          { name: 'docs', enabled: false },
+          { name: 'team-notes', enabled: true, readOnly: true, library: 'delivered' },
+          { name: 'gugu', enabled: false, readOnly: true, library: 'collides', libraryWith: 'gugu' },
+        ],
       } } : [],
     eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
     subscribeAppActive: (listener: (active: boolean) => void) => { listener(true); return () => {}; },
@@ -82,16 +90,16 @@ followRendererSession('SIGNED_IN', 'model-switch-no-confirm-test');
 afterEach(() => {
   root?.unmount(); container?.remove(); store?.dispose(); client?.clear(); replicaClient.clear();
   root = null; container = null; store = null; client = null;
-  active.store = null; active.source = null; active.agents = []; active.reload.mockReset(); active.read.mockReset();
+  active.store = null; active.source = null; active.agents = []; active.reload.mockReset(); active.read.mockReset(); active.live.mockReset();
 });
 
 /** A running Claude-shaped session whose model and permission both change only by restarting the session. */
-async function mountRunningSession(id: string) {
+async function mountRunningSession(id: string, providerId = 'claude') {
   registerSessionLocaleResources();
   setLocalePreference('zh-CN');
   await page.viewport(1100, 740);
   active.agents = [{
-    id: 'claude', name: 'Claude', status: 'available', reading: 'installed', command: 'claude',
+    id: providerId, name: providerId === 'codex' ? 'Codex' : 'Claude', status: 'available', reading: 'installed', command: providerId,
     capabilities: {
       acp: { kind: 'supported', liveSettings: { model: { channel: 'reload-session' }, permission: { channel: 'reload-session' } } },
       autoApprove: { kind: 'supported', modes: modeMap }, models: { kind: 'none' }, effort: { kind: 'none' },
@@ -101,7 +109,7 @@ async function mountRunningSession(id: string) {
   } as unknown as AgentPayload];
   active.source = { sessions: new Map([[id, {
     status: 'idle', markSeen: async () => {},
-    data: { id, providerId: 'claude', providerSessionId: `provider-${id}`, model: 'opus', permissionMode: 'full-access', platformModel: null },
+    data: { id, providerId, providerSessionId: `provider-${id}`, model: 'opus', permissionMode: 'full-access', platformModel: null },
   }]]) };
   active.read.mockResolvedValue({
     ok: true, value: { permissionOptions: buildSessionPermissionOptions({ modeMap, native, review: { allowed: true, reason: 'taskConfig.reviewNativeUnavailable' } }) },
@@ -175,15 +183,95 @@ it('/plan is Gugu\'s own command: picked, it enters plan mode and sends nothing 
   expect(submit).not.toHaveBeenCalled();
 });
 
-it('an MCP toggle still asks before restarting', async () => {
-  await mountRunningSession('mcp-still-asks-3992');
+async function openMcpPanel() {
   await page.getByTestId('prompt-editor').click();
   await userEvent.keyboard('/mcp');
   await until('the /mcp command is offered', () => visibleRows().some(row => /\/mcp/.test(row.textContent ?? '')));
   await userEvent.click(visibleRows().find(row => /\/mcp/.test(row.textContent ?? ''))!);
   await until('the MCP panel opens', () => document.querySelector('[data-testid=mcp-session-switch-github]') !== null);
+}
+
+it('an MCP toggle still asks before restarting', async () => {
+  await mountRunningSession('mcp-still-asks-3992');
+  await openMcpPanel();
+  expect(active.live).not.toHaveBeenCalled();
   await page.getByTestId('mcp-session-switch-github').click();
   await page.getByTestId('mcp-session-apply').click();
   await until('the restart confirm opens', () => confirmDialog() !== null);
   expect(active.reload).not.toHaveBeenCalled();
+});
+
+const panel = () => document.querySelector('[data-testid=mcp-session-popover]')!;
+const note = (name: string) => panel().querySelector('[data-testid=mcp-session-row-' + name + ']')?.textContent;
+const liveServers = {
+  kind: 'ready', truncated: false,
+  servers: [
+    { name: 'gugu', runtimeStatus: 'connected', authStatus: 'bearerToken' },
+    { name: 'github', runtimeStatus: 'failed', authStatus: 'notLoggedIn' },
+    { name: 'team_notes', runtimeStatus: 'starting', authStatus: null },
+  ],
+};
+
+it('opens Codex MCP before the live reply and keeps the draft and source rows when it arrives', async () => {
+  const read = Promise.withResolvers<typeof liveServers>();
+  active.live.mockReturnValueOnce(read.promise);
+  await mountRunningSession('mcp-live', 'codex');
+  await openMcpPanel();
+  expect(panel().textContent).toContain('正在读取连接状态');
+  expect(panel().textContent).not.toContain('始终连接');
+  await page.getByTestId('mcp-session-switch-github').click();
+  read.resolve(liveServers);
+  await until('server status arrives', () => !!note('github')?.includes('连接失败'));
+  expect(note('github')).toContain('未登录');
+  expect(note('gugu')).toContain('已连接');
+  expect(panel().querySelectorAll('[data-testid=mcp-session-row-gugu]')[1].textContent).not.toContain('已连接');
+  expect(note('docs')).toBe('未启用');
+  expect(note('team-notes')).toContain('启动中');
+  expect(active.live).toHaveBeenCalledExactlyOnceWith('mcp-live');
+  await page.getByTestId('mcp-session-apply').click();
+  await until('draft still applies', () => confirmDialog() !== null);
+  expect(active.reload).not.toHaveBeenCalled();
+});
+
+it('does not replace an empty new reading with a late reply from the last opening', async () => {
+  const read = Promise.withResolvers<typeof liveServers>();
+  active.live.mockReturnValueOnce(read.promise).mockResolvedValueOnce({ kind: 'ready', servers: [], truncated: false });
+  await mountRunningSession('mcp-reopen', 'codex');
+  await openMcpPanel();
+  expect(active.live).toHaveBeenCalledOnce();
+  await page.getByText('取消', { exact: true }).click();
+  await until('panel closes', () => !panel());
+  await openMcpPanel();
+  expect(panel().textContent).toContain('没有可显示的连接状态');
+  read.resolve(liveServers);
+  await read.promise;
+  await page.getByTestId('mcp-session-switch-github').click();
+  expect(active.live).toHaveBeenCalledTimes(2);
+  expect(panel().textContent).toContain('没有可显示的连接状态');
+  expect(note('github')).not.toContain('连接失败');
+});
+
+it('an older host can still show and change MCP settings', async () => {
+  active.live.mockRejectedValueOnce(new Error('No handler registered'));
+  await mountRunningSession('mcp-old', 'codex');
+  await openMcpPanel();
+  expect(panel().textContent).toContain('无法读取连接状态');
+  expect(panel().textContent).not.toContain('No handler');
+  await page.getByTestId('mcp-session-switch-github').click();
+  await page.getByTestId('mcp-session-apply').click();
+  await until('draft still applies', () => confirmDialog() !== null);
+});
+
+it('does not invent connections for ambiguous, unknown or omitted results', async () => {
+  active.live.mockResolvedValueOnce({ kind: 'ready', truncated: true, servers: [
+    liveServers.servers[0], liveServers.servers[0], { name: 'github', runtimeStatus: null, authStatus: 'unknown' },
+    { name: 'outside', runtimeStatus: 'connected', authStatus: null },
+  ] });
+  await mountRunningSession('mcp-partial', 'codex');
+  await openMcpPanel();
+  expect(panel().textContent).toContain('仅显示部分连接状态');
+  expect(note('gugu')).toContain('状态未知');
+  expect(note('github')).toContain('状态未知');
+  expect(note('team-notes')).toContain('状态未知');
+  expect(panel().textContent).not.toContain('outside');
 });

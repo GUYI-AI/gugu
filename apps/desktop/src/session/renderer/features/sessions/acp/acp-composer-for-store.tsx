@@ -53,6 +53,7 @@ import {
 } from '@renderer/lib/components/agent-availability-groups';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
+import type { AcpMcpStatus } from '@gugu/session-core/acp';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { isEmbedVisible } from '@renderer/lib/portal-container';
 import { platformModelIdFromRuntimeOption, platformOptionId } from '@/session/shared/platform-model-id';
@@ -711,6 +712,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     { disabled: string[]; label: string } | null
   >(null);
   const [mcpPanel, setMcpPanel] = useState<{
+    live?: AcpMcpStatus | { kind: 'loading' };
     servers: McpSessionPanelAdapterServer[];
     skills: McpSessionPanelAdapterSkill[];
     toggleSupported: boolean;
@@ -958,9 +960,14 @@ export const ComposerForStore = observer(function ComposerForStore({
       return;
     }
     setInputFailure(null);
-    const { servers, skills, toggleSupported, dialect, granularity } = result.data;
-    setMcpPanel({ servers, skills, toggleSupported, dialect, granularity });
-  }, [store.sessionId, providerId, reportInputFailure, translate]);
+    const codex = result.data.providerId === 'codex';
+    const panel = { ...result.data, live: codex ? { kind: 'loading' as const } : undefined };
+    setMcpPanel(panel);
+    if (!codex) return;
+    // Each opening owns its reply. Never replace the server array: it seeds the user's draft.
+    const show = (live: AcpMcpStatus) => setMcpPanel(current => current === panel ? { ...panel, live } : current);
+    void rpc.mcp.sessionMcpStatus(store.sessionId).then(show, () => show({ kind: 'unavailable' }));
+  }, [store.sessionId, reportInputFailure, translate]);
 
   const applyMcpSelection = useCallback(
     (enabled: string[]) => {
@@ -1120,6 +1127,7 @@ export const ComposerForStore = observer(function ComposerForStore({
           if (!next) setMcpPanel(null);
         }}
         anchor={composerSlot}
+        live={mcpPanel?.live}
         servers={mcpPanel?.servers ?? []}
         skills={mcpPanel?.skills ?? []}
         toggleSupported={mcpPanel?.toggleSupported ?? false}
