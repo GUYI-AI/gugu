@@ -133,7 +133,7 @@ for (const language of ['en-US', 'zh-CN']) {
         expect(bounds(tabs), `counts=${value}`).toEqual(initial)
         for (const tab of tabs) {
           const slot = tab.lastElementChild as HTMLElement
-          expect(slot.scrollWidth).toBeLessThanOrEqual(slot.clientWidth + 1)
+          expect(slot.scrollWidth).toBeLessThanOrEqual(slot.clientWidth)
           if (value === null) expect(slot.querySelector('[data-unknown]')).not.toBeNull()
           else expect(slot.textContent).toBe(value === 0 ? '' : value === 100 ? '100+' : String(value))
         }
