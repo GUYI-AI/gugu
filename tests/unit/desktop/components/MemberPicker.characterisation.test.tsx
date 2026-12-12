@@ -122,9 +122,8 @@ it('shows the custom empty body only after the contact reading is ready', async 
 
 it('confirms only with someone picked; back hands over the picks', async () => {
   const onConfirm = vi.fn(), onBack = vi.fn()
-  await renderPicker({ onConfirm, onBack, besideConfirm: <button type="button">Skip</button> })
+  await renderPicker({ onConfirm, onBack })
   expect(confirmation().disabled).toBe(true)
-  expect(confirmation().previousElementSibling?.textContent).toBe('Skip')
   await clickElement(await option('beta'))
   expect(confirmation().disabled).toBe(false)
   await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="member-picker-back"]')!)

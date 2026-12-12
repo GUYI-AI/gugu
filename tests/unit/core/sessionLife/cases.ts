@@ -254,6 +254,19 @@ export const invariantCases: readonly { name: string; run: () => void }[] = [
     const early = decide(ready('next-tool-call', 'awaiting'), { k: 'turn-idle', gen: G }, pending([20], [10]))[0]
     effect(decide(early, accepted, pending([20])), { e: 'dispatch', gen: G, seq: seq(20), steer: false })
   } },
+  { name: 'an agent-busy receipt requeues the actual in-flight row after early idle, disarming only an insert', run() {
+    const busy: ReceiptEvent = { k: 'receipt', gen: G, seq: seq(10), result: 'agent-busy', nativeReceiptId: null }
+    const q = pending([20], [10])
+    const early = decide(ready('next-tool-call', 'awaiting'), { k: 'turn-idle', gen: G }, q)[0]
+    for (const inserted of [false, true]) {
+      const view = inserted ? { ...q, dispatchingInserts: [seq(10)] } : q
+      const r = decide(early, busy, view)
+      assert.deepEqual(r[1], [
+        { e: 'write-receipt', seq: seq(10), receipt: inserted ? { state: 'queued', disarmInsert: true } : { state: 'queued' } },
+        { e: 'dispatch', gen: G, seq: seq(10), steer: false },
+      ])
+    }
+  } },
   { name: 'an agent that never says when it is idle takes the next row once it took one', run() {
     const channel = { at: 'channel', value: Object.freeze({ gen: G, timing: 'idle-only', noIdleSignal: true }) as AdmittedChannel } as const
     const free = step(starting('channel'), { k: 'stage-ok', gen: G, out: channel }, pending(), CTX)[0]

@@ -50,6 +50,13 @@ it('refuses stale, duplicate, hidden and malformed writes', async () => {
   expect(mocks.client.deleteQueuedPrompt).not.toHaveBeenCalled();
 });
 
+it.each(['/compact', ' /clear', '/compact keep the plan'])('no waiting message becomes a command by an edit: %s', async text => {
+  mocks.life.read.mockReturnValue({ pending: { items: [{ messageId: 'h1', text: 'h1', state: 'queued', waits: true }] } });
+  for (const id of ['h1', 'a']) await expect(changeConversationQueue('s', { kind: 'edit', id, text })).rejects.toThrow('queued_message_not_a_command');
+  expect(mocks.life.reviseQueued).not.toHaveBeenCalled();
+  expect(mocks.client.editQueuedPrompt).not.toHaveBeenCalled();
+});
+
 it('propagates a runtime refusal instead of reporting a successful edit', async () => {
   mocks.client.deleteQueuedPrompt.mockResolvedValue({ success: false, error: 'runtime refused' });
   await expect(changeConversationQueue('s', { kind: 'delete', id: 'a' })).rejects.toThrow('runtime refused');

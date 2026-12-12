@@ -20,7 +20,6 @@ export default {
   "cloudComputer": {
     "reason": {
       "plan_required": "你的咕咕需要 Plus 及以上套餐。",
-      "credits_exhausted": "积分已用完。",
       "membership_expired": "会员已到期，云端资源已停用。请续费，或将其迁移到你自己的电脑。",
       "timeout": "两分钟内未能建立连接。",
       "network": "无法连接咕咕服务，请检查网络后重试。",
@@ -43,11 +42,35 @@ export default {
       "close_incomplete": "关闭未完成，请重试。"
     }
   },
+  "machineNotice": {
+    "singleOffline": "{{device}} 离线。",
+    "singleUnreachable": "暂时连不上 {{device}}。",
+    "manyOffline": "{{count}} 台机器离线：{{names}}。",
+    "manyUnreachable": "{{count}} 台机器暂时连不上：{{names}}。",
+    "moreNames": "{{names}} 等",
+    "cached": "显示的是上次的内容。",
+    "partlyCached": "有缓存的显示上次内容，其余暂时看不到。",
+    "unavailable": "这些机器上的{{content}}暂时看不到。",
+    "unavailableOne": "它上面的{{content}}暂时看不到。",
+    "retry": "重试",
+    "retryAll": "全部重试",
+    "dismiss": "关闭机器连接提示",
+    "retryFailed": "仍然连不上，请稍后重试。",
+    "content": {
+      "sessions": "会话",
+      "settings": "设置",
+      "automations": "定时任务",
+      "actions": "设备操作",
+      "apps": "应用",
+      "folders": "文件夹"
+    }
+  },
   "connection": {
     "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原智能体随后可继续。",
     "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原智能体随后可继续。",
     "online": "在线",
     "connecting": "连接中",
+    "unreachable": "暂时连不上",
     "deviceOffline": "设备离线",
     "lastSeen": "最后在线 {{time}}",
     "retry": "重新连接"
@@ -83,7 +106,8 @@ export default {
     "makePublic": "开启公开",
     "makingPublic": "正在开启…",
     "makePublicHint": "开启公开后才有咕咕号和邀请链接",
-    "makePublicFailed": "开启公开失败"
+    "makePublicFailed": "开启公开失败",
+    "makePrivateFailed": "关闭公开失败"
   },
   "dialog": {
     "close": "关闭对话框",

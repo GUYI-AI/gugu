@@ -20,11 +20,11 @@ import { Unknown } from '@/components/ui/Unknown'
 import { EVERYWHERE, forgetSearches, recentSearches, rememberSearch, updateSearchSession, useSearchSession, type SearchChip, type SearchFacet, type SearchKind } from './search-session'
 import { firstMessageOn, inFacet, instant, SEARCH_LIMIT, useGlobalSearch, type SearchHit } from './use-global-search'
 import { scopeTokenAt, useScopeCandidates, type ScopeCandidate } from './search-token-candidates'
-import { CANDIDATE_FACE_PX, ChatFace, FIELD_INPUT_CLASS, Highlighted, nameRows, type NameRow, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, useRevealSelected } from './search-panel-parts'
+import { ChatFace, FIELD_INPUT_CLASS, Highlighted, nameRows, type NameRow, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, useRevealSelected } from './search-panel-parts'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { useNameMatches } from '../command-palette/palette-chats'
 import { isImeComposing } from '@/lib/ime'
-import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList'
+import { AVATAR_PX } from '@/components/Avatar'
 
 const pendingRows = (
   <div data-testid="global-search-pending">
@@ -45,17 +45,18 @@ const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: Search
   const file = hit.kind === 'message' && hit.file
   const senderId = hit.kind === 'message' ? (system || file ? '' : hit.senderId ?? '')
     : hit.role === 'assistant' ? sessionAgentBindings.bindingFor(hit.taskId)?.agentUserId ?? '' : ''
-  if (system) return <IdentityPlaceholder size={ONE_LIST_AVATAR_PX} />
+  if (system) return <IdentityPlaceholder size={AVATAR_PX.sm} />
   if (senderId) return <PersonFace userId={senderId} name={name} />
   return (
-    <span className="grid shrink-0 place-items-center rounded-full bg-foreground/[0.07] font-medium text-foreground/55" style={{ width: ONE_LIST_AVATAR_PX, height: ONE_LIST_AVATAR_PX }}>
+    <span className="grid shrink-0 place-items-center rounded-full bg-foreground/[0.07] font-medium text-foreground/55" style={{ width: AVATAR_PX.sm, height: AVATAR_PX.sm }}>
       {file ? <FileMark name={hit.fileName ?? ''} size={18} /> : Array.from(name)[0]}
     </span>
   )
 })
 
 const NAMED_LIMIT = 5
-/** A hit is a two-line ResultRow (title + subtitle beside a 40px face, 8px padding): measured once mounted. */
+const CAPPED_COUNT_LABEL = `${SEARCH_LIMIT}+`
+/** A hit is a two-line ResultRow (title + subtitle), measured once mounted. */
 const HIT_ROW_ESTIMATE = 58
 /** A chat's heading is a SectionLabel (.gg-section-label, 28px). */
 const SECTION_LABEL_PX = 28
@@ -171,7 +172,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
   const setChips = (next: SearchChip[]) => updateSearchSession({ chips: next, selectedId: null })
   const cycleFacet = (direction: 1 | -1) =>
     updateSearchSession({ facet: facets[(facets.indexOf(facet) + direction + facets.length) % facets.length]!, selectedId: null })
-  const countLabel = (count: number) => (view.capped && count >= SEARCH_LIMIT ? `${SEARCH_LIMIT}+` : String(count))
+  const countLabel = (count: number) => (view.capped && count >= SEARCH_LIMIT ? CAPPED_COUNT_LABEL : String(count))
 
   const handleScopeKey = (event: Pick<KeyboardEvent, 'key' | 'preventDefault'>) => {
     if (!picking || !candidates.length || !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return false
@@ -190,7 +191,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
             const chat = candidate.chatId ? summaries.get(candidate.chatId) : undefined
             const id = candidate.chatId ?? candidate.userId
             return <ResultRow key={candidate.id} id={id} testId="global-search-name"
-              face={candidate.chatId && chat?.kind !== 'dm' ? <ChatFace chatId={candidate.chatId} name={candidate.name} topic={chat?.kind === 'topic'} size={CANDIDATE_FACE_PX} /> : <PersonFace userId={candidate.userId} name={candidate.name} size={CANDIDATE_FACE_PX} />}
+              face={candidate.chatId && chat?.kind !== 'dm' ? <ChatFace chatId={candidate.chatId} name={candidate.name} topic={chat?.kind === 'topic'} /> : <PersonFace userId={candidate.userId} name={candidate.name} />}
               title={<Highlighted text={candidate.name} query={token.partial} />} selected={index === Math.min(candidateAt, candidates.length - 1)}
               onSelect={() => setCandidateAt(index)} onOpen={() => pickScope(candidate)} />
           }) : <div className="px-3 py-6 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: `${token.key}:${token.partial}` })}</div>}
@@ -314,9 +315,9 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
                 className={cn('relative flex h-full shrink-0 items-center gap-2 text-[length:var(--font-body)] transition-colors',
                   on ? 'text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:rounded-full after:bg-foreground' : 'text-foreground/50 hover:text-foreground/80')}>
                 {translate(`globalSearch.facet.${value}`)}
-                {/* Reserve the 100+ slot even if the count is unknown or zero. */}
-                <span className="inline-block w-[4ch] shrink-0 tabular-nums text-foreground/35">
-                  {count === null ? <Unknown className="w-full" /> : count ? countLabel(count) : null}
+                {/* Reserve the 100+ slot even if the count is unknown or zero: the hidden cap label sets its width. */}
+                <span data-count-cap={CAPPED_COUNT_LABEL} className="grid shrink-0 tabular-nums text-foreground/35 before:invisible before:col-start-1 before:row-start-1 before:content-[attr(data-count-cap)]">
+                  <span className="col-start-1 row-start-1">{count === null ? <Unknown className="w-full" /> : count ? countLabel(count) : null}</span>
                 </span>
               </button>
             )

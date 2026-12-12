@@ -153,6 +153,20 @@ it('reads a long record in segments across archive round trips as one whole read
   expect(await stored.getOlder({ beforeTurnId: newest.id, until: 'no-such-turn' })).toEqual({ epoch: 'e', turns: expected.slice(0, upTo), hasOlder: false });
 });
 
+it('shows an undelivered message where it was sent, in a whole read and by paging back alike', async () => {
+  const { root } = await stage(300);
+  const failed = [10, 299].map((after) => ({ place: null, insert: { id: `failed-${after}`, text: 'not sent', sentAt: START + after * 60_000 + 30_000, undelivered: true as const } }));
+  const whole = await open(root, {});
+  const stored = await open(root, { store: memoryStore() });
+  whole.syncInserts(failed);
+  stored.syncInserts(failed);
+  const expected = whole.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns;
+  expect(expected.flatMap((turn, index) => (turn.id.startsWith('pending:') ? [[index, turn.id]] : []))).toEqual([[11, 'pending:failed-10:turn'], [301, 'pending:failed-299:turn']]);
+  expect(expected.map((turn) => turn.seq)).toEqual(expected.map((_, index) => index));
+  expect(await allPages(stored)).toEqual(expected);
+  expect(await scrolledBack(stored, 20)).toEqual(expected);
+});
+
 it('drains as it reads: a record read cold with a store holds the same turns', async () => {
   const { root } = await stage(300);
   const store = memoryStore();

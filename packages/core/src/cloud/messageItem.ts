@@ -15,7 +15,7 @@ import { turnAnnotationSchema } from '../shared/turnAnnotations'
 // annotations：话旁边的评论(gugu-supabase 20261124090000)。
 // #3934 via_webhook / via_webhook_name：群 Webhook 送来的行(发送者为空)是哪个 Webhook、它现在叫什么(gugu-supabase #420)。
 export const MESSAGES_VIEW_SELECT =
-  'id, chat_id, sender_user_id, to_user_ids, seq, content, content_type, reply_to_message_id, reply_to_sender_user_id, reply_to_content, retracted_at, created_at, forwarded_from_message_id, thread_root_id, edited_at, is_whisper, is_thread_root, client_message_id, via_app, sent_by_agent, agent_sender, file_item_id, file_blob_id, file_metadata, send_group_id, send_group_size, annotations, via_webhook, via_webhook_name, ev'
+  'id, chat_id, sender_user_id, to_user_ids, seq, content, content_type, reply_to_message_id, reply_to_sender_user_id, reply_to_content, retracted_at, created_at, forwarded_from_message_id, thread_root_id, edited_at, is_whisper, is_thread_root, client_message_id, via_app, sent_by_agent, agent_sender, file_item_id, file_blob_id, file_metadata, send_group_id, send_group_size, annotations, via_webhook, via_webhook_name, ev, is_sticker'
 
 export type RawMessageRow = {
   id?: unknown
@@ -42,6 +42,7 @@ export type RawMessageRow = {
   ev?: unknown
   file_item_id?: unknown
   file_blob_id?: unknown
+  is_sticker?: unknown
   file_metadata?: unknown
   send_group_id?: unknown
   send_group_size?: unknown
@@ -112,6 +113,7 @@ export function messageItemFromRow(raw: RawMessageRow, currentUserId: string): M
       ? agentSenderFromRow(raw.agent_sender) : null,
     file_item_id: nullableText(raw.file_item_id),
     file_blob_id: nullableText(raw.file_blob_id),
+    ...(raw.content_type === 'attachment' && typeof raw.is_sticker === 'boolean' ? { is_sticker: raw.is_sticker } : {}),
     file_metadata: fileMetadata,
     send_group_id: nullableText(raw.send_group_id),
     send_group_size: typeof raw.send_group_size === 'number' && Number.isInteger(raw.send_group_size) ? raw.send_group_size : null,

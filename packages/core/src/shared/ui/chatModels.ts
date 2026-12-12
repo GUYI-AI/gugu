@@ -178,29 +178,19 @@ export function chatActivityAt(chat: Pick<ChatItem, 'last_message_at' | 'created
 }
 
 /**
- * @@@empty-dm-not-listed — 单聊(dm)要有过消息才在会话列表占一行。
- *
- * 为什么:一条私聊 chat 行的存在只意味着「这个对端可寻址」,不意味着「有一段对话」。
- * 列表要回答的是「我有哪些正在进行的对话」,不是「我有哪些可寻址的对端」;后者是通讯录的职责。
- *
- * 与 `@@@no-auto-dm`(会话页不再自动开私聊)是**两道闸,不是一道**:那道管「建不建」,治的是新增;
- * 这道管「列不列」,治的是①存量已经建出来的那批空壳、②用户从通讯录点开却没说话的私聊 ——
- * 这两类它挡不住。❌ 别因为源头收紧了就把这道撤掉。
- *
- * ❌ 不是删 chat 行,也不是不建:chat 行照建照留,agent 的 `gugu_message` 仍有 chat_id 可投递,首条消息
- * 一落库这一行就自己浮出来。这里只管「列不列」。
- *
- * 群不受此约束 —— 建群是一次明确的用户动作,建完即是一个存在的场所。
- * @@@5856 话题同理:开话题也是一次明确的用户动作(右键某条消息 →「开话题」),开完即存在,
- * 不等第一条消息。数据层同源 —— set_inbox_publication_on_membership_insert 对 group 与 topic
- * 一样在入列那一刻就发布收件箱。
+ * 群、话题和对端已知为真人的活跃私聊，不必等首条消息才列出。
+ * 智能体或对端尚未读到的空私聊，照旧只有置顶、未读、草稿、正在打开等才列出。
+ * 这里只管是否显示现成的会话行，不建会话、不改收件箱发布。
  */
 export function isChatListed(
-  chat: Pick<ChatItem, 'id' | 'kind' | 'last_message_at' | 'first_unread' | 'calls' | 'is_pinned'>,
-  context: { activeChatId?: string | null; hasDraft?: boolean } = {},
+  chat: Pick<ChatItem, 'id' | 'kind' | 'status' | 'peer_user_id' | 'last_message_at' | 'first_unread' | 'calls' | 'is_pinned'>,
+  context: { activeChatId?: string | null; hasDraft?: boolean
+    identitiesById?: Readonly<Record<string, { type?: 'human' | 'agent'; removed_at?: string | null } | undefined>> } = {},
 ): boolean {
   if (chat.kind === 'group' || chat.kind === 'topic') return true
   if (chat.last_message_at) return true
+  const peer = context.identitiesById?.[chat.peer_user_id ?? '']
+  if (chat.status === 'active' && peer?.type === 'human' && !peer.removed_at) return true
   // 以下都是「用户自己在这条空会话上留了痕」——抹掉它等于把用户的动作吞掉。
   if (chat.is_pinned) return true
   if (chatHasUnread(chat)) return true

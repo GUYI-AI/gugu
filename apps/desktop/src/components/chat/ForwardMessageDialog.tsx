@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
@@ -178,7 +179,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
       await onSend(note)
       onDone()
     } catch (e) {
-      setError(e instanceof Error ? e.message : t('forward.failed'))
+      setError(messageForUser(e, { fallback: t('forward.failed'), scope: 'chat/forward' }))
     } finally {
       setSending(false)
     }

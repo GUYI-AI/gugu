@@ -1,4 +1,4 @@
-import { replica } from '../replica'
+import { readSignal, replica } from '../replica'
 import { chatDb } from '../supabase'
 import { rendererLogger } from '../log'
 import { topicService } from '../topics'
@@ -23,6 +23,7 @@ export const agentFloodNotice = replica({
       .eq('chat_id', chatId)
       .order('created_at', { ascending: false })
       .limit(1)
+      .abortSignal(readSignal())
     if (error) {
       floodNoticeLog.error({ error, chatId }, 'agent flood ledger lookup failed')
       throw new Error(error.message)

@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
@@ -36,7 +37,7 @@ export function ExpiredAttachmentCard({ meta, messageId, isMine, children }: { m
         threadRootId: original.thread_root_id ?? (original.is_thread_root ? original.id : null) })
       await attachmentState.refresh()
     } catch (error) {
-      toast(error instanceof Error ? error.message : t('attachmentView.fileUnavailable'), 'error')
+      toast(messageForUser(error, { fallback: t('attachmentView.fileUnavailable'), scope: 'chat/attachment' }), 'error')
     } finally { setBusy(false) }
   }
   return <div>

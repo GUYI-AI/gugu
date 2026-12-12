@@ -1,5 +1,5 @@
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { replyItems } from '@gugu/session-core/session-record/reply-process';
+import { turnInputs } from '@gugu/session-core/session-record/reply-process';
 import { sendAddressesOf, type SendAddresses } from '@gugu/session-core/session-record/send-addresses';
 import { normalizeMessage } from './message-presentation';
 import { keepUnchangedUnits, type RenderUnit, type SegmentCtx } from '../core/units';
@@ -18,9 +18,9 @@ function groupQueries(group: DisplayTurnGroup) {
       if (id) chats.add(id);
     }
   };
-  for (const turn of group.run) for (const item of replyItems(turn)) {
+  for (const inputs of group.run.map(turnInputs)) for (const item of inputs.items) {
     if ('toolCallId' in item) tools.add(item.toolCallId);
-    if (item.kind === 'mcp-tool-call') destinations(sendAddressesOf(item, turn));
+    if (item.kind === 'mcp-tool-call') destinations(sendAddressesOf(item, inputs));
     if (item.kind !== 'message') continue;
     const message = item as ChatMessage;
     destinations(message.sentAddresses);
@@ -63,7 +63,7 @@ export function readCommittedGroup(group: DisplayTurnGroup, host: SegmentCtx, se
   const sameRun = old?.group === group;
   const queries = sameRun ? old.queries : groupQueries(group);
   const facts = groupFacts(queries, host);
-  const key = [host.agentConversation, host.phone, host.foldTurnProcess, host.viewerId, host.caches, host.nativePublicationFailures,
+  const key = [host.messageDensity, host.agentConversation, host.phone, host.viewerId, host.caches, host.nativePublicationFailures,
     seam.kind, seam.day, seam.utterance, seam.message && conversationSpeaker(seam.message)];
   if (old && sameRun && sameInputs(old.key, key) && sameInputs(old.facts, facts.values) && sameFolds(old.folds, pass.folds)) {
     pass.next.set(group.turn.id, old);
@@ -80,7 +80,7 @@ export function readCommittedGroup(group: DisplayTurnGroup, host: SegmentCtx, se
   const permissions = new Set(allowed);
   // All shape reads resolve against values above. Presentation methods are available only on the row.
   const inputs = {
-    active: false, settled: true, agentConversation: host.agentConversation, phone: host.phone, foldTurnProcess: host.foldTurnProcess,
+    messageDensity: host.messageDensity, active: false, settled: true, agentConversation: host.agentConversation, phone: host.phone,
     viewerId: host.viewerId, revealAllFolds: false, latestTurnId: group.latest ? group.turn.id : '', caches: host.caches,
     rowPresentation: host, nativePublicationFailures: host.nativePublicationFailures,
     actor: (id: string) => value(queries.actors, actors, id) ?? null, chatKind: (id: string) => value(queries.chats, kinds, id) ?? null,

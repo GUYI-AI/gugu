@@ -12,12 +12,14 @@ import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 
 vi.stubGlobal('__APP_VERSION__', '0.2.53-beta.62.1') // vite define 的构建期常量,测试里没有
 const checkForUpdates = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ status: 'idle' })))
+const downloadUpdate = vi.hoisted(() => vi.fn(async (): Promise<void> => {}))
 const installUpdate = vi.hoisted(() => vi.fn(async (): Promise<void> => {}))
 const updateState = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ status: 'idle', updateInfo: null, revision: 0 })))
 vi.mock('../../../../apps/desktop/src/platform', () => ({
   platform: {
     capabilities: { appUpdates: true, appVersion: false },
     checkForUpdates,
+    downloadUpdate,
     updateState,
     installUpdate,
   },
@@ -34,6 +36,7 @@ beforeEach(() => { readModelNotify.setScheduler((callback) => { callback() }); q
   hostRevision = 0
   harness = createReactHarness()
   checkForUpdates.mockReset()
+  downloadUpdate.mockReset()
   updateState.mockReset()
   updateState.mockResolvedValue({ status: 'idle', updateInfo: null, revision: 0 })
 })
@@ -79,6 +82,46 @@ describe('关于页说得出「下载新版本中… N%」', () => {
     expect(text()).not.toContain('internal IPC failure')
     expect(text()).not.toContain('/private/example')
   })
+  const button = (label: string) => [...harness.container.querySelectorAll('button')]
+    .find((element) => element.textContent === label)
+
+  it('starts a download once and stays disabled until the host reports progress', async () => {
+    await harness.render(createElement(AboutSection))
+    await fire(UI_EVENTS.updateStatus, { status: 'available' })
+    expect(button('更新')?.classList.contains('bg-[var(--primary)]')).toBe(true)
+    await act(async () => { button('更新')!.click() })
+    expect(button('更新')?.disabled).toBe(true)
+    await act(async () => { button('更新')!.click() })
+    expect(downloadUpdate).toHaveBeenCalledTimes(1)
+    expect(checkForUpdates).not.toHaveBeenCalled()
+    await fire(UI_EVENTS.updateStatus, downloading(20))
+    expect(button('检查更新')?.disabled).toBe(true)
+    expect(text()).toContain('下载新版本中… 20%')
+  })
+
+  it('a rejected download request shows a generic message and unlocks the button', async () => {
+    downloadUpdate.mockRejectedValueOnce(new Error('private request diagnostic'))
+    await harness.render(createElement(AboutSection))
+    await fire(UI_EVENTS.updateStatus, { status: 'available' })
+    expect(button('更新')).toBeDefined()
+    await act(async () => { button('更新')!.click() })
+    expect(button('更新')?.disabled).toBe(false)
+    expect(text()).toContain('更新过程中出错，请重试。')
+    expect(text()).not.toContain('private request diagnostic')
+  })
+
+  it('a host error hides raw text and retries by checking for updates', async () => {
+    await harness.render(createElement(AboutSection))
+    await fire(UI_EVENTS.updateStatus, { status: 'error', message: 'private host diagnostic' })
+    expect(text()).toContain('更新过程中出错，请重试。')
+    expect(text()).not.toContain('private host diagnostic')
+    checkForUpdates.mockResolvedValueOnce({ revision: 2, status: 'available' })
+    await act(async () => { button('检查更新')!.click() })
+    expect(checkForUpdates).toHaveBeenCalledTimes(1)
+    expect(downloadUpdate).not.toHaveBeenCalled()
+    expect(button('更新')?.disabled).toBe(false)
+  })
+
   it('a failed check keeps newer real progress visible alongside the request error', async () => {
     let fail!: (error: Error) => void
     checkForUpdates.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))

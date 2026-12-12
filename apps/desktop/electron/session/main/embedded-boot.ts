@@ -19,7 +19,7 @@ import { sessionBootTasks } from './core/boot-tasks'
 import '../../foundation/lib/exit-reason' // load order only: used by ./boot-recovery
 import './core/mcp-library/gugu-tools-off' // load order only: used by ./boot-services
 import { resumeHostUpdate } from './core/agent-status/resume-host-update'
-export { readCurrentActivityInput } from './core/sessions/session-activity-source'
+export { readCurrentActivityInput, readCurrentOwnerPanelInput } from './core/sessions/session-activity-source'
 import '@main/core/activity/collector' // load order only: used by ./boot-services
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
 import { openLink, setSessionOpening } from './core/apps/gugu-links'
@@ -82,7 +82,6 @@ import '@main/core/apps/app-agent-actions' // load order only: used by ./core/ap
 import { heardAgentEvent, spawnAgentForApp } from '@main/core/apps/app-agents'
 import '@main/core/apps/consent-in-session' // load order only: used by ./core/apps/host-app-management
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/apps/host-app-management
-import { closeCheckPages } from '@main/core/apps/app-check' // also loads app-look-picture for host App management
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
@@ -448,8 +447,8 @@ export { disposeEmdashModule }
  * `getAcpRuntimeClient().sendPrompt(...)` call sessionCreate.ts uses; throws (fail-loud) when the target is
  * not a live session so the delivery never silently degrades to a pty write or a durable requeue.
  */
-const { runEmdashExtensionAction, emdashExtensionCheckAvailable } = createHostAppManagement(HEADLESS_SERVER)
-export { runEmdashExtensionAction, emdashExtensionCheckAvailable }
+const { runEmdashExtensionAction } = createHostAppManagement(HEADLESS_SERVER)
+export { runEmdashExtensionAction }
 export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture }
 
 /**
@@ -599,8 +598,6 @@ export async function emdashOpenSessionFile(
 
 export { emdashSessionpageInventory, onEmdashSessionpageArchivalTrigger } from './core/sessions/host-inventory'
 
-// app_check 给这条会话留着接着用的页面(owner 10-13):会话走了(含随项目一起走),页面跟着关。
-onSessionsGone((scope) => closeCheckPages(scope))
 
 /**
  * TEST-ONLY (host exposes it env-gated behind GUGU_SESSION_TEST_HOOKS). Feed a REAL AgentEvent into the

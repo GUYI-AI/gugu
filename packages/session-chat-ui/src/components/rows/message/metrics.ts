@@ -51,7 +51,8 @@ export function conversationColumnWidth(width: number): number {
  */
 export function effectiveMessageVars(vars: MessageVars, layout: ChatLayout | undefined): MessageVars {
   if (!isDoubleColumnLayout(layout)) return vars;
-  return { ...vars, cardBorder: 0, ...(layout?.phone ? { userCardPadX: 12, userCardPadY: 4 } : { userCardPadX: 16, userCardPadY: 12 }) };
+  const padding = 4 * (layout?.messageDensity ?? 0);
+  return { ...vars, cardBorder: 0, userCardPadX: (layout?.phone ? 12 : 16) + padding, userCardPadY: (layout?.phone ? 4 : 12) + padding };
 }
 
 /**
@@ -101,9 +102,9 @@ export function attachStripHeight(attachments: readonly ChatAttachment[] | undef
   return fileRowsHeight(attachments.map(attachmentRowItem), available) + vars.attachGap;
 }
 
-/** 缺席 = 图片(历史生产者只送图,见 `ChatAttachment.kind`);评论画成一条文件行。 */
+/** 缺席 = 图片(历史生产者只送图,见 `ChatAttachment.kind`)。 */
 function attachmentRowItem(attachment: ChatAttachment): FileRowItem {
-  return attachment.kind === 'file' || attachment.kind === 'annotation' ? { kind: 'file' } : { kind: 'image', size: attachment.imageDimensions };
+  return attachment.kind === 'file' ? { kind: 'file' } : { kind: 'image', size: attachment.imageDimensions };
 }
 
 /** The room a bubble keeps for its reply mark (an 18px mark and its gap), at the end of its last line or as a line. */

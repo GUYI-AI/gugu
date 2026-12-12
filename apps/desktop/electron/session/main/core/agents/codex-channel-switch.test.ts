@@ -30,6 +30,8 @@ describe('Codex channel switch', () => {
     const loopback = 'http://127.0.0.1:4111/v1';
     const args = codexApiKeyConnectionArgs('My relay', loopback, relay, 'gpt-b');
     expect(args.filter((arg) => arg.startsWith('model_provider='))).toEqual(['model_provider="gugu_platform"']);
+    // The person's own `service_tier` (say `flex`) must not reach this connection.
+    expect(args).toContain('service_tier="default"');
     for (const id of ['gugu_platform', 'gugu_connection']) {
       expect(args).toContain(`model_providers.${id}.base_url="${loopback}"`);
       expect(args).toContain(`model_providers.${id}.env_key="OPENAI_API_KEY"`);

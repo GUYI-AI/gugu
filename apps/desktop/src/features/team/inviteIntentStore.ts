@@ -1,7 +1,7 @@
-import { TeamApiError } from './errors'
-import { object, revision } from './readers'
-import { invitationSettled, readInvitationReceipt } from './invitation-receipt'
-import type { TeamInvitationReceipt } from './types'
+import { TeamApiError } from '../../session/shared/team/errors'
+import { object, revision } from '../../session/shared/team/readers'
+import { invitationSettled, readInvitationReceipt } from '../../session/shared/team/invitation-receipt'
+import type { TeamInvitationReceipt } from '../../session/shared/team/types'
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem'>
 /** A resend names its seat; an invite only the address. */

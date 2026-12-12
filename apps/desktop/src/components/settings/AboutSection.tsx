@@ -20,7 +20,7 @@ const updateLog = rendererLogger('about-update')
 /** 主进程那个状态值的形状(main.ts UpdateCheckResult),推来的与问来的是同一个东西。 */
 type UpdateStatusDetail = { revision?: unknown; status?: unknown; messageKey?: unknown; message?: unknown; percent?: unknown }
 
-// 主进程给的是词表 key(它不知道界面是哪种语言);只有 updater 自己吐的原始报错走 message。
+// 主进程给的是词表 key(它不知道界面是哪种语言);更新失败只显示通用提示。
 // 'downloading' 不带 key:用横幅那一句「下载新版本中…」,百分比跟着状态值一起来(main.ts markDownloading)。
 function updateStatusMessage(t: TFunction<'settings'>, detail: UpdateStatusDetail | null | undefined): string | null {
   if (detail?.status === 'installing') return t('shell.update.restarting', { ns: 'main' })
@@ -28,6 +28,7 @@ function updateStatusMessage(t: TFunction<'settings'>, detail: UpdateStatusDetai
     const title = t('shell.update.downloadingTitle', { ns: 'main' })
     return typeof detail.percent === 'number' ? `${title} ${Math.round(detail.percent)}%` : title
   }
+  if (detail?.status === 'error') return t('shell.update.errorFallback', { ns: 'main' })
   if (typeof detail?.messageKey === 'string') return t(detail.messageKey)
   return typeof detail?.message === 'string' ? detail.message : null
 }
@@ -64,13 +65,14 @@ export function AboutSection() {
   const reading = useReplica(appUpdateState, showUpdates ? [] : null)
   const updateStatus = reading.state === 'value' ? reading.value : null
   const [queryFailed, setQueryFailed] = useState(false)
-  const [checking, setChecking] = useState(false)
+  // true = checking for updates; a stored status = Update was clicked, waiting for the host to push a newer status.
+  const [pending, setPending] = useState<boolean | UpdateStatusDetail>(false)
   const live = useReplica(appVersion, [])
   const version = live.state === 'value' ? live.value : null
   const updateMessage = updateStatusMessage(t, updateStatus)
 
   async function handleCheckForUpdates() {
-    setChecking(true)
+    setPending(true)
     setQueryFailed(false)
     try {
       const result = await platform.checkForUpdates() as UpdateStatusDetail
@@ -80,7 +82,7 @@ export function AboutSection() {
       updateLog.warn({ error: err instanceof Error ? err.message : String(err) }, 'Update check request failed')
       setQueryFailed(true)
     } finally {
-      setChecking(false)
+      setPending(false)
     }
   }
 
@@ -95,7 +97,7 @@ export function AboutSection() {
         <div className="gg-about-brand">{t('about.brand')}</div>
         <div className="gg-about-text">{t('about.tagline')}</div>
         <div className="gg-about-version">
-          {live.state !== 'error' && <span className="gg-about-text">{t('about.currentVersion')} {version ?? <Unknown className="w-12" />}</span>}
+          {live.state !== 'error' && <span className="gg-about-text">{t('about.currentVersion')} <span className="whitespace-nowrap">{version ?? <Unknown className="w-12" />}</span></span>}
           {/* @@@5813 更新说明在官网上那一页:装完新版第一次打开时会自己带他去一次,这里是随时回头再看的入口(product spec)。
               常驻 —— ❌ 不因为「这次没取到」把入口藏掉,那样用户会以为咕咕没这功能。 */}
           <Button variant="ghost" size="sm" data-testid="about-release-notes" className="gg-about-link"
@@ -109,9 +111,15 @@ export function AboutSection() {
             <Unknown className="h-7 w-28" />
           ) : updateStatus?.status === 'downloaded' ? (
             <Button variant="primary" size="sm" onClick={() => { void platform.installUpdate() }}>{t('about.restartToInstall')}</Button>
+          ) : updateStatus?.status === 'available' ? (
+            <Button variant="primary" size="sm" disabled={pending === true || pending === updateStatus} onClick={() => {
+              setPending(updateStatus)
+              setQueryFailed(false)
+              void platform.downloadUpdate().catch(() => { setPending(false); setQueryFailed(true) })
+            }}>{t('shell.update.download', { ns: 'main' })}</Button>
           ) : (
-            <Button variant="secondary" size="sm" onClick={handleCheckForUpdates} disabled={checking}>
-              {checking ? t('about.checking') : t('about.checkUpdates')}
+            <Button variant="secondary" size="sm" onClick={handleCheckForUpdates} disabled={pending === true || updateStatus?.status === 'downloading'}>
+              {pending === true ? t('about.checking') : t('about.checkUpdates')}
             </Button>
           ))}
           <Button variant="secondary" size="sm" data-testid="about-github-star" onClick={() => openExternalLinkInBrowser(GUGU_REPO_URL)}>
@@ -120,7 +128,7 @@ export function AboutSection() {
           </Button>
         </div>
         {updateMessage && <SettingsNote className="gg-about-status">{updateMessage}</SettingsNote>}
-        {queryFailed && <SettingsNote className="gg-about-status">{t('shell.update.errorFallback', { ns: 'main' })}</SettingsNote>}
+        {queryFailed && updateStatus?.status !== 'error' && <SettingsNote className="gg-about-status">{t('shell.update.errorFallback', { ns: 'main' })}</SettingsNote>}
         <SettingsNote className="gg-about-credit">
           <Trans
             i18nKey="about.iconAttribution"

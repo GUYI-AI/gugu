@@ -11,9 +11,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
+const installAgents = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/components/firstRun/agent-installer', () => ({ installAgents }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionManagerStore: () => ({ createSession: mocks.createSession }),
   getSessionPageStore: () => ({ workspaceId: 'workspace' }),
+  sessionViewKind: () => 'ready',
   asProvisioned: (value: unknown) => value,
 }));
 vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'fixture-owner' } }) }));
@@ -87,6 +90,7 @@ const mocks = vi.hoisted(() => ({
   created: vi.fn(),
   setProviderOverride: vi.fn(),
   invoke: vi.fn(),
+  refreshAuthStatus: vi.fn(async () => ({ success: true, data: { kind: 'unauthenticated' } })),
   /** 访达拖进来的那条真路径;粘贴进来的是空串(Chromium 给不出路径)。 */
   droppedPath: '',
   /** 放进会话文件夹那一步(P3):只在发首轮时由 placeAttachments 发起。 */
@@ -111,6 +115,8 @@ const mocks = vi.hoisted(() => ({
   lastViewerProps: null as unknown,
   /** The person's own prompts, as the prompt library hook reads them. */
   promptLibrary: [] as Array<{ id: string; title: string; prompt: string }>,
+  appPrompts: [] as Array<{ key: string; appName: string; title: string; prompt: string; otherTitles: string[] }>,
+  promptOverrides: {},
   navigate: vi.fn(),
   toast: vi.fn(),
   notify: vi.fn(),
@@ -159,7 +165,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async () => ({
     listCustomModels: async () => ({ success: true, data: mocks.customModels }),
     listConnections: async () => ({ success: true, data: [{ id: 'native', kind: 'native', name: 'CLI', current: true }] }),
-    refreshAuthStatus: async () => ({ success: true, data: { kind: 'unauthenticated' } }),
+    refreshAuthStatus: mocks.refreshAuthStatus,
   }),
 }));
 
@@ -202,7 +208,11 @@ vi.mock('@renderer/features/integrations/use-connected-issue-providers', () => (
 }));
 
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({
-  usePromptLibrary: () => ({ value: mocks.promptLibrary }),
+  usePromptLibrary: () => ({ value: mocks.promptLibrary, overrides: mocks.promptOverrides }),
+}));
+vi.mock('@renderer/features/apps/installed-apps', async (original) => ({
+  ...(await original<object>()),
+  peekInstalledApps: () => mocks.appPrompts.length ? { appPrompts: mocks.appPrompts } : null,
 }));
 
 vi.mock('@renderer/features/integrations/provider-logo', () => ({
@@ -224,6 +234,7 @@ const agentFixtureRef = vi.hoisted(() => ({
 vi.mock('@renderer/lib/stores/use-agent-installation-statuses', () => ({
   useAgentInstallationStatuses: () => ({ install: vi.fn() }),
   useInstallingAgents: () => agentFixtureRef.installing,
+  useAgentInstallProgress: () => null,
 }));
 
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({
@@ -306,6 +317,7 @@ vi.mock('@renderer/lib/stores/use-agents', () => ({
     value: (agentFixtureRef.current ??= [
       {
         id: 'claude',
+        installOptions: [],
         name: 'Claude Code',
         // @@@task-fusion (#2802) — `status` 是 AgentPayload 的必填字段。vi.mock 的工厂不走
         // 类型检查,这份 fixture 从前漏了它。#6101 起 composer 分组读的是四态 `reading`
@@ -694,6 +706,7 @@ function FieldProbe({
   provider,
   fieldProps,
   stateOverrides,
+  options,
 }: {
   linkedIssue?: LinkedIssue;
   includeIssueContextByDefault?: boolean;
@@ -705,10 +718,12 @@ function FieldProbe({
   fieldProps?: Partial<Omit<React.ComponentProps<typeof InitialSessionField>, 'state'>>;
   /** Replaces part of what the field reads from the state, for a field branch the hook reaches only through a heavy setup. */
   stateOverrides?: Partial<InitialSessionState>;
+  options?: InitialSessionOptions;
 }) {
   const state = useInitialSessionState(
     'project-1',
     provider as Parameters<typeof useInitialSessionState>[1],
+    undefined, options,
   );
   latestState = state;
   return React.createElement(InitialSessionField, {
@@ -938,6 +953,14 @@ describe('useInitialSessionState', () => {
       root.render(React.createElement(Probe, { autoApproveByDefault, projectId, options }));
     });
   }
+
+  it('opens a new own-provider session without starting a sign-in probe for the cost hint', async () => {
+    await renderProbe('project-1');
+    expect(latestState?.provider).toBe('claude');
+    expect(latestState?.platformModel).toBeNull();
+    expect(latestState?.autoReviewCostSource).toBe('unknown');
+    expect(mocks.refreshAuthStatus).not.toHaveBeenCalled();
+  });
 
   async function setPrompt(prompt: string) {
     await act(async () => {
@@ -1373,6 +1396,16 @@ describe('useInitialSessionState', () => {
 
   // owner 2026-09-21 真机实遇:在群页把 Codex 改成 Claude,回到「新建任务」又变回 Codex。
   // 换页面 = 重新挂载,而「这一次的选择」是挂载态;点一下就要落盘,❌ 不能等到会话建起来。
+  it('a guided one-off provider does not change the usual configuration even after creation', async () => {
+    remember({ provider: 'claude', model: 'usual-model' });
+    const before = remembered();
+    await renderProbe('project-1', { preferredProvider: 'codex', rememberConfiguration: false });
+    expect(latestState?.provider).toBe('codex');
+    await act(async () => { latestState?.setProvider('claude'); });
+    await latestState?.rememberStartedConfiguration('guided-session');
+    expect(remembered()).toEqual(before);
+  });
+
   it('carries a manual pick across a remount of the composer', async () => {
     await renderProbe('project-1');
     await act(async () => { latestState?.setProvider('codex'); });
@@ -1986,7 +2019,7 @@ describe('InitialSessionField', () => {
     ]);
   });
 
-  it('routes an uninstalled agent action to the agent product page', async () => {
+  it('opens the product page of an agent Gugu cannot install here', async () => {
     await renderField();
     const props = chatComposerProps();
     act(() => {
@@ -2463,6 +2496,33 @@ describe('InitialSessionField', () => {
     expect(mocks.notify).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])('keeps the install warning only when the remote auto-install explanation is absent (%s)', async (showNote) => {
+    harnessCatalog({ kind: 'not-installed' });
+    await renderField();
+    const agents = agentFixtureRef.current;
+    mocks.notify.mockClear();
+    agentFixtureRef.current = (agents as Array<{ id: string }>).map(agent =>
+      agent.id === 'claude' ? { ...agent, reading: 'not-detected' } : agent);
+    try {
+      await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient },
+        React.createElement(LibraryHostProvider, {
+          value: machineLibraryHost({ deviceId: 'remote', deviceLabel: 'Remote', online: true, lastSeenAt: null }),
+          children: React.createElement(FieldProbe, { options: {
+            remoteInstall: { machine: { deviceId: 'remote', label: 'Remote' }, showNote },
+          } }),
+        }),
+      )));
+      expect(latestState?.remoteInstall.beforeCreate).toBeTypeOf('function');
+      expect(latestState?.machine).toBe('remote');
+      expect(latestState?.remoteInstall.note).not.toBeNull();
+      await guguCatalogAnswers();
+      const titles = noticeText();
+      expect(titles.includes('harnessCatalog.notInstalled')).toBe(!showNote);
+    } finally {
+      agentFixtureRef.current = agents;
+    }
+  });
+
   it('tells apart not-installed from needs-login', async () => {
     // ⚠️ 下面这些 authMethods fixture 只喂给 notice / 弹窗那一层，而那一层只读 `id` / `name`。
     // `kind` 取的是 schema 的**缺省值** `agent`（「无 `type` 即 agent」），
@@ -2680,6 +2740,7 @@ describe('InitialSessionField', () => {
       agentsBefore = undefined;
       agentFixtureRef.installing.clear();
       mocks.promptLibrary = [];
+      mocks.appPrompts = [];
       mocks.droppedPath = '';
       mocks.lastViewerProps = null;
     });
@@ -2795,6 +2856,18 @@ describe('InitialSessionField', () => {
       await act(async () => chatComposerProps().onAgentChange?.('kimi'));
       expect(mocks.setProviderOverride).toHaveBeenLastCalledWith('kimi');
       expect(remembered()?.lastPicked).toBe('kimi');
+    });
+
+    it('starts the install from the menu and keeps the agent as the pick', async () => {
+      await addAgents({ id: 'aider', name: 'Aider', status: 'missing', reading: 'not-detected',
+        installOptions: [{ method: 'mise', managed: true }],
+        capabilities: { acp: { kind: 'none' }, autoApprove: { kind: 'none' }, models: { kind: 'none' }, effort: { kind: 'none' },
+          sessionpage: { tui: { identity: 'addressable', messageTransport: 'local-session' } } } });
+      await renderField();
+      await act(async () => chatComposerProps().onAgentAction?.('aider'));
+      expect(installAgents).toHaveBeenCalledWith(['aider']);
+      expect(remembered()?.lastPicked).toBe('aider');
+      expect(mocks.navigate).not.toHaveBeenCalled();
     });
 
     it('offers the permission levels by their Gugu names, selects the draft level, and takes back only Gugu levels', async () => {
@@ -2943,10 +3016,11 @@ describe('InitialSessionField', () => {
       expect(chatComposerProps().mentionProvider).toBeUndefined();
     });
 
-    it("the / menu offers the harness's own commands first, then the person's prompts, both narrowed by the query", async () => {
+    it('the / menu groups commands, native skills, and saved prompts without changing the values sent to the editor', async () => {
       harnessCatalog({
         ...READY_CATALOG,
         commands: [
+          { name: '$review-project', description: 'Review using a skill' },
           { name: 'review', description: 'Review the diff', input: { hint: '<path>' } },
           { name: 'init', description: 'Write AGENTS.md' },
         ],
@@ -2955,15 +3029,50 @@ describe('InitialSessionField', () => {
         { id: 'p1', title: 'Review checklist', prompt: 'Check the tests\nthen the docs' },
         { id: 'p2', title: 'Release notes', prompt: 'Draft the notes' },
       ];
+      mocks.appPrompts = [
+        { key: 'fixture/review', appName: 'Fixture app', title: 'Review app instructions', prompt: 'Check the App report', otherTitles: [] },
+      ];
       await renderField();
 
-      expect(await chatComposerProps().queryCommands!(' REV ')).toEqual([
-        { id: 'review', name: 'review', token: '/review', description: 'Review the diff', behavior: 'insert', inputHint: '<path>', section: 'chat.commands' },
-        {
-          id: 'prompt:p1', name: 'Review checklist', label: 'Review checklist', description: 'Check the tests', behavior: 'insert',
-          kind: 'prompt', token: 'Check the tests\nthen the docs', section: 'chat.prompts',
-        },
-      ]);
+      expect(await chatComposerProps().queryCommands!(' REV ')).toEqual({
+        items: [
+          { id: 'review', name: 'review', token: '/review', description: 'Review the diff', behavior: 'insert', inputHint: '<path>', section: 'chat.commands' },
+          { id: '$review-project', name: '$review-project', token: '$review-project', description: 'Review using a skill', behavior: 'insert', section: 'chat.skills' },
+          { id: 'prompts:manage', name: 'Manage my prompts', label: 'Manage my prompts', behavior: 'execute', section: 'chat.promptCommandsGroup', sectionAction: true },
+          {
+            id: 'prompt:p1', name: 'Review checklist', label: 'Review checklist', description: 'Check the tests', behavior: 'insert',
+            kind: 'prompt', token: 'Check the tests\nthen the docs', section: 'chat.promptCommandsGroup',
+          },
+          {
+            id: 'app-prompt:fixture/review', name: 'Review app instructions', label: 'Review app instructions', description: 'Check the App report',
+            behavior: 'insert', kind: 'prompt', token: 'Check the App report', section: 'chat.promptCommandsGroup',
+          },
+        ],
+      });
+      expect(mocks.createSession).not.toHaveBeenCalled();
+    });
+
+    it('the / menu keeps the prompt plus for an App-only match', async () => {
+      harnessCatalog({ ...READY_CATALOG, commands: [] });
+      mocks.appPrompts = [{ key: 'fixture/one', appName: 'Fixture app', title: 'Only App', prompt: 'Use this exact text', otherTitles: [] }];
+      await renderField();
+      expect(await chatComposerProps().queryCommands!('only app')).toMatchObject({
+        items: [
+          { id: 'prompts:manage', behavior: 'execute', sectionAction: true, section: 'chat.promptCommandsGroup' },
+          { id: 'app-prompt:fixture/one', kind: 'prompt', token: 'Use this exact text', section: 'chat.promptCommandsGroup' },
+        ],
+      });
+    });
+
+    it.each([
+      { name: 'reported empty', catalog: { ...READY_CATALOG, commands: [] }, emptyLabel: 'chat.noMatchingCommands' },
+      { name: 'not reported', catalog: READY_CATALOG, emptyLabel: undefined },
+      { name: 'pending', catalog: { kind: 'unknown' } as const, emptyLabel: undefined },
+    ])('the / menu says no matches only for an authoritative catalog: $name', async ({ catalog, emptyLabel }) => {
+      harnessCatalog(catalog);
+      await renderField();
+      expect(await chatComposerProps().queryCommands!('no-match-here')).toEqual({ items: [], emptyLabel });
+      expect(mocks.createSession).not.toHaveBeenCalled();
     });
 
     it('the thinking control writes the level picked, and an empty pick resets it', async () => {

@@ -4,7 +4,6 @@ import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins'
 import type { SessionOptionGroup, SessionpageSessionCreateModels } from '@gugu/session-core/session-record/contract'
 import type { SessionModelMenu } from '@main/core/session-timeline/session-model-menu'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { composerTierLabel } from '@renderer/features/sessions/session-config/use-composer-model-options'
 import { PLATFORM_RATE_KEY } from '@/session/shared/platform-model-labels'
 import { createModelName, createModelOptions, sessionModelView } from '@/components/session-watch/session-model-menu'
 
@@ -110,8 +109,8 @@ describe('#6845 新建面(手机新建会话、无宿主 web 新建智能体)与
     expect(options['platform:gpt-5.6-terra']).toMatchObject({
       name: 'GPT-5.6 Terra',
       description: rate('×0.5'),
-      groupLabel: composerTierLabel('platform', 'Codex'),
     })
+    expect(options['platform:gpt-5.6-terra']).not.toHaveProperty('groupLabel')
     expect(createModelName(models, subscribedTerra)).toBe('GPT-5.6-Terra')
     expect(createModelName(models, 'platform:gpt-5.6-terra')).toBe(gugu('GPT-5.6 Terra'))
     expect(createModelName(models, 'gone')).toBeNull()
@@ -226,5 +225,64 @@ describe('gd#2054 Settings owns managed native API models', () => {
     const second = { ...connection, id: '9bd5f492-3f5b-4812-9dbd-845a6e3fae5e' }
     expect(Object.keys(createModelOptions({ ...modelList, customModels: [connection, second] }, 'Codex')))
       .toEqual([customId, `custom:${second.id}:kept`])
+  })
+})
+
+describe('Q568 Codex conversations following the default subscription', () => {
+  const id = 'gpt-6.2-sol'
+  const model = { id, name: 'GPT-6.2-Sol', description: 'Sol with Fast' }
+  const scoped = (account: string, name = id) => subscriptionModelOptionId(account, name)
+  const makeView = (current: string | undefined, bound?: string, accounts = ['a', 'b']) => {
+    const available = [model, { id: 'default', name: 'Default', description: model.name }]
+    const menu: SessionModelMenu = {
+      conversationSelection: null, providerId: 'codex', agentName: 'Codex',
+      platformModels: [], ownAuth: null, liveSetting: codexModelSetting,
+      ...(bound ? { subscriptionModel: scoped(bound) } : {}),
+      ownCatalog: { kind: 'ready', models: [], selected: id, efforts: [], selectedEffort: null,
+        subscriptionGroups: accounts.map(account => ({
+          connectionId: account, name: account.toUpperCase(), current: account === current, plan: 'ChatGPT Pro 200', models: available,
+        })),
+      },
+    }
+    const view = sessionModelView(menu, { selected: id, available })
+    return { ...view, items: view.groups.flatMap(group => group.items) }
+  }
+
+  it('names and selects the only current account row using the reported bare id', () => {
+    const view = makeView('a', undefined, ['a'])
+    expect(view.selectedId).toBe(id)
+    expect(view.items.find(item => item.id === view.selectedId)).toMatchObject({
+      name: model.name, description: model.description, tag: 'ChatGPT Pro 200', groupLabel: 'A',
+    })
+    expect(view.items.some(item => item.id === scoped('a'))).toBe(false)
+    expect(view.plan(id)).toEqual({ kind: 'hot', modelId: id, wireValue: id })
+  })
+
+  it('selects just the current account from equal names, then uses the new default after reopen', () => {
+    for (const [current, other] of [['a', 'b'], ['b', 'a']]) {
+      const view = makeView(current)
+      expect(view.items.filter(item => item.id === view.selectedId)).toMatchObject([{ id, groupLabel: current.toUpperCase() }])
+      expect(view.items.find(item => item.id === scoped(other))).toMatchObject({ groupLabel: other.toUpperCase() })
+    }
+  })
+
+  it('keeps a pinned model scoped and still switches to the default account with the same model name', () => {
+    const view = makeView('b', 'a')
+    expect(view.selectedId).toBe(scoped('a'))
+    expect(view.items.find(item => item.id === scoped('b'))).toMatchObject({ groupLabel: 'B' })
+    expect(view.plan(scoped('b'))).toMatchObject({ kind: 'reload', modelId: scoped('b'), source: 'harness' })
+  })
+
+  it('updates only aliases targeting the rewritten row and retains their original group identity', () => {
+    const { items } = makeView('a')
+    expect(items.find(item => item.id === scoped('a', 'default'))).toMatchObject({ aliasOf: id, hiddenFromPicker: true })
+    expect(items.find(item => item.id === scoped('b', 'default'))).toMatchObject({ aliasOf: scoped('b'), hiddenFromPicker: true })
+  })
+
+  it('does not assign a same-named model without a current account', () => {
+    const { items } = makeView(undefined)
+    expect(items.find(item => item.id === id)).toMatchObject({ hiddenFromPicker: true })
+    expect(items.find(item => item.id === scoped('a'))).toBeDefined()
+    expect(items.find(item => item.id === scoped('b'))).toBeDefined()
   })
 })

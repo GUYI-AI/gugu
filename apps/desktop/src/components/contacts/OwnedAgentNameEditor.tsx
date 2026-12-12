@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
@@ -51,7 +52,7 @@ export function OwnedAgentNameEditor({ agentId, name, ownerUserId, status, membe
       await updateAgentProfile(agentId, { name: next })
       setDraft(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('agentName.failed'))
+      setError(messageForUser(cause, { fallback: t('agentName.failed'), scope: 'contacts/agent-name' }))
     } finally {
       pending.current = false
       setSaving(false)

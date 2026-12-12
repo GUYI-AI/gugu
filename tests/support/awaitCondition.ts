@@ -157,3 +157,12 @@ export async function untilStable<T>(step: string, read: () => T, frames = 5): P
     counting = false
   }
 }
+
+/** Before Base UI drops its starting-style marker, getAnimations() can be empty at the starting scale. */
+export function waitForEntranceSettled(surface: Element, options?: GetAnimationsOptions): Promise<void> {
+  const label = surface.getAttribute('data-testid') ?? surface.getAttribute('data-slot') ?? surface.tagName
+  return until(`${label} entrance settles`, () => surface.isConnected
+    && !surface.hasAttribute('data-starting-style')
+    && (!options?.subtree || !surface.querySelector('[data-starting-style]'))
+    && surface.getAnimations(options).every(animation => animation.playState === 'finished'))
+}

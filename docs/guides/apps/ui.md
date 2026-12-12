@@ -118,8 +118,8 @@ themselves. The look is all in `@layer gugu`, the lowest: your CSS wins without 
 - `--em-focus-ring`: the keyboard focus ring
 - `--em-shadow-lift`: the shadow of what floats
 - `--em-shadow-dialog`: the shadow of a dialog
-- `--em-font-*`: sans, mono, caption 12px, body 14px, title 16px, heading 20px, page 24px
-- `--em-lh-*`: caption 18px, body 20px, title 24px, heading 28px, page 32px
+- `--em-font-*`: sans, mono, caption 12px (follows the phone’s system text size), body 14px (follows the phone’s system text size), title 16px (grows more gently with the phone’s system text size), heading 20px (grows more gently with the phone’s system text size), page 24px (grows more gently with the phone’s system text size)
+- `--em-lh-*`: caption 18px (follows the phone’s system text size), body 20px (follows the phone’s system text size), title 24px (follows the phone’s system text size), heading 28px (grows more gently with the phone’s system text size), page 32px (grows more gently with the phone’s system text size)
 - `--em-spacing-*`: xs 4px, sm 8px, md 12px, lg 16px, xl 20px, 2xl 24px
 - `--em-radius-*`: document 6px, control 8px, surface 12px, xl 12px, dialog 16px, capsule 9999px
 - `--em-control-h-*`: sm 28px, md 32px, lg 36px, touch 44px
@@ -136,4 +136,4 @@ themselves. The look is all in `@layer gugu`, the lowest: your CSS wins without 
 - An emoji, an initial or a coloured box as an icon or a face: use `<gugu-icon>` and `<gugu-avatar>` (`apps/ui/components`).
 - A text colour used as a fill, or a fill as text: `--em-foreground-*` is for text only, `--em-danger` / `--em-warn` for fills with nothing on them.
 - A button with only an icon and no `aria-label`: it is not drawn as an icon button, and no one can name it.
-- Done without looking: `app_check` sends pictures back (`apps/publish/check`).
+- Done without looking: open it and take a picture (`apps/publish/check`).

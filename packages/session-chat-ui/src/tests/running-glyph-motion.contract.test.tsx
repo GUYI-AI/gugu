@@ -74,9 +74,8 @@ it('keeps its boxes inside the one line it shows, on every frame', async () => {
   }
 })
 
-it('holds the first frame under reduced motion', async () => {
+it('keeps turning under reduced motion: its first frame is one dot, which says nothing', async () => {
   await cdp().send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-  const { strip, animations } = mount()
-  expect(animations()).toHaveLength(0)
-  expect(getComputedStyle(strip()).transform).toBe('none')
+  const { animations } = mount()
+  await until('the glyph turns', () => animations()[0]?.playState === 'running')
 })

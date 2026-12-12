@@ -20,6 +20,9 @@ import { recordContactsRender } from '../lib/perfCounters'
 import { readAliasChange, readContactGroupChange, readIdentityRemoval, type AccountRevisionOperation } from '../lib/account/accountEvents'
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
+import { useTranslation } from 'react-i18next'
+import { managedJoinNotification } from '../lib/groups/groupJoinNotificationModel'
+import { setManagedJoinNotifications } from '../lib/notification-center'
 
 const NO_CONTACTS: ContactUser[] = []
 const NO_GROUPS: ContactGroup[] = []
@@ -42,6 +45,7 @@ function failureOf(reading: Reading<unknown>): string | null {
 export function ContactsProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
   const { user: authenticatedUser } = useAuth()
   const userId = active ? authenticatedUser?.id ?? null : null
+  const { t: requestCopy } = useTranslation('contacts')
   const { identitiesById, profilesById, getImRepository, subscribeAccountRevision, setAlias, loadingChats, chatsLoadFailed } = useChatStore('identitiesById', 'profilesById', 'getImRepository', 'subscribeAccountRevision', 'setAlias', 'loadingChats', 'chatsLoadFailed')
   // The lists are replicas (lib/contactsReplicas.ts): a reading each; the account boundary is theirs.
   // @@@contacts-read-on-show - read here: what waits for an answer, which the badge counts. The rest is what is held: a
@@ -86,6 +90,19 @@ export function ContactsProvider({ children, active = true }: { children: React.
     answeredRequests = decidedReading.state === 'value' ? decidedReading.value : NO_REQUESTS,
     groupInvitations = requestsReading.state === 'value' ? requestsReading.value.invitations : NO_INVITATIONS,
     managedJoinRequests = joinRequestsReading.state === 'value' ? joinRequestsReading.value : NO_JOIN_REQUESTS
+
+  useEffect(() => {
+    if (!userId) return
+    const rows = joinRequestsReading.state === 'value' && !joinRequestsReading.error ? joinRequestsReading.value : null
+    if (!rows?.length) {
+      setManagedJoinNotifications(userId, rows === null ? null : [])
+      return
+    }
+    const groupAliases = new Map(groupChats.map(group => [group.id, group.alias]))
+    setManagedJoinNotifications(userId, rows.map(row => managedJoinNotification(
+      row, id => identitiesById[id]?.display_name, groupAliases.get(row.chat_id), requestCopy,
+    )))
+  }, [userId, joinRequestsReading, identitiesById, groupChats, requestCopy])
 
   const loadFriends = useCallback(async () => { await Promise.all([friendIds.refresh(), friends.refresh()]) }, [])
   const loadContacts = useCallback(async () => { await Promise.all([loadFriends(), ownedAgents.refresh(), contactAliases.refresh()]) }, [loadFriends])

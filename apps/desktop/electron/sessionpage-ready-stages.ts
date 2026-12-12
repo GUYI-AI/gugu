@@ -326,7 +326,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     }))
     // Dispose host-owned native inference transports whenever stopSession tears down the PTY.
     // A controlled platform restart uses this same boundary: the replacement must not reuse an
-    // OpenCode serve that still carries the retiring process-config/token. detachSession does not
+    // OpenCode-family serve that still carries the retiring process-config/token. detachSession does not
     // call this hook, so ordinary detach/hydrate keeps the existing serve/session reuse contract.
     emdash.setEmdashPtySessionpageTeardown(createEmdashPtySessionpageTeardown({ sessionpagePlatformHooks }))
     // TEST-ONLY, env-gated (GUGU_SESSION_TEST_HOOKS=1) — expose the session backend's control-channel entries + the

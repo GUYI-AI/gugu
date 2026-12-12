@@ -117,6 +117,7 @@ exports[`Codex ACP fixture parsing > config 1`] = `
     },
   ],
   "canRevert": false,
+  "commandsAdvertised": true,
   "efforts": {
     "available": [
       {

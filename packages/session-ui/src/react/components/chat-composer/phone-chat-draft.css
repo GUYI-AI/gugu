@@ -1,0 +1,244 @@
+/* Only the phone chat host with an in-flow attachment picker uses this draft layout. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-draft-inline-end: 116px; -webkit-font-smoothing: auto; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-draft-send] { --gg-phone-draft-inline-end: 152px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'] {
+  border-radius: 24px;
+  background: var(--muted);
+  overflow: clip;
+  align-content: end; /* usePhoneCardMotion moves the height; the keys stay on the bottom edge */
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-bar'],
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'][data-draft-attachments] { border-radius: 20px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-chat-actions] [data-slot='composer-input'],
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-voice-recording] [data-slot='composer-input'] {
+  /* One line of the system's text size; the 48px capsule gives up its inset before it grows. */
+  min-height: max(48px, calc(var(--lh-prose) + 8px));
+  max-height: max(48px, calc(var(--lh-prose) + 8px));
+  margin-inline-end: calc(var(--gg-phone-draft-inline-end) - 4px); /* the field ends before its keys, as drawn */
+  padding: 0 4px 0 16px;
+  border-block-width: max(4px, calc((48px - var(--lh-prose)) / 2));
+  border-color: transparent;
+  border-radius: 24px;
+  background: transparent;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline][data-phone-chat-actions] [data-slot='composer-input'] {
+  min-height: calc(60px + var(--lh-prose));
+  max-height: calc(60px + 4 * var(--lh-prose));
+  margin-inline-end: 0;
+  padding-inline: 16px;
+  border-bottom-width: 48px;
+  border-radius: 20px;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded][data-phone-chat-actions] [data-slot='composer-input'] {
+  min-height: 0;
+  max-height: none;
+  margin-inline-end: 0;
+  padding-inline: 16px;
+  border-bottom-width: 48px;
+  border-radius: 0;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'] { padding: 8px 8px 0; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-attachment], [data-phone-expressions], [data-phone-send], [data-voice-microphone]) {
+  width: 36px;
+  min-width: 36px;
+  height: 40px;
+  min-height: 40px;
+  margin: 0;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) {
+  color: var(--muted-fg);
+  padding: 0;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-voice-microphone] > svg { translate: none; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] { border-width: 4px 2px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > :is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) > svg,
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] [data-phone-glyphs] svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.75;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] > svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.5;
+}
+
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle] {
+  grid-column: 1;
+  justify-self: start;
+  align-self: end;
+  margin: 0 0 4px 4px;
+  width: 36px;
+  min-width: 36px;
+  height: 40px;
+  min-height: 40px;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] button[data-voice-microphone][data-listening] { color: var(--live); }
+/* Provisional widgets are contenteditable=false; don't inherit the phone input's final-text color. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-input'] .gugu-dictation-partial { color: var(--faint-fg); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-mic-pulse] {
+  position: absolute;
+  inset: 3px 1px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--live) 18%, transparent);
+  opacity: 0;
+  transform: scale(.5);
+  transition: opacity 160ms ease, transform 160ms cubic-bezier(.2, 0, 0, 1);
+  pointer-events: none;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-listening] > [data-phone-mic-pulse] {
+  opacity: 1;
+  transform: scale(var(--phone-mic-scale, 1));
+  transition: opacity 160ms ease, transform 110ms ease-out;
+}
+/* The ring lies under the microphone, not over it. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-mic-pulse] ~ svg { position: relative; }
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-listening] > [data-phone-mic-pulse] { transform: none; }
+}
+
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle] [data-phone-glyphs] svg { width: 20px; height: 20px; stroke-width: 1.75; }
+
+/* Let overflowing text continue under the signed top fade; the button band remains outside the scrollport. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline]:not([data-phone-expanded]) [data-slot='composer-input'] {
+  border-top-width: 0;
+  padding-top: 12px;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-input'] {
+  mask-image: linear-gradient(to bottom, transparent, black var(--gg-phone-draft-fade, 0px), black calc(100% - 48px), transparent calc(100% - 48px));
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-input'][data-phone-editor-scrolled] { --gg-phone-draft-fade: 16px; }
+
+/* Fullscreen editing fills the App's visual viewport, never the native status/keyboard area. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar'] {
+  top: calc(var(--phone-editor-viewport-top) + env(safe-area-inset-top));
+  height: calc(var(--phone-editor-viewport-height) - env(safe-area-inset-top));
+  padding: 0 12px calc(8px + env(safe-area-inset-bottom));
+  border-radius: 0;
+  animation: none; /* growPhoneEditor moves it from the compact card */
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-phone-chat-tools'] {
+  right: 16px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+/* Paint a true circle independently of the unchanged 36×40 rectangular action target. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] {
+  --phone-send-face: var(--live-light);
+  background-color: transparent;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send][data-composer-action='stop'] { --phone-send-face: var(--danger-solid); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--phone-send-face);
+  pointer-events: none;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] > svg { position: relative; }
+
+/* Keep image removals legible over any photo, using the signed existing 20px target. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-remove'] {
+  background: color-mix(in srgb, var(--image-bg) 56%, transparent);
+  color: var(--image-fg);
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachment-remove'] svg path { stroke-width: 2.5; }
+
+/* Only completed photo-only drafts use the signed fixed-size horizontal filmstrip. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-attachments'][data-ready-photos] {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] {
+  width: 56px;
+  height: 56px;
+  background: var(--bg);
+  animation: gg-phone-photo-pop 180ms cubic-bezier(.2, 0, 0, 1);
+}
+@keyframes gg-phone-photo-pop { from { transform: scale(.6); opacity: 0; } }
+/* The tile alone rounds and clips the photo: a second clipped cell inside it would draw the corner twice. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] > span:has(> img) {
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+}
+
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment-trailing'] {
+  top: 4px;
+  right: 4px;
+  background: transparent;
+}
+
+/* Signed key motion: one glyph turns into the other where it stands, the editor key fades in, and Send opens its own room. */
+[data-phone-glyphs] { display: grid; }
+[data-phone-glyphs] > span {
+  grid-area: 1 / 1;
+  display: grid;
+  transition: opacity 140ms ease, transform 180ms cubic-bezier(.2, 0, 0, 1);
+}
+[data-phone-glyphs='main'] > :last-child { opacity: 0; transform: scale(.6) rotate(-20deg); }
+[data-phone-glyphs='alt'] > :first-child { opacity: 0; transform: scale(.6) rotate(20deg); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-toggle] { animation: gg-phone-editor-key-in 180ms ease 60ms backwards; }
+@keyframes gg-phone-editor-key-in { from { opacity: 0; } }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-key-leaving] {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 40px;
+  color: var(--text-secondary);
+  opacity: 0;
+  pointer-events: none;
+  animation: gg-phone-editor-key-out 140ms ease;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-editor-key-leaving] > svg { width: 20px; height: 20px; stroke-width: 1.75; }
+@keyframes gg-phone-editor-key-out { from { opacity: 1; } }
+/* Send comes in from the right edge of the row with its own right side still cut off there, and goes out the same way. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send] { animation: gg-phone-send-room 180ms cubic-bezier(.2, 0, 0, 1); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send]::before,
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send] > svg { animation: gg-phone-send-face 180ms cubic-bezier(.2, 0, 0, 1), gg-phone-send-ink 120ms ease; }
+@keyframes gg-phone-send-room { from { margin-inline-end: -36px; clip-path: inset(0 36px 0 0); } to { clip-path: inset(0); } }
+@keyframes gg-phone-send-face { from { transform: scale(.5); } }
+@keyframes gg-phone-send-ink { from { opacity: 0; } }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 40px;
+  margin-inline-end: -36px;
+  clip-path: inset(0 36px 0 0);
+  color: var(--color-white);
+  opacity: 0;
+  pointer-events: none;
+  animation: gg-phone-send-room-out 180ms cubic-bezier(.2, 0, 0, 1), gg-phone-send-ink-out 120ms ease;
+}
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving]::before { content: ''; position: absolute; inset: 4px 2px; border-radius: 50%; background: var(--live-light); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] > svg { position: relative; width: 18px; height: 18px; stroke-width: 2.5; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving]::before,
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] > svg { transform: scale(.5); animation: gg-phone-send-face-out 180ms cubic-bezier(.2, 0, 0, 1); }
+@keyframes gg-phone-send-room-out { from { margin-inline-end: 0; clip-path: inset(0); } }
+@keyframes gg-phone-send-face-out { from { transform: none; } }
+@keyframes gg-phone-send-ink-out { from { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-phone-glyphs] > span { transition: none; }
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-editor-toggle], [data-phone-send], [data-phone-send-leaving]),
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving])::before,
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send], [data-phone-send-leaving]) > svg { animation: none; }
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] :is([data-phone-send-leaving], [data-phone-editor-key-leaving]) { display: none; }
+  [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-ready-photos] [data-slot='composer-attachment'] { animation: none; }
+}

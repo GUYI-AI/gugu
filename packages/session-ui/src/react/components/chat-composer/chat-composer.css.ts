@@ -3,7 +3,6 @@ import { recipe } from '@vanilla-extract/recipes';
 import { vars } from '@session-ui/theme/core/contract/contract.css';
 import { tokenVars } from '@session-ui/theme/tokens.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
-import { controlBaseGlyphSize } from '@session-ui/styles/recipes/control.css';
 import { durFast, durMed, easeStandard } from '@session-ui/styles/effects/animations.css';
 
 export const composerRoot = style({
@@ -683,10 +682,6 @@ export const agentTrigger = style({
 /** Send button override — fully rounded pill shape. */
 // flexShrink:0 —— toolbarRight 现在可收缩,发送键必须是那个不让位的,
 // 否则长模型名会把它压成一条缝(该截断的是模型名,不是这颗按钮)。
-// The private-agent emoji uses the microphone's glyph metrics/tokens, not its button shell.
-const sessionExpression = `${composerRoot}[data-phone-capsule] [data-phone-session-expression]`;
-globalStyle(`${sessionExpression} > svg`, { width: controlBaseGlyphSize, height: controlBaseGlyphSize, color: vars.foregroundMuted });
-globalStyle(`${sessionExpression}:is(:hover, :active):not(:disabled) > svg`, { color: vars.foreground });
 
 /** Send / stop 共同的形状 —— 正圆。 */
 export const sendButtonRound = style({ borderRadius: tokenVars.radiusFull, flexShrink: 0 });
@@ -761,11 +756,11 @@ export const contextUsageFooter = style({
   marginTop: '0.75rem', paddingTop: '0.375rem', borderTop: `1px solid ${vars.border}`,
   textAlign: 'center', color: vars.foregroundMuted, fontSize: tokenVars.textSm,
 });
-export const modelDetailRow = style({
-  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', width: '100%',
-  padding: '0.375rem 0.5rem', color: vars.foreground,
-  fontSize: tokenVars.textSm, textAlign: 'left',
-});
+// A passive row uses the same horizontal inset as the acting rows, without their button behavior.
+export const modelDetailRow = style([menu.menuRow, {
+  justifyContent: 'space-between', minHeight: 'auto', paddingBlock: '0.375rem',
+  cursor: 'inherit', userSelect: 'text', color: vars.foreground, fontSize: tokenVars.textSm,
+}]);
 /**
  * The model card's rows that act (thinking ›, context ›, Fast) and the choices of the lists they open are menu rows
  * (@@@one-menu-look): the card is a card, its acting rows look like every menu's.
@@ -1558,27 +1553,6 @@ export const modelPanelItemIconFallback = style({ color: 'var(--menu-icon)' });
 /** The row's far side: the rate, then the chosen row's check, whose slot every row keeps so the rates line up. */
 export const modelPanelItemTrailing = style({ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto', flexShrink: 0 });
 export const modelPanelItemRate = style([menu.menuRowTrailing, { fontVariantNumeric: 'tabular-nums' }]);
-
-/**
- * The vendor tag after a person's own model (`ComposerModelOption.tag`): a capsule with a fill and a hairline border,
- * as in the owner's 11-24 draft. It never shrinks — a long model name truncates, the tag stays whole.
- */
-export const modelPanelItemTag = style({
-  flexShrink: 0,
-  paddingLeft: '0.375rem',
-  paddingRight: '0.375rem',
-  borderRadius: '999px',
-  border: `1px solid ${vars.border}`,
-  background: vars.background1,
-  color: vars.foregroundMuted,
-  fontSize: '10px',
-  fontWeight: tokenVars.fontWeightNormal,
-  lineHeight: '14px',
-  whiteSpace: 'nowrap',
-  selectors: {
-    '[data-highlighted] &, [data-selected] &': { background: vars.background2 },
-  },
-});
 
 /** The card's inline padding: the list a card row opens sits this far out, beside the card rather than over it. */
 export const MODEL_DETAIL_PAD_X = 12;

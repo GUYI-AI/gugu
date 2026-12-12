@@ -63,7 +63,8 @@ if (globals) {
 // The jsdom window (the global itself in a jsdom worker) stays: libraries loaded once hold its objects. vitest's jsdom
 // environment puts its properties on the global as accessors that keep what a file assigns to them (`window.focus = …`)
 // to themselves, out of reach of the restore above; populateGlobal over the same window makes them anew. Accessors it
-// made share the factory of `document`'s. The document gets a new root.
+// made share the factory of `document`'s. The document gets a new root, and the stores that outlive it are emptied: an
+// interface language one file saved there drew the next file's pages in that language.
 const jsdom = (globalThis as { jsdom?: { window: Window } }).jsdom
 if (globals && jsdom) {
   const accessor = (key: string) => Object.getOwnPropertyDescriptor(globalThis, key)?.get?.toString()
@@ -75,6 +76,8 @@ if (globals && jsdom) {
   const root = document.createElement('html')
   root.append(document.createElement('head'), document.createElement('body'))
   document.documentElement.replaceWith(root)
+  jsdom.window.localStorage.clear()
+  jsdom.window.sessionStorage.clear()
 }
 
 // What repo code leaves behind is undone by the next file; what code under node_modules leaves behind stays. That is the

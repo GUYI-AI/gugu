@@ -26,7 +26,7 @@ const state = vi.hoisted(() => ({
   enqueued: [] as unknown[],
 }));
 vi.mock('@main/core/sessions/session-life', () => ({
-  sessionLife: () => ({ enqueue: (input: unknown) => { state.enqueued.push(input); return { seq: 1, state: 'queued' }; } }),
+  sessionLife: () => ({ stopTurn: (id: string) => state.calls.push(`stop:${id}`), enqueue: (input: unknown) => { state.enqueued.push(input); return { seq: 1, state: 'queued' }; } }),
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: (_msg: string, data: unknown) => state.warnings.push(data), info: () => {}, error: () => {} } }));
 
@@ -84,6 +84,7 @@ beforeEach(() => {
   state.enqueued = [];
   state.cancelResult = { success: true, data: { written: 1 } };
   bridge.setSessionWake(null);
+  bridge.setSessionCancel(null);
 });
 
 // #6546 冷着的终端腿由 session-direct 的路由自己唤醒再投;写侧只走 sendMessage 这一条路。
@@ -337,4 +338,14 @@ describe('session text admission fencing', () => {
       .rejects.toMatchObject({ code: 'session_not_live', admission: 'uncertain' });
     expect(state.calls).toEqual(['send']);
   });
+});
+
+it('Q540 marks a remote person Stop after holding the host queue', async () => {
+  const cancel = vi.fn(async (id: string, personStop?: true) => {
+    state.calls.push(`cancel:${id}:${personStop}`);
+    return true;
+  });
+  bridge.setSessionCancel(cancel);
+  await expect(bridge.deliverSessionCancel(target)).resolves.toEqual({ cancelled: true });
+  expect(state.calls).toEqual(['stop:conv-1', 'cancel:conv-1:true']);
 });

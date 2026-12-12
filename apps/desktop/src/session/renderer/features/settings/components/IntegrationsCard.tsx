@@ -298,7 +298,7 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
   const showConfirm = useShowModal('confirmActionModal');
   const { translate } = useSessionMessages();
   const notice = deviceScopeNotice(
-    { remote: host.remote, error: listError, hasData: hasList, now: Date.now(), cloud: remoteHostsStore.cloudScope(host.remote?.deviceId) },
+    { remote: host.remote, error: listError, hasData: hasList, cloud: remoteHostsStore.cloudScope(host.remote?.deviceId) },
     translate
   );
 

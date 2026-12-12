@@ -61,7 +61,7 @@ export function FileStorageDashboard() {
     // Not read yet: the usage line's own rows (total and button, bar, legend), each a placeholder its height, so the line
     // lands without moving the settings below; the list of expiring files comes only with files.
     : <AwaitingNetwork><div aria-busy="true" data-testid="file-storage-loading">
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <Unknown className="h-7 w-24" />
           <Unknown className="h-[var(--control-h-sm)] w-28 max-[719px]:h-[var(--control-h-touch)]" />
         </div>
@@ -92,7 +92,7 @@ export function FileStorageDashboard() {
     <div className="gg-usage" data-testid="file-storage-dashboard">
       <SessionUiTheme theme={theme} skin>
       <section data-testid="file-storage-usage">
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
             <span className="text-[length:var(--font-heading)] leading-7 font-semibold text-[var(--fg)]" data-testid="file-storage-total">{size(overview.total_bytes)}</span>
             <span className="ml-[6px] text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('fileStorage.dashboard.total', { count: overview.count })}</span>

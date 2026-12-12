@@ -21,8 +21,6 @@ import { platformWebSearchForSession } from './sessionpage/sessionpage-platform-
 import {
   setSessionIntegrationBridge,
   setSessionIntegrationSkillBridge,
-  browserUseAppInstalled,
-  setBrowserUseApp,
   setSessionWebSearchBridge,
 } from './capability-bundle'
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
@@ -47,7 +45,6 @@ interface DeviceRuntimeStartDeps {
   integrationMcpServersFor: (grantKey: string, subjectId: string) => Promise<AcpMcpServer[]>
   /** main.ts `const integrationMcpLogger`. */
   integrationMcpLogger: ReturnType<typeof createLogger>
-  loadEmdashBridge: () => EmdashBridgeModule | null
   /** main.ts `let deviceRuntimeHost`: created here when still empty, then started now or when the window has loaded. */
   deviceRuntimeHost: () => DeviceRuntimeHost | null
   setDeviceRuntimeHost: (host: DeviceRuntimeHost) => void
@@ -81,7 +78,7 @@ interface DeviceRuntimeStartDeps {
 function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   const {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
-    integrationMcpServersFor, integrationMcpLogger, loadEmdashBridge, deviceRuntimeHost, setDeviceRuntimeHost,
+    integrationMcpServersFor, integrationMcpLogger, deviceRuntimeHost, setDeviceRuntimeHost,
     ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost,
     createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce, localDeviceId,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
@@ -102,15 +99,6 @@ function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
       return []
     }),
   )
-  // #7199 浏览器只有 Browser Use App 一条路:会话开场读这台机器装没装它(Codex 的浏览器插件;server 上还有开场提示,见 setBrowserUseApp)。
-  setBrowserUseApp({
-    server: SERVER_MODE,
-    installed: () => {
-      const emdash = loadEmdashBridge()
-      if (!emdash) throw new Error('the session page is unavailable, so the installed Apps cannot be read')
-      return browserUseAppInstalled(emdash.emdashAppPrograms())
-    },
-  })
   if (deviceRuntimeHost() == null) setDeviceRuntimeHost(createDeviceRuntimeHostLoop({
     env: process.env,
     // 续上租约 = 这一轮认出了设备 id、写上了心跳:开机时没起成的远程隧道(那时还没有设备 id)在这里起。

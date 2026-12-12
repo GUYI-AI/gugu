@@ -292,6 +292,22 @@ describe('listSessionHistory', () => {
     ]);
   });
 
+  it('an App is also given the sessions Gugu runs, by engine session id; the history list never asks for them', async () => {
+    await indexSessionsForApp({});
+    expect(mocks.list.mock.lastCall?.[0]).toHaveProperty('managed', new Map([['a', null], ['b', null], ['sess-imported', null], ['d', null]]));
+    await listSessionHistory();
+    expect(mocks.list.mock.lastCall?.[0]).not.toHaveProperty('managed');
+    // With the record file the engine reported, unless that was for an engine session this task has left.
+    const report = (id: string, nativeRecord: { providerSessionId: string; path: string }) =>
+      fixture.sqlite.prepare(`UPDATE sessions SET provider = 'claude', config = json_set(config, '$.nativeRecord', json(?)) WHERE id = ?`).run(JSON.stringify(nativeRecord), id);
+    report('a', { providerSessionId: 'left', path: '/wrapper/left.jsonl' });
+    report('c', { providerSessionId: 'sess-imported', path: '/wrapper/sess-imported.jsonl' });
+    await indexSessionsForApp({});
+    const managed = mocks.list.mock.lastCall?.[0].managed;
+    expect(managed.get('a')).toBeNull();
+    expect(managed.get('sess-imported')).toEqual({ source: 'claude-code', path: '/wrapper/sess-imported.jsonl' });
+  });
+
   it('Apps group zero-task directories with history and canonicalize registered and native origins', async () => {
     fixture.sqlite.prepare(`INSERT INTO project_remotes (project_id, remote_name, remote_url) VALUES ('p1', 'origin', 'git@github.com:OpenDCAI/gugu.git')`).run();
     mocks.repoRoots = { '/repo': '/repo', '/wt/repo-fix': '/repo', '/tool': '/tool' };

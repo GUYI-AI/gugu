@@ -56,6 +56,15 @@ export function registerDeviceSessionsRetry(ownerId: string, deviceId: string, r
   return () => { if (retries.get(deviceId) === entry) retries.delete(deviceId) }
 }
 
+export async function retryPublishedDeviceSessions(deviceId: string): Promise<boolean> {
+  const state = directoryState()
+  const retry = state.retries.get(deviceId)
+  if (!retry) return false
+  await retry.run()
+  const reading = state.live[deviceId]
+  return Boolean(reading && !reading.error && !reading.loading)
+}
+
 function publish(next: Readonly<Record<string, DeviceSessions>>): void {
   const state = directoryState()
   state.live = next

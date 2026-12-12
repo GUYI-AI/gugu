@@ -188,7 +188,8 @@ vi.mock('../../../../apps/desktop/src/components/sessionpage/EmdashSessionFrame'
 vi.mock('../../../../apps/desktop/src/store/contactsContext', () => ({
   useContactsStore: () => ({ contacts: [], pendingRequests: [] }),
 }))
-vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({
+vi.mock('../../../../apps/desktop/src/store/chatContext', async (importOriginal) => ({
+  useChatStoreReader: (await importOriginal<typeof import('../../../../apps/desktop/src/store/chatContext')>()).useChatStoreReader,
   useChatStore: () => ({
     activeChatId: null,
     chats: [],

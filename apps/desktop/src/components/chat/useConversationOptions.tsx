@@ -101,7 +101,7 @@ export function useConversationOptions(target: ConversationTarget | null, agentN
     onModelMenuOpen: () => {
       if (!target || !args || pending || fastModePending) return
       const entry = conversationOptions.at(...args)
-      void conversationOptionClient(target).read(true).then(options => entry.set(options), cause => log.warn({ error: String(cause) }, 'conversation options with the model catalog unreadable'))
+      void conversationOptionClient(target).read({ includeOwnModelCatalog: true }).then(options => entry.set(options), cause => log.warn({ error: String(cause) }, 'conversation options with the model catalog unreadable'))
     },
     selectedModel: model?.selectedId,
     onModelChange: id => {

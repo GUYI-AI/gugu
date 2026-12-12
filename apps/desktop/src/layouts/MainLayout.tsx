@@ -243,7 +243,7 @@ function openAppInChat(
       const shown = await folderOf([named, chatId]).then((folders) => chatShowingFile(named, chatId, folders), () => chatId)
       return bringUp(shown, (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
     })
-    .catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
+    .catch((error: unknown) => toast(messageForUser(error, { fallback: t('shell.toast.openChatFailed'), scope: 'chat/open-app' }), 'error'))
 }
 
 function bindShellAppEvents({
@@ -723,6 +723,7 @@ type ShellView = {
   phoneRootTab: SidebarTab
   watchParentTab: SidebarTab | null
   externalContactId: string | undefined
+  openContactRequests: () => void
   setPartnersPushed: SetState<boolean>
   handleSwitchToChat: SwitchToChat
   settingsSection: ActiveSection
@@ -1100,7 +1101,7 @@ function renderMainShell(view: ShellView) {
     mobile, shellRootRef, effectsActive, selectTab, pendingRequestCount, settingsModalOpen,
     settingsSection, setSettingsSection, addCustomModel, setAddCustomModel, setSettingsModalOpen, cameraPermissionSheetOpen,
     setCameraPermissionSheetOpen, sessionHostAvailable, openSettingsSection, screenTab, user, slotOpenProfileChat,
-    handleOpenSessionpageAgentFile,
+    handleOpenSessionpageAgentFile, openContactRequests,
   } = view
   const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile)
   const desktopSessionHost = !mobile && sessionHostAvailable
@@ -1156,7 +1157,7 @@ function renderMainShell(view: ShellView) {
       <MessageForwardHost />
       {/* 摩擦单 F6: an install is consented to here, over whatever view is on screen. */}
       <AppConsentSheet />
-      <NeedsYouHost />
+      <NeedsYouHost onOpenContactRequests={openContactRequests} />
       <AgentFailureSlotHost />
 
       {/* @@@822 frameless 自绘窗口控制(Windows/Linux 右上角 min/max/close);Mac/web 自渲染为 null。
@@ -1434,7 +1435,7 @@ function InnerLayout({
   }), [setActiveTab, mobile, shellTab])
   const { sessionSlotRef, composerSlotRef, emdashFrameHomeRef } = useEmbeddedSessionPage({ sessionHostAvailable, mobile, activeTab, setActiveTab, screenTab, showCreateSurface, showSessionCreate, phoneChatShown })
   const { toast } = useToast()
-  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(setActiveTab, toast, t)
+  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(activeTab, setActiveTab, toast, t)
 
   const openSettingsSection = useOpenSettingsSection({ mobile, setActiveTab, setSettingsModalOpen, setSettingsSection, setSettingsPane, setAddCustomModel, settingsLinkedRef })
 
@@ -1442,6 +1443,11 @@ function InnerLayout({
     setSettingsSection, mobile, settingsLinkedRef, setSettingsPane, setActiveTab, setSettingsModalOpen,
     shellTab, activeChatId, focusComposerForUserEntry,
   }), [setActiveTab, shellTab, activeChatId, focusComposerForUserEntry, mobile])
+  const openContactRequests = useCallback(() => {
+    setExternalContactId(undefined)
+    shellTab.setChatFrom(null)
+    openScanRoute({ nav: 'new_requests' })
+  }, [openScanRoute, shellTab])
   useTeamNavigation(useCallback((section) => {
     if (team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')
   }, [team.status, openSettingsSection]))
@@ -1512,7 +1518,8 @@ function InnerLayout({
     selectTab, pendingRequestCount, sessionHostAvailable, screenTab, tabs, pagerTab,
     phoneLayerOpen, phoneChatShown, tabBarVisible, tabBarMounted, chatsAreBlocks, activeTab, showCreateSurface,
     chatListHidden, setSessionCreateOpen, shellTab, focusComposerForUserEntry, openAgentCreateDraftFromContacts, showSessionCreate,
-    phoneRootTab, watchParentTab, externalContactId, setPartnersPushed, handleSwitchToChat, settingsSection,
+    phoneRootTab, watchParentTab, externalContactId, openContactRequests,
+    setPartnersPushed, handleSwitchToChat, settingsSection,
     settingsPane, setSettingsPane, phoneChatPage, activeChatId, leavePhoneChat, shownChatId,
     chatOpenNonce, exitPhoneSessions, watchCreateRequest, watchCreateFromCurrentRoute, watchOpenRequest, addCustomModel,
     setAddCustomModel, setSettingsSection, settingsLinkedRef, exitPhoneLayer, chooseDmContact, setChooseDmContact,

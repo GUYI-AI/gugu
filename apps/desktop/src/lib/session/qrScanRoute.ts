@@ -8,6 +8,7 @@ export type QrScanRoute =
   // @@@add-friend-unify 扫码一个人的联系人 QR = 加人意图 → add_friend 搜索面（不是「新的请求」收件箱）。
   | { nav: 'add_friend'; query: string }
   | { nav: 'group_join'; publicId: number; joinToken?: string }
+  | { nav: 'new_requests' }
 
 export function resolveQrScanRoute(raw: string): QrScanRoute | null {
   const payload = parseGuguQrPayload(raw)

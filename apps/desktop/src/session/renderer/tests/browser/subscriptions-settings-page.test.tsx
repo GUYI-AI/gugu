@@ -618,7 +618,7 @@ it('switches Codex from device to local browser and cancels each previous attemp
   await userEvent.click(page.getByTestId('coding-plan-add'));
   await signInWith('codex');
   await expect.element(page.getByTestId('agent-sign-in-user-code')).toHaveTextContent('TEST-1234');
-  await expect.element(page.getByText('Waiting for device sign-in')).toBeVisible();
+  await expect.element(page.getByText('Waiting for confirmation')).toBeVisible();
   expect(control.endedAttempts).toEqual([]);
   await userEvent.click(page.getByTestId('subscription-copy-device-code'));
   expect(control.clipboard).toEqual(['TEST-1234']);

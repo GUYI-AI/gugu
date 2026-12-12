@@ -174,10 +174,10 @@ export const electronPlatform: AppPlatform = {
     if (!api?.collectFeedback) throw unavailable('Feedback attachments')
     return (await api.collectFeedback(context)) as FeedbackAttachments
   },
-  async readDeviceFreeCreditsStatus() {
+  async readDeviceFreeCreditsStatus(expectedUserId) {
     const api = electronApi()
     if (!api?.invoke) throw unavailable('Device free credits status')
-    const status = await api.invoke('device:free-credits-status')
+    const status = await api.invoke('device:free-credits-status', expectedUserId)
     if (status === null || status === 'granted' || status === 'already_claimed' || status === 'device_full' || status === 'not_confirmed') return status
     throw new Error('Unexpected device free credits status')
   },

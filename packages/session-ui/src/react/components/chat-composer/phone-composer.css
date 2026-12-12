@@ -1,17 +1,8 @@
 /* Approved phone reference: 136px / 943px single line, 295px / 943px four lines,
    and a 60px / 943px visible send circle. Existing 16/24 typography is retained. */
 [data-slot='composer'][data-phone-capsule] { --phone-composer-start-gutter: 16px; --phone-composer-end-gutter: 64px; --phone-composer-voice-gutter: 0px; --phone-composer-action-bottom: 6px; }
-/* Keep the same text width when the paperclip moves, so wrapped text cannot
-   move the paperclip back and forth across the one-line boundary.
-   No :has() in this file: Android System WebView before 105 drops every rule that uses one, and the capsule comes
-   apart. The composer marks its root data-phone-has-attachment and the permission button gg-composer-permission-trigger. */
-[data-slot='composer'][data-phone-capsule][data-phone-has-attachment]:not([data-phone-expanded]) {
-  --phone-composer-end-gutter: 80px;
-}
-[data-slot='composer'][data-phone-capsule][data-phone-has-attachment]:not([data-phone-expanded]):not([data-phone-multiline]) {
-  --phone-composer-start-gutter: 48px;
-  --phone-composer-end-gutter: 48px;
-}
+/* No :has() in this file: Android System WebView before 105 drops every rule that uses one, and the capsule comes
+   apart. The permission button is marked gg-composer-permission-trigger instead. */
 [data-slot='composer'][data-phone-capsule] [data-slot='composer-bar'] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -166,8 +157,8 @@
   grid-column: 3; justify-self: end; margin-left: 0; margin-right: 8px;
   width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin-bottom: 52px;
 }
-/* Two lines use the former expand slot for attachments; three lines keep both controls. */
-[data-slot='composer'][data-phone-capsule][data-phone-multiline]:not([data-phone-attachment-row]):not([data-phone-expanded]) button[data-phone-attachment] {
+/* Two lines use the former expand slot for attachments; three lines keep both controls. The signed chat keeps its keys in one row. */
+[data-slot='composer'][data-phone-capsule][data-phone-multiline]:not([data-phone-chat-draft]):not([data-phone-attachment-row]):not([data-phone-expanded]) button[data-phone-attachment] {
   grid-column: 3; justify-self: end; margin-left: 0; margin-right: 8px;
   width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin-bottom: 48px;
 }

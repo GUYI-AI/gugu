@@ -20,6 +20,7 @@ export async function emdashSessionpageSessionFacts(): Promise<Array<{
   title: string
   status: AgentStatusView | null
   isPinned: boolean
+  createdAt?: string
   lastInteractedAt: string | null
   model: SessionModel
 }>> {
@@ -35,6 +36,7 @@ export async function emdashSessionpageSessionFacts(): Promise<Array<{
       ? { status: session.agentStatus, detail: session.agentStatusDetail ?? null }
       : null,
     isPinned: session.isPinned === true,
+    createdAt: session.createdAt,
     lastInteractedAt: session.lastInteractedAt ?? null,
     model: sessionModelFromDecision(decisions.get(session.id), session.model ?? null, reported.get(session.id) ?? null),
   }))

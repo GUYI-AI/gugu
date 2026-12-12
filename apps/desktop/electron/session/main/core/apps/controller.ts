@@ -56,7 +56,6 @@ import { installPlan } from '@main/core/apps/install-plan';
 import type { HandedConsent } from '@shared/extensions/install-consent-flow';
 import { installPrepared } from '@main/core/apps/install-prepared';
 import { EXTENSION_ARCHIVE_MIME, packInstalledApp } from '@main/core/apps/app-archive';
-import { closeCheckPages } from '@main/core/apps/app-check';
 import { installAppFromAttachment, type AttachmentInstall } from '@main/core/apps/app-attachment-install';
 import { installAppFromMarket, type MarketInstall } from '@main/core/apps/app-market-install';
 import { autoUpdateApps } from '@main/core/apps/auto-update-apps';
@@ -295,7 +294,7 @@ export const appsController = createRPCController({
     itemId?: string;
   } & Partial<import('@shared/extensions/app-runtime-protocol').AppWhere>) => {
     try {
-      // A page the host draws is the person's to work (owner 10-14); only main's own `app_check` binds one for an agent.
+      // A page the host draws is the person's to work (owner 10-14); never an agent's.
       await bindAppSurface({ ...args, operator: { kind: 'person' } });
       return { success: true };
     } catch (error) {
@@ -1230,9 +1229,8 @@ export const appsController = createRPCController({
       // before asynchronous storage cleanup can yield to a heartbeat.
       void notifyInstalledAppsChanged();
       // Its tabs may still be open. Unbound in the same tick as the delete, so no callback of theirs
-      // runs against an extension that is gone — and app_check's kept pages of it go.
+      // runs against an extension that is gone.
       unbindAppSurfaces(args.extensionId);
-      closeCheckPages({ extensionId: args.extensionId });
       // The bundle is gone; its storage must go with it, or a reinstall would
       // silently inherit state the user believed they had removed.
       // Uninstall cancels now, unlike an upgrade's drain. Do not clear data while its old process can still write it.

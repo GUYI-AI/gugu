@@ -2,7 +2,7 @@ import { MAX_FILE_BYTES, MAX_STICKER_BYTES, MAX_THUMBNAIL_BYTES, THUMB_EDGE } fr
 import { imagePixelSize } from '@gugu/core/shared/imagePixelSize'
 import { sourceFrames, prepareMotion, MotionError } from './stickerMotion'
 import { scaleBitmap } from '../files/imagePreview'
-import { staticStickerRaster } from './stickerRasterContainer'
+import { staticStickerRaster } from '@gugu/core/shared/ui/stickerRasterContainer'
 
 export const STICKER_IMPORT_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif'
 export { MAX_FILE_BYTES, MAX_STICKER_BYTES, MAX_THUMBNAIL_BYTES } from './stickerLimits'

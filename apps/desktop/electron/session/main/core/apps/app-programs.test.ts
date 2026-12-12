@@ -4,6 +4,8 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { setOwnerTimeZoneContext } from '@shared/core/automations/timezone';
+import { WORKSPACE_OWNER_TIME_ZONE_META_KEY } from '@shared/extensions/app-runtime-protocol';
 import { awaitFact } from '../../../../../../../tests/support/awaitFact';
 import * as programSurfaces from './app-program-surface';
 import { liveWindowActivity } from './live-window-activity';
@@ -20,7 +22,7 @@ import {
   type AppProgram,
 } from './app-programs';
 
-const service = vi.hoisted(() => ({ installed: true, enabled: true, agentTools: true }));
+const service = vi.hoisted(() => ({ installed: true, enabled: true, agentTools: true, workspaceOrigin: undefined as string | undefined }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
 vi.mock('@main/lib/logger', () => ({ log: { error: () => {}, warn: () => {}, info: () => {} } }));
 // The backend this build connects to (vite define in a build; production when absent, as in unit tests).
@@ -36,6 +38,7 @@ vi.mock('./apps-root', () => ({
     },
     isEnabled: () => service.enabled,
     settings: () => ({}),
+    origins: () => ({ workspace: service.workspaceOrigin }),
     hasCapability: (_id: string, capability: string) => capability === 'agents:tools' && service.agentTools,
   }),
 }));
@@ -144,6 +147,31 @@ afterEach(async () => {
 });
 
 describe('extension programs run by gugu (#6615)', () => {
+  it('stamps the current owner timezone only for the shipped Files list and overwrites a forged stamp', async () => {
+    const workspace = program('workspace', 'zone');
+    const thirdParty = program('other-files', 'zone');
+    const call = async (target: AppProgram, name: string) => {
+      const result = await appProgramRegistry.call(target, { name, _meta: { [WORKSPACE_OWNER_TIME_ZONE_META_KEY]: 'forged' } },
+        { signal: new AbortController().signal });
+      return JSON.parse((result.content[0] as { text: string }).text).meta;
+    };
+    service.workspaceOrigin = 'preinstalled';
+    const ownerZone = (time_zone: string) => setOwnerTimeZoneContext({ time_zone, status: 'device', source_device_id: 'test',
+      source_last_seen_at: null, read_at: '2026-03-08T07:00:00Z' });
+    try {
+      ownerZone('America/New_York');
+      expect(await call(workspace, 'list')).toMatchObject({ [WORKSPACE_OWNER_TIME_ZONE_META_KEY]: 'America/New_York' });
+      ownerZone('Asia/Kathmandu');
+      expect(await call(workspace, 'list')).toMatchObject({ [WORKSPACE_OWNER_TIME_ZONE_META_KEY]: 'Asia/Kathmandu' });
+      expect(await call(workspace, 'whoami')).not.toHaveProperty(WORKSPACE_OWNER_TIME_ZONE_META_KEY);
+      expect(await call(thirdParty, 'list')).not.toHaveProperty(WORKSPACE_OWNER_TIME_ZONE_META_KEY);
+      service.workspaceOrigin = 'market';
+      expect(await call(workspace, 'list')).not.toHaveProperty(WORKSPACE_OWNER_TIME_ZONE_META_KEY);
+    } finally {
+      service.workspaceOrigin = undefined;
+      setOwnerTimeZoneContext(null);
+    }
+  });
   it('advances source activity only for an admitted Agent call, not tool discovery or person calls', async () => {
     const target = program('browser-use', 'live-window-activity');
     await appProgramRegistry.tools(target);

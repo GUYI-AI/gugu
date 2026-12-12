@@ -89,9 +89,6 @@ export class SessionRuntimeCompatibilityError extends Error {
   readonly supportedFloor: string | null;
   readonly supportedRanges: readonly string[] | null;
   readonly runtime: 'harness' | 'node';
-  /** 读到的版本落在声明的 `unsupportedFrom` 及以上时:那个界限和该装什么;否则 null。界面按它说「暂不支持」而不是「请升级」。 */
-  readonly unsupportedFrom: string | null;
-  readonly unsupportedHintKey: string | null;
   /**
    * 版本探针的现场。
    *
@@ -111,9 +108,6 @@ export class SessionRuntimeCompatibilityError extends Error {
     supportedRanges?: readonly string[] | null;
     runtime?: 'harness' | 'node';
     probe?: RuntimeVersionProbeRecord | null;
-    /** 读到的版本落在声明的 `unsupportedFrom` 及以上:该装什么(替换「Update it」那句)。 */
-    unsupportedFrom?: string;
-    unsupportedHintKey?: string;
     /** 仅 `runtime-entry-unresolved`:那个没能解析出 JS 入口的壳。 */
     executable?: string;
     cause?: unknown;
@@ -138,9 +132,6 @@ export class SessionRuntimeCompatibilityError extends Error {
         ? `${input.providerId} ${input.surface} runs through Node, but ${input.executable ?? 'the harness executable'}`
           + ' is a Windows shell script whose JavaScript entry could not be read from it; refusing to hand it to node.'
           + ' Reinstall the engine, then retry.'
-      : input.code === 'runtime-version-unsupported' && input.unsupportedFrom
-        ? `${input.providerId} ${input.surface} does not support ${runtime} ${input.unsupportedFrom} or newer; found ${installed}.`
-          + `${describeProbe(input.probe ?? null)} ${input.unsupportedHintKey ? `(hint: ${input.unsupportedHintKey})` : 'Install an older version, then retry.'}`
       : `${input.providerId} ${input.surface} requires ${runtime} ${requirement}; found ${installed}.`
           + `${describeProbe(input.probe ?? null)} Update it, then retry.`;
     super(message, input.cause === undefined ? undefined : { cause: input.cause });
@@ -152,8 +143,6 @@ export class SessionRuntimeCompatibilityError extends Error {
     this.supportedFloor = input.supportedFloor ?? null;
     this.supportedRanges = input.supportedRanges ?? null;
     this.runtime = input.runtime ?? 'harness';
-    this.unsupportedFrom = input.unsupportedFrom ?? null;
-    this.unsupportedHintKey = input.unsupportedHintKey ?? null;
     this.probe = input.probe ?? null;
   }
 }
@@ -232,8 +221,7 @@ export type SessionRuntimeResolution = {
 
 function runtimeSatisfied(version: string, requirement: SessionRuntimeCompatibility): boolean {
   if (requirement.kind === 'semver-supported-floor') {
-    return semver.gte(version, requirement.supportedFloor)
-      && !(requirement.unsupportedFrom && semver.gte(version, requirement.unsupportedFrom));
+    return semver.gte(version, requirement.supportedFloor);
   }
   return requirement.supportedRanges.some((range) => semver.satisfies(version, range));
 }
@@ -274,10 +262,6 @@ function rememberVersionReading(context: IExecutionContext, key: string, reading
  * session start applies (`runtimeSatisfied`), over each harness requirement; interpreter requirements
  * (`runtime: 'node'`) read node, not the harness, so they are not this version's to meet. Nothing declared ⇒ true, as
  * session start lets it through. null when the version is not readable semver.
- *
- * A surface that does not support the version yet (`unsupportedFrom`, e.g. OpenCode 2.x on the terminal leg) does not
- * make it false: false means "too old, an update helps" (first run then installs Gugu's own copy), and no update
- * helps a version that is too new. That surface still refuses it at session start, with its own message.
  */
 export function harnessVersionSupported(
   descriptor: Pick<SessionBundleDescriptor, 'runtimeCompatibility'> | undefined,
@@ -285,30 +269,7 @@ export function harnessVersionSupported(
 ): boolean | null {
   if (!version || !semver.valid(version)) return null;
   return Object.values(descriptor?.runtimeCompatibility ?? {}).flat()
-    .every((requirement) => requirement.runtime === 'node'
-      || runtimeSatisfied(version, requirement.kind === 'semver-supported-floor' ? { ...requirement, unsupportedFrom: undefined } : requirement));
-}
-
-/**
- * The surfaces that do not support this harness version yet (`unsupportedFrom`, e.g. OpenCode 2.x on the terminal
- * leg), each with the version its support stops at. Session start refuses them; this lets a picker say so before
- * anyone starts one. Empty when the version is not readable semver or every surface takes it.
- */
-export function harnessVersionRefusedSurfaces(
-  descriptor: Pick<SessionBundleDescriptor, 'runtimeCompatibility'> | undefined,
-  version: string | null,
-): Partial<Record<HarnessSessionSurface, string>> {
-  if (!version || !semver.valid(version)) return {};
-  const refused: Partial<Record<HarnessSessionSurface, string>> = {};
-  for (const [surface, requirements] of Object.entries(descriptor?.runtimeCompatibility ?? {})) {
-    for (const requirement of [requirements].flat()) {
-      if (requirement.kind === 'semver-supported-floor' && requirement.runtime !== 'node'
-        && requirement.unsupportedFrom && semver.gte(version, requirement.unsupportedFrom)) {
-        refused[surface as HarnessSessionSurface] = requirement.unsupportedFrom;
-      }
-    }
-  }
-  return refused;
+    .every((requirement) => requirement.runtime === 'node' || runtimeSatisfied(version, requirement));
 }
 
 /** 装新版 / 改了选择 ⇒ 之前判定兼容的版本全部作废(WeakMap 没有 clear,换一张新的)。 */
@@ -603,12 +564,9 @@ function versionGate(
   runtimeExecutable: string,
 ): SessionRuntimeResolution {
   if (!runtimeSatisfied(reading.installedVersion, requirement)) {
-    const tooNew = requirement.kind === 'semver-supported-floor' && requirement.unsupportedFrom
-      && semver.gte(reading.installedVersion, requirement.unsupportedFrom);
     throw new SessionRuntimeCompatibilityError({
       code: 'runtime-version-unsupported', providerId: input.providerId, surface: input.surface,
       installedVersion: reading.installedVersion,
-      ...(tooNew ? { unsupportedFrom: requirement.unsupportedFrom, unsupportedHintKey: requirement.unsupportedHintKey } : {}),
       supportedFloor: requirement.kind === 'semver-supported-floor' ? requirement.supportedFloor : null,
       supportedRanges: requirement.kind === 'semver-supported-ranges' ? requirement.supportedRanges : null,
       runtime: requirement.runtime,

@@ -12,6 +12,8 @@ import {
   useSettingsHost,
   type SettingsHost,
 } from '../settings-host';
+import type { AppSettingsKey } from '@shared/core/app-settings';
+import { appSettingsModel } from '../app-settings-client';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 
 export const DeviceSettingsScope = observer(function DeviceSettingsScope({ children }: { children: ReactNode }) {
@@ -39,14 +41,14 @@ export const DeviceSettingsScope = observer(function DeviceSettingsScope({ child
 export function DeviceSettingsNotice({
   error,
   hasData,
-  onRetry,
+  setting,
 }: {
   error: unknown;
   hasData: boolean;
-  onRetry?: () => void;
+  setting: AppSettingsKey;
 }) {
   const { translate } = useSessionMessages();
-  const { remote } = useSettingsHost();
-  const notice = deviceScopeNotice({ remote, error, hasData, now: Date.now(), cloud: remoteHostsStore.cloudScope(remote?.deviceId) }, translate);
-  return notice ? <DeviceScopeNoticeLine notice={notice} onRetry={onRetry} store={settingsDeviceStore} /> : null;
+  const { remote, key } = useSettingsHost();
+  const notice = deviceScopeNotice({ remote, error, hasData, cloud: remoteHostsStore.cloudScope(remote?.deviceId) }, translate);
+  return notice ? <DeviceScopeNoticeLine notice={notice} onRetry={async () => { await appSettingsModel.reread(setting, key); }} store={settingsDeviceStore} /> : null;
 }

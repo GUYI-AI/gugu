@@ -86,7 +86,6 @@ export default {
     "next": "下一步",
     "noResults": "未找到成员",
     "removeMember": "移除 {{name}}",
-    "skip": "跳过",
     "searchPlaceholder": "搜索名字、智能体、群或设备",
     "title": "新建群聊"
   },

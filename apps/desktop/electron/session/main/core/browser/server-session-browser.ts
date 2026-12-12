@@ -1,16 +1,21 @@
 import { browserAnnotationScript, type BrowserAnnotationTarget } from '@shared/browser-annotation';
 import { type ChildProcess } from 'node:child_process';
-import { spawn, execFile } from '@gugu/core/local/childProcess';
+import { spawn, execFile, windowsSystemProgram } from '@gugu/core/local/childProcess';
 import { EventEmitter } from 'node:events';
 import { onErrorEvents } from '@gugu/session-shared';
+import { redactAll } from '@gugu/session-shared/logger';
 import { mkdir } from 'node:fs/promises';
 import type { Readable, Writable } from 'node:stream';
-import { promisify } from 'node:util';
+import { promisify, stripVTControlCharacters } from 'node:util';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginStatus } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
 import { FALLBACK_LOCALE } from '../../../../../shared/locale';
-import { SessionAppPageCapture } from './server-session-app-page-capture';
+import { CaptureReplyTimeout, SessionAppPageCapture, type CaptureDocument } from './server-session-app-page-capture';
+import { SessionAppPageViewport } from './session-page-viewport';
+import { CHROME_ERROR_PAGE_URL, READ_CHROME_ERROR_SCRIPT, sessionAppPageLoadFailure } from './session-page-load-error';
+import { READ_FAVICONS_SCRIPT } from './session-page-favicons';
+import { standaloneBrowserLaunchFlags, type StandaloneBrowserLaunchPolicy } from './standalone-browser-launch-policy';
 
 /**
  * #1607 node 4b — a Gugu server's task pages (owner decision 11-08): one headless Chromium ("new" headless) per
@@ -19,7 +24,7 @@ import { SessionAppPageCapture } from './server-session-app-page-capture';
  * another process's display, no third-party browser service. The user agent does not announce HeadlessChrome.
  *
  * The browser speaks CDP over `--remote-debugging-pipe` (no port). Each page is handed to the shared
- * `createPageProtocol` as a WebContents-shaped object (`TaskPageContents`): the same restricted page protocol,
+ * `createPageProtocol` as a WebContents-shaped object (`SessionAppPageContents`): the same restricted page protocol,
  * maintenance rules and lease teardown as a desktop tab — this file only supplies the page.
  */
 
@@ -30,7 +35,35 @@ export type SessionAppPageScreenFrame = { data: string; width: number; height: n
   feedback?: ReturnType<typeof import('@shared/browser-page-feedback').browserFrameFeedback> };
 
 /** The subset of Electron's `WebContents` / `Debugger` that `createPageProtocol` uses. */
-interface SessionAppPageContents {
+export interface SessionAppPageContents {
+  /** Host-owned connection, independent of the restricted Agent debugger lease. Never exposed as an RPC. */
+  hostCommand?(method: string, params: Record<string, unknown>): Promise<unknown>;
+  /** Host layout zoom, never part of the restricted page protocol. */
+  setZoomFactor?(factor: number): Promise<void>;
+  sized?(): Promise<void>;
+  /**
+   * A page in a headless Chrome stays blocked by alert / confirm until the host answers. Events 'javascript-dialog' (type, message) and
+   * 'javascript-dialog-closed', 'screening' (watched or not), 'agent-detached' tell the host; these answer and report.
+   */
+  answerJavaScriptDialog?(accept: boolean): Promise<void>;
+  /** Someone is watching this page's picture right now. */
+  isScreening?(): boolean;
+  /** An agent holds the page with Page events on, so it receives dialogs and may answer them. */
+  agentListening?(): boolean;
+  /**
+   * Windows this page opens (window.open, target=_blank) are reported as 'window-open' ({ url }, plus `popup` when Chrome created a page
+   * for it). The tab opened for it names the target by that id (`pageFor`), or is closed.
+   */
+  reportNewWindows?(): void;
+  /** Close an announced target the host did not adopt. */
+  closeWindow?(popup: string): Promise<void>;
+  /** This page is a window another page opened, shown in a tab: it was adopted, not loaded by Gugu. */
+  readonly adoptedWindow?: boolean;
+  /** Chrome hands file choosers over: 'file-chooser' (multiple, backendNodeId) is reported, `setFileInputFiles` fills the input. */
+  interceptFileChoosers?(): Promise<void>;
+  setFileInputFiles?(backendNodeId: number, files: string[]): Promise<void>;
+  /** Reports the page's icons now ('page-favicon-updated'), also for a page that loaded before anyone listened. */
+  announceFavicons?(): Promise<void>;
   readonly debugger: {
     attach(protocolVersion?: string): void;
     detach(): void;
@@ -50,14 +83,43 @@ interface SessionAppPageContents {
   readonly navigationHistory: { getAllEntries(): { url: string }[]; getActiveIndex(): number; removeEntryAtIndex(index: number): boolean };
 }
 
+type PendingReply = {
+  method: string;
+  sessionId?: string;
+  targetId?: string;
+  slowTrace?: ReturnType<typeof setTimeout>;
+  stopWaiting?(): void;
+  traced?: boolean;
+  resolve(value: unknown): void;
+  reject(error: Error): void;
+};
+type LifecycleTrace = (event: string, fields: object) => void;
+const lifecycleMethods = new Set([
+  'Target.attachToTarget', 'Target.createTarget', 'Target.getTargetInfo', 'Target.closeTarget',
+  'Page.enable', 'Page.getFrameTree', 'Page.getNavigationHistory', 'Browser.close',
+]);
+// Discovery and the reply that created a target can arrive in the same pipe read as its destruction.
+const RECENT_CLOSURE_LIMIT = 128;
+
+function rememberClosure(ids: Set<string>, id: string) {
+  ids.add(id);
+  if (ids.size > RECENT_CLOSURE_LIMIT) {
+    const oldest = ids.values().next();
+    if (!oldest.done) ids.delete(oldest.value);
+  }
+}
+
 /** A pipe-connected Chromium: commands, events and one exit. */
-class PipeConnection extends EventEmitter {
+export class PipeConnection extends EventEmitter {
   private next = 0;
-  private readonly pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
+  private readonly pending = new Map<number, PendingReply>();
+  private readonly sessionTargets = new Map<string, string>();
+  private readonly recentlyDestroyed = new Set<string>();
+  private readonly recentlyDetached = new Set<string>();
   private buffer = '';
   closed: Error | null = null;
 
-  constructor(private readonly write: Writable, read: Readable) {
+  constructor(private readonly write: Writable, read: Readable, private readonly trace?: LifecycleTrace) {
     super();
     read.setEncoding('utf8');
     read.on('data', (chunk: string) => {
@@ -66,7 +128,10 @@ class PipeConnection extends EventEmitter {
       while ((end = this.buffer.indexOf('\0')) >= 0) {
         const text = this.buffer.slice(0, end);
         this.buffer = this.buffer.slice(end + 1);
-        this.receive(JSON.parse(text) as CdpMessage);
+        let message: CdpMessage;
+        try { message = JSON.parse(text) as CdpMessage; }
+        catch { this.fail(new Error('Invalid browser debugging pipe message')); return; }
+        this.receive(message);
       }
     });
     read.on('close', () => this.fail(new Error('the task browser exited')));
@@ -75,71 +140,223 @@ class PipeConnection extends EventEmitter {
   private receive(message: CdpMessage) {
     if (message.id !== undefined) {
       const waiter = this.pending.get(message.id);
+      if (!waiter) return;
       this.pending.delete(message.id);
-      if (message.error) waiter?.reject(new Error(message.error.message));
-      else waiter?.resolve(message.result);
+      this.settleReply(message.id, waiter, message.error ? 'error-reply' : 'reply');
+      if (message.error) {
+        waiter.reject(new Error(message.error.message));
+      } else {
+        if (waiter.method === 'Target.attachToTarget' && waiter.targetId) {
+          const sessionId = (message.result as { sessionId?: unknown } | undefined)?.sessionId;
+          if (typeof sessionId === 'string' && !this.recentlyDetached.has(sessionId)) this.sessionTargets.set(sessionId, waiter.targetId);
+        }
+        waiter.resolve(message.result);
+      }
       return;
     }
+    this.targetEvent(message);
     this.emit('event', message);
   }
 
-  send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<unknown> {
+  private targetEvent({ method, params }: CdpMessage) {
+    const info = params?.targetInfo as { targetId?: unknown } | undefined;
+    const targetId = info?.targetId;
+    if (method === 'Target.targetCreated' && typeof targetId === 'string') {
+      this.trace?.('target-created', { targetId });
+    } else if (method === 'Target.attachedToTarget' && typeof targetId === 'string' &&
+      !this.recentlyDestroyed.has(targetId) && typeof params?.sessionId === 'string') {
+      if (!this.recentlyDetached.has(params.sessionId)) this.sessionTargets.set(params.sessionId, targetId);
+    } else if (method === 'Target.detachedFromTarget' && typeof params?.sessionId === 'string') {
+      const sessionId = params.sessionId;
+      this.forgetSession(sessionId);
+      this.rejectPending(waiter => waiter.sessionId === sessionId, 'session-detached', new Error('Session with given id not found'));
+    } else if (method === 'Target.targetDestroyed' && typeof params?.targetId === 'string') {
+      const destroyed = params.targetId;
+      rememberClosure(this.recentlyDestroyed, destroyed);
+      this.trace?.('target-destroyed', { targetId: destroyed });
+      // A vanished target may never answer. Leave its sibling sessions and browser-level requests running.
+      this.rejectPending(
+        waiter => waiter.targetId === destroyed || this.targetForSession(waiter.sessionId) === destroyed,
+        'target-destroyed', new Error('No target with given id found'),
+      );
+      for (const [sessionId, target] of this.sessionTargets) if (target === destroyed) this.forgetSession(sessionId);
+    }
+  }
+
+  private forgetSession(sessionId: string) {
+    this.sessionTargets.delete(sessionId);
+    rememberClosure(this.recentlyDetached, sessionId);
+  }
+
+  private targetForSession(sessionId?: string) {
+    return sessionId === undefined ? undefined : this.sessionTargets.get(sessionId);
+  }
+
+  private rejectPending(matches: (waiter: PendingReply) => boolean, phase: string, error: Error) {
+    for (const [id, waiter] of this.pending) {
+      if (!matches(waiter)) continue;
+      this.pending.delete(id);
+      this.settleReply(id, waiter, phase);
+      waiter.reject(error);
+    }
+  }
+
+  private traceReply(requestId: number, { method, sessionId, targetId }: PendingReply, phase: string) {
+    this.trace?.('command', { requestId, method, sessionId, targetId, phase });
+  }
+
+  private settleReply(id: number, waiter: PendingReply, phase: string) {
+    waiter.stopWaiting?.();
+    clearTimeout(waiter.slowTrace);
+    if (waiter.traced) this.traceReply(id, waiter, phase);
+  }
+
+  send(method: string, params: Record<string, unknown> = {}, sessionId?: string,
+    wait?: { signal: AbortSignal; timeoutMs: number; onTimeout(error: CaptureReplyTimeout): void },
+  ): Promise<unknown> {
+    if (wait?.signal.aborted) return Promise.reject(wait.signal.reason);
     if (this.closed) return Promise.reject(this.closed);
+    if (sessionId && this.recentlyDetached.has(sessionId)) return Promise.reject(new Error('Session with given id not found'));
+    const targetId = method.startsWith('Target.') && typeof params.targetId === 'string' ? params.targetId : this.targetForSession(sessionId);
+    if (targetId && this.recentlyDestroyed.has(targetId)) return Promise.reject(new Error('No target with given id found'));
     const id = ++this.next;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.write.write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0');
+      const waiter: PendingReply = { method, sessionId, targetId, resolve, reject };
+      this.pending.set(id, waiter);
+      if (this.trace) {
+        const notePending = () => { waiter.traced = true; this.traceReply(id, waiter, 'pending'); };
+        if (lifecycleMethods.has(method)) notePending();
+        else {
+          // Frequent input and frames only need a log if the reply stalls.
+          waiter.slowTrace = setTimeout(notePending, 1_000);
+          waiter.slowTrace.unref?.();
+        }
+      }
+      if (wait) {
+        const abandon = (phase: string, error: Error) => {
+          if (!this.pending.delete(id)) return;
+          this.settleReply(id, waiter, phase);
+          reject(error);
+        };
+        const abort = () => abandon('document-changed', wait.signal.reason);
+        const timer = setTimeout(() => {
+          const error = new CaptureReplyTimeout(method, id, wait.timeoutMs);
+          abandon('timed-out', error);
+          wait.onTimeout(error);
+        }, wait.timeoutMs);
+        timer.unref?.();
+        wait.signal.addEventListener('abort', abort, { once: true });
+        waiter.stopWaiting = () => {
+          clearTimeout(timer);
+          wait.signal.removeEventListener('abort', abort);
+        };
+      }
+      try {
+        this.write.write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0');
+      } catch (error) {
+        this.pending.delete(id);
+        this.settleReply(id, waiter, 'write-error');
+        reject(error);
+      }
     });
   }
 
   fail(error: Error) {
     if (this.closed) return;
     this.closed = error;
-    for (const waiter of this.pending.values()) waiter.reject(error);
-    this.pending.clear();
+    this.rejectPending(() => true, 'pipe-closed', error);
+    this.sessionTargets.clear();
+    this.recentlyDestroyed.clear();
+    this.recentlyDetached.clear();
     this.emit('closed', error);
   }
 }
 
+/** Keep the capture queue moving when Chrome does not answer for a disappearing or hidden surface. */
+const PAGE_CAPTURE_REPLY_TIMEOUT_MS = 5_000;
 /** One task's page as a WebContents-shaped object; each `attach` is one flattened CDP session on its target. */
-class PageTarget extends EventEmitter implements SessionAppPageContents {
+/** @internal exported for tests */
+export class PageTarget extends EventEmitter implements SessionAppPageContents {
+  async hostCommand(method: string, params: Record<string, unknown>): Promise<unknown> {
+    await this.viewport.ready();
+    if (method === 'Page.captureScreenshot' && this.standalone) return this.captureScreenshot(params);
+    if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
+    if (method === 'Page.reload') this.reloadAsked = true;
+    return this.connection.send(method, params, this.watchSession);
+  }
+  private readonly viewport = new SessionAppPageViewport((method, params) => {
+    if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
+    return this.connection.send(method, params, this.watchSession);
+  });
+  private captureDocument: CaptureDocument = { id: 'uncommitted', controller: new AbortController() };
+  private captureCommand(method: string, params: Record<string, unknown> | undefined, document: CaptureDocument): Promise<unknown> {
+    if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
+    return this.connection.send(method, params, this.watchSession, this.standalone ? {
+      signal: document.controller.signal, timeoutMs: PAGE_CAPTURE_REPLY_TIMEOUT_MS,
+      onTimeout: ({ requestId, timeoutMs }) => this.emit('capture-timeout', {
+        tabTargetId: this.targetId, documentId: document.id, method, requestId, timeoutMs,
+      }),
+    } : undefined);
+  }
+  private captureScreenshot(params: Record<string, unknown> = {}, document = this.captureDocument): Promise<unknown> {
+    return this.viewport.withStableLayout(() => this.captureCommand('Page.captureScreenshot', params, document));
+  }
+  setZoomFactor(factor: number): Promise<void> { return this.viewport.zoom(factor); }
+  /** Resolves when Gugu has given the page the size of its pane; rejects if the page closes first. */
+  sized(): Promise<void> {
+    if (this.destroyed) return Promise.reject(new Error('The task browser page closed'));
+    return new Promise((resolve, reject) => {
+      const closed = () => reject(new Error('The task browser page closed'));
+      this.once('destroyed', closed);
+      void this.viewport.sized().then(() => { this.off('destroyed', closed); resolve(); });
+    });
+  }
   // A headless server has no person's language to read: its captions use the product default.
   readonly feedback = browserPageFeedback(this, () => FALLBACK_LOCALE);
+  get serializedScreenClose(): boolean { return this.standalone; }
   private session: string | null = null;
   private readonly children = new Set<string>();
   private readonly native = new EventEmitter();
   private destroyed = false;
+  private screening = false;
+  /** The agent's session asked for Page events: Chrome tells it about dialogs too. */
+  private agentPage = false;
+  /** The agent's session took the file chooser over, so the person is not asked as well. */
+  private agentIntercept = false;
+  private windowsReported = false;
+  /** Set when a tab adopted this page as the window another page opened for it. */
+  adoptedWindow = false;
+  /** Gugu is closing this page itself, so Chrome closing it is not the page's doing. */
+  private closing = false;
+  private favicons: string[] = [];
   /** The host's own session: navigation and loading state for the shared navigation guard, never lent. */
   private watchSession: string | null = null;
   private mainFrame: string | null = null;
   private loading = false;
+  /** The main frame shows Chrome's own error page, in place of a page that did not load. */
+  private errorPage = false;
+  /** Gugu (the person's toolbar, or the agent) asked for a reload that has not started yet. */
+  private reloadAsked = false;
+  /** Chrome is reloading its own error page, as it does about a second after one: not a load the person or Gugu asked for. */
+  private chromeReload = false;
   private history: { entries: { url: string }[]; ids: number[]; index: number } = { entries: [], ids: [], index: -1 };
   title = '';
   url = 'about:blank';
-  private readonly capture = new SessionAppPageCapture((method, params) => {
-    if (!this.watchSession || this.destroyed) throw new Error('the task page was closed');
-    return this.connection.send(method, params, this.watchSession);
-  }, this.feedback, () => !this.destroyed && !!this.watchSession,
-  error => this.emit('screen-error', error));
+  private readonly capture = new SessionAppPageCapture(
+    (method, params, document) => this.standalone && method === 'Page.captureScreenshot'
+      ? this.captureScreenshot(params, document)
+      : this.captureCommand(method, params, document),
+    () => this.captureDocument, this.feedback,
+    () => !this.destroyed && !!this.watchSession, error => this.emit('screen-error', error),
+  );
 
-  constructor(private readonly connection: PipeConnection, readonly targetId: string) {
+  constructor(private readonly connection: PipeConnection, readonly targetId: string, private readonly standalone = false) {
     super();
     connection.on('event', this.onEvent);
   }
 
   private readonly onEvent = (message: CdpMessage) => {
-    if (message.method === 'Target.targetDestroyed' && message.params?.targetId === this.targetId) return this.destroy();
-    if (message.method === 'Target.targetInfoChanged') {
-      const info = message.params?.targetInfo as { targetId?: string; title?: string; url?: string } | undefined;
-      if (info?.targetId === this.targetId) { this.title = info.title ?? this.title; this.url = info.url ?? this.url; this.changed(); }
-      return;
-    }
-    if (message.method === 'Target.detachedFromTarget' && message.params?.sessionId === this.session) {
-      this.session = null;
-      this.children.clear();
-      this.native.emit('detach', {}, 'target closed');
-      return;
-    }
+    if (this.onTarget(message)) return;
     if (this.watchSession && message.sessionId === this.watchSession) return this.onWatch(message);
     if (!this.session || !message.sessionId) return;
     if (message.sessionId !== this.session && !this.children.has(message.sessionId)) return;
@@ -149,6 +366,40 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
     this.native.emit('message', {}, message.method, message.params ?? {}, message.sessionId === this.session ? '' : message.sessionId);
   };
 
+
+  private onTarget(message: CdpMessage): boolean {
+    switch (message.method) {
+      case 'Target.targetCreated':
+        if (!this.standalone) return false;
+        this.announceWindow(message.params?.targetInfo);
+        return true;
+      case 'Target.targetDestroyed':
+        if (message.params?.targetId !== this.targetId) return false;
+        if (!this.closing && this.standalone) this.emit('closed-by-page');
+        this.destroy();
+        return true;
+      case 'Target.targetInfoChanged': {
+        const info = message.params?.targetInfo as { targetId?: string; url?: string } | undefined;
+        if (info?.targetId === this.targetId) { this.url = info.url ?? this.url; this.changed(); void this.readTitle(); }
+        return true;
+      }
+      case 'Target.detachedFromTarget':
+        if (message.params?.sessionId !== this.session) return false;
+        this.session = null;
+        this.children.clear();
+        this.agentLetGo();
+        this.native.emit('detach', {}, 'target closed');
+        return true;
+      default: return false;
+    }
+  }
+
+  private announceWindow(targetInfo: unknown): void {
+    const info = targetInfo as { targetId?: string; type?: string; openerId?: string; url?: string; canAccessOpener?: boolean } | undefined;
+    if (!this.windowsReported || info?.type !== 'page' || info.openerId !== this.targetId || !info.targetId) return;
+    this.emit('window-open', { url: info.url || 'about:blank', popup: info.targetId, opener: info.canAccessOpener !== false });
+  }
+
   readonly debugger = {
     attach: (): void => {
       if (this.destroyed) throw new Error('the task page was closed');
@@ -156,6 +407,10 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
       // Electron attaches synchronously; reserve the slot and resolve the session before the first command.
       this.session = 'attaching';
       this.attaching = this.connection.send('Target.attachToTarget', { targetId: this.targetId, flatten: true }).then((result) => {
+        if (this.destroyed) {
+          this.session = null;
+          throw new Error('the task page was closed');
+        }
         this.session = (result as { sessionId: string }).sessionId;
       }, (error: Error) => { this.session = null; throw error; });
       void this.attaching.catch(() => {});
@@ -164,6 +419,7 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
       const session = this.session;
       this.session = null;
       this.children.clear();
+      this.agentLetGo();
       if (session && session !== 'attaching') void this.connection.send('Target.detachFromTarget', { sessionId: session }).catch(() => {});
     },
     isAttached: (): boolean => this.session !== null,
@@ -171,6 +427,10 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
       await this.attaching;
       if (!this.session || this.session === 'attaching') throw new Error('the task page debugger is not attached');
       if (sessionId && !this.children.has(sessionId)) throw new Error('unknown session');
+      if (!sessionId && method === 'Page.enable') this.agentPage = true;
+      if (!sessionId && method === 'Page.disable') this.agentPage = false;
+      if (!sessionId && method === 'Page.setInterceptFileChooserDialog') this.agentIntercept = params.enabled === true;
+      if (method === 'Page.reload') this.reloadAsked = true;
       return this.connection.send(method, params, sessionId || this.session);
     },
     on: (event: 'message' | 'detach', listener: (...args: never[]) => void) => this.native.on(event, listener as (...args: unknown[]) => void),
@@ -184,31 +444,155 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
    */
   private onWatch(message: CdpMessage) {
     const params = message.params ?? {};
-    const main = (frameId: unknown) => frameId === this.mainFrame;
-    switch (message.method) {
+    if (message.method === 'Page.frameNavigated') { this.onDocument(params.frame); return; }
+    if (this.onFrameEvent(message.method, params)) return;
+    if (this.standalone) this.forwardPageEvent(message.method, params);
+  }
+
+  private onFrameEvent(method: string | undefined, params: Record<string, unknown>): boolean {
+    if (params.frameId !== this.mainFrame) return false;
+    switch (method) {
       case 'Page.frameStartedNavigating':
-        if (main(params.frameId)) this.emit('did-start-navigation', { isMainFrame: true, url: String(params.url) });
-        break;
+        this.emit('did-start-navigation', { isMainFrame: true, url: String(params.url) });
+        this.chromeReload = params.navigationType === 'reload' && this.errorPage && !this.reloadAsked;
+        if (params.navigationType === 'reload') this.reloadAsked = false;
+        return true;
       case 'Page.frameStartedLoading':
-        if (main(params.frameId)) { this.loading = true; this.changed(); }
-        break;
+        if (!this.chromeReload) { this.loading = true; this.changed(); }
+        return true;
       case 'Page.frameStoppedLoading':
-        if (main(params.frameId)) { this.loading = false; this.emit('did-stop-loading', {}); this.changed(); void this.readTitle(); }
-        break;
-      case 'Page.frameNavigated': {
-        const frame = params.frame as { id?: string; parentId?: string; url?: string; urlFragment?: string } | undefined;
-        if (!frame || frame.parentId || !main(frame.id)) break;
-        this.url = `${frame.url ?? ''}${frame.urlFragment ?? ''}`;
-        this.feedback.invalidate();
-        this.emit('did-navigate', {}, this.url);
-        void this.readHistory();
-        break;
-      }
+        this.stopLoading();
+        return true;
       case 'Page.navigatedWithinDocument':
-        if (main(params.frameId)) { this.url = String(params.url); void this.readHistory(); }
-        break;
+        this.url = String(params.url);
+        void this.readHistory();
+        if (this.standalone) void this.readFavicons();
+        return true;
+      default: return false;
     }
   }
+
+  private stopLoading(): void {
+    const show = !this.chromeReload || !this.errorPage;
+    this.chromeReload = false;
+    if (!show) return;
+    this.loading = false;
+    this.emit('did-stop-loading', {});
+    this.changed();
+    void this.readTitle();
+    if (this.standalone) void this.readFavicons();
+  }
+
+  private onDocument(value: unknown): void {
+    const frame = value as { id?: string; parentId?: string; loaderId?: string; url?: string; urlFragment?: string; unreachableUrl?: string } | undefined;
+    if (!frame || frame.parentId || frame.id !== this.mainFrame) return;
+    const failed = this.standalone && frame.url === CHROME_ERROR_PAGE_URL;
+    this.errorPage = failed;
+    this.url = failed ? frame.unreachableUrl ?? this.url : (frame.url ?? '') + (frame.urlFragment ?? '');
+    if (this.standalone) {
+      this.favicons = [];
+      const previous = this.captureDocument;
+      this.captureDocument = { id: frame.loaderId || 'uncommitted', controller: new AbortController() };
+      previous.controller.abort(new Error('The page navigated before capture completed'));
+    }
+    this.feedback.invalidate();
+    this.emit('did-navigate', {}, this.url);
+    void this.readHistory();
+    if (failed) void this.reportLoadFailure(this.url);
+  }
+
+  private forwardPageEvent(method: string | undefined, params: Record<string, unknown>): void {
+    switch (method) {
+      case 'Page.windowOpen': this.emit('window-requested', params); break;
+      case 'Page.fileChooserOpened':
+        if (!this.agentIntercept) this.emit('file-chooser', { multiple: params.mode === 'selectMultiple', backendNodeId: Number(params.backendNodeId) });
+        break;
+      case 'Page.javascriptDialogOpening':
+        this.emit('javascript-dialog', { type: String(params.type), message: String(params.message ?? '') });
+        break;
+      case 'Page.javascriptDialogClosed': this.emit('javascript-dialog-closed');
+    }
+  }
+
+  private agentLetGo() {
+    this.agentIntercept = false;
+    if (!this.agentPage) return;
+    this.agentPage = false;
+    this.emit('agent-detached');
+  }
+
+  /** What Chrome's error page says went wrong, in the terms the built-in browser's `did-fail-load` uses. */
+  private async reportLoadFailure(validatedURL: string) {
+    const document = this.captureDocument;
+    const read = await this.captureCommand('Runtime.evaluate', { expression: READ_CHROME_ERROR_SCRIPT, returnByValue: true }, document)
+      .catch(() => null) as { result?: { value?: unknown } } | null;
+    if (this.destroyed || this.captureDocument !== document) return;
+    const line = typeof read?.result?.value === 'string' ? read.result.value : '';
+    this.emit('did-fail-load', { ...sessionAppPageLoadFailure(line), validatedURL });
+  }
+
+  reportNewWindows(): void { this.windowsReported = true; }
+
+  async closeWindow(popup: string): Promise<void> {
+    await this.connection.send('Target.closeTarget', { targetId: popup });
+  }
+
+  /** Gugu is about to close this page: Chrome reporting it closed is no news. */
+  expectClose(): void { this.closing = true; }
+
+  /** Reports the icons the page declares now, though they were reported before: for a tab that started listening after the page loaded. */
+  async announceFavicons(): Promise<void> {
+    this.favicons = [];
+    await this.readFavicons();
+  }
+
+  /** The icons the page declares now; reported when they differ from what was last reported for this document. */
+  private async readFavicons() {
+    if (!this.watchSession || this.destroyed) return;
+    const document = this.captureDocument;
+    const read = await this.captureCommand('Runtime.evaluate', { expression: READ_FAVICONS_SCRIPT, returnByValue: true }, document)
+      .catch(() => null) as { result?: { value?: unknown } } | null;
+    if (this.destroyed || this.captureDocument !== document) return;
+    const value = read?.result?.value;
+    const favicons = Array.isArray(value) ? value.filter((icon): icon is string => typeof icon === 'string') : [];
+    if (!favicons.length || (favicons.length === this.favicons.length && favicons.every((icon, index) => icon === this.favicons[index]))) return;
+    this.favicons = favicons;
+    this.emit('page-favicon-updated', { favicons });
+  }
+
+  /**
+   * A window the page opened, taken over by a tab: what it shows now (the page may be loading already, or have moved past the address
+   * it was opened with). Everything after is the same as for a page Gugu created.
+   */
+  async adopted(): Promise<void> {
+    const info = await this.connection.send('Target.getTargetInfo', { targetId: this.targetId }).catch(() => null) as { targetInfo?: { url?: string; title?: string } } | null;
+    if (this.destroyed) return;
+    if (info?.targetInfo?.url) this.url = info.targetInfo.url;
+    this.title = info?.targetInfo?.title ?? '';
+    const ready = await this.connection.send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }, this.watchSession ?? undefined).catch(() => null) as { result?: { value?: unknown } } | null;
+    this.loading = ready?.result?.value === 'loading';
+    await this.readHistory();
+    void this.readFavicons();
+  }
+
+  async interceptFileChoosers(): Promise<void> {
+    if (!this.watchSession || this.destroyed) throw new Error('the task page was closed');
+    await this.connection.send('Page.setInterceptFileChooserDialog', { enabled: true }, this.watchSession);
+  }
+
+  async setFileInputFiles(backendNodeId: number, files: string[]): Promise<void> {
+    if (!this.watchSession || this.destroyed) throw new Error('the task page was closed');
+    await this.connection.send('DOM.setFileInputFiles', { files, backendNodeId }, this.watchSession);
+  }
+
+  /** Answers the dialog Chrome is showing, whoever it was meant for; nothing to answer is not an error. */
+  async answerJavaScriptDialog(accept: boolean): Promise<void> {
+    if (!this.watchSession || this.destroyed) return;
+    await this.connection.send('Page.handleJavaScriptDialog', { accept }, this.watchSession).catch(() => undefined);
+  }
+
+  isScreening() { return this.screening; }
+  agentListening() { return this.agentPage && this.session !== null; }
 
   /**
    * The page as the person on another computer sees it (#1607 node 5): requested JPEG frames in its CSS pixel space.
@@ -216,11 +600,20 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
    */
   async startScreen(onFrame: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
     if (!this.watchSession || this.destroyed) throw new Error('the task page was closed');
-    await this.capture.start(onFrame);
+    // Watched from now on, before the first picture: a dialog may be what keeps the picture from coming.
+    this.watching(true);
+    try { await this.capture.start(onFrame); } catch (error) { this.watching(false); throw error; }
   }
 
   async stopScreen(): Promise<void> {
     this.capture.stop();
+    this.watching(false);
+  }
+
+  private watching(on: boolean) {
+    if (this.screening === on) return;
+    this.screening = on;
+    this.emit('screening');
   }
 
   /** The person's own input on this page: they act on it directly, as on a page in their own window. */
@@ -232,10 +625,14 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
   /** Watch from creation, before any lease can miss a navigation. */
   async watch(): Promise<void> {
     const { sessionId } = await this.connection.send('Target.attachToTarget', { targetId: this.targetId, flatten: true }) as { sessionId: string };
+    if (this.destroyed) throw new Error('the task page was closed');
     this.watchSession = sessionId;
     await this.connection.send('Page.enable', {}, sessionId);
-    const tree = await this.connection.send('Page.getFrameTree', {}, sessionId) as { frameTree: { frame: { id: string; url: string } } };
-    this.mainFrame = tree.frameTree.frame.id;
+    if (this.destroyed) throw new Error('the task page was closed');
+    const tree = await this.connection.send('Page.getFrameTree', {}, sessionId) as { frameTree: { frame: { id: string; loaderId?: string; url: string } } };
+    const frame = tree.frameTree.frame;
+    this.mainFrame = frame.id;
+    this.captureDocument.id = frame.loaderId || 'uncommitted';
     await this.readHistory();
   }
 
@@ -249,12 +646,12 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
     this.changed();
   }
 
-  /** The page's title once it loaded: target info changes are not reported for every title. */
+  /** The page's title, from the page: the browser's own copy can still be the address long after it loaded. */
   private async readTitle() {
-    if (this.destroyed) return;
-    const read = await this.connection.send('Target.getTargetInfo', { targetId: this.targetId }).catch(() => null) as
-      { targetInfo?: { title?: string } } | null;
-    const title = read?.targetInfo?.title;
+    if (!this.watchSession || this.destroyed) return;
+    const read = await this.connection.send('Runtime.evaluate', { expression: 'document.title || location.host', returnByValue: true }, this.watchSession).catch(() => null) as
+      { result?: { value?: unknown } } | null;
+    const title = read?.result?.value;
     if (typeof title === 'string' && title !== this.title) { this.title = title; this.changed(); }
   }
 
@@ -274,15 +671,7 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
     const session = this.watchSession;
     if (!session || this.destroyed) throw new Error('the task page was closed');
     switch (control.action) {
-      case 'annotate': {
-        const read = await this.connection.send('Runtime.evaluate', { expression: browserAnnotationScript(control.query), returnByValue: true }, session) as { result?: { value?: BrowserAnnotationTarget }; exceptionDetails?: unknown };
-        const target = read.result?.value;
-        if (read.exceptionDetails || !target) throw new Error('The selected page could not be read');
-        if (!control.capture) return { target };
-        const capture = await this.connection.send('Page.captureScreenshot', { format: 'png' }, session) as { data?: string };
-        if (!capture.data || this.url !== target.url) throw new Error('The page changed during selection');
-        return { target, screenshot: `data:image/png;base64,${capture.data}` };
-      }
+      case 'annotate': return this.annotate(control, session);
       case 'navigate': {
         // The same pages the agent's lease may load: web pages, not this machine's own documents.
         const protocol = (() => { try { return new URL(control.url).protocol; } catch { return ''; } })();
@@ -296,13 +685,26 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
         if (id !== undefined) await this.connection.send('Page.navigateToHistoryEntry', { entryId: id }, session);
         return;
       }
-      case 'reload': await this.connection.send('Page.reload', {}, session); return;
+      case 'reload': this.reloadAsked = true; await this.connection.send('Page.reload', {}, session); return;
       case 'stop': await this.connection.send('Page.stopLoading', {}, session); return;
       case 'resize':
-        await this.connection.send('Emulation.setDeviceMetricsOverride',
+        if (this.standalone) await this.viewport.resize(control);
+        else await this.connection.send('Emulation.setDeviceMetricsOverride',
           { width: control.width, height: control.height, deviceScaleFactor: control.scale, mobile: false }, session);
         return;
     }
+  }
+
+  private async annotate(control: Extract<SessionAppPageControl, { action: 'annotate' }>, session: string): Promise<SessionAppPageControlResult> {
+    const read = await this.connection.send('Runtime.evaluate', { expression: browserAnnotationScript(control.query), returnByValue: true }, session) as { result?: { value?: BrowserAnnotationTarget }; exceptionDetails?: unknown };
+    const target = read.result?.value;
+    if (read.exceptionDetails || !target) throw new Error('The selected page could not be read');
+    if (!control.capture) return { target };
+    const format = { format: 'png' };
+    const capture = await (this.standalone ? this.captureScreenshot(format)
+      : this.connection.send('Page.captureScreenshot', format, session)) as { data?: string };
+    if (!capture.data || this.url !== target.url) throw new Error('The page changed during selection');
+    return { target, screenshot: `data:image/png;base64,${capture.data}` };
   }
 
   readonly navigationHistory = {
@@ -313,6 +715,7 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
   };
 
   isLoading() { return this.loading; }
+  isLoadingMainFrame() { return this.loading; }
   isDestroyed() { return this.destroyed; }
   getTitle() { return this.title; }
   getURL() { return this.url; }
@@ -321,6 +724,8 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
     if (this.destroyed) return;
     this.destroyed = true;
     this.capture.stop();
+    this.screening = false;
+    this.captureDocument.controller.abort(new Error('The page closed'));
     this.connection.off('event', this.onEvent);
     this.emit('destroyed');
   }
@@ -334,11 +739,11 @@ export function sessionBrowserUserAgent(versionOutput: string, platform: NodeJS.
   return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 }
 
-export function sessionBrowserArguments(profile: string, userAgent: string, root: boolean): string[] {
+export function sessionBrowserArguments(profile: string, userAgent: string, root: boolean, policy?: StandaloneBrowserLaunchPolicy): string[] {
   return [
     '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, `--user-agent=${userAgent}`,
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync',
-    '--password-store=basic', '--use-mock-keychain',
+    ...standaloneBrowserLaunchFlags(policy),
     ...(root ? ['--no-sandbox'] : []),
     'about:blank',
   ];
@@ -346,6 +751,10 @@ export function sessionBrowserArguments(profile: string, userAgent: string, root
 
 /** A task page as another computer watches and drives it. */
 export interface SessionAppPageScreenTarget {
+  readonly serializedScreenClose?: boolean;
+  hostCommand?(method: string, params: Record<string, unknown>): Promise<unknown>;
+  setZoomFactor?(factor: number): Promise<void>;
+  sized?(): Promise<void>;
   feedback?: import('@shared/browser-page-feedback').BrowserPageFeedback;
   startScreen(onFrame: (frame: SessionAppPageScreenFrame) => void): Promise<void>;
   stopScreen(): Promise<void>;
@@ -359,37 +768,83 @@ export interface SessionAppPageScreenTarget {
 }
 
 export interface ServerSessionBrowser {
-  /** This task's page (opened at `url` the first time), as the shared page protocol's contents. */
-  pageFor(sessionId: string, url: string | undefined, signal: AbortSignal): Promise<SessionAppPageContents>;
+  /**
+   * This task's page (opened at `url` the first time), as the shared page protocol's contents. A tab opened for a window a page
+   * opened passes that window's id (`popup`, from 'window-open') to adopt it without issuing a second navigation.
+   */
+  pageFor(sessionId: string, url: string | undefined, signal: AbortSignal, popup?: string): Promise<SessionAppPageContents>;
   /** The task's page if it has one already; watching never opens one. */
   existingPage(sessionId: string): Promise<SessionAppPageScreenTarget | null>;
   /** The task ended: close its page. */
   closeSession(sessionId: string): Promise<void>;
   /** A password login in a private context (server-private-login.ts); on success the task's page opens the site. */
   privateLogin(sessionId: string, input: Omit<PrivateLoginInput, 'website'>): Promise<{ status: PrivateLoginStatus; cookies: number }>;
+  browserCommand(method: string, params?: Record<string, unknown>): Promise<unknown>;
   dispose(): Promise<void>;
+}
+
+type RunningSessionBrowser = { process: ChildProcess; connection: PipeConnection };
+
+function tracedStderrTail(stderr: string, clipped: boolean): string {
+  // The first retained line may start inside a URL, path, or credential.
+  const newline = stderr.indexOf('\n');
+  const complete = clipped ? (newline < 0 ? '' : stderr.slice(newline + 1)) : stderr;
+  return redactAll(stripVTControlCharacters(complete)
+    .replace(/(\b(?:INFO|WARNING|ERROR|FATAL):)[^\]\r\n]*[\\/][^\]\r\n]+?(?=:\d+\])/g, '$1[REDACTED_PATH]')
+    .replace(/\b(?:data|file|javascript|view-source):(?=\S)[^\r\n]*/gi, '[REDACTED_URL]')
+    .replace(/(?:\b[a-z][a-z\d+.-]*:\/\/|\b(?:about|blob|mailto):|\bwww\.)[^\s<>"'\x60]+/gi, '[REDACTED_URL]')
+    .replace(/(\b(?:set-cookie|cookie)["']?\s*[:=])[^\r\n]*/gi, '$1 [REDACTED]')
+    // Chromium can print unquoted paths with spaces. Keep the diagnostic prefix only.
+    .replace(/(^|[ \t"'=:()[\]{},;<>|])(?:[a-z]:[\\/]|~?[\\/]|[^\\/\s"'()[\]{},;<>|=:]+[\\/])[^\r\n]*/gim, '$1[REDACTED_PATH]'))
+    .trim().slice(-500);
 }
 
 export function createServerSessionBrowser(options: {
   binary: () => string | null;
   profile: string;
+  /** Only this option selects the desktop standalone engine. */
+  standalone?: {
+    /** Already verified by the installation service. */
+    executable: { path: string; version: string };
+    credentialStore?: 'mock-keychain';
+    automationControlled?: false;
+    /** Opaque desktop profile identifier for lifecycle logs. Never a URL or profile path. */
+    traceProfile?: string;
+    /** Browser-scoped CDP events are forwarded to the host; transport does not choose policy. */
+    onBrowserEvent?: (event: CdpMessage) => void;
+    onBrowserClosed?: (error: Error) => void;
+  };
+  /** Stands in for starting Chrome, for tests that play the browser themselves. */
+  spawn?: () => { process: ChildProcess; connection: PipeConnection };
   log: { info(message: string, fields?: object): void; warn(message: string, fields?: object): void };
 }): ServerSessionBrowser {
-  let starting: Promise<{ process: ChildProcess; connection: PipeConnection }> | null = null;
+  const desktop = options.standalone;
+  const standalone = desktop !== undefined;
+  let starting: Promise<RunningSessionBrowser> | null = null;
+  let stopping: Promise<void> | null = null;
+  const trace = (event: string, fields: object) => {
+    if (desktop?.traceProfile) options.log.info('Standalone Chromium lifecycle', { profile: desktop.traceProfile, event, ...fields });
+  };
   const pages = new Map<string, Promise<PageTarget>>();
-
-  async function launch() {
-    const binary = options.binary();
-    if (!binary) throw new Error('Browser Use on this server needs Chrome or Chromium (GUGU_APP_BROWSER_CHROME selects it)');
-    const { stdout } = await promisify(execFile)(binary, ['--version'], { timeout: 15_000 });
-    const userAgent = sessionBrowserUserAgent(stdout);
+  async function spawnChrome() {
+    const binary = desktop?.executable.path ?? options.binary();
+    if (!binary) throw new Error('Opening web pages on this server needs Chrome or Chromium (GUGU_APP_BROWSER_CHROME selects it)');
+    const version = desktop?.executable.version ?? (await promisify(execFile)(binary, ['--version'], { timeout: 15_000 })).stdout;
+    const userAgent = sessionBrowserUserAgent(version);
     await mkdir(options.profile, { recursive: true });
-    const child = spawn(binary, sessionBrowserArguments(options.profile, userAgent, process.getuid?.() === 0), {
+    const child = spawn(binary, sessionBrowserArguments(options.profile, userAgent, process.getuid?.() === 0, desktop), {
       stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
+      ...(standalone && process.platform !== 'win32' ? { detached: true } : {}),
     });
     let stderr = '';
-    child.stderr?.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-2000); });
-    const connection = new PipeConnection(child.stdio[3] as Writable, child.stdio[4] as Readable);
+    let stderrClipped = false;
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+      const text = stderr + chunk;
+      if (text.length > 2000) stderrClipped = true;
+      stderr = text.slice(-2000);
+    });
+    const connection = new PipeConnection(child.stdio[3] as Writable, child.stdio[4] as Readable,
+      desktop?.traceProfile ? (event, fields) => trace(event, { pid: child.pid, ...fields }) : undefined);
     // A failed spawn or a broken pipe ends this browser, never the host process.
     onErrorEvents([child, child.stderr, child.stdio[3] as Writable, child.stdio[4] as Readable], (error) => {
       connection.fail(new Error(`the task browser failed: ${error.message}`));
@@ -397,50 +852,127 @@ export function createServerSessionBrowser(options: {
     });
     child.once('exit', (code, signal) => {
       connection.fail(new Error(`the task browser exited (${signal ?? code})`));
-      options.log.warn('Task browser exited', { code, signal, stderr: stderr.trim().slice(-500) });
+      if (desktop?.traceProfile) trace('exit', { pid: child.pid, code, signal, stderr: tracedStderrTail(stderr, stderrClipped) });
+      else options.log.warn('Task browser exited', { code, signal, stderr: stderr.trim().slice(-500) });
     });
-    connection.once('closed', () => {
-      if (starting) starting = null;
-      for (const page of pages.values()) void page.then((target) => target.destroy(), () => {});
-      pages.clear();
-    });
-    await connection.send('Target.setDiscoverTargets', { discover: true });
-    options.log.info('Task browser started', { pid: child.pid, userAgent });
-    return { process: child, connection };
+    return { process: child, connection, userAgent };
   }
 
-  function browser() {
-    starting ??= launch().catch((error: unknown) => { starting = null; throw error; });
+  async function launch() {
+    const { process: child, connection, userAgent } = options.spawn ? { ...options.spawn(), userAgent: undefined } : await spawnChrome();
+    const running = { process: child, connection };
+    if (desktop?.onBrowserEvent) connection.on('event', desktop.onBrowserEvent);
+    connection.once('closed', (error: Error) => {
+      // A pipe can break before Chrome exits. The profile remains reserved until the owned child exits.
+      if (standalone) void beginStop(running).catch(error => options.log.warn('Task browser shutdown failed', { error: String(error) }));
+      else starting = null;
+      for (const page of pages.values()) void page.then((target) => target.destroy(), () => {});
+      pages.clear();
+      desktop?.onBrowserClosed?.(error);
+    });
+    try {
+      await connection.send('Target.setDiscoverTargets', { discover: true });
+    } catch (error) {
+      if (standalone) void beginStop(running).catch(error => options.log.warn('Task browser shutdown failed', { error: String(error) }));
+      else starting = null;
+      throw error;
+    }
+    options.log.info('Task browser started', { pid: child.pid, userAgent });
+    return running;
+  }
+
+  async function browser() {
+    if (stopping) await stopping;
+    starting ??= launch().catch((error: unknown) => { if (!stopping) starting = null; throw error; });
     return starting;
   }
 
-  async function open(sessionId: string, url: string | undefined): Promise<PageTarget> {
+  function beginStop(running?: RunningSessionBrowser) {
+    return stopping ??= stop(running).then(() => { starting = null; stopping = null; });
+  }
+
+  async function stop(running?: RunningSessionBrowser) {
+    // Await even when the transport supplies its child, so stopping is set before we send another command.
+    running = await (running ?? starting?.catch(() => undefined));
+    if (!running) return;
+    const child = running.process;
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+    // Chrome may exit without acknowledging Browser.close. Only the child exit releases the profile.
+    const pid = child.pid;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let exited: () => void = () => {};
+    let forced: Promise<unknown> | undefined;
+    const exit = new Promise<void>((resolve, reject) => {
+      exited = resolve;
+      child.once('exit', exited);
+      timer = setTimeout(() => {
+        trace('exit-deadline', { pid });
+        forced = forceStop(child, pid).catch(error => {
+          if (child.exitCode === null && child.signalCode === null) throw error;
+        });
+        void forced.catch(reject);
+      }, 5_000);
+    });
+    try {
+      trace('exit-requested', { pid });
+      void running.connection.send('Browser.close').catch(() => {});
+      await exit;
+      await forced;
+    } finally {
+      clearTimeout(timer);
+      child.off('exit', exited);
+    }
+  }
+
+  async function forceStop(child: ChildProcess, pid: number): Promise<void> {
+    if (!standalone) { child.kill('SIGKILL'); return; }
+    if (process.platform === 'win32') {
+      await promisify(execFile)(windowsSystemProgram('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { timeout: 5_000 });
+      return;
+    }
+    try { process.kill(-pid, 'SIGKILL'); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    }
+  }
+
+  async function open(sessionId: string, url: string | undefined, popup: string | undefined): Promise<PageTarget> {
     const { connection } = await browser();
-    const { targetId } = await connection.send('Target.createTarget', { url: url ?? 'about:blank' }) as { targetId: string };
-    const target = new PageTarget(connection, targetId);
+    const address = url ?? 'about:blank';
+    const { targetId } = popup ? { targetId: popup }
+      : await connection.send('Target.createTarget', { url: address }) as { targetId: string };
+    const target = new PageTarget(connection, targetId, standalone);
+    target.url = address;
     target.on('screen-error', error => options.log.warn('Could not capture the task browser page', { error: String(error) }));
-    target.url = url ?? 'about:blank';
-    await target.watch();
+    target.on('capture-timeout', details => options.log.warn('Task browser frame capture timed out', details));
+    try {
+      await target.watch();
+      if (popup) { await target.adopted(); target.adoptedWindow = true; }
+    } catch (error) {
+      target.destroy();
+      if (!popup && standalone) void connection.send('Target.closeTarget', { targetId }).catch(() => {});
+      throw error;
+    }
     target.once('destroyed', () => {
-      void pages.get(sessionId)?.then((current) => { if (current === target) pages.delete(sessionId); }, () => {});
+      void pages.get(sessionId)?.then(current => { if (current === target) pages.delete(sessionId); }, () => {});
     });
     return target;
   }
 
   return {
-    async pageFor(sessionId, url, signal) {
+    async pageFor(sessionId, url, signal, popup) {
       signal.throwIfAborted();
       let page = pages.get(sessionId);
       if (!page) {
-        page = open(sessionId, url);
+        page = open(sessionId, url, popup);
         pages.set(sessionId, page);
         void page.catch(() => { if (pages.get(sessionId) === page) pages.delete(sessionId); });
       }
       const target = await page;
       signal.throwIfAborted();
       if (target.isDestroyed()) {
-        pages.delete(sessionId);
-        return this.pageFor(sessionId, url, signal);
+        if (pages.get(sessionId) === page) pages.delete(sessionId);
+        if (popup) throw new Error('The browser popup closed before it could be opened');
+        return this.pageFor(sessionId, url, signal, popup);
       }
       return target;
     },
@@ -454,6 +986,7 @@ export function createServerSessionBrowser(options: {
       const target = await page?.catch(() => null);
       if (!target || target.isDestroyed()) return;
       const running = await starting?.catch(() => null);
+      target.expectClose();
       await running?.connection.send('Target.closeTarget', { targetId: target.targetId }).catch(() => {});
       target.destroy();
     },
@@ -466,18 +999,9 @@ export function createServerSessionBrowser(options: {
       }
       return outcome;
     },
-    async dispose() {
-      const running = await starting?.catch(() => null);
-      starting = null;
-      if (!running) return;
-      const child = running.process;
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      // The profile stays in use until the browser has really exited.
-      const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
-      await running.connection.send('Browser.close').catch(() => {});
-      const timer = setTimeout(() => child.kill('SIGKILL'), 5_000);
-      await exited;
-      clearTimeout(timer);
+    async browserCommand(method, params) {
+      return (await browser()).connection.send(method, params);
     },
+    dispose: beginStop,
   };
 }

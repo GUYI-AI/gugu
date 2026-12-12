@@ -41,7 +41,7 @@ for (const mobile of [false, true]) it(`shares the agent's contact short link on
   setAgentPublic.mockRejectedValueOnce(new Error('set_agent_public denied'))
   await page.getByRole('button', { name: '关闭对外分享', exact: true }).click()
   expect(setAgentPublic).toHaveBeenLastCalledWith('a1', false)
-  await until('the failure is shown', () => h.container.querySelector('[role="alert"]')?.textContent === 'set_agent_public denied')
+  await until('the turn-off failure is shown', () => h.container.querySelector('[role="alert"]')?.textContent === '关闭公开失败')
   // Once the store holds the agent as private again, the panel offers to turn it on and no longer shows the link.
   const closed = { ...minted, agent_public: false }
   await renderWithAppProviders(h, <AgentSharePane agent={closed} />, { auth: { id: 'u1' }, contacts: { contacts: [closed], setAgentPublic } })

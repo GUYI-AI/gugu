@@ -692,4 +692,33 @@ describe('ProjectSessionsStore session lifecycle', () => {
     expect(mocks.createAndProvisionSession).toHaveBeenCalledOnce();
     manager.dispose();
   });
+
+  it.each(['creation event', 'reconnect read'])('registers the exact failed optimistic row via %s without resending', async (source) => {
+    const { registeredSessionData } = await import('./session-page-guards');
+    const manager = makeSessionManager();
+    try {
+      mocks.createAndProvisionSession.mockRejectedValueOnce(Object.assign(new Error('No reply'), { code: 'unreachable' }));
+      await expect(manager.createSession({ projectId: 'project-1',
+        sessionConfig: { version: '1', name: 'Pending', initialSession: { id: 'pending', provider: 'claude', initialPrompt: 'Start' } },
+        workspaceConfig: { workspace: { kind: 'worktree' } },
+      } as never)).rejects.toMatchObject({ code: 'unreachable' });
+      manager.acceptCreatedSession(makeSession({ id: 'pending', projectId: 'another-project' }));
+      manager.acceptCreatedSession(makeSession({ id: 'another-session' }));
+      expect(registeredSessionData(manager.sessions.get('pending')!)).toBeUndefined();
+      const row = makeSession({ id: 'pending', title: 'Host chose this' });
+      if (source === 'creation event') manager.acceptCreatedSession(row);
+      else {
+        mocks.getSessionsForProject.mockResolvedValueOnce([row]);
+        await manager.resync();
+      }
+      const confirmed = manager.sessions.get('pending')!;
+      expect(registeredSessionData(confirmed)?.title).toBe('Host chose this');
+      expect(confirmed.phase).toBe('idle');
+      manager.acceptCreatedSession(makeSession({ id: 'pending' }));
+      expect(manager.sessions.get('pending')).toBe(confirmed);
+      expect(mocks.createAndProvisionSession).toHaveBeenCalledOnce();
+    } finally {
+      manager.dispose();
+    }
+  });
 });

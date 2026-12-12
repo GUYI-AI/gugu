@@ -54,7 +54,7 @@ export class BrowserTabResource implements TabResource {
       browserSessionStore.restoreSession(payload.session, undefined);
     }
     this.attachment = attach?.(this.browserId) ?? null;
-    // Browser Use may restore this page while its React surface is unmounted. Persist navigation from the
+    // An agent may bring back this page while its React surface is unmounted. Persist navigation from the
     // page itself, so switching back or the next restoration cannot reload an obsolete saved URL.
     this._unsubscribePageState = events.on(browserPageEventChannel, (event) => {
       if (event.browserId !== this.browserId) return;

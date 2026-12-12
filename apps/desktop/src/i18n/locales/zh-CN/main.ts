@@ -1,8 +1,8 @@
 export default {
   "firstInstallImport": {
-    "remoteDescription": "从 {{machine}} 导入记忆、规则和工作习惯",
+    "remoteDescription": "从 {{machine}} 导入规则、技能和 MCP 服务器",
     "title": "导入已有数据",
-    "description": "导入你的记忆、规则、工作习惯和模型配置"
+    "description": "导入你的规则、技能、MCP 服务器和模型配置"
   },
   "usagePopover": {
     "readFailed": "无法读取用量，请重试。",
@@ -113,7 +113,7 @@ export default {
     "addSkill": "添加技能",
     "addSkillFailed": "这个文件夹里没有可用的 SKILL.md（需要 name 和 description）。",
     "searchSkills": "搜索技能",
-    "importedSkills": "Imported · 按来源，开关决定给谁",
+    "importedSkills": "已导入 · 按来源，开关决定给谁",
     "importedShared": "共用目录 {{root}}",
     "shareOwn": "只给 {{names}}",
     "shareAll": "给所有智能体",
@@ -126,7 +126,7 @@ export default {
     "groupCount_other": "{{count}} 个技能",
     "skillFrom": {
       "library": "技能 · 这台电脑上所有智能体都能用",
-      "imported": "Imported · {{source}} · {{audience}}",
+      "imported": "已导入 · {{source}} · {{audience}}",
       "app": "随 {{app}} 安装",
       "project": "{{project}} · {{names}} 在 {{root}} 里读"
     },
@@ -147,7 +147,6 @@ export default {
   },
   "agentHome": {
   "nativeHistorySummary": "旧咕咕会话：已移走 {{removed}} 条，待重试 {{pending}} 条，保留 {{retained}} 条；另有 {{unowned}} 条不属于当前档案",
-  "historySummary_other": "已导入 {{count}} 条最近会话，{{skipped}} 条仍在原处",
   "preparation": { "preparing": "正在准备迁移", "copying": "正在导入配置和会话", "history": "正在整理历史", "elapsedLabel_other": "{{label}}，已用 {{count}} 秒" },
 
   "migrationDeferredTitle": "配置迁移暂缓",
@@ -156,8 +155,7 @@ export default {
   "migrationNoticeCopied": "本次更新已将 {{names}} 的配置迁移至咕咕管理，登录信息、Skills 和会话记录已一并迁移。",
   "migrationNotice": "本次更新已将 {{names}} 的配置迁移至咕咕管理。",
   "migrationSkipped_other": "{{count}} 项未迁移，查看",
-  "migrationResults": "配置迁移结果",
-  "migrationRelogin": "需要重新登录 {{name}}，才能在咕咕里使用该账号。",
+  "migrationView": "查看",
   "codexUpgradeReloginTitle": "{{name}} 需要重新登录",
   "codexUpgradeRelogin": "咕咕与其他客户端无法共用 ChatGPT 登录。请在咕咕中重新登录，以免登录被其他客户端取代。",
   "signInSettings": "登录设置",
@@ -169,7 +167,7 @@ export default {
     "hooks": "Hooks",
     "mcp": "MCP 服务器",
     "rules": "规则",
-    "skills": "Skills",
+    "skills": "技能",
     "agents": "子代理和命令",
     "models": "模型"
   },
@@ -304,7 +302,6 @@ export default {
     "harnessRecommended": "推荐",
     "harnessTitle": "选择智能体",
     "harnessSub": "可多选。本机够新的直接用，否则咕咕在后台装一份。",
-    "harnessInstalled": "已安装",
     "harnessLocalUsable": "用你本机的 {{version}}",
     "harnessLocalOutdated": "本机 {{version}} 太旧，咕咕会装一份",
     "harnessLocalBroken": "本机的 {{command}} 运行不起来，咕咕会装一份",
@@ -313,15 +310,22 @@ export default {
     "installLocalBroken": "你的 {{command}} 运行不起来，正在另装一份…",
     "installLocalMissing": "本机没有 {{name}}，正在下载…",
     "harnessSelect": "选择 {{name}}",
+    "harnessMore": "更多",
+    "harnessMoreHint": "进入咕咕后选择",
+    "bringTitle": "带上你原来的配置",
+    "bringSub": "勾上的：配置复制一份到咕咕，写着「登录」的直接用原来的登录。不勾的从头开始，要重新登录。",
+    "bringSignIn": "登录",
+    "bringSettings": "设置",
+    "bringSeparator": "、",
+    "bringFailed": "{{name}} 的配置没有带过来，请重试，或先不勾它。",
     "backgroundInstall": "智能体安装",
     "harnessVerifyFailed": "安装后未检测到智能体，请重试。",
-    "harnessReadFailed": "无法读取智能体状态，请重试。",
     "terminalTitle": "终端",
     "terminalSub": "习惯用命令行操作 Claude Code 或 Codex？开启后可以继续在终端里使用。",
     "terminalToggle": "启用终端",
-    "tourChoiceTitle": "界面导览",
-    "tourChoiceSub": "用 1 分钟了解左侧栏。",
-    "tourChoiceStart": "开始导览（1 分钟）",
+    "tourChoiceTitle": "建第一个智能体",
+    "tourChoiceSub": "带你建一个群，在群里说一件事，智能体就建好并开始干活。",
+    "tourChoiceStart": "开始",
     "tourChoiceSkip": "跳过导览",
     "skip": "跳过",
     "back": "上一步",
@@ -541,7 +545,6 @@ export default {
   },
   "auth": {
     "phoneHostSignOutUnconfirmed": "手机宿主未确认退出登录",
-    "loadingMethods": "正在加载登录方式",
     "google": {
       "signIn": "用 Google 登录",
       "cancel": "取消 Google 登录",
@@ -614,6 +617,12 @@ export default {
     "diagnostics": "开发诊断（错误堆栈，仅开发构建可见）",
     "reload": "重新加载",
     "shell": {
+      "feedbackSend": "发送错误摘要",
+      "feedbackSending": "正在发送…",
+      "feedbackSent": "已发送",
+      "feedbackNote": "通过当前账号发送反馈，包含报错、组件名、版本、平台和时间，不附聊天、日志或截图。",
+      "feedbackOffline": "网络没连上，摘要没发出去。联网后再发一次。",
+      "feedbackFailed": "摘要没发出去，请稍后再发一次。",
       "description": "主界面渲染时遇到错误，应用的其它部分仍在运行。可以先重试；若持续出现，请重新加载应用。",
       "reload": "重新加载",
       "retry": "重试",
@@ -636,7 +645,8 @@ export default {
       "installed": "已装",
       "update": "可更新",
       "installing": "安装中",
-      "failed": "失败"
+      "failed": "失败",
+      "unconfirmed": "结果未确认"
     },
     "agents": "智能体",
     "apps": "应用",
@@ -682,6 +692,10 @@ export default {
         "system": "跟随系统",
         "zh-CN": "简体中文"
       },
+      "chatFontSize": "字体大小",
+      "messageDensity": "消息密度",
+      "chatFontSizeOptions": {"small": "小", "standard": "标准", "large": "大", "larger": "更大", "largest": "特大"},
+      "messageDensityOptions": {"compact": "紧凑", "standard": "标准", "loose": "宽松"},
       "voiceInputLanguage": "语音输入语言",
       "voiceInputLanguageDescription": "指定语音转文字的识别语种。默认自动识别语种，中文字形跟随界面语言。",
       "voiceInputLanguageOptions": {
@@ -787,7 +801,6 @@ export default {
       "readOnlyHistory": "{{count}} 条只读历史记录",
 
       "alreadyImported": "{{count}} 项已存在，无需重复导入",
-      "categoryResultSummary": "新增 {{count}} 项，已存在 {{existing}} 项，未导入 {{failed}} 项",
       "outcomeImported": "已导入",
       "outcomeExists": "已存在",
       "outcomeConflict": "目标已有不同内容，已保留",
@@ -806,16 +819,19 @@ export default {
       "copyExportMessage": "复制消息",
       "exportMessageCopied": "消息已复制",
       "connectorGuideSaved": "重连指南已存进「下载」文件夹：「{{source}} connectors to reconnect.md」。密钥和密码没有带过来。",
+      "separator": "，",
+      "importedSessions_other": "已导入 {{count}} 个会话",
+      "notImported": "{{count}} 项没导入",
+      "signInNeeded": "需要重新登录",
+      "nothingToImport": "没有可导入的内容",
       "categoryUnavailable": "暂不支持",
       "selectedScopes": "已选择 {{count}} 个类别",
       "scopeCategories": "全部 {{count}} 个类别",
-      "categoryResults": "导入结果",
       "configurationOnly": "连接器仅导入配置，登录状态需单独确认",
       "appTab": "导入其他应用数据",
       "deviceTab": "导入其他电脑数据",
       "sessions": "会话",
       "remoteDescription": "从同账号的其他电脑导入。会话仍保留在原来的电脑上。",
-      "deviceUnavailable": "当前设备离线，无法获取可导入的数据。",
       "groupPick": {
         "title": "把 {{count}} 个 {{source}} agent 放到哪",
         "body": "放进一个群，就能在群里一起看它们、给它们派活。",
@@ -849,7 +865,6 @@ export default {
       "readFailed": "无法读取，请刷新后重试。",
       "queued": "排队中",
       "cancelling": "取消中",
-      "cancelled": "已取消",
       "started": "正在后台导入 {{source}} 内容，完成后会通知你。",
       "imported": "已导入",
       "result_other": "已导入 {{count}} 项内容",
@@ -857,7 +872,6 @@ export default {
       "cancelledSummary": "已取消，已导入的内容已保留。",
       "failed": "导入失败，请重试。",
       "openFailed": "无法打开已导入的会话。",
-      "history": "导入历史"
     },
     "permissions": {
       "notifications": "通知",

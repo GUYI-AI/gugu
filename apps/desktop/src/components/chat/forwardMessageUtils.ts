@@ -68,8 +68,8 @@ interface Sendable {
 }
 
 /**
- * The conversations this account can send into, as the chat list lists them: a private chat that has never been
- * talked in is listed only once it is searched for (isChatListed); topics hang under their group. A stale chat row cannot make an archived personal agent sendable. One list for every «send to» page: forwarding, a share's 「发送到」, an App's dispatch.
+ * The conversations this account can send into follow isChatListed; searches can also find empty agent DMs.
+ * Topics hang under their group. A stale chat row cannot make an archived personal agent sendable.
  */
 export function sendableConversations(chats: readonly ChatItem[], q: SendableQuery): Sendable {
   const needle = q.query.trim().toLocaleLowerCase()
@@ -77,7 +77,7 @@ export function sendableConversations(chats: readonly ChatItem[], q: SendableQue
   const listed = (chat: ChatItem) => chat.id !== q.sourceChatId && (q.topics !== false || !isTopicRow(chat))
     && !(chat.kind === 'dm' && isArchivedOwnedAgent(q.identitiesById[chat.peer_user_id ?? ''], q.profilesById[chat.peer_user_id ?? ''], q.ownerId))
     && !(chat.kind === 'dm' && !!q.retiredAssistantId && chat.peer_user_id === q.retiredAssistantId)
-    && (needle ? true : isChatListed(chat, { activeChatId: q.activeChatId, hasDraft: Boolean(q.drafts?.[chat.id]?.trim()) }))
+    && (needle ? true : isChatListed(chat, { identitiesById: q.identitiesById, activeChatId: q.activeChatId, hasDraft: Boolean(q.drafts?.[chat.id]?.trim()) }))
   const byId = new Map(chats.map((chat) => [chat.id, chat]))
   const offered = (chat: ChatItem) => listed(chat) && matches(chat)
   const nesting = groupTopicsBySource(chats, offered, compareChatsByActivityDesc, (id) => { const group = byId.get(id); return !!group && listed(group) })

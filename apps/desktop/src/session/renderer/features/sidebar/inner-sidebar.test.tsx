@@ -88,8 +88,6 @@ vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({
   infoTabOf: () => (state.infoShown ? { shown: true } : null),
 }));
 // The sample project's column has its own file (sample-inner-sidebar.test.tsx); here no account shows the sample.
-vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSampleProject: () => ({ shown: false, settled: true, owner: null }) }));
-vi.mock('./sample-inner-sidebar', () => ({ SampleInnerSidebar: () => null }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { get navigation() { return state.live; } },
   sidebarStore: {
@@ -146,7 +144,7 @@ state.toggleIdleExpanded.mockImplementation((key: string) => runInAction(() => {
 }));
 const { publishChatSummaries } = await import('@/lib/chatSummariesBridge');
 const { readComposerVerb, setComposerVerb } = await import('@/lib/composerVerbBridge');
-const { setInnerSidebarTopicsAll, publishInnerSidebarTopicsView, publishOneListAgentRows, useInnerSidebarPresent } = await import('@/lib/innerSidebarBridge');
+const { setInnerSidebarTopicsAll, publishInnerSidebarTopicsView, useInnerSidebarPresent } = await import('@/lib/innerSidebarBridge');
 // Which chat has every topic expanded, as the bridge holds it (the shell rows read it through useInnerSidebarTopicsAll).
 const readInnerSidebarTopicsAll = () => ((window as unknown as Record<string, unknown>).__GUGU_INNER_SIDEBAR_TOPICS_ALL__ as string | undefined) ?? null;
 const { installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
@@ -731,16 +729,9 @@ describe('one screen owns one conversation list', () => {
   });
 });
 
-// A private chat has no inner column, even with an agent that spawned sub-agents (overrides #2574): its sub-sessions are
-// reached from its details page.
+// A private chat has no inner column on the desktop, even with an agent that spawned sub-agents (overrides #2574).
 describe('a standalone agent with sub-agents', () => {
-  // What the one list draws as my agents' own rows: it alone decides (lib/sidebarOneList oneListAgentRows).
-  const soloRow = { chatId: 'dm-solo', name: 'Solo', avatar: null, createdAt: null };
-  const beeRow = { chatId: 'dm-b', name: 'Bee', avatar: null, createdAt: null };
-  const listRows = (rows: Record<string, typeof soloRow>) => act(() => publishOneListAgentRows(new Map(Object.entries(rows))));
-  afterEach(() => act(() => publishOneListAgentRows(null)));
   beforeEach(() => {
-    listRows({ 'agent-solo': soloRow, 'agent-b': beeRow });
     state.items = [
       ...state.items,
       item('solo-task', 'p-y', idle, 9),

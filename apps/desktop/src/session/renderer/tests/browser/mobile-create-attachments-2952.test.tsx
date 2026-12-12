@@ -201,26 +201,43 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   await until('starter text in the real composer', () => surface.querySelector('[contenteditable]')?.textContent === starter.textContent)
 })
 
+it.each([
+  [true, '该智能体的登录已失效，请重新登录。'],
+  [false, '该 harness 在该设备上尚未登录，请在电脑上登录后重试'],
+] as const)('says why the selected native model needs sign-in (expired=%s)', async (expired, message) => {
+  fixture.models.mockResolvedValue({
+    ...originalModels, harnessState: 'auth-required', harnessAuth: 'signed-out',
+    harnessAuthExpired: expired, selectedCredential: 'uncredentialed',
+  })
+  const surface = await mount('light')
+  const notice = () => surface.querySelector('[data-blocker="model_auth_required"]')?.textContent
+  await until('the host auth reading reaches the composer notice', () => !!notice())
+  expect(notice()).toBe(message)
+  expect(fixture.create).not.toHaveBeenCalled()
+})
+
 const voiceSurfaces = [
   { name: 'full page', theme: 'light', inGroup: false },
   { name: 'group sheet', theme: 'dark', inGroup: true },
 ] as const
 
-it.each(voiceSurfaces)('voice entry on the $name sends the finalized recording as the first prompt', async ({ theme, inGroup }) => {
+// The New agent input is the group chat's: the microphone dictates into the draft, and the draft is sent.
+it.each(voiceSurfaces)('voice entry on the $name dictates the first prompt into the draft', async ({ theme, inGroup }) => {
   const stop = vi.fn()
   fixture.capture.mockResolvedValue({ stop })
   const surface = await mount(theme, inGroup)
   const microphone = surface.querySelector<HTMLButtonElement>('[data-voice-microphone]')
-  const sendButton = surface.querySelector<HTMLButtonElement>('[data-phone-send]')!
   expect(microphone).not.toBeNull()
-  expect(microphone!.querySelector('svg')!.getBoundingClientRect().right).toBeLessThanOrEqual(sendButton.querySelector('svg')!.getBoundingClientRect().left)
   await page.elementLocator(microphone!).click()
   await until('the microphone is capturing inside the creation composer', () => fixture.capture.mock.calls.length === 1)
   // 0.3 s at speech level: quiet alone is never transcribed (`realtime-transcription`).
   fixture.capture.mock.calls[0]![1](new Uint8Array(14400).fill(0x22), .5)
-  await until('the recording row replaces the composer', () => !!surface.querySelector('[data-slot="composer-voice-row"]'))
-  const recording = page.elementLocator(surface.querySelector('[data-slot="composer-voice-row"]')!)
-  await recording.getByRole('button', { name: '发送消息' }).click()
+  const mic = () => surface.querySelector<HTMLButtonElement>('[data-voice-microphone]')!
+  await until('the same microphone is listening', () => mic().hasAttribute('data-listening'))
+  await page.elementLocator(mic()).click()
+  await until('the dictation lands in the draft', () => surface.querySelector('[contenteditable]')?.textContent === voicePrompt)
+  await until('the draft can be sent', () => surface.querySelector<HTMLButtonElement>('[data-phone-send]')?.disabled === false)
+  await page.elementLocator(surface.querySelector<HTMLElement>('[data-phone-send]')!).click()
   await until('the first prompt was submitted and accepted', () => fixture.created.mock.calls.length === 1)
   expect(stop).toHaveBeenCalled()
   expect(fixture.create).toHaveBeenCalledExactlyOnceWith(fixture.device.device_id, expect.objectContaining({ prompt: voicePrompt }))
@@ -471,13 +488,12 @@ it.each([false, true])('without a folder, sending asks for one; cancel keeps dra
   expect(editor?.textContent).toBe('保留这条草稿')
   expect(fixture.registerProject).not.toHaveBeenCalled()
   await submit()
-  await page.getByTestId('phone-task-browse-folder').click()
   // The folder exists in the host's normal picker but is not registered yet (actual host: folder_not_in_project).
   fixture.create.mockImplementationOnce(async (_device, input: SessionpageSessionCreateRequest) => {
     if (input.projectId !== 'registered-project') throw new Error('folder_not_in_project')
     return created
   })
-  await page.getByRole('button', { name: '使用此目录' }).click()
+  await page.getByRole('button', { name: '使用这个文件夹' }).click()
   await until('a request for the new session', () => fixture.create.mock.calls.length === 1)
   expect(fixture.create).toHaveBeenCalledExactlyOnceWith('attachment-device', expect.objectContaining({
     prompt: '保留这条草稿', projectId: 'registered-project', cwd: '/work/selected',
@@ -521,8 +537,7 @@ it('does not dispatch through a rejected group mount or consume the draft', asyn
   const editor = surface.querySelector<HTMLElement>('[contenteditable]')!
   await page.elementLocator(editor).fill('保留这条草稿')
   await page.elementLocator(surface.querySelector<HTMLElement>('[data-phone-send]')!).click()
-  await page.getByTestId('phone-task-browse-folder').click()
-  await page.getByRole('button', { name: '使用此目录' }).click()
+  await page.getByRole('button', { name: '使用这个文件夹' }).click()
   await expect.element(page.getByTestId('phone-task-folder-card').getByRole('alert')).toBeVisible()
   expect(editor.textContent).toBe('保留这条草稿')
   expect(fixture.create).not.toHaveBeenCalled()

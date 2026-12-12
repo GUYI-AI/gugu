@@ -14,6 +14,7 @@ import { resumingCopy } from '../attachmentUploads'
 import { useAttachmentChange } from '../attachmentChanges'
 import { sessionFileReader } from '../sessionFileReaders'
 import { createImageRead } from '../imageRead'
+import { MAX_STICKER_BYTES } from '../stickers/stickerLimits'
 
 const log = rendererLogger('attachment-bytes')
 
@@ -21,10 +22,18 @@ const log = rendererLogger('attachment-bytes')
  * `showFirst`: the bytes before the read acknowledgement, for a reader that can take them down. `progress`: how far they have
  * come. `lastKnown`: the revision the caller already holds (the resolver's).
  */
-export async function resolveAttachment(source: AttachmentSource, options: { showFirst?: true; progress?: FileProgress; lastKnown?: FileRevision } = {}) {
+export async function resolveAttachment(source: AttachmentSource, { exactStickerSha, ...options }: {
+  showFirst?: true; progress?: FileProgress; lastKnown?: FileRevision; exactStickerSha?: string
+} = {}) {
   const ref = attachmentFileRef(source)
   const file = ref ? await resolveFile(ref, fileReader(), { signal: fileReadSignal(), ...options }) : { status: 'gone' as const, sha256: null }
-  if (file.status === 'ready') void rememberFile(source, file.revision)
+  if (file.status === 'ready') {
+    if (exactStickerSha && (exactStickerSha !== file.revision.sha256 || file.revision.size_bytes > MAX_STICKER_BYTES)) {
+      await file.dispose()
+      return { status: 'missing' as const, sha256: null }
+    }
+    void rememberFile(source, file.revision)
+  }
   // Refused this reader (gone, expired), a card with nothing known as well: what was known of it is forgotten.
   else if (ref && (file.status === 'gone' || file.status === 'expired')) await forgetFile(source).catch((error: unknown) => log.warn({ error }, 'refused file not forgotten'))
   return file
@@ -155,7 +164,7 @@ export async function attachmentBytes(source: AttachmentSource, variant: Attachm
   catch (error) { if (error instanceof MissingFileObjectError) return { status: 'missing' }; throw error }
 }
 
-async function readAttachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress): Promise<ReadBytes> {
+async function readAttachmentBytes(source: AttachmentSource, variant: AttachmentVariant | 'shown', onLink?: (link: FileRevision) => void, metadata?: FileMetadata, progress?: FileProgress, exactSha?: string): Promise<ReadBytes> {
   if (source.kind === 'session-file') return sessionFileBytes(source)
   if (variant === 'thumb') return readAttachmentThumbnail(source, metadata, onLink)
   // @@@local-first: bytes already known are shown without waiting for the server; only what is not here is authorized and
@@ -169,7 +178,7 @@ async function readAttachmentBytes(source: AttachmentSource, variant: Attachment
   // A preview's progress is also told to previews of the same bytes that join this read (shownReads).
   let key: string | null = null
   const told: FileProgress | undefined = variant === 'shown' ? (...at) => { progress?.(...at); if (key) shownProgress.tell(key, ...at) } : progress
-  const file = await resolveAttachment(source, { ...(variant === 'shown' ? { showFirst: true as const } : {}), ...(told ? { progress: told } : {}), ...(known ? { lastKnown: known } : {}) })
+  const file = await resolveAttachment(source, { exactStickerSha: exactSha, ...(variant === 'shown' ? { showFirst: true as const } : {}), ...(told ? { progress: told } : {}), ...(known ? { lastKnown: known } : {}) })
   if (file.status !== 'ready') return file
   onLink?.(file.revision)
   key = file.revision.sha256 === null ? null : fullKey(file.reader.accountId, file.revision.sha256)
@@ -389,7 +398,19 @@ function filePresentation(source: AttachmentSource, variant: AttachmentVariant, 
  * 气泡 / 预览用:给一个 object URL;failed 时 retry() 丢掉记着的链接重新签、重新下。
  * enabled = false 时什么都不取(气泡还没滚到眼前:lazy 要推迟的是这次请求,blob URL 上的 loading="lazy" 不管用)。
  */
-export function useAttachmentObjectUrl(source: AttachmentSource, variant: AttachmentVariant = 'full', enabled = true, given?: FileMetadata, messageId?: string): AttachmentView & { retry: () => void } {
+async function stickerMotionOf(source: AttachmentSource, preview: AttachmentBytes) {
+  if (preview.status !== 'ready') return
+  const rev = preview.link
+  if (rev.content_type !== 'image/webp' || !rev.sha256 || rev.size_bytes > MAX_STICKER_BYTES
+    || (rev.width ?? 0) > 512 || (rev.height ?? 0) > 512 || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const { boundedStickerMotion } = await import('../stickers/stickerMessageMotion')
+  if (await boundedStickerMotion(preview.blob)) return // The normal preview is already animated.
+  // Keep the normal preview available. Only ask the same verified reader for this exact small original.
+  const actual = await readAttachmentBytes(source, 'full', undefined, { status: 'ready', revision: rev }, undefined, rev.sha256)
+  if (actual.status === 'ready' && await boundedStickerMotion(actual.blob)) return actual
+}
+
+export function useAttachmentObjectUrl(source: AttachmentSource, variant: AttachmentVariant = 'full', enabled = true, given?: FileMetadata, messageId?: string, sticker?: boolean): AttachmentView & { retry: () => void } {
   const [view, setView] = useState<AttachmentView>({ status: 'loading' })
   // Its sender's bytes arrived or were refused after the message said 'pending': what the message said no longer holds.
   const changed = useAttachmentChange(messageId)
@@ -462,7 +483,14 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
     const stopListening = thumb ? linkListeners.listen(sourceKey, onLink) : undefined
     const reading = thumb ? sessionThumb(source, metadata) : attachmentBytes(source, variant, onLink, metadata)
     void reading.then(
-      showBytes,
+      async bytes => {
+        await showBytes(bytes)
+        if (!thumb || !sticker || !isAlive()) return
+        try {
+          const motion = await stickerMotionOf(source, bytes)
+          if (motion) await showBytes(motion)
+        } catch (error) { log.warn({ error }, 'sticker animation could not be displayed') }
+      },
       async () => {
         const holder = source.kind === 'item' ? await unreadableHolder(source.itemId) : null
         if (isAlive()) show({ status: 'failed', holder })
@@ -473,7 +501,7 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
       stopListening?.()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sourceKey 就是 source 的身份
-  }, [sourceKey, metadataKey, messageId, variant, attempt, enabled, changed, direct, sent])
+  }, [sourceKey, metadataKey, messageId, variant, attempt, enabled, changed, direct, sent, sticker])
   const retry = useCallback(() => {
     setAttempt((n) => n + 1)
     // eslint-disable-next-line react-hooks/exhaustive-deps

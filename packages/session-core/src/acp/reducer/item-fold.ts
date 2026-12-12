@@ -1076,7 +1076,7 @@ function updateStreamedMessage(
  *
  * Input must be plain objects (not Solid/MobX proxies).
  */
-export function finalizeItems(items: TranscriptItem[], at: number): TranscriptItem[] {
+export function finalizeItems(items: TranscriptItem[], at: number, cancelled = false): TranscriptItem[] {
   return items.map((item): TranscriptItem => {
     switch (item.kind) {
       case 'message':
@@ -1085,11 +1085,8 @@ export function finalizeItems(items: TranscriptItem[], at: number): TranscriptIt
         return item.status === 'thinking'
           ? { ...item, status: 'done' as const, durationMs: at - item.startedAt }
           : item;
-      // 压缩行没有「跑着/跑完」这一层要收口的东西 —— 它的状态由 agent 的续报决定,
-      // ❌ 不许在收尾时替它把 `in_progress` 改成 completed:那会把一次**失败**的压缩
-      // 谎报成成功,而失败恰恰是用户最需要知道的那种(上下文没压掉,下一轮可能撞窗口)。
       case 'compaction':
-        return item;
+        return settleCompaction(item, cancelled);
       // 同理:界线行没有要收口的状态。
       case 'context-reset':
         return item;
@@ -1113,6 +1110,7 @@ export function finalizeItems(items: TranscriptItem[], at: number): TranscriptIt
   });
 }
 
+const settleCompaction = (item: TranscriptCompaction, cancelled: boolean): TranscriptCompaction => cancelled && item.status === 'in_progress' ? { ...item, status: 'failed' } : item;
 function finalizeNode(item: ToolNode): ToolNode {
   if (isToolGroup(item)) {
     const children = item.children.map(finalizeNode);

@@ -1,4 +1,4 @@
-import { TeamApiError } from './errors'
+import { TeamApiError } from '../../session/shared/team/errors'
 
 interface TeamDisableIntent {
   member_id: string

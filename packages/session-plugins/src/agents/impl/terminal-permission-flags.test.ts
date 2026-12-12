@@ -27,7 +27,7 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
     plan: ['--permission-mode', 'plan'],
     'read-only': ['--permission-mode', 'default'],
     edit: ['--permission-mode', 'acceptEdits'],
-    'full-access': ['--permission-mode', 'bypassPermissions'],
+    'full-access': ['--permission-mode', 'fullAccess'],
   },
   antigravity: { edit: ['--mode', 'accept-edits'], 'full-access': ['--dangerously-skip-permissions'] },
   gemini: {
@@ -41,9 +41,8 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
     'read-only': ['--approval-mode=default'],
     'full-access': ['--approval-mode=yolo'],
   },
-  kimi: { plan: ['--plan'], 'full-access': ['--yolo'] },
+  kimi: { plan: ['--plan'], 'full-access': ['--auto'] },
   hermes: { 'full-access': ['--yolo'] },
-  opencode: { plan: ['--agent', 'plan'] },
   kilocode: { plan: ['--agent', 'plan'], 'read-only': ['--agent', 'ask'], 'full-access': ['--agent', 'full-access'] },
   codex: {
     edit: ['-s', 'workspace-write', '-a', 'on-request', '-c', 'approvals_reviewer="user"'],
@@ -52,11 +51,14 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
     'full-access': ['-c', 'approval_policy="never"', '-c', 'sandbox_mode="danger-full-access"'],
   },
   droid: { 'full-access': ['--auto', 'high'] },
+  copilot: { 'full-access': ['--allow-all-tools'] },
 };
 
 /** 终端腿不在 argv 上兑现的格,每条写明理由。 */
 const NOT_ON_ARGV: Record<string, { modes: readonly GuguPermissionMode[]; reason: string }> = {
-  opencode: { modes: ['edit'], reason: '档位由会话包写进 OPENCODE 配置的 permission 规则' },
+  copilot: { modes: ['read-only'], reason: 'copilot 1.0.124 --help 只有放行的旗标(--allow-*),没有「每次都问」的旗标;不加就是问' },
+  opencode: { modes: ['plan', 'edit', 'full-access'], reason: '档位由会话包写进 OPENCODE 配置(default_agent 和 permission 规则);2.x 没有对应的旗标' },
+  mimocode: { modes: ['plan', 'edit', 'full-access'], reason: 'MiMo reads its mode from the generated session configuration; it has no per-tier argv flags' },
   kilocode: { modes: ['edit'], reason: '编辑档就是默认的 code agent,规则在 KILO_CONFIG_CONTENT' },
   kimi: { modes: ['edit'], reason: 'kimi 0.40.1 --help 只有 --yolo/--auto/--plan,没有「每次都问」的旗标' },
   hermes: { modes: ['edit'], reason: 'hermes v0.21.0 --help 只有 --yolo,没有「每次都问」的旗标' },

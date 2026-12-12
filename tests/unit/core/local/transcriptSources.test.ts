@@ -379,12 +379,12 @@ describe('扫描根来自插件的 nativeHome（B3）', () => {
       await mkdir(join(file, '..'), { recursive: true })
       await writeFile(file, '{}\n')
     }
-    const options = transcriptScanOptions({ CODEX_HOME: codexHome }, home)
+    const options = transcriptScanOptions({ CODEX_HOME: codexHome, GUGU_HOME: join(dir, 'gugu') }, home)
     expect(options.nativeHomes.codex).toEqual([codexHome, join(home, '.codex')])
     const listed = (await listLocalTranscriptFiles(options)).filter((job) => job.source === 'codex').map((job) => job.path)
     expect(listed.sort()).toEqual([moved, old].sort())
     // 阴控:不设 CODEX_HOME 时挪过去的那份不在清单里 —— 证明上面那条读的确实是环境变量。
-    const unset = (await listLocalTranscriptFiles(transcriptScanOptions({}, home)))
+    const unset = (await listLocalTranscriptFiles(transcriptScanOptions({ GUGU_HOME: join(dir, 'gugu') }, home)))
       .filter((job) => job.source === 'codex').map((job) => job.path)
     expect(unset).toEqual([old])
   })

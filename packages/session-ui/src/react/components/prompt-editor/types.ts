@@ -88,10 +88,9 @@ export interface ContextMentionProvider {
 
 /**
  * 'insert' → insert a /token node into the doc.
- * 'insert-text' → insert raw text into the doc.
  * 'execute' → run a side-effect and clear the trigger.
  */
-export type CommandBehavior = 'insert' | 'insert-text' | 'execute';
+export type CommandBehavior = 'insert' | 'execute';
 
 export interface CommandItem {
   id: string;
@@ -112,28 +111,35 @@ export interface CommandItem {
   label?: string;
   description?: string;
   behavior: CommandBehavior;
-  /** Raw text inserted for behavior='insert-text'. */
-  insertText?: string;
+  /** A scanned skill has a file reference, not a provider command token. */
+  fileReference?: MentionItem;
+  /** A menu action such as Retry acts in place and retains the query. */
+  keepQuery?: boolean;
   /**
    * ACP `AvailableCommand.input.hint` —— 这条命令后面要跟什么。
    * 实测 codex 的 `/review-branch` 给 `branch name`、`/review` 给 `optional review instructions`；
    * 不摆出来用户就只能猜。缺席 = 这条命令不吃参数。
    */
   inputHint?: string;
+  /** The action of its `section`, drawn as a + at the end of the group's title (`ComboboxPopupItem.sectionAction`). */
+  sectionAction?: boolean;
   /** Optional visual grouping label in the slash command popup. */
   section?: string;
   /**
    * `prompt`: a saved prompt — plain text (`token`) shown in the editor as a folded block titled `name`; a click unfolds
    * it into the text itself to edit. What is sent is the text either way (serialize.ts reads `token`).
    */
-  kind?: 'prompt';
+  kind?: 'prompt' | 'client-command';
 }
+
+/** A provider can attach an empty label to its settled result. Omission means unknown or no empty notice. */
+export type CommandQuery = (query: string, requery?: boolean) => Promise<CommandItem[] | { items: CommandItem[]; emptyLabel?: string }>;
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface PromptEditorRef {
   /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
-  beginDictation(): { partial(text: string): void; append(text: string): void; restore(): void } | null;
+  beginDictation(placement?: 'end' | 'caret'): { partial(text: string): void; append(text: string): void; restore(): void } | null;
   /** Focus the editor, optionally moving the caret to a document boundary. */
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */
@@ -170,6 +176,8 @@ export interface InlineImageItem {
 }
 
 export interface PromptEditorProps {
+  /** Chat in which the sent message would resolve a short message reference. */
+  messageChat?: string;
   inputTestId?: string;
   inputRef?: (element: HTMLElement | null) => void;
   enterBehavior?: 'submit' | 'newline';
@@ -181,8 +189,6 @@ export interface PromptEditorProps {
   disabled?: boolean;
   /** Called with the serialized plain-text value on every change. */
   onChange?: (text: string) => void;
-  /** Explicitly clearing the document can end composition without a DOM compositionend. */
-  onDocumentClear?: () => void;
   /**
    * 粘贴纯文本时先问一句宿主要不要它。返回 `true` = 宿主收走了，编辑器**不**插入。
    *
@@ -227,9 +233,11 @@ export interface PromptEditorProps {
   queryMentions?: (query: string) => Promise<MentionItem[]>;
   /**
    * Async callback that returns / command suggestions for the given query.
-   * Return an empty array if no commands are available.
+   * Return an empty array if no commands are available. A requery refreshes an already open list without typing.
    */
-  queryCommands?: (query: string) => Promise<CommandItem[]>;
+  queryCommands?: CommandQuery;
+  /** Lifecycle of the slash query, including when its results are still being read. */
+  onCommandMenuOpenChange?: (open: boolean) => void;
   /**
    * Called when a / command with behavior='execute' is selected.
    * The trigger range is deleted; text is NOT inserted.
