@@ -104,7 +104,7 @@ const HOST_NOT_SETTLED: ReadonlySet<string> = new Set(['closed', 'lost', 'starti
  */
 type LiveSettingOutcome =
   | { kind: 'applied'; effectiveValue: string }
-  | { kind: 'restart-required'; requestedValue: string }
+  | { kind: 'restart-required'; requestedValue: string; launchPermissions?: true }
   | ModelSettingRejection
   | null;
 

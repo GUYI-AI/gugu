@@ -11,6 +11,7 @@ import { wireAppCloudRealtime } from './app-cloud-realtime'
 wireProvidedTools()
 wireAppCloudRealtime()
 export { injectEmdashPromptDetached } from '../session/main/core/acp/inject-prompt'
+export { resolveLocalAcpSpawnContext } from '../session/main/core/acp/transport/local-acp-process-host'
 export { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'

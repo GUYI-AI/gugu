@@ -695,7 +695,9 @@ export const ComposerForStore = observer(function ComposerForStore({
       void store.setMode(modeId).then((outcome) => {
         if (outcome?.kind !== 'restart-required') return;
         const tier = classifyProviderPermissionMode(outcome.requestedValue, providerPermissionModeMap);
-        if (!permissionReloads) {
+        // A live adapter may need a fresh process for this particular launch config.
+        // A side chat borrows its source's record; never restart that record for it.
+        if (!permissionReloads && (!outcome.launchPermissions || store.isTransient)) {
           reportUnwiredRestart('permission', outcome.requestedValue);
           return;
         }
