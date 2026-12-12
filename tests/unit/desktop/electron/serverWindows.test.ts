@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -74,4 +75,38 @@ it('maps each Windows account to its own case-insensitive attach pipe', () => {
   expect(pipe('C:\\Users\\User A')).toMatch(/^\\\\\.\\pipe\\gugu-pty-[a-f0-9]{64}$/)
   expect(pipe('C:\\Users\\User A')).toBe(pipe('c:/users/user a'))
   expect(pipe('C:\\Users\\User A')).not.toBe(pipe('C:\\Users\\User B'))
+})
+
+it.each(['stable', 'beta'])('routes only foreground restarts through the %s installation shim', channel => {
+  const launcher = windowsLauncher('1.0.0', channel)
+  const command = channel === 'stable' ? 'gugu-server' : 'gugu-server-beta'
+  const shim = '"%GUGU_SERVER_HOME%\\bin\\' + command + '.cmd" run'
+  expect(launcher.trim().endsWith(shim)).toBe(true)
+  expect(launcher).toContain('if "%GUGU_SERVER_SUPERVISED%"=="windows-task" exit /b 75')
+})
+
+it.runIf(process.platform === 'win32')('hands exit 75 to the next version in the same foreground command', () => {
+  const root = home()
+  const app = path.join(root, 'old', 'app', 'dist-electron')
+  fs.mkdirSync(app, { recursive: true })
+  fs.mkdirSync(path.join(root, 'old', 'node'))
+  fs.mkdirSync(path.join(root, 'old', 'bin'))
+  fs.mkdirSync(path.join(root, 'bin'))
+  fs.mkdirSync(path.join(root, 'data'))
+  fs.copyFileSync(process.execPath, path.join(root, 'old', 'node', 'node.exe'))
+  fs.writeFileSync(path.join(app, 'server-boot.cjs'), '')
+  fs.writeFileSync(path.join(app, 'server.js'), 'process.exit(Number(process.env.TEST_EXIT))')
+  fs.writeFileSync(path.join(root, 'old', 'bin', 'gugu-server.cmd'), windowsLauncher('1.0.0', 'beta'))
+  fs.writeFileSync(path.join(root, 'bin', 'gugu-server-beta.cmd'), '@echo selected %1\r\n@exit /b 0\r\n')
+  const run = (code: number, supervisor = '', action = 'run') => spawnSync('cmd.exe', ['/d', '/c', 'old\\bin\\gugu-server.cmd', action], {
+    cwd: root, timeout: 10_000, encoding: 'utf8',
+    env: { ...process.env, GUGU_SERVER_HOME: root, GUGU_SERVER_SUPERVISED: supervisor, TEST_EXIT: String(code) },
+  })
+  expect(run(75)).toMatchObject({ status: 0, stdout: 'selected run\r\n' })
+  expect(run(75, 'windows-task')).toMatchObject({ status: 75, stdout: '' })
+  expect(run(75, '', 'prepare-install')).toMatchObject({ status: 75, stdout: '' })
+  expect(run(42)).toMatchObject({ status: 42, stdout: '' })
+  expect(run(0)).toMatchObject({ status: 0, stdout: '' })
+  fs.writeFileSync(path.join(root, 'data', 'stopped'), '')
+  expect(run(75)).toMatchObject({ status: 0, stdout: '' })
 })

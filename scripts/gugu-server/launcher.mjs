@@ -1,4 +1,4 @@
-/** Keep Node as the real server process. The interactive shim only sets the package environment. */
+/** Windows Task Scheduler handles supervised restarts. A foreground run follows the installed channel shim. */
 export function windowsLauncher(version, channel) {
   const suffix = channel === 'stable' ? '' : `-${channel}`
   if (!/^[0-9][0-9A-Za-z.-]{0,63}$/.test(version) || !/^[a-z][a-z0-9-]*$/.test(channel)) throw new Error('Invalid package identity')
@@ -14,7 +14,11 @@ if "%~1"=="run" goto run
 exit /b %errorlevel%
 :run
 "%ROOT%\node\node.exe" --require "%ROOT%\app\dist-electron\server-boot.cjs" "%ROOT%\app\dist-electron\server.js" run
-exit /b %errorlevel%
+if not "%errorlevel%"=="75" exit /b %errorlevel%
+if "%GUGU_SERVER_SUPERVISED%"=="windows-task" exit /b 75
+if exist "%GUGU_SERVER_HOME%\data\stopped" exit /b 0
+rem Chain without CALL so the foreground window follows current without growing the batch stack.
+"%GUGU_SERVER_HOME%\bin\gugu-server${suffix}.cmd" run
 `.replaceAll('\n', '\r\n')
 }
 

@@ -37,6 +37,6 @@ For a foreground-only installation, pass `-NoService -NoLogin`. This leaves the 
 
 ## Updates
 
-The updater checks the channel's `windows-x64.txt`, verifies the downloaded archive and starts an isolated account to test it. When the active account is idle, the updater replaces the `current` version file. The startup task launches that version. If it fails to reach readiness three times, the next launch restores the previous version. The service log is under `%USERPROFILE%\.gugu-server-beta\data\logs\service.log`.
+The updater checks the channel's `windows-x64.txt`, verifies the downloaded archive and starts an isolated account to test it. When the active account is idle, the updater replaces the `current` version file. The startup task launches that version. In foreground mode, the launcher starts the selected version in the same window. If a version fails to reach readiness three times, the next launch restores the previous version. The service log is under `%USERPROFILE%\.gugu-server-beta\data\logs\service.log`.
 
 The initial release covers native x64 local installation. Remote installation over SSH and native ARM64 packages are outside this release.
