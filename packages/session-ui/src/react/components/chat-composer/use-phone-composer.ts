@@ -84,8 +84,12 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     const measure = () => {
       const { offsetTop: top = 0, offsetLeft: left = 0, width = window.innerWidth, height = window.innerHeight } = viewport ?? {};
       let changed = false;
-      for (const [edge, size] of Object.entries({ top, left, width, height })) {
-        const key = `--phone-editor-viewport-${edge}`;
+      for (const [key, size] of Object.entries({
+        '--phone-editor-viewport-top': top,
+        '--phone-editor-viewport-left': left,
+        '--phone-editor-viewport-width': width,
+        '--phone-editor-viewport-height': height,
+      })) {
         changed ||= node.style.getPropertyValue(key) !== `${size}px`;
         node.style.setProperty(key, `${size}px`);
       }
