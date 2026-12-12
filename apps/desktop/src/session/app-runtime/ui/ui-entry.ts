@@ -19,7 +19,7 @@ import { attributesOf, type HostElementName } from './ui-elements';
  * change that); `::part(svg | face | img | name | icon | tile | glyph)` reach inside.
  */
 
-type Context = Partial<Pick<ExtensionHostContext, 'locale' | 'themeMode' | 'themeColors' | 'chat' | 'device'>>;
+type Context = Partial<Pick<ExtensionHostContext, 'locale' | 'themeMode' | 'themeColors' | 'typographyScale' | 'chat' | 'device'>>;
 interface PageGugu {
   chats?: { members(args: { chat: string }): Promise<{ members: ExtensionMember[] }> };
   getContext?: () => Promise<Context>;
@@ -69,8 +69,13 @@ async function chatMembers(user: string | null): Promise<ExtensionMember[] | und
   }
   return requestedMembers.read;
 }
-function setTheme({ themeMode, themeColors }: Context): void {
+function setTheme({ themeMode, themeColors, typographyScale }: Context): void {
   applyThemeColors(themeColors);
+  if (typographyScale) {
+    const root = document.documentElement.style;
+    root.setProperty('--text-scale', String(typographyScale.body));
+    root.setProperty('--title-scale', String(typographyScale.title));
+  }
   if ((themeMode === 'light' || themeMode === 'dark') && document.documentElement.dataset.guguTheme !== themeMode) {
     document.documentElement.dataset.guguTheme = themeMode;
   }
@@ -97,7 +102,7 @@ class GuguIcon extends HTMLElement {
     if (!ICONS.has(name) && !warned.has(name)) {
       warned.add(name);
       const near = [...ICONS.keys()].filter((known) => name && (known.includes(name) || name.includes(known))).slice(0, 6);
-      // A hint for the App's author (app_check reads it back), never a failure of the page.
+      // A hint for the App's author (an agent reads it in the tab's logs), never a failure of the page.
       void host()?.reportError?.(
         `gugu: <gugu-icon name="${name}">: no such icon.${near.length ? ` Close: ${near.join(', ')}.` : ''} All names: customElements.get('gugu-icon').names`,
         { level: 'hint' },

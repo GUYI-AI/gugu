@@ -2,7 +2,7 @@ import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { describe, expect, it } from 'vitest';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordSource, TimelineInsert } from './contract';
-import { InsertPlaces, placeInsert, withInserts } from './inserts';
+import { InsertPlaces, drawnWith, placeInsert, withInserts } from './inserts';
 import { withJournalTurns } from './journal-turns';
 import { withDrawnTurns } from './runtime-turn';
 import { createSessionTimeline } from './timeline';
@@ -68,6 +68,19 @@ describe('an insert stands where its turn ended when it arrived', () => {
   it('takes the harness message as the element when it stands right where the insert does', () => {
     const placed = [placeInsert(insert('a'), turn([tool('before')]))];
     expect(ids(withInserts(turn([tool('before'), echo('native', envelope('a')), tool('after')]), placed, [insert('a')]))).toEqual(['before', 'native', 'after']);
+  });
+
+  it('withdraws only a host insert returned to waiting, preserving a provider echo', () => {
+    const places = new InsertPlaces();
+    const queued = insert('compact-probe-1', 'q599-compact-probe');
+    const other = insert('other', queued.text);
+    const running = turn([tool('compact')]);
+    places.hold([queued, other], running);
+    expect(ids(drawnWith(running, places.list()))).toContain(queued.id);
+    places.hold([other], running, [queued.id]);
+    expect(ids(drawnWith(running, places.list()))).toEqual(['compact', other.id]);
+    const native = { ...echo('native', queued.text), _meta: { guguClientMessageId: queued.id } };
+    expect(ids(drawnWith(turn([...running.items, native]), places.list()))).toEqual(['compact', other.id, 'native']);
   });
 
   it('leaves out, in a later turn, the harness copy of an insert drawn elsewhere', () => {

@@ -2,7 +2,7 @@ import type { TabOpenIntent } from '@shared/view-state';
 import type { GuguLinkTarget, LinkPlace } from '@gugu/core/shared/ui/guguLink';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import type { AppComposeDetail, AppForwardFilesDetail, AppOpenWithDetail, AppShowMessageDetail, MountedFilePeek, PeekTarget, ViewBox } from './app-runtime-protocol';
-import type { ChooseDeviceArgs } from './bridge-protocol';
+import type { AppScript, ChooseDeviceArgs } from './bridge-protocol';
 import type { ExtensionManifest } from './manifest';
 import type { MarketCodeSource } from './market';
 import type { AppOrigin, ApprovedApp } from './upgrade';
@@ -136,6 +136,9 @@ export const APP_PICK_DISPATCH_TARGET_METHOD = 'extensions.pickDispatchTarget';
 /** API 81 `<gugu-device-picker>`: the host's list of computers, opened at the element in the window that draws the page. */
 export const APP_CHOOSE_DEVICE_METHOD = 'extensions.chooseDevice';
 export interface AppChooseDeviceAsk extends ChooseDeviceArgs { extensionId: string; webContentsId: number }
+/** API 82 `gugu.approveScripts`: the shell's consent sheet in the window that draws the page, each script's text under its details; true: yes. */
+export const APP_APPROVE_SCRIPTS_METHOD = 'extensions.approveScripts';
+export interface AppApproveScriptsAsk { extensionId: string; scripts: AppScript[] }
 /** API 65 `gugu.credentials.choose`: the host's dialog to pick or save the App's credential for a website, in this window. */
 export const APP_CHOOSE_CREDENTIAL_METHOD = 'extensions.chooseCredential';
 

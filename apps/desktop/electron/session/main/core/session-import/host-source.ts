@@ -1,3 +1,4 @@
+import type { ManagedSessions } from '@gugu/core';
 import type {
   ListLocalSessionsParams,
   ListLocalSessionsResult,
@@ -16,9 +17,9 @@ import type { AppSessionRead, AppSessionReadOptions } from '@shared/extensions/a
 
 export type LocalSessionSource = {
   /** `managed`: Gugu's own sessions by engine session id, listed too when given (an App's read); absent, only the person's. */
-  list(params: ListLocalSessionsParams & { managed?: ReadonlySet<string> }): Promise<ListLocalSessionsResult>;
+  list(params: ListLocalSessionsParams & { managed?: ManagedSessions }): Promise<ListLocalSessionsResult>;
   preview(params: PreviewLocalSessionParams): Promise<LocalSessionPreview>;
-  read(params: AppSessionReadOptions & { managed?: ReadonlySet<string> }): Promise<AppSessionRead>;
+  read(params: AppSessionReadOptions & { managed?: ManagedSessions }): Promise<AppSessionRead>;
 };
 
 let source: LocalSessionSource | null = null;

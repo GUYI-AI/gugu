@@ -19,6 +19,19 @@ const transport = vi.hoisted(() => ({
   releaseStart: null as null | (() => void),
   started: 0,
   admitted: null as string | null,
+  disposed: 0,
+}))
+
+vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn(), on: () => () => {} } }))
+
+const publication = vi.hoisted(() => ({
+  pending: vi.fn(),
+  save: vi.fn(),
+}))
+vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/native-publication-journal', () => ({
+  pendingNativePublications: publication.pending,
+  saveNativePublication: publication.save,
+  onNativePublicationQueued: () => () => {},
 }))
 
 // The serve transport is the process boundary; the test controls WHEN `start` resolves so the
@@ -27,13 +40,18 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/opencode-serve-attach-tra
   class OpencodeServeSession {
     providerSessionId: string | null = null
     readonly url: string
+    private disposed = false
     constructor(port: number) {
       this.url = `http://127.0.0.1:${port}`
     }
     start(resumeProviderSessionId: string | null): Promise<string> {
       transport.started += 1
-      return new Promise<string>((resolve) => {
+      return new Promise<string>((resolve, reject) => {
         transport.releaseStart = () => {
+          if (this.disposed) {
+            reject(new Error('opencode serve: disposed during readiness wait'))
+            return
+          }
           this.providerSessionId = resumeProviderSessionId ?? 'ses_test0001'
           resolve(this.providerSessionId)
         }
@@ -48,11 +66,14 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/opencode-serve-attach-tra
     }
     async abort() { return false }
     isTurnInFlight() { return false }
-    isAlive() { return true }
+    isAlive() { return !this.disposed }
     isTmuxHosted() { return false }
     detach() {}
     disposeSync() {}
-    async dispose() {}
+    async dispose() {
+      if (!this.disposed) transport.disposed += 1
+      this.disposed = true
+    }
   }
   return {
     OpencodeServeSession,
@@ -61,7 +82,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/opencode-serve-attach-tra
   }
 })
 
-import { OpencodeServeAttachSessionDelivery } from '../../../../apps/desktop/electron/sessionpage/opencode-serve-attach-delivery'
+import { OpencodeServeAttachSessionDelivery, opencodeServeAttachSessionDelivery } from '../../../../apps/desktop/electron/sessionpage/opencode-serve-attach-delivery'
 import { DroidDaemonSessionDelivery } from '../../../../apps/desktop/electron/sessionpage/droid-daemon-session-delivery'
 import { SessionpageLocalDeliveryRouter } from '../../../../apps/desktop/electron/sessionpage/session-injection'
 import {
@@ -69,7 +90,9 @@ import {
   registerOfflineLocalSessionDelivery,
   unregisterLocalSessionDeliveryForAgent,
 } from '../../../../apps/desktop/electron/sessionpage/local-session-delivery'
-import { promoteSessionpageDeliveryOwner } from '../../../../apps/desktop/electron/sessionpage/sessionpage-delivery-owner-registry'
+import { prepareSessionpageDeliveryOwner, promoteSessionpageDeliveryOwner } from '../../../../apps/desktop/electron/sessionpage/sessionpage-delivery-owner-registry'
+
+import { startNativeConversationPublicationHost } from '../../../../apps/desktop/electron/session/main/core/sessions/native-publication-host'
 
 const AGENT = 'agent-5049'
 const SESSION = 'conv-5049'
@@ -98,6 +121,9 @@ describe('native claimants publish their claim at promotion, never while booting
     transport.releaseStart = null
     transport.started = 0
     transport.admitted = null
+    transport.disposed = 0
+    publication.pending.mockReset()
+    publication.save.mockReset()
     // What `prepareSessionpageDeliveryOwner('native', …)` leaves behind before the host boots the channel.
     registerOfflineLocalSessionDelivery(AGENT, { sessionId: SESSION, providerId: 'mimocode' })
   })
@@ -106,6 +132,70 @@ describe('native claimants publish their claim at promotion, never while booting
   })
 
   describe('opencode serve/attach', () => {
+    it.each([
+      ['kilocode', false],
+      ['mimocode', true],
+    ] as const)('keeps its own %s serve during publication address lookup (HTTP ready: %s)', async (providerId, ready) => {
+      const opencode = opencodeServeAttachSessionDelivery
+      const claim = { guguAgentUserId: AGENT, sessionId: SESSION }
+      const binding = { agentUserId: AGENT, sessionId: SESSION, providerId, cwd: process.cwd(), command: providerId, env: {} }
+      const router = new SessionpageLocalDeliveryRouter([localSessionDeliveryTarget, opencode])
+      await prepareSessionpageDeliveryOwner('native', claim, { providerId })
+      const starting = opencode.startSession(binding, null)
+      await vi.waitFor(() => expect(transport.started).toBe(1))
+      if (ready) { transport.releaseStart!(); await starting }
+
+      const entry = { id: 'entry-5049', order: 1, projectId: 'project', sessionId: SESSION,
+        ownerUserId: 'owner', deviceId: 'device', occurredAt: '2026-12-11T00:00:00Z' }
+      publication.pending.mockReturnValueOnce([entry]).mockReturnValue([])
+      const address = vi.fn(async ({ sessionId }: { sessionId: string }) => {
+        // Same existing roster binding that ensureAgentAddress re-enters in production.
+        await prepareSessionpageDeliveryOwner('native', { ...claim, sessionId }, { providerId })
+        return { agentUserId: AGENT, chatId: 'dm' }
+      })
+      const publish = vi.fn(async () => ({ accountRevision: '1', already: false }))
+      const failed = vi.fn()
+      const host = startNativeConversationPublicationHost({
+        context: async () => ({ ownerUserId: entry.ownerUserId, deviceId: entry.deviceId, agentUserId: AGENT }),
+        address, publish, failed,
+      })
+      try {
+        await host.flush()
+        expect(address).toHaveBeenCalledWith(entry)
+        expect(publish).toHaveBeenCalledOnce()
+        expect(failed).not.toHaveBeenCalled()
+        expect(transport.disposed).toBe(0)
+        expect(router.deliveryTargetFor(AGENT)).toBe(localSessionDeliveryTarget)
+        transport.releaseStart!()
+        const handle = await starting
+        expect(handle).toEqual({ url: 'http://127.0.0.1:43210', providerSessionId: 'ses_test0001' })
+        promoteSessionpageDeliveryOwner(AGENT, () => opencode.register({ ...binding, nativeSessionId: handle.providerSessionId }))
+        expect(router.deliveryTargetFor(AGENT)).toBe(opencode)
+        expect(opencode.hasLiveServe(SESSION)).toBe(true)
+        expect(transport.started).toBe(1)
+      } finally {
+        host.dispose()
+        transport.releaseStart!()
+        await starting.catch(() => {})
+        await opencode.teardownSession(SESSION)
+      }
+    })
+
+    it.each(['new-conversation', 'stop'] as const)('still reaps a booting serve on %s', async (action) => {
+      const opencode = opencodeServeAttachSessionDelivery
+      const binding = { agentUserId: AGENT, sessionId: SESSION, providerId: 'mimocode', cwd: process.cwd(), command: 'mimo', env: {} }
+      const starting = opencode.startSession(binding, null)
+      const stopped = expect(starting).rejects.toThrow('disposed during readiness wait')
+      await vi.waitFor(() => expect(transport.started).toBe(1))
+      if (action === 'stop') await opencode.teardownSession(SESSION)
+      else await prepareSessionpageDeliveryOwner('native', { guguAgentUserId: AGENT, sessionId: 'different' }, { providerId: binding.providerId })
+      expect(transport.disposed).toBe(1)
+      transport.releaseStart!()
+      await stopped
+      expect(opencode.boundSessionIdByAgent(AGENT)).toBeNull()
+      expect(localSessionDeliveryTarget.boundSessionIdByAgent(AGENT)).toBe(action === 'stop' ? SESSION : 'different')
+    })
+
     it('rejects a different registered native session and a different resume request', async () => {
       const opencode = new OpencodeServeAttachSessionDelivery()
       const binding = {

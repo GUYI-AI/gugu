@@ -75,7 +75,7 @@ interface ComboboxPopupProps {
   items: ComboboxPopupItem[];
   /** Caret-position anchor. Popup renders nothing when null or empty. */
   anchorRect: DOMRect | null;
-  onSelect(item: ComboboxPopupItem): void;
+  onSelect(item: ComboboxPopupItem, key?: 'Enter' | 'Tab'): void;
   /** Text shown when items is empty but anchorRect is set. Omit to hide popup when empty. */
   emptyLabel?: string;
   /** Optional header node rendered above the item list. */
@@ -226,6 +226,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
 
     React.useImperativeHandle(ref, () => ({
       onKeyDown(event: KeyboardEvent): boolean {
+        if (items.length === 0) return false;
         // 上游 trigger-popover 的键盘契约:上下**环绕**。原来是夹到两端,
         // 于是最后一条再按 ↓ 没有任何反应 —— 看起来像卡住了。
         if (event.key === 'ArrowDown') {
@@ -240,7 +241,7 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
           const item = items[selectedIndex];
           // 没有能选的(全是说明行)⇒ 把键还给编辑器:回车照常发送,❌ 吞掉。
           if (!item || item.disabled || (item.typed && event.key === 'Enter')) return false;
-          onSelect(item);
+          onSelect(item, event.key);
           return true;
         }
         if (event.key === 'Escape') {
@@ -261,17 +262,12 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
     const spaceAbove = anchorRect.top;
     const openAbove = spaceBelow < 200 && spaceAbove > spaceBelow;
 
-    const style: React.CSSProperties = openAbove
-      ? {
-          position: 'fixed',
-          left: anchorRect.left,
-          bottom: viewportHeight - anchorRect.top + 4,
-        }
-      : {
-          position: 'fixed',
-          left: anchorRect.left,
-          top: anchorRect.bottom + 4,
-        };
+    const style: React.CSSProperties = {
+      position: 'fixed',
+      // At the caret, or as far left of it as the widest list (340px) needs to end 8px inside the window.
+      left: `clamp(8px, ${anchorRect.left}px, max(8px, 100vw - 348px))`,
+      ...(openAbove ? { bottom: viewportHeight - anchorRect.top + 4 } : { top: anchorRect.bottom + 4 }),
+    };
 
     const popup = (
       <div

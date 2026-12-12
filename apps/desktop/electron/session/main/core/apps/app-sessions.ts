@@ -1,6 +1,8 @@
 import { isAbsolute, resolve } from 'node:path';
 import { canonicalPath } from '@gugu/session-core/files';
 import { gitErrorMessage, isNotRepositoryInspectionError } from '@gugu/session-core/git';
+import type { ManagedSessions } from '@gugu/core';
+import { engineIdForAgentType } from '@gugu/core/shared/agentModelSelection';
 import { TRANSCRIPT_SOURCE_IDS, type TranscriptSource } from '@gugu/core/shared/types/transcripts';
 import * as sessionServices from '../session-extension-services';
 import { parseRepositoryRef } from '@shared/repository-ref';
@@ -13,9 +15,18 @@ function sourceOf(value: unknown): TranscriptSource | undefined {
   return value as TranscriptSource;
 }
 
-/** Gugu's own sessions by the id their engine records them under: what an App may see of Gugu's managed homes. */
-const guguSessions = (rows: readonly { id: string; providerSessionId: string | null }[]): ReadonlySet<string> =>
-  new Set(rows.map((row) => row.providerSessionId ?? row.id));
+type SessionFacts = Awaited<ReturnType<typeof sessionServices.sessionIndexFacts>>[0][number];
+
+/**
+ * Gugu's own sessions by the id their engine records them under, each with the record file the engine itself reported:
+ * what an App may see outside the person's own homes. A wrapper keeps its records in a folder only that file names.
+ */
+const guguSessions = (rows: readonly Pick<SessionFacts, 'id' | 'providerSessionId' | 'provider' | 'config'>[]): ManagedSessions =>
+  new Map(rows.map(({ id, providerSessionId, provider, config }) => {
+    const source = TRANSCRIPT_SOURCE_IDS.find((candidate) => engineIdForAgentType(candidate) === provider);
+    const record = config?.nativeRecord;
+    return [providerSessionId ?? id, source && record?.providerSessionId === providerSessionId ? { source, path: record.path } : null];
+  }));
 
 export async function indexSessionsForApp(args: Record<string, unknown>): Promise<AppSessionIndex> {
   const source = sourceOf(args.source);

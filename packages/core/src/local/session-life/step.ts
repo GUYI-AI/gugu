@@ -192,10 +192,10 @@ function tighten(current: Destination, event: InterruptEvent, q: PendingView): D
 
 type Ready = Extract<LifeShape, { kind: 'ready' }>
 
-/** Goes in while the agent works: an inserted row, or a delivery after the backlog, where the harness takes one mid-reply. */
+/** Goes in while the agent works: an inserted row, or a delivery, where the harness takes one mid-reply. That includes a
+ * delivery queued while the session started: held back, later ones would overtake it and it would wait out the turn. */
 function goesWhileBusy(state: Ready, q: PendingView, seq: Seq): boolean {
-  return state.have.channel.timing === 'next-tool-call' && !q.editing?.includes(seq) && !q.betweenTurns?.includes(seq) && (!!q.inserted?.includes(seq)
-    || (!!q.eager?.includes(seq) && (state.backlog === null || seq > state.backlog)))
+  return state.have.channel.timing === 'next-tool-call' && !q.editing?.includes(seq) && !q.betweenTurns?.includes(seq) && (!!q.inserted?.includes(seq) || !!q.eager?.includes(seq))
 }
 
 /** A waiting row goes out when the agent is idle; an inserted row goes first, and in mid-reply where the harness takes it.
@@ -214,17 +214,17 @@ function pump(state: Ready, q: PendingView): Transition {
 /** The person stopped the running turn: the rows waiting now wait for them (the hold a stopped start keeps). */
 function holdWaiting(state: Ready, q: PendingView): Transition {
   const hold = userStop(q)
-  if (!q.queued.some(row => heldRow(hold, q, row))) return [seal(state), []]
+  if (![...q.queued, ...q.dispatching].some(row => heldRow(hold, q, row))) return [seal(state), []]
   return [seal({ ...state, hold }), [{ e: 'write-hold', hold }]]
 }
 
-function receiptEffects(event: ReceiptEvent): Effect[] {
+function receiptEffects(event: ReceiptEvent, disarmInsert = false): Effect[] {
   switch (event.result) {
     case 'accepted': return [{ e: 'write-receipt', seq: event.seq, receipt: { state: 'accepted', nativeReceiptId: event.nativeReceiptId } },
       { e: 'mark-source-read', seq: event.seq }]
     case 'rejected-before-admission': return failedRows([event.seq], event.cause)
     case 'channel-lost': return [{ e: 'write-receipt', seq: event.seq, receipt: { state: 'queued', channelLost: event.cause } }]
-    case 'agent-busy': return [{ e: 'write-receipt', seq: event.seq, receipt: { state: 'queued' } }]
+    case 'agent-busy': return [{ e: 'write-receipt', seq: event.seq, receipt: { state: 'queued', ...(disarmInsert ? { disarmInsert: true } : {}) } }]
   }
 }
 
@@ -253,7 +253,7 @@ function advance(state: Extract<Life, { kind: 'starting' }>, out: StageResult, q
     case 'channel':
       if (out.at !== 'channel' || !sameGen(out.value.gen, state.gen)) throw new LifeProtocolError(state.kind, 'stage-ok')
       return pump({ kind: 'ready', gen: state.gen, have: { ...p.have, channel: out.value }, admission: { kind: 'free' },
-        agent: 'idle', backlog: maxSeq(q), hold: state.held }, q)
+        agent: 'idle', hold: state.held }, q)
     default: return assertNever(p)
   }
 }
@@ -372,7 +372,8 @@ function readyDeliver(state: Extract<Life, { kind: 'ready' }>, event: Extract<Ro
 /** The receipt of the awaited row: restart on a lost channel, else pump on. */
 function readyReceipt(state: Extract<Life, { kind: 'ready' }>, event: Extract<RowlessEvent, { k: 'receipt' }>, q: PendingView, ctx: StepContext): Transition {
   if (state.admission.kind !== 'awaiting' || state.admission.seq !== event.seq) return protocol(state, event)
-  const effects = receiptEffects(event)
+  const disarmInsert = event.result === 'agent-busy' && !!q.dispatchingInserts?.includes(event.seq)
+  const effects = receiptEffects(event, disarmInsert)
   // #552: the row is back in the queue and this run's channel is gone: like an exit, but the row is its head.
   if (event.result === 'channel-lost') {
     effects.push({ e: 'teardown', gen: state.gen, have: state.have })
@@ -382,7 +383,8 @@ function readyReceipt(state: Extract<Life, { kind: 'ready' }>, event: Extract<Ro
   // when it is idle and the next row goes once it took this one.
   const agent = event.result === 'agent-busy' ? (state.admission.idleSeen ? 'idle' : 'busy')
     : event.result === 'accepted' ? (state.admission.idleSeen || state.have.channel.noIdleSignal ? 'idle' : 'busy') : state.agent
-  const [next, dispatch] = pump({ ...state, agent }, q)
+  // The row is queued by the receipt just before these effects commit.
+  const [next, dispatch] = pump({ ...state, agent }, event.result === 'agent-busy' && !q.queued.includes(event.seq) ? { ...q, queued: [...q.queued, event.seq].sort((a, b) => a - b) } : q)
   return [next, [...effects, ...dispatch]]
 }
 

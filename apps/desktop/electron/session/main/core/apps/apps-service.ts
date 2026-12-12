@@ -19,7 +19,6 @@ import { APP_ORIGINS, keptRevocations, type AppOrigin, type ApprovedApp } from '
 import { appIdentityOf, appKey, type AppIdentity } from '@shared/extensions/app-identity';
 import { resolveAppSettings, type AppSettings } from '@shared/extensions/app-settings';
 import { requireAppPlatform } from '@shared/extensions/app-platforms';
-import { assertConfinedProgramBundle } from './app-validate';
 
 import { z } from 'zod';
 import { BINDING_ACTION_CAPABILITY, readUnreadBindings, unreadBindingKey, type ConversationBindingAction, type StoredUnreadBinding } from '@shared/extensions/unread-binding';
@@ -141,6 +140,8 @@ type BindingAuthor = 'person' | { host: string | null };
  * vault credential id. On this device only; forgotten on uninstall and when another publisher's App takes the id.
  */
 const CREDENTIAL_CHOICES_FILENAME = '.credential-choices.json';
+/** API 82 The scripts the person let an App run: App id → each text's sha256. Not in its data folder, which the App writes. */
+const APPROVED_SCRIPTS_FILENAME = '.approved-scripts.json';
 
 /** Who published an App installed from a chat or a folder (`PUBLISHERS_FILENAME`). */
 export interface AppPublisher {
@@ -267,6 +268,7 @@ export class AppsService {
   private readonly unreadBindingsFile: JsonFile<Record<string, import('@shared/extensions/unread-binding').StoredUnreadBinding>>;
   private readonly bindingAuthorsFile: JsonFile<Record<string, BindingAuthor>>;
   private readonly credentialChoicesFile: JsonFile<Record<string, Record<string, string>>>;
+  private readonly approvedScriptsFile: JsonFile<Record<string, string[]>>;
   private readonly unreadAuthorities = new Map<string, { scope: string; value: string }>();
   private readonly surfaceAuthorities = new Map<string, { scope: string; value: string }>();
   /** #1927 (42): who holds a binding's authority past one call (resource subscriptions), told when it may have changed. */
@@ -288,6 +290,8 @@ export class AppsService {
     this.fullDisclosureFile = jsonFile(rootDir, FULL_DISCLOSURE_FILENAME, '[]', stringList(FULL_DISCLOSURE_FILENAME, 'extension ids'));
     this.dockFile = jsonFile(rootDir, DOCK_FILENAME, '[]', stringList(DOCK_FILENAME, 'App ids'));
     this.hiddenTabsFile = jsonFile(rootDir, HIDDEN_TABS_FILENAME, '{}', mapOf<string[]>(HIDDEN_TABS_FILENAME, 'hidden tab names', (tabs) => Array.isArray(tabs) && tabs.every((tab: unknown) => typeof tab === 'string')));
+    this.approvedScriptsFile = jsonFile(rootDir, APPROVED_SCRIPTS_FILENAME, '{}', mapOf<string[]>(APPROVED_SCRIPTS_FILENAME, 'script digests',
+      (value) => Array.isArray(value) && value.every((digest: unknown) => typeof digest === 'string')));
     this.autoUpdateOffFile = jsonFile(rootDir, AUTO_UPDATE_OFF_FILENAME, '[]', stringList(AUTO_UPDATE_OFF_FILENAME, 'App ids'));
     this.givenHereFile = jsonFile(rootDir, GIVEN_HERE_FILENAME, '{}', mapOf<string[]>(GIVEN_HERE_FILENAME, 'places',
       (value) => Array.isArray(value) && value.every((place: unknown) => typeof place === 'string')));
@@ -447,10 +451,21 @@ export class AppsService {
   }
 
   private forgetCredentialChoices(appId: string): void {
-    const stored = this.credentialChoicesFile.read();
-    if (!Object.hasOwn(stored, appId)) return;
-    delete stored[appId];
-    this.credentialChoicesFile.write(stored);
+    for (const file of [this.credentialChoicesFile, this.approvedScriptsFile]) {
+      const stored: Record<string, unknown> = file.read();
+      if (!Object.hasOwn(stored, appId)) continue;
+      delete stored[appId];
+      file.write(stored as never);
+    }
+  }
+
+  /** The digests of the scripts the person let this App run (API 82); a yes adds to them. */
+  approvedScripts(appId: string): string[] {
+    return this.approvedScriptsFile.read()[appId] ?? [];
+  }
+
+  approveScripts(appId: string, digests: readonly string[]): void {
+    this.approvedScriptsFile.write({ ...this.approvedScriptsFile.read(), [appId]: [...new Set([...this.approvedScripts(appId), ...digests])] });
   }
 
   settings(appId: string): AppSettings {
@@ -607,7 +622,6 @@ export class AppsService {
       // whatever a bundle points at — a key, someone's documents — into the
       // extension's own origin, where it is then served to the extension.
       fs.cpSync(source, staging, { recursive: true, dereference: false, verbatimSymlinks: true, ...(origin === 'fork' ? { filter: (file: string) => !BUNDLE_SKIP_NAMES.has(path.basename(file)) } : {}) });
-      assertConfinedProgramBundle(staging, manifest);
 
       // Re-check the copy, not the folder it came from. The digest above was
       // taken before this copy; anything that rewrote the source in between
@@ -1151,7 +1165,6 @@ export class AppsService {
     }
     const text = readManifestText(source);
     const manifest = parseExtensionManifest(parseManifestJson(text, source));
-    assertConfinedProgramBundle(source, manifest);
     if (manifest.entry) resolveExistingBundleFile(source, manifest.entry, 'entry');
     for (const tab of manifest.contributes.tabs) if (tab.entry) resolveExistingBundleFile(source, tab.entry, `tab ${tab.name}`);
     // Over the raw bytes, not the parsed object: what the user agreed to is the
@@ -1174,7 +1187,7 @@ export class AppsService {
     const text = readManifestText(bundleDir);
     const parsed = safeParseExtensionManifest(parseManifestJson(text, bundleDir));
     if (!parsed.ok) {
-      throw new Error(`Invalid manifest:\n- ${parsed.issues.join('\n- ')}`);
+      throw new Error(`Invalid manifest: ${parsed.issues.join('; ')}`);
     }
     if (parsed.manifest.id !== dirName) {
       throw new Error(

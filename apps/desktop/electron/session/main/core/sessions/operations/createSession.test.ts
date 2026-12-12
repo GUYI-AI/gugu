@@ -10,6 +10,7 @@ afterEach(() => setSessionNamer(null));
 const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   getProject: vi.fn(),
+  resolveRun: vi.fn(async (..._args: unknown[]) => ({ cli: { kind: 'resolved', path: '/fixture/codex' } })),
   // The task namer reads the names this host's sessions already carry.
   select: vi.fn(() => ({ from: async () => [] })),
   recordSessionPlatformModel: vi.fn(async () => {}),
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 // A creation in a chat binds its identity before the row; the chat's answer (mint + admission, one server transaction)
 // comes back as `admission`. The provisioner is the host's, so it is stubbed with both answers.
 vi.mock('@main/core/acp/emdash-mcp-injector', () => ({ getEmdashIdentityProvisioner: () => mocks.provisionIdentity }));
+vi.mock('@main/core/agents/agent-run-context', () => ({ resolveLocalAgentRunContext: mocks.resolveRun }));
 vi.mock('@main/core/projects/utils', () => ({ resolveWorkspace: async () => ({ path: '/work/repo' }) }));
 
 vi.mock('@main/db/client', () => ({
@@ -107,6 +109,28 @@ describe('createTask', () => {
     mocks.checkLocalHarnessAvailable.mockResolvedValue(null);
     mocks.resolveProjectFolder.mockResolvedValue({ kind: 'root' });
     setupTransactionMock();
+  });
+
+  it('reports a safe Codex installation refusal before creating a terminal session and permits retrying the same first turn', async () => {
+    const { AgentInstallFailedError } = await import('../../agents/ensure-agent-installed');
+    mocks.resolveRun.mockRejectedValueOnce(new AgentInstallFailedError('codex', {
+      type: 'command-failed', message: 'Managed installation failed.',
+      cause: 'could not connect to https://fixture:proxy-credential@proxy.example.invalid',
+      output: 'full output must not be sent',
+    }));
+    const params = {
+      projectId: 'project-1',
+      sessionConfig: { version: '1' as const, name: 'Test Task', initialSession: { ...initialSession, type: 'pty' as const, initialPrompt: 'keep this exact first sentence' } },
+      workspaceConfig: { version: '2' as const, workspace: { kind: 'repository-instance' as const, workspaceId: 'ws-repo-1' } },
+    };
+    const failure = await createSessionStartingNow(params);
+    expect(failure).toMatchObject({ success: false, error: { type: 'harness-unavailable', reason: 'install-failed',
+      detail: expect.stringMatching(/Failed to install codex.*could not connect/) } });
+    expect(JSON.stringify(failure)).not.toMatch(/proxy-credential|full output/);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(await createSessionStartingNow(params)).toMatchObject({ success: true });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(params.sessionConfig.initialSession.initialPrompt).toBe('keep this exact first sentence');
   });
 
   it('returns project-not-found when project does not exist', async () => {

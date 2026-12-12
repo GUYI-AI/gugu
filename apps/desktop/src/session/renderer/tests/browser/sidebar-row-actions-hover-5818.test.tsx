@@ -25,7 +25,7 @@ import { runInAction } from 'mobx'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 
 // 这一行真正要判的是 CSS,所以把它周围的宿主依赖换成同形的替身:store 树、导航、归档链路都会在
 // import 期拉起整个应用状态(要 IPC),与本条无关。❌ 别连组件一起替 —— 那就变成在测一份抄件。
@@ -526,7 +526,7 @@ it('身份卡宽度只跟着最宽的那个值走:值后面只剩行的内边距
   await clickThenPark(row)
   const card = await openCard(row)
   // 开卡带一段 zoom-in-95:量在半路,所有长度都乘着 0.95。
-  await Promise.all(card.getAnimations({ subtree: true }).map((animation) => animation.finished))
+  await waitForEntranceSettled(card, { subtree: true })
   const box = card.firstElementChild as HTMLElement
   const rows = Array.from(card.querySelectorAll<HTMLElement>('[data-identity-row]'))
   expect(rows).toHaveLength(3)

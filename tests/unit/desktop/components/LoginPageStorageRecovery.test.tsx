@@ -17,8 +17,6 @@ vi.mock('@/lib/googleLogin', () => {
   const idle = { phase: 'idle', busy: false }
   return { googleLogin: { available: false, getSnapshot: () => idle, subscribe: () => () => undefined } }
 })
-vi.mock('@/lib/authProviderSettings', () => ({ googleProviderEnabled: null }))
-vi.mock('@/lib/replica', async (original) => ({ ...await original<typeof import('@/lib/replica')>(), useReplica: () => ({ state: 'unknown' }) }))
 vi.mock('@/features/team/TeamAuthPane', () => ({ TeamAuthPane: () => null }))
 vi.mock('@/features/team/invitation', () => {
   const idle = { pending: false, invalid: false }

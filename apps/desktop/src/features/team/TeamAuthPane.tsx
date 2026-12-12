@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
 import { AuthAccountLink } from '@/pages/login/AuthAccountLink'
+import { AuthEmailField } from '@/pages/login/AuthEmailField'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { GoogleMark } from '@/pages/login/GoogleMark'
+import { AuthDivider } from '@/pages/login/AuthDivider'
 import { useTeamApi } from './context'
 import { TeamApiError } from '../../session/shared/team/errors'
 import { teamErrorCopy } from './copy'
@@ -21,6 +23,7 @@ import '@/pages/login/login.css'
 
 export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink }: { onPersonal: () => void; googleEnabled: boolean; invitationLink?: TeamInvitationLink | null }) {
   const { t } = useTranslation('team'), api = useTeamApi(), key = useTeamCommandKey()
+  const { t: tMain } = useTranslation('main')
   const invitationToken = invitationLink?.token
   const verifiedLink = useRef<TeamInvitationLink | null>(null)
   const [mode, setMode] = useState<'sign_in' | 'create'>('sign_in'), [step, setStep] = useState<'email' | 'otp' | 'choice'>('email')
@@ -129,12 +132,15 @@ export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink }: { on
     <p>{step === 'choice' ? email && !googleChoice.current ? <><strong>{email}</strong> {t('choiceTeamCount', { count: choices.length })}</> : t('chooseTeamHint') : invitation ? t('invitationHint', { team: invitation.team_name }) : t(mode === 'create' ? 'createHint' : 'emailHint')}</p></header>
     {invitationLoading ? <LoadingIndicator size="inline" ariaLabel={t('loading')} /> : <form className="gugu-auth-form" onSubmit={event => { event.preventDefault(); if (!busy) void (step === 'email' ? send() : verify()) }}>
       {step === 'email' && <>
-        {!invitationToken && mode === 'sign_in' && googleEnabled && <Button type="button" size="xl" className="gugu-auth-google" disabled={busy || retrySeconds > 0} onClick={() => { void signInGoogle() }}><GoogleMark />{t('google')}</Button>}
+        {!invitationToken && mode === 'sign_in' && googleEnabled && <>
+          <Button type="button" size="xl" className="gugu-auth-google" disabled={busy || retrySeconds > 0} onClick={() => { void signInGoogle() }}><GoogleMark />{tMain('auth.google.signIn')}</Button>
+          <AuthDivider />
+        </>}
         {!invitationToken && mode === 'create' && <Field.Root><Field.Label>{t('teamName')}</Field.Label><Field.Input value={name} disabled={busy} maxLength={80} onChange={event => setName(event.target.value)} /></Field.Root>}
         {invitation && <p className="gg-team-muted">{invitation.email_hint}</p>}
-        <Field.Root><Field.Label>{t(mode === 'create' && !invitationToken ? 'adminEmail' : 'email')}</Field.Label><Field.Input type="email" autoComplete="email" value={email} disabled={busy}
-          onChange={event => setEmail(event.target.value)} /></Field.Root>
-        <Button type="submit" variant="primary" size="xl" disabled={busy || (Boolean(invitationToken) && !invitation) || seconds > 0 || retrySeconds > 0}>{retrySeconds ? t('retryAfter', { seconds: retrySeconds }) : seconds ? t('resendAfter', { seconds }) : t(mode === 'create' && !invitationToken ? 'verifyCreate' : 'continue')}</Button>
+        <div className="flex min-w-0 flex-col"><AuthEmailField value={email} disabled={busy} onChange={setEmail}
+          label={t(mode === 'create' && !invitationToken ? 'adminEmail' : 'email')} /></div>
+        <Button type="submit" variant="primary" size="xl" disabled={!email.trim() || busy || (Boolean(invitationToken) && !invitation) || seconds > 0 || retrySeconds > 0}>{retrySeconds ? t('retryAfter', { seconds: retrySeconds }) : seconds ? t('resendAfter', { seconds }) : t(mode === 'create' && !invitationToken ? 'verifyCreate' : 'continue')}</Button>
       </>}
       {step === 'otp' && <><p role="status">{t('sentTo', { email })}</p><Field.Root><Field.Label>{t('code')}</Field.Label><Field.Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} disabled={busy}
         onChange={event => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} /></Field.Root>

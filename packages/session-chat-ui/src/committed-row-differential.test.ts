@@ -110,7 +110,7 @@ function editFold(op: number, target: TranscriptTurn, folds: Record<string, bool
   }
 }
 
-function exercise(style: 'agent' | 'process' | 'flat', seed: number) {
+function exercise(style: 'agent' | 'flat', seed: number) {
   const pick = rng(seed);
   const folds: Record<string, boolean> = Object.create(null);
   let latest = '';
@@ -124,7 +124,7 @@ function exercise(style: 'agent' | 'process' | 'flat', seed: number) {
   let delivered = false;
   let terminal = '';
   const context: SegmentCtx = {
-    active: false, settled: true, agentConversation: style === 'agent', foldTurnProcess: style !== 'flat',
+    active: false, settled: true, agentConversation: style === 'agent',
     caches: createChatCaches(), viewerId: 'viewer',
     plan: () => null, translate: key => version + ':' + key, terminalSnapshot: () => terminal ? { terminalId: 'term', owner: 'agent', canKill: false, command: 'cat example', args: [], cwd: '/', output: terminal, truncated: false, exitStatus: null } : null,
     expanded: () => false, isTurnProcessExpanded: id => Boolean(folds[id]), isBubbleExpanded: id => Boolean(folds[id]),
@@ -142,7 +142,7 @@ function exercise(style: 'agent' | 'process' | 'flat', seed: number) {
   let prior: readonly RenderUnit[] = [], oraclePrior: readonly RenderUnit[] = [];
   const verify = (description: string, allHits = false) => {
     const host: SegmentCtx = { ...context, latestTurnId: latest, nativePublicationFailures: failures };
-    const groups = displayTurnGroups(turns, host, undefined, plan);
+    const groups = displayTurnGroups(turns, host, plan);
     const nextGroups: CommittedGroups = new Map();
     prior = retainedActivityRows(prior, projectTier(groups, host, SEGMENTERS, UNIT_REGISTRY, {}, undefined, { previous: cached, next: nextGroups, folds }));
     oraclePrior = retainedActivityRows(oraclePrior, flattenTier(turns, host, SEGMENTERS, UNIT_REGISTRY));
@@ -192,5 +192,5 @@ function exercise(style: 'agent' | 'process' | 'flat', seed: number) {
 }
 
 it.each([
-  ['agent', 0xcafe1209], ['agent', 0x9cc18001], ['process', 0x10c2ba3d], ['flat', 0x00631531],
+  ['agent', 0xcafe1209], ['agent', 0x9cc18001], ['flat', 0x10c2ba3d], ['flat', 0x00631531],
 ] as const)('matches a fresh committed full rebuild for %s (seed %i)', exercise, 45_000);

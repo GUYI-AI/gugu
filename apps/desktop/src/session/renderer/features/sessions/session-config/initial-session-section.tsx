@@ -35,7 +35,6 @@ import {
   readAttachmentPreviewText,
 } from '@gugu/session-ui/react/components';
 import type {
-  CommandItem,
   ComposerAgentOption,
   ComposerAttachment,
   ComposerEffortOption,
@@ -55,6 +54,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { canPrepareCodex, canRepairCodex } from '../codex-preflight';
 import { useEffectiveProvider } from '@renderer/features/sessions/use-effective-provider';
 import { openComposerImage } from '@/lib/imageViewer';
 import { rememberedProviderOf, sessionpageLegFor } from '@shared/core/sessions/provider-selection';
@@ -64,7 +64,7 @@ import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { resolveVendorLoginGate } from './vendor-login-prompt';
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library';
 import { promptSlashItems, runPromptCommand } from '@renderer/features/library/prompts/prompt-slash-items';
-import { catalogCommandItems, filterSlashCommands } from '@renderer/features/sessions/acp/slash-command-matching';
+import { catalogCommandItems, filterSlashCommands, groupSlashItems } from '@renderer/features/sessions/acp/slash-command-matching';
 import { useSlashCommandReadNotice } from '@renderer/features/sessions/acp/slash-command-read-notice';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import {
@@ -157,6 +157,8 @@ import {
   useComposerModelOptions,
 } from './use-composer-model-options';
 
+import { useRemoteInstallBeforeCreate } from '../remote-install-before-create';
+
 type RenderMentionIcon = NonNullable<Parameters<typeof ChatComposer>[0]['renderMentionIcon']>;
 
 /**
@@ -223,6 +225,7 @@ export type InitialSessionState = {
   retryPlatformCatalog?: () => void;
   /** harness 模型目录拿不到时的那句话（没装 / 没登录 / 坏了）。 */
   harnessNotice: string | null;
+  remoteInstall: ReturnType<typeof useRemoteInstallBeforeCreate>;
   /**
    * 本机这份 harness 低于这条腿的版本下限:建了也起不来,所以不让建,由 harnessNotice 给出去升级的路。
    * 目录探针核对的是 ACP 那一面的下限,所以只挡「通用」;终端那一面的下限可以不同(Codex)。
@@ -319,6 +322,7 @@ export type InitialSessionState = {
 };
 
 interface InitialSessionStateOptions {
+  remoteInstall?: { machine: Parameters<typeof useRemoteInstallBeforeCreate>[0]; showNote: boolean };
   /** Guided one-off tasks must not replace the user's usual configuration. */
   rememberConfiguration?: boolean;
   preferredProvider?: AgentProviderId;
@@ -1138,7 +1142,10 @@ function useInitialSessionOrigin(
   const handed = draft?.handoff?.picked;
   const [localContextSelection, setLocalContextSelection] = useState<DraftContextSelection>();
   const contextSelection = draft ? draft.contextSelection : localContextSelection;
-  const [sessionViewOverride, setSessionViewOverride] = useState<SessionView | null>(() => handed?.sessionView ?? null);
+  // The box's draft holds the pick (it outlives the page); only a box without one (an automation form) keeps it here.
+  const [localSessionView, setLocalSessionView] = useState<SessionView | null>(null);
+  const sessionViewOverride = (draft ? draft.sessionView : localSessionView) ?? handed?.sessionView ?? null;
+  const setSessionViewOverride = draft ? draft.setSessionView : setLocalSessionView;
   const sessionViewPreference = sessionViewOverride ?? DEFAULT_SESSION_VIEW;
   // #6264 远端创建框:只经云端连着的机器只有聊天界面那条腿(终端画面走不了云端消息通道),
   // 所以钉在它上面 —— 显示「编程」却建出「通用」就是界面说假话。
@@ -1615,6 +1622,18 @@ function initialSessionContextActions({
   };
 }
 
+function useInitialRemoteInstall(
+  option: InitialSessionStateOptions['remoteInstall'],
+  providerId: AgentProviderId | null,
+  machine: InitialSessionState['machine'],
+  notice: ReturnType<typeof harnessCatalogNotice>,
+) {
+  const remoteInstall = useRemoteInstallBeforeCreate(option?.machine ?? null, providerId);
+  const replacesNotice = remoteInstall.beforeCreate && remoteInstall.note && option?.showNote
+    && option.machine?.deviceId === machine && notice?.key === 'harnessCatalog.notInstalled';
+  return { remoteInstall, visibleHarnessNotice: replacesNotice ? null : notice };
+}
+
 export function useInitialSessionState(
   projectId?: string,
   initialProvider?: AgentProviderId,
@@ -1705,8 +1724,9 @@ export function useInitialSessionState(
     providerId, needsVendorLogin, agentDisplayName, agents, setProviderOverride,
     showHarnessLoginRequired, cliLoginMethod, openAgentAccount, vendorLoginMethods,
   });
-  const harnessNotice = harnessNoticeMessage
-    ? translate(harnessNoticeMessage.key, harnessNoticeMessage.values)
+  const { remoteInstall, visibleHarnessNotice } = useInitialRemoteInstall(options.remoteInstall, providerId, machine, harnessNoticeMessage);
+  const harnessNotice = visibleHarnessNotice
+    ? translate(visibleHarnessNotice.key, visibleHarnessNotice.values)
     : null;
   /**
    * 「去登录」这条路。判据是**这一家现在没登录、而且它自己声明了命令行登录方式**,
@@ -1726,7 +1746,7 @@ export function useInitialSessionState(
   const { platformCatalogNotice, platformNotice } =
     initialSessionPlatformNotice(platformCatalog, harnessCatalogState, machineUnreachable, translate);
   const harnessNoticeDetail = useInitialSessionHarnessNotice({
-    harnessCatalogState, harnessNoticeMessage, harnessNotice, guguRouteUnknown,
+    harnessCatalogState, harnessNoticeMessage: visibleHarnessNotice, harnessNotice, guguRouteUnknown,
     navigate, providerId, machine, harnessSignIn, agentDisplayName, sessionpageSurface, translate,
   });
   useInitialSessionReadNotices({
@@ -1808,8 +1828,9 @@ export function useInitialSessionState(
     sessionpage: capabilities?.sessionpage ?? null,
     promptCapability: capabilities?.prompt ?? null,
     harnessNotice,
+    remoteInstall,
     harnessNoticeDetail,
-    engineOutdated: engineOutdated && sessionpageSurface === 'acp',
+    engineOutdated: engineOutdated && sessionpageSurface === 'acp' && !canPrepareCodex(selectedAgent),
     connectionPanel: connections.panel,
     setPlatformModel,
     effortOptions,
@@ -1929,10 +1950,10 @@ function useInitialSessionAgentOptions(
           // 没装的 agent 不是 disabled —— 它有动作:点它去装。
           // 别的机器(#6264):分组照那台机器的读数(useAgents 已换成它报的),与本机同一套四态。
           // 那里没装的照样可选 —— 建会话时那台机器当场装(behavior gugu-server 第 6 条);
-          // ❌ 给本机的「去装」:那只会装到这台电脑上。装了起不来的(坏了)不让选。
-          disabled: remoteCreateForActions && a.reading === 'detected-but-broken',
+          // ❌ 给本机的「去装」:那只会装到这台电脑上。自动来源的 Codex 在创建预检时也能修复。
+          disabled: remoteCreateForActions && a.reading === 'detected-but-broken' && !canRepairCodex(a),
           groupLabel: agentGroupLabel(a.reading, translate),
-          action: isAgentSelectable(a.reading) || remoteCreateForActions
+          action: isAgentSelectable(a.reading) || remoteCreateForActions || canRepairCodex(a)
             ? undefined
             : agentRowAction(installingAgents.has(a.id), translate),
         })),
@@ -2406,12 +2427,19 @@ export function InitialSessionField({
   // ahead of the prompts as in a session. The new agent takes them from its first message on.
   const noticeReadFailure = useSlashCommandReadNotice();
   const querySlashItems = useCallback(
-    async (query: string, requery = false): Promise<CommandItem[]> => {
+    async (query: string, requery = false) => {
       const normalized = query.trim().toLowerCase();
       noticeReadFailure(harnessCatalogState, normalized, requery);
-      const commands = filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized)
-        .map((command) => ({ ...command, section: translate('chat.commands') }));
-      return [...commands, ...promptSlashItems(promptLibrary, overrides, translate('chat.prompts'), normalized)];
+      const sections = { commands: translate('chat.commands'), skills: translate('chat.skills'),
+        prompts: translate('chat.promptCommandsGroup') };
+      const items = groupSlashItems(
+        filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized),
+        promptSlashItems(promptLibrary, overrides, sections.prompts, normalized, true),
+        sections,
+      );
+      const reported = (harnessCatalogState.kind === 'ready' || harnessCatalogState.kind === 'auth-required')
+        && harnessCatalogState.commands !== undefined;
+      return { items, emptyLabel: reported && !items.length ? translate('chat.noMatchingCommands') : undefined };
     },
     [harnessCatalogState, promptLibrary, overrides, translate, noticeReadFailure]
   );

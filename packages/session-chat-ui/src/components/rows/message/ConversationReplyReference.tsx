@@ -5,7 +5,7 @@ import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { useChatTranslator } from '@session-chat/localization';
 import { conversationQuote, conversationQuotePreview, conversationReference } from './conversation-message.css';
 import { sourcePreview, mountSourcePreview } from '@session-chat/lib/source-preview';
-import { sourcePreviewBody } from '@session-chat/styles/source-preview.css';
+import { citationFrame, sourcePreviewBody, sourcePreviewTwoLines } from '@session-chat/styles/source-preview.css';
 
 /** `head` says who (and where) the quoted message is from; `text` is its words. */
 export function ConversationReplyReference(props: { itemId: string; text: string; head?: string }) {
@@ -36,9 +36,9 @@ export function ConversationReplyReference(props: { itemId: string; text: string
       </button>
       <Show when={open()}><Portal><div class={conversationQuotePreview} data-slot="conversation-quote-preview" role="dialog" aria-label={label()}
         style={{ position: 'fixed', top: `${root()?.getBoundingClientRect().bottom ?? 0}px`, left: `${Math.min(root()?.getBoundingClientRect().left ?? 0, Math.max(0, window.innerWidth - 336))}px` }}>
-        <div role="button" tabIndex={0} data-slot="conversation-quote-preview-content" onClick={navigate}
+        <div class={citationFrame} role="button" tabIndex={0} data-slot="conversation-quote-preview-content" onClick={navigate}
           onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); navigate(); } }}>
-          <div ref={setPreviewRoot} class={sourcePreviewBody} data-conversation-source-markdown innerHTML={preview()?.html ?? ''} />
+          <div ref={setPreviewRoot} class={`${sourcePreviewBody} ${sourcePreviewTwoLines}`} data-conversation-source-markdown innerHTML={preview()?.html ?? ''} />
         </div>
       </div></Portal></Show>
     </Show>

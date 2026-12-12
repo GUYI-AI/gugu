@@ -1133,11 +1133,11 @@ export class SessionManager implements InboundRouter {
     return record.queuePersistenceFailure() ?? result;
   }
 
-  async cancel(sessionId: string, turnId?: string): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+  async cancel(sessionId: string, turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
     const record = this.cells.get(sessionId);
     // No session, no turn: a cancel bound to one stopped nothing.
     if (!record) return ok(turnId === undefined ? null : { alreadyEnded: true as const });
-    return record.cell.cancel(turnId);
+    return record.cell.cancel(turnId, personStop);
   }
 
   finishHistoryRevert(sessionId: string): void { this.cells.get(sessionId)?.cell.finishHistoryRevert(); }
@@ -1617,9 +1617,7 @@ export class SessionManager implements InboundRouter {
       this.processingProcessClose.add(sessionId);
       record.cell.processClosed(exit, { abnormal: !intentional });
       this.processingProcessClose.delete(sessionId);
-      // A prompt failure can settle the turn before the provider's process-close
-      // callback arrives. Preserve that errored terminal summary just like an
-      // active turn, while intentional stop/delete keeps the normal cleanup path.
+      // A prompt can fail before process-close. These flags are diagnostics; only an intentional close removes the record.
       const errored = record.cell.sessionState.lastTurnOutcome === 'errored';
       const queued = record.cell.sessionState.queuedPrompts.length > 0;
       if (!intentional) {
@@ -2184,6 +2182,7 @@ export class SessionManager implements InboundRouter {
       contextModelId: cell?.usageModelId ?? null,
       modelId: cell?.config.modelOptions?.selected ?? null,
       rateLimit: cell?.usage?.rateLimit ?? null,
+      rateLimitReadAt: cell?.rateLimitReadAt,
       title: cell?.transcript.title ?? null,
       ...(cell?.transcriptPath ? { transcriptPath: cell.transcriptPath, providerSessionId: cell.acpSessionId } : {}),
     };

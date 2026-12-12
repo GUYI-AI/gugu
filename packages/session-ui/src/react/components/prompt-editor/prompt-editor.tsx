@@ -24,6 +24,7 @@ import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion
 import {
   forwardRef,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useImperativeHandle,
@@ -40,14 +41,17 @@ import {
   type ComboboxPopupItem,
 } from '../../primitives/combobox/combobox-popup';
 import { fallbackToken } from './command-token';
+import { commandQueryItems, currentCommandEmptyLabel, isSettledCommandEmpty, type CommandSuggestionItem } from './command-query-results';
 import { buildMentionExtension } from './extensions/mention';
 import { buildSlashCommandExtension } from './extensions/slash-command';
 import { buildSubmitKeymap } from './extensions/submit-keymap';
 import { buildPromptHistoryKeymap } from './extensions/prompt-history-keymap';
 import { Dictation, beginDictation } from './extensions/dictation';
+import { buildDraftLinkPills, isDraftLinkDisplayEdit, readDraftLinks } from './extensions/link-pills';
+import { PromptLinkResolverContext } from './link-resolver';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
 import { compactMentionPath } from './mention-pill-helpers';
-import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, serializeDoc, serializeNode, type InlineImageAttrs, type MentionAttrs } from './serialize';
+import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, retainDraftLinkNames, serializeDoc, serializeNode, type InlineImageAttrs, type MentionAttrs } from './serialize';
 import type {
   CommandItem,
   MentionItem,
@@ -99,7 +103,7 @@ function commandToPopupItem(item: CommandItem, query: string | undefined): Combo
   // (raw text, or a folded block whose token is the text) keep their title.
   const token = item.token ?? fallbackToken(item.name);
   const label =
-    item.behavior === 'insert-text' || item.kind === 'prompt' || item.sectionAction
+    item.fileReference || item.keepQuery || item.kind === 'prompt' || item.sectionAction
       ? (item.label ?? item.name)
       : item.inputHint
         ? `${token} ${item.inputHint}`
@@ -110,7 +114,7 @@ function commandToPopupItem(item: CommandItem, query: string | undefined): Combo
     description: item.description,
     section: item.section,
     ...(item.sectionAction ? { sectionAction: true, icon: <Plus size={14} /> } : {}),
-    typed: item.behavior === 'insert' && token === `/${query}`,
+    typed: item.behavior === 'insert' && !item.kind && !item.fileReference && token === `/${query}`,
   };
 }
 
@@ -139,6 +143,7 @@ function emptySuggestion<T>(): SuggestionState<T> {
 interface OpenSuggestion {
   props: SuggestionProps | null;
   apply: ((props: SuggestionProps, refreshed?: boolean) => void) | null;
+  onOpenChange?: (open: boolean) => void;
 }
 
 function makeSuggestionRender<T>(
@@ -185,6 +190,9 @@ function makeSuggestionRender<T>(
         setSuggestion(next);
         return;
       }
+      // Pending queries must drop an earlier no-match hint immediately. Keep an earlier nonempty list
+      // during TipTap's provisional [] so the popup doesn't flash on every key.
+      setSuggestion(previous => previous.items.some(isSettledCommandEmpty) ? emptySuggestion() : previous);
       // 空 —— 先别信。等一拍;这期间来了非空就当无事发生。
       cancelPendingClear();
       clearTimer = setTimeout(() => {
@@ -194,15 +202,19 @@ function makeSuggestionRender<T>(
     };
     const track = (props: SuggestionProps) => {
       if (open) {
+        const starting = open.props === null;
         open.props = props;
         open.apply = apply;
+        if (starting) open.onOpenChange?.(true);
       }
       apply(props);
     };
     const close = () => {
       if (open) {
+        const closing = open.props !== null;
         open.props = null;
         open.apply = null;
+        if (closing) open.onOpenChange?.(false);
       }
       // 真退出是确定的,不用等 —— 而且必须取消在飞的那一拍,否则它会在退出之后
       // 再写一次 state,把一个已经关掉的菜单重新写成「空但 rect 还在」。
@@ -254,11 +266,11 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     placeholder = 'Message…',
     emptyHint,
     inputTestId = 'prompt-editor',
+    messageChat,
     inputRef,
     enterBehavior = 'submit',
     disabled = false,
     onChange,
-    onDocumentClear,
     onPasteText,
     hostDropTypes,
     onSubmit,
@@ -269,6 +281,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     renderMentionIcon,
     queryMentions,
     queryCommands,
+    onCommandMenuOpenChange,
     onCommand,
     getPromptHistory,
     onViewInlineImage,
@@ -284,8 +297,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   onSubmitRef.current = onSubmit;
   const clearOnSubmitRef = useRef(clearOnSubmit);
   clearOnSubmitRef.current = clearOnSubmit;
-  const onDocumentClearRef = useRef(onDocumentClear);
-  onDocumentClearRef.current = onDocumentClear;
   const onPasteTextRef = useRef(onPasteText);
   onPasteTextRef.current = onPasteText;
   const hostDropTypesRef = useRef(hostDropTypes);
@@ -301,6 +312,11 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   const inlineImage = useMemo(() => InlineImage.configure({ onView: (id: string, cell: HTMLElement) => onViewInlineImageRef.current?.(id, cell) }), []);
   const mentionProviderRef = useRef(mentionProvider);
   mentionProviderRef.current = mentionProvider;
+  const resolveLink = useContext(PromptLinkResolverContext);
+  const linkLookup = useMemo(() => resolveLink ? { resolve: resolveLink, messageChat } : null, [resolveLink, messageChat]);
+  const linkLookupRef = useRef(linkLookup);
+  linkLookupRef.current = linkLookup;
+  const draftLinkPills = useMemo(() => buildDraftLinkPills(() => linkLookupRef.current), []);
   const openMention = useRef<OpenSuggestion>({ props: null, apply: null });
   // 提供方说「结果变了」:弹层还开着就按当前查询再查一次,原地换掉列表(查询期间没换过才写回)。
   useEffect(() => {
@@ -317,9 +333,11 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [mentionProvider]);
   const queryMentionsRef = useRef(queryMentions);
   queryMentionsRef.current = queryMentions;
+  const commandQueryRevision = useRef(0);
   const queryCommandsRef = useRef(queryCommands);
   queryCommandsRef.current = queryCommands;
   const openCommand = useRef<OpenSuggestion>({ props: null, apply: null });
+  openCommand.current.onOpenChange = onCommandMenuOpenChange;
 
   // Separate suggestion state for @ and / so they don't conflict.
   const [isEmpty, setIsEmpty] = useState(true);
@@ -327,7 +345,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   const [mentionSuggestion, setMentionSuggestion] =
     useState<SuggestionState<MentionItem>>(emptySuggestion());
   const [commandSuggestion, setCommandSuggestion] =
-    useState<SuggestionState<CommandItem>>(emptySuggestion());
+    useState<SuggestionState<CommandSuggestionItem>>(emptySuggestion());
   const mentionPopupRef = useRef<ComboboxPopupHandle | null>(null);
   const commandPopupRef = useRef<ComboboxPopupHandle | null>(null);
   // @@@aui-combobox-aria —— WAI-ARIA editable combobox 的**输入框那一半**(#4981)。
@@ -348,7 +366,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     const { props, apply } = openCommand.current;
     if (menusHidden || !props || !apply) return;
     let current = true;
-    void Promise.resolve(queryCommands?.(props.query, true) ?? []).then((items) => {
+    void commandQueryItems(queryCommands, props.query, ++commandQueryRevision.current, true).then((items) => {
       if (current && openCommand.current.props === props) apply({ ...props, items }, true);
     });
     return () => { current = false; };
@@ -356,13 +374,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
 
   // We capture the editor in a stable ref so the submit handler can read the doc.
   const editorRef = useRef<ReturnType<typeof useEditor> | null>(null);
-  const notifyDocumentClear = useCallback((ed: Editor) => {
-    if (isEmptyPromptDocument(ed.state.doc)) onDocumentClearRef.current?.();
-  }, []);
   const clearDocument = useCallback((ed: Editor) => {
     ed.chain().setMeta(HOST_EDIT, true).clearContent(true).run();
-    notifyDocumentClear(ed);
-  }, [notifyDocumentClear]);
+  }, []);
 
   // Stable submit callback that reads the doc from the current editor.
   const handleSubmitFromKeymap = useCallback((chord: SubmitChord = 'enter') => {
@@ -412,8 +426,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   const slashExtension = useMemo(() => buildSlashCommandExtension(
     {
       items: async ({ query }: { query: string }) =>
-        (await queryCommandsRef.current?.(query)) ?? [],
-      render: makeSuggestionRender<CommandItem>(setCommandSuggestion, commandPopupRef, openCommand.current),
+        commandQueryItems(queryCommandsRef.current, query, ++commandQueryRevision.current),
+      render: makeSuggestionRender<CommandSuggestionItem>(setCommandSuggestion, commandPopupRef, openCommand.current),
     },
     (item: CommandItem) => {
       onCommandRef.current?.(item);
@@ -460,6 +474,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         link: false,
       }),
       Dictation,
+      draftLinkPills,
       mentionExtension,
       slashExtension,
       submitKeymap,
@@ -470,7 +485,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       // third-party default that could change under us.
       historyKeymap,
       inlineImage,
-    ], [mentionExtension, slashExtension, submitKeymap, historyKeymap, inlineImage]);
+    ], [draftLinkPills, mentionExtension, slashExtension, submitKeymap, historyKeymap, inlineImage]);
   const editorProps = useMemo<EditorProps>(() => ({
       // Leave composition keys to the IME's native default action and skip submit keymaps.
       handleDOMEvents: { keydown: (_view, event) => event.isComposing || event.keyCode === 229 },
@@ -493,7 +508,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         if (onPasteTextRef.current?.(text) === true) return true;
         const doc = plainTextDoc(text, mentionProviderRef.current?.resolve);
         const slice = Slice.maxOpen(view.state.schema.nodeFromJSON(doc).content);
-        view.dispatch(view.state.tr.replaceSelection(slice).setMeta('paste', true).setMeta('uiEvent', 'paste'));
+        const { from, to } = view.state.selection;
+        const tr = view.state.tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste');
+        view.dispatch(readDraftLinks(tr, { from: tr.mapping.map(from, -1), to: tr.mapping.map(to, 1) }));
         return true;
       },
       // 宿主认领的拖放(见 `hostDropTypes`)在这里止步:返回 true = ProseMirror 不再插入任何东西。
@@ -520,6 +537,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     onCreate({ editor: e }) { setEditorDom(e.view.dom); },
     onUnmount: onEditorUnmount,
     onUpdate({ editor: e, transaction }) {
+      if (isDraftLinkDisplayEdit(transaction)) return;
       setIsEmpty(isEmptyPromptDocument(e.state.doc));
       // The person took a picture out of the words (Backspace, cut, select-all + type): the host lets go of it too.
       // The host's own edits (clear after send, restoring a draft, dropping a picture it no longer holds) are not that.
@@ -545,7 +563,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     if (!editorDom || typeof IntersectionObserver === 'undefined') return;
     // Not a ResizeObserver: a retained page is hidden with content-visibility:hidden, whose skipped subtree gets no
     // resize delivery, while an IntersectionObserver reports it as not intersecting (as it does for display:none).
-    const observer = new IntersectionObserver(([entry]) => setMenusHidden(!entry!.isIntersecting));
+    // A busy page delivers several at once, oldest first: the last one is how it is now.
+    const observer = new IntersectionObserver((entries) => setMenusHidden(!entries.at(-1)!.isIntersecting));
     observer.observe(editorDom);
     return () => observer.disconnect();
   }, [editorDom]);
@@ -565,8 +584,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [editor, editorDom]);
 
   useImperativeHandle(ref, () => ({
-    beginDictation() {
-      return editor ? beginDictation(editor) : null;
+    beginDictation(placement) {
+      return editor ? beginDictation(editor, placement) : null;
     },
     focus(position) {
       editor?.commands.focus(position);
@@ -582,8 +601,15 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     setText(text) {
       if (!editor) return;
       const next = editor.schema.nodeFromJSON(plainTextDoc(text, mentionProviderRef.current?.resolve));
-      if (!editor.state.doc.eq(next)) editor.chain().setMeta(HOST_EDIT, true).setContent(next, { emitUpdate: true }).run();
-      if (text === '') notifyDocumentClear(editor);
+      // Some hosts echo the retained draft after unrelated state changes. An unchanged source must keep its resolved atoms.
+      const current = editor.state.doc;
+      const echoed = text === serializeDoc(current) && retainDraftLinkNames(current, next);
+      if (!current.eq(next) && !echoed) {
+        editor.chain().setMeta(HOST_EDIT, true).setContent(next, { emitUpdate: true }).command(({ tr }) => {
+          readDraftLinks(tr, { from: 0, to: tr.doc.content.size });
+          return true;
+        }).run();
+      }
     },
     insertText(text, position) {
       if (!editor) return;
@@ -658,18 +684,22 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       });
       if (changed) editor.view.dispatch(tr);
     },
-  }), [editor, clearDocument, notifyDocumentClear]);
+  }), [editor, clearDocument]);
 
   // Convert suggestion items to ComboboxPopupItem shape.
   const mentionPopupItems = mentionSuggestion.items.map((item) => mentionToPopupItem(item, renderMentionIcon));
-  const commandPopupItems = commandSuggestion.items.map((item) => commandToPopupItem(item, commandSuggestion.query));
+  const commandItems = commandSuggestion.items.filter((item): item is CommandItem => !isSettledCommandEmpty(item));
+  const commandPopupItems = commandItems.map((item) => commandToPopupItem(item, commandSuggestion.query));
+  const commandEmptyLabel = currentCommandEmptyLabel(
+    commandSuggestion.items[0], queryCommands, openCommand.current.props?.query, commandQueryRevision.current,
+  );
   // What was typed may be a command the menu does not offer now; one that only mentions it must not take its place.
   const typedCommand = commandSuggestion.query?.trim().toLowerCase() ?? '';
-  const firstCommand = commandSuggestion.items.find((item) => !item.sectionAction);
+  const firstCommand = commandItems.find((item) => !item.sectionAction);
   const firstCommandNamed = [firstCommand?.name, firstCommand?.label].some((name) => name?.toLowerCase().includes(typedCommand));
 
   const mentionActive = mentionSuggestion.items.length > 0 || Boolean(mentionProvider?.emptyLabel && mentionSuggestion.rect);
-  const commandActive = commandSuggestion.items.length > 0;
+  const commandActive = commandPopupItems.length > 0 || Boolean(commandEmptyLabel && commandSuggestion.rect);
   const mentionMenuOpen = mentionActive && !menusHidden;
   useLayoutEffect(() => {
     if (!onMentionMenuOpenChange) return;
@@ -769,14 +799,19 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
             id={commandListboxId}
             onActiveOptionChange={setCommandActiveOptionId}
             items={commandPopupItems}
+            emptyLabel={commandEmptyLabel}
             // Where Enter is a new line (a phone), it must not pick what the person never chose.
             autoSelectFirst={enterBehavior === 'submit' && firstCommandNamed}
             keepActiveOnChange={commandSuggestion.refreshed}
             anchorRect={commandSuggestion.rect}
             stacked
-            onSelect={(popupItem) => {
-              const original = commandSuggestion.items.find((c) => c.id === popupItem.id);
-              if (original) commandSuggestion.onSelect(original);
+            onSelect={(popupItem, key) => {
+              const original = commandItems.find((c) => c.id === popupItem.id);
+              if (!original) return;
+              commandSuggestion.onSelect(original);
+              if (key === 'Enter' && enterBehavior === 'submit' && original.behavior === 'insert' && !original.kind && !original.fileReference) {
+                handleSubmitFromKeymap();
+              }
             }}
           />,
           portalContainer

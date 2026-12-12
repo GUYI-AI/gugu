@@ -96,6 +96,17 @@ describe('forward helpers', () => {
     expect(sendableConversations(chats, { ...q, query: 'never' }).chats.map((c) => c.id)).toEqual(['empty'])
     expect(sendableConversations(chats, { ...q, query: '', drafts: { empty: 'half' } }).chats.map((c) => c.id)).toContain('empty')
   })
+  it('offers an empty known human DM, not an empty agent DM or an unresolved peer', () => {
+    const peer = { type: 'human' as const, avatar: null, display_name: 'Friend' }
+    const chats = [
+      chat({ id: 'human', peer_user_id: 'friend' }),
+      chat({ id: 'agent', peer_user_id: 'bot' }),
+      chat({ id: 'unknown', peer_user_id: 'unknown' }),
+    ]
+    const q = { ownerId: 'me', query: '', displayName: (item: ChatItem) => item.id,
+      identitiesById: { friend: peer, bot: { ...peer, type: 'agent' as const } } }
+    expect(sendableConversations(chats, q).chats.map((item) => item.id)).toEqual(['human'])
+  })
   it('nests topics under their group; a search for a topic brings its group; a topic of the source stands alone, its group named', () => {
     const chats = [
       chat({ id: 'src', kind: 'group', name: 'Source' }),
@@ -263,7 +274,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   })
 
   it('after a failure part-way, stays on the send with only the chats still missing it', async () => {
-    const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void): Promise<void> => { sent('a'); throw new Error('outbox refused') })
+    using warnings = vi.spyOn(console, 'warn')
+    const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void): Promise<void> => { sent('a'); throw Object.assign(new Error('outbox refused'), { code: 'ECONNRESET' }) })
     const onClose = vi.fn()
     await open({ onForward, onClose })
     await click($('[data-testid="forward-several"]'))
@@ -273,7 +285,9 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     await click($('[data-testid="forward-send"]'))
     await flush()
     expect(onClose).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('outbox refused')
+    expect(document.body.textContent).toContain('转发失败')
+    expect(document.body.textContent).not.toContain('outbox refused')
+    expect(warnings).toHaveBeenCalledWith('[chat/forward] operation failed', { name: 'Error', code: 'ECONNRESET' })
     expect(sentTo()).toEqual(['b'])
     onForward.mockImplementation(async () => {})
     await click($('[data-testid="forward-send"]'))
