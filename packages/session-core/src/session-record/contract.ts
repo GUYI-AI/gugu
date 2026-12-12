@@ -294,6 +294,8 @@ export type Settlement = {
   title?: string;
   /** 次要说明（命令行、路径、提问的补充）。 */
   detail?: string;
+  /** The requesting tool's name (`Bash`, `Edit`), for the card's question. Absent on older hosts. */
+  tool?: string;
   subject?: PermissionSubject | null;
   /** 可选项。空或缺省 ⇒ 手机不渲染可点按钮。 */
   options?: readonly SettlementOption[];
@@ -321,6 +323,8 @@ export type Settlement = {
   optionId: string | null;
   resolvedBy: string | null;
   resolvedAt: number | null;
+  /** The words the person sent with a denial (「拒绝并发送」); absent when none. */
+  note?: string;
 };
 
 export type { SettlementQuestion, QuestionAnswer } from '../../../core/src/shared/questionAnswer.ts';
@@ -532,6 +536,7 @@ export type PendingRequest = {
   kind: 'permission' | 'question';
   title: string;
   detail?: string;
+  tool?: string;
   subject?: PermissionSubject | null;
   options: readonly SettlementOption[];
   /** Host-owned structured question, answerable on every harness. */
@@ -572,7 +577,7 @@ export interface SessionTimeline {
   /** 从 cursor 之后持续推；订阅那一刻先补一次缺口。 */
   subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean }): () => void;
   /** compare-and-set：pending → resolved 只成功一次。终端提问的认领没有 optionId(答案写进终端,不记在这里)。 */
-  settle(input: { itemId: string; optionId: string | null; by: string }): SettleResult;
+  settle(input: { itemId: string; optionId: string | null; by: string; note?: string }): SettleResult;
   /** 把记录读到此刻的文件尾(读完才返回)。判「选择器还开着没有」之前先调它。 */
   catchUp(): Promise<void>;
   /** 记录里这条提问型工具调用还没有结果 = 终端里的选择器还开着。与结算状态无关:认领了也还开着。 */
@@ -936,7 +941,7 @@ export type SessionpageScheduleDigest = {
  */
 /** 展示(产品词):编程 = 终端腿,通用 = 聊天腿。与桌面 composer 的 SessionView 同一套词。 */
 export type SessionpageSessionView = 'code' | 'general';
-export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'ai-review' | 'full-access';
+export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'ai-review' | 'full-access' | 'own';
 
 export type SessionpageHarnessOption = {
   id: string;
@@ -1007,6 +1012,8 @@ export type SessionpageSessionCreateModelChoice = {
   description?: string;
   /** 谁的额度：`harness` = 用户自己的 Key；`gugu` = 咕咕平台模型，按积分计费。 */
   source: 'harness' | 'gugu';
+  /** Display a subscription plan tag from the host, without carrying an account in the option id. */
+  subscription?: true;
   credit_multiplier?: number;
   /**
    * 只有 `gugu` 条目可能有:这个用户的会员档用不了它、要开会员(#7056)。旧宿主不带 ⇒ 缺席 = 能用。
@@ -1372,7 +1379,11 @@ export type SettlementResponse =
    * without it is refused: nobody saw what it may do). Who gets its tools is the install's own rule (InstallGrant), never
    * carried with the answer.
    */
-  | { itemId: string; kind: 'permission' | 'question'; optionId: string; digest?: string }
+  | {
+      itemId: string; kind: 'permission' | 'question'; optionId: string; digest?: string;
+      /** Words sent with a denial (「拒绝并发送」): stored on the Settlement, then sent to the agent as the next message. */
+      note?: string;
+    }
   /** 终端选择器(结算带 `questions` 的提问):每题一个答案,题序与 `Settlement.questions` 一致。 */
   | { itemId: string; kind: 'question'; answers: readonly QuestionAnswer[] }
   | { itemId: string; kind: 'question'; discuss: true }

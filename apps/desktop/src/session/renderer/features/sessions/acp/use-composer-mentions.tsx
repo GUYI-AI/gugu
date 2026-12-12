@@ -271,7 +271,7 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
 }
 
 /** What the session composer offers after `/`: the agent's commands, the person's and Apps' prompts, and the local controls. */
-export function useComposerSlashItems({ store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog }: {
+export function useComposerSlashItems({ store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog, planOffered }: {
   store: AcpChatStore;
   promptLibrary: PromptLibrary['value'];
   promptOverrides: PromptLibrary['overrides'];
@@ -279,6 +279,8 @@ export function useComposerSlashItems({ store, promptLibrary, promptOverrides, t
   providerId: string | null;
   /** The harness's probed catalog: its commands stand in while this session has no engine running to report its own. */
   harnessCatalog: HarnessCatalogState;
+  /** `/plan` is offered: the harness has a plan mode, the session keeps a tier to leave it for, and is not planning. */
+  planOffered: boolean;
 }) {
   const noticeReadFailure = useSlashCommandReadNotice();
   const session = store.session;
@@ -303,15 +305,16 @@ export function useComposerSlashItems({ store, promptLibrary, promptOverrides, t
         prompts: translate('chat.promptCommandsGroup') };
       const prompts = promptSlashItems(promptLibrary, promptOverrides, sections.prompts, normalized, true);
       const labels = { model: 'composer.model', mcp: 'mcpSession.commandDescription',
-        effort: 'composer.effort', resume: 'sidebar.sessionHistory' } as const;
-      const local = store.queuedPromptEdit ? [] : filterSlashCommands(CLIENT_SLASH_COMMANDS.map((name): CommandItem => ({
+        effort: 'composer.effort', resume: 'sidebar.sessionHistory', plan: 'composer.planCommandDescription' } as const;
+      const controls = planOffered ? [...CLIENT_SLASH_COMMANDS, 'plan' as const] : CLIENT_SLASH_COMMANDS;
+      const local = store.queuedPromptEdit ? [] : filterSlashCommands(controls.map((name): CommandItem => ({
         id: `client:${name}`, name, token: `/${name}`, label: `/${name}`, description: translate(labels[name]),
         behavior: 'execute', kind: 'client-command',
       })), normalized);
-      const items = groupSlashItems([...local, ...commands.filter(item => !clientSlashCommand(item.token ?? ''))], prompts, sections);
+      const items = groupSlashItems([...local, ...commands.filter(item => !clientSlashCommand(item.token ?? '') && !(planOffered && item.name === 'plan'))], prompts, sections);
       return { items, emptyLabel: confirmed && !items.length ? translate('chat.noMatchingCommands') : undefined };
     },
-    [store, session, liveCommands, confirmed, promptLibrary, promptOverrides, translate, providerId, harnessCatalog, noticeReadFailure]
+    [store, session, liveCommands, confirmed, promptLibrary, promptOverrides, translate, providerId, harnessCatalog, noticeReadFailure, planOffered]
   );
 
   return querySlashItems;

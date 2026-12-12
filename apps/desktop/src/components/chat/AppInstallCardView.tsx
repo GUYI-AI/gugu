@@ -3,15 +3,50 @@ import { useTranslation } from 'react-i18next'
 import { serverNow } from '@gugu/core/shared/serverClock'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { AppInstallCard } from '@gugu/core/shared/ui/agentCardModels'
-import type { Settlement } from '@gugu/session-core/session-record/contract'
-import { APP_INSTALL_OPTION, INSTALL_CONSENT_HUMAN_WINDOW_MS, appInstallAskOf } from '@/session/shared/extensions/host-actions'
+import type { Settlement, SettlementResponse, SessionpageSessionRespondResult } from '@gugu/session-core/session-record/contract'
+import { APP_INSTALL_DECLINE_OPTION, APP_INSTALL_OPTION, INSTALL_CONSENT_HUMAN_WINDOW_MS, appInstallAskOf, type AppInstallAsk } from '@/session/shared/extensions/host-actions'
 import { sessionTimelineClient } from '@/components/session-watch/sessionTimelineClient'
 import { useTimelineSession } from '@/components/session-watch/use-timeline-session'
 import { useAvatarIdentity } from '../../lib/avatarIdentity'
 import { useAuth } from '../../store/auth'
 import { useDevicesStore } from '../../store/devicesContext'
 import { AgentHarnessIcon } from '../AgentHarnessIdentity'
-import { AgentPermissionBand } from './AgentPermissionBand'
+import { answerAppInstall, answeredTooLate, appInstallWords } from '@/session/renderer/features/apps/app-install-approval'
+import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
+import { messageForUser } from '@/lib/userFacingError'
+import { rendererLogger } from '../../lib/log'
+import { useToast } from '../toastContext'
+import { Button } from '../ui/Button'
+
+const installLog = rendererLogger('chat/app-install-card')
+
+function AppInstallApproval({ itemId, original, agent, machine, busy, respond }: {
+  itemId: string; original: AppInstallAsk; agent: string; machine: string; busy: boolean
+  respond: (response: SettlementResponse) => Promise<SessionpageSessionRespondResult>
+}) {
+  const { t } = useTranslation('messaging')
+  const { toast } = useToast()
+  // A rename is display-only; the original request still supplies every identity and consent field.
+  const requester = original.request.requester
+  const ask = requester ? { ...original, request: { ...original.request, requester: { ...requester, name: agent } } } : original
+  const words = appInstallWords(ask, translateSessionMessage, machine)
+  const resolve = (optionId: string) => void answerAppInstall({
+    itemId, ask, optionId, machine, respond: async answer => {
+      const result = await respond({ ...answer, itemId, kind: 'permission' })
+      if (!result.accepted) toast(t(answeredTooLate(result) ? 'agent.taskpage.permission.noLongerWaiting' : 'agent.taskpage.permission.alreadyAnswered'), 'info')
+    },
+  }).catch((error: unknown) => {
+    installLog.error({ itemId, error: error instanceof Error ? error.name : 'unknown' }, 'chat-page app install answer failed')
+    toast(t('agent.taskpage.permission.failed'), 'error', messageForUser(error))
+  })
+  return <div className="question-message-card__receipt" data-testid="agent-sessionpage-permission">
+    <div className="break-words">{words.title}</div>
+    <div className="mt-3 flex flex-wrap justify-end gap-2">
+      {[APP_INSTALL_DECLINE_OPTION, APP_INSTALL_OPTION].map(id => <Button key={id} size="sm"
+        variant={id === APP_INSTALL_OPTION ? 'primary' : 'secondary'} disabled={busy} onClick={() => resolve(id)}>{words.label(id)}</Button>)}
+    </div>
+  </div>
+}
 
 /** The message points at a session request. Forwarded text or a second install of the same App cannot stand in for it. */
 function matchesAppRequest(message: MessageItem, item: Settlement, card: AppInstallCard): boolean {
@@ -55,7 +90,7 @@ export function AppInstallCardView({ card, message, time, mobile, readOnly }: {
   const item = read.timeline.settlements[message.id]
   const request = item && matchesAppRequest(message, item, card) ? item : null
   const machine = (device && device.label) || card.machineLabel
-  const pending = follow && read.link === 'ok' && request?.state === 'pending' ? request : null
+  const pending = follow && read.link === 'ok' && request?.state === 'pending' ? appInstallAskOf(request.origin) : null
   const current = identity?.display_name
   const agent = current && current !== card.agentName
     ? t('message.agentCard.appInstallRenamed', { current, original: card.agentName }) : card.agentName
@@ -63,9 +98,8 @@ export function AppInstallCardView({ card, message, time, mobile, readOnly }: {
     <div className="question-message-card__head">
       <AgentHarnessIcon agentId={message.sender_user_id} size={16} /><span>{t('message.agentCard.appInstall')}</span><span>{time}</span>
     </div>
-    {pending ? <AgentPermissionBand sessionId={card.sessionId} installCard={{ machine, agent, busy: read.respondingItemId === message.id }}
-      pending={{ ...pending, title: pending.title ?? '', options: (pending.options ?? []).map(option => ({ ...option, kind: option.kind ?? '' })), queueCount: 1 }}
-      respond={(itemId, optionId, extra) => read.respond({ ...extra, itemId, kind: 'permission', optionId })} />
+    {pending ? <AppInstallApproval itemId={message.id} original={pending} agent={agent} machine={machine}
+      busy={read.respondingItemId === message.id} respond={read.respond} />
       : <div className="question-message-card__receipt">
         {t('message.agentCard.appInstallDetail', { agent, app: card.text, machine })}
         <div>{t(requestStatus(request, closed, offline, read.link === 'connecting'))}</div>

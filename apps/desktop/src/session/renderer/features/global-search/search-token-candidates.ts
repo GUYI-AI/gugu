@@ -4,7 +4,7 @@ import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
 import { matchText } from '@/lib/mentionMatch'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { useChatRoster } from '@/components/chat/useGroupMentionProvider'
-import { rankPaletteMatches } from '../command-palette/palette-rank'
+import { rankPickMatches } from '@/lib/pick/rankMatches'
 import type { SearchChip } from './search-session'
 import { useIdentities, useSelfId } from './use-global-search'
 
@@ -25,8 +25,8 @@ export function scopeTokenAt(text: string): ScopeToken | null {
  * Who or where a `from:` / `in:` can name, best first, in the orders those words are already resolved by:
  * - `from:` inside a group: its members, ranked by the group composer's @ (`rankMentionCandidates`), then me;
  *   inside a DM or an agent chat: the other side, then me;
- * - `from:` anywhere else: everyone known, by `rankPaletteMatches` (what `from:<name>` resolves to);
- * - `in:`: conversations, by `rankPaletteMatches` (what `in:<name>` resolves to).
+ * - `from:` anywhere else: everyone known, by `rankPickMatches` (what `from:<name>` resolves to);
+ * - `in:`: conversations, by `rankPickMatches` (what `in:<name>` resolves to).
  */
 export function useScopeCandidates(token: ScopeToken | null, inChatId: string | null): ScopeCandidate[] {
   const summaries = useChatSummaries()
@@ -43,11 +43,11 @@ export function useScopeCandidates(token: ScopeToken | null, inChatId: string | 
     const { partial } = token
     const person = (userId: string, name: string): ScopeCandidate => ({ id: `from:${userId}`, name, userId, chatId: null, chip: { kind: 'from', userId, name } })
     if (token.key === 'in') {
-      return rankPaletteMatches([...summaries], partial, ([, chat]) => [chat.name, chat.alias]).slice(0, LIMIT)
+      return rankPickMatches([...summaries], partial, ([, chat]) => [chat.name, chat.alias]).slice(0, LIMIT)
         .map(([chatId, chat]) => ({ id: `in:${chatId}`, name: chat.alias || chat.name || '', userId: '', chatId, chip: { kind: 'in', chatId } }))
     }
     if (!inChatId) {
-      return rankPaletteMatches(Object.entries(identities), partial, ([, identity]) => [identity.display_name]).slice(0, LIMIT)
+      return rankPickMatches(Object.entries(identities), partial, ([, identity]) => [identity.display_name]).slice(0, LIMIT)
         .map(([userId, identity]) => person(userId, identity.display_name ?? ''))
     }
     const nameOf = (userId: string) => identities[userId]?.display_name ?? ''

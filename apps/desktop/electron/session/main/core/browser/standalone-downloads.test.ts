@@ -159,8 +159,8 @@ describe('standalone browser downloads', () => {
     f.begin();
     await writeFile(path.join(f.scratch, 'g1.crdownload'), 'partial');
     f.events.emit('closed');
-    await f.settle();
-    await expect(stat(f.scratch)).rejects.toThrow();
+    // Closing starts an asynchronous removal. The directory must disappear while the dialog is still unanswered.
+    await vi.waitFor(async () => { await expect(stat(f.scratch)).rejects.toMatchObject({ code: 'ENOENT' }); });
     f.answer.resolve(f.destination);
     await f.settle();
     expect(f.saver.failed).toHaveBeenCalledExactlyOnceWith('report.pdf', expect.objectContaining({ message: expect.stringContaining('did not finish') }));

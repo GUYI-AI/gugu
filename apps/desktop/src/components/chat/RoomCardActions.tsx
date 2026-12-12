@@ -26,8 +26,7 @@ export function TopicInviteSheet({ chat, onClose }: CardSheetProps) {
   const eligible = withSourceLineCandidates([], source?.member_user_ids, identitiesById)
     .filter((person) => person.id !== user?.id && !topicMembers.has(person.id))
   const selected = new Set(picked.filter((id) => eligible.some((person) => person.id === id)))
-  const search = query.trim().toLocaleLowerCase()
-  const rows = eligible.filter((person) => person.name.toLocaleLowerCase().includes(search)).map((person) => personPickRow({ id: person.id, name: person.name, avatar: identitiesById[person.id]?.avatar, isAgent: person.type === 'agent' }))
+  const rows = eligible.map((person) => personPickRow({ id: person.id, name: person.name, avatar: identitiesById[person.id]?.avatar, isAgent: person.type === 'agent' }))
   const invite = async () => {
     if (sending || !selected.size) return
     setSending(true)
@@ -44,7 +43,7 @@ export function TopicInviteSheet({ chat, onClose }: CardSheetProps) {
   }
   const loaded = !!source?.member_user_ids && !!chat.member_user_ids
   return <ChatPickSheet title={t('topic.inviteTitle')} testId="topic-invite-picker" onClose={() => { if (!sending) onClose() }}
-    sections={pickSections([{ id: 'people', items: rows }])} selected={selected} onToggle={(id) => setPicked((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])}
+    sections={pickSections([{ id: 'people', items: rows }], query)} selected={selected} onToggle={(id) => setPicked((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id])}
     query={query} onQuery={setQuery} placeholder={t('group.memberList.search')}
     empty={!loaded ? t('common.loading') : query ? t('group.memberList.noMatches', { query }) : t('topic.noInviteCandidates')}
     actionLabel={t('topic.sendInvitation')} actionDisabled={!loaded || sending || !selected.size} onAction={() => void invite()} error={error} />

@@ -2,7 +2,6 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
 
 /** OpenCode has no read-only mode. `full-access` is an agent Gugu declares in the config document. */
 export const OPENCODE_PERMISSION_MODES = {
-  plan: { id: 'plan' },
-  edit: { id: 'build' },
+  'read-only': { id: 'build' },
   'full-access': { id: 'full-access' },
 } satisfies ProviderPermissionModeMap;

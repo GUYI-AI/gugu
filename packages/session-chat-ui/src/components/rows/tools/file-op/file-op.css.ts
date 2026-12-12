@@ -150,13 +150,6 @@ const fileOpStatusIcon = style({
   flexShrink: 0,
 });
 
-export const fileOpPermissionIcon = style([
-  fileOpStatusIcon,
-  {
-    color: vars.fgPermission,
-  },
-]);
-
 export const fileOpErrorIcon = style([
   fileOpStatusIcon,
   {

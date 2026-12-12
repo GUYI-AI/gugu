@@ -7,7 +7,7 @@ import { formatCalendarDay } from '@/i18n/format'
 import { recentChatActivity } from '@/lib/contactSearch'
 import { pickSections, type PickItem, type PickSection } from '@/lib/pick/pickSections'
 import { useDevicesStore } from '@/store/devicesContext'
-import { rankPaletteMatches } from '@renderer/features/command-palette/palette-rank'
+import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { useLiveDeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { MemberPickerSources } from '../member-picker/MemberPickerSources'
@@ -93,7 +93,7 @@ export function ForwardMany({ sheet, sections, expanded, chats, contacts, identi
       trailing: last ? formatCalendarDay(new Date(last).toISOString()) : undefined,
     }
   })
-  const matches = rankPaletteMatches(rows, needle, row => [row.name, ...row.also], { recentAt: row => row.recentAt ?? 0 })
+  const matches = rankPickMatches(rows, needle, row => [row.name, ...row.also], { recentAt: row => row.recentAt ?? 0 })
   const available = new Set(rows.map(row => row.device))
   const active = labels.has(scope) && (!scope.startsWith('device:') || available.has(scope)) ? scope : 'all'
   const belongs = (row: typeof rows[number], key: string) => key === 'all' || row.kind === key || row.device === key

@@ -15,8 +15,8 @@ const announcementLog = rendererLogger('chat/announcements')
 export const groupAnnouncements = replica({
   name: 'groupAnnouncements',
   scope: 'account',
-  read: async (owner: string, chatId: string): Promise<GroupAnnouncement[]> => {
-    const rows = await chatService.getAnnouncements(chatId)
+  networkRead: async ({ signal }, owner: string, chatId: string): Promise<GroupAnnouncement[]> => {
+    const rows = await chatService.getAnnouncements(chatId, signal)
     // The rows show at once; the authors' identities follow them (a name missing meanwhile is loud where it is drawn).
     void openedImRepository(owner)
       .then(async (repository) => repository.putIdentities(await readDisplayIdentities(rows.map((row) => row.authorId))))

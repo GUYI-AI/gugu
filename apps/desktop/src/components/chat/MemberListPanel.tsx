@@ -1,3 +1,4 @@
+import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 // @@@5856 成员面板 —— 产品预期见 product spec「成员与响应档位」。
 //
@@ -358,21 +359,16 @@ function visibleMemberRoster(
   agentMembers: UnifiedMember[],
   { query, identities, currentUserId, engineLabel, deviceLabel, agentModels }: MemberRowLabels & { query: string },
 ) {
-  const needle = query.trim().toLowerCase()
-  const matchesQuery = (values: ReadonlyArray<string | null | undefined>) => (
-    !needle || values.some((value) => value?.toLowerCase().includes(needle))
-  )
-  const shownPeople = people.filter((member) => matchesQuery([identities[member.id]?.display_name]))
-  const shownAgents = agentMembers.filter((member) => {
+  const needle = query.trim()
+  const shownPeople = rankPickMatches(people, needle, member => [identities[member.id]?.display_name])
+  const shownAgents = rankPickMatches(agentMembers, needle, member => {
     const agent = member.raw as GroupAgentItem
     const identity = identities[agent.id]
-    return matchesQuery([
+    return [
       identity?.display_name,
       identity ? agentOwnerDisplayName(identity, identities) : null,
-      engineLabel(agent),
-      agentModels[agent.id],
-      deviceLabel(identity),
-    ])
+      engineLabel(agent), agentModels[agent.id], deviceLabel(identity),
+    ]
   })
   const nothingMatches = Boolean(needle) && shownPeople.length === 0 && shownAgents.length === 0
   // gugu-dev#181:一个任务一个 agent,群里我的 agent 越开越多 ⇒ 收成一组「我的 agent · N」,点开再看;搜索时摊开。

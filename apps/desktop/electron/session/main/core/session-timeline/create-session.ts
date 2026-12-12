@@ -128,7 +128,8 @@ function offeredSessionViews(agent: AgentPayload): SessionpageSessionView[] {
  */
 function declaredPermissionModes(agent: AgentPayload): GuguPermissionMode[] {
   const legs = offeredSessionViews(agent).map(sessionpageLegOfView);
-  return GUGU_PERMISSION_MODES.filter((mode) => mode !== 'ai-review' && (
+  // 规划由 `/plan` 进出,不在新建时的档位里。
+  return GUGU_PERMISSION_MODES.filter((mode) => mode !== 'ai-review' && (mode !== 'plan' || agent.id === 'mimocode') && (
     legs.length === 0
       ? agentSupportsPermissionMode(agent.capabilities, mode)
       : legs.every((leg) => agentSupportsPermissionMode(agent.capabilities, mode, leg))));
@@ -391,6 +392,7 @@ export async function createModels(
           name: m.name,
           ...(m.description ? { description: m.description } : {}),
           source: m.source,
+          ...(m.subscription ? { subscription: true } : {}),
           ...(m.credit_multiplier !== undefined ? { credit_multiplier: m.credit_multiplier } : {}),
           ...(m.requires_membership ? { requires_membership: true } : {}),
           ...(m.hidden ? { hidden: true } : {}),
@@ -470,8 +472,7 @@ export async function createSession(
   return result;
 }
 
-async function rejectUndeclaredFast(request: SessionpageSessionCreateRequest, sessionView: SessionpageSessionView) {
-  const { harness, model } = request;
+async function rejectUndeclaredFast({ harness, sessionView, model }: SessionpageSessionCreateModelsRequest) {
   const modelId = model?.trim();
   if (!modelId) return fail('fast_rejected', 'Fast requires an explicit model');
   const fastCustom = customModelRefFromOption(modelId);
@@ -587,12 +588,13 @@ async function createSessionSteps(
         return failStart('model_rejected', (error as Error)?.message ?? String(error), provider, requestedPlatform);
       }
     }
-    const resolvedEffort = await resolveCreateEffort({ ...request, sessionView });
+    const selected = { ...request, sessionView, model: model ?? request.model };
+    const resolvedEffort = await resolveCreateEffort(selected);
     if (!resolvedEffort.ok) return resolvedEffort;
     const effort = resolvedEffort.value;
     if (request.fastMode !== undefined && typeof request.fastMode !== 'boolean') return fail('fast_rejected', 'Fast mode must be a boolean');
     if (request.fastMode) {
-      const fastError = await rejectUndeclaredFast(request, sessionView);
+      const fastError = await rejectUndeclaredFast(selected);
       if (fastError) return fastError;
     }
 

@@ -8,7 +8,7 @@ import { chatService } from '../../../apps/desktop/src/lib/chat'
 import '@renderer/lib/stores/app-state'
 import { ChatListPanel } from '../../../apps/desktop/src/components/ChatListPanel'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, unread } from '../../support/testHarness'
+import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, typeInto, unread } from '../../support/testHarness'
 
 const state = vi.hoisted(() => ({ canDissolve: true, sessions: [] as SessionpageSessionSummary[], statuses: {} as Record<string, AgentDisplayStatus>, read: vi.fn(async (_input: { chats: { id: string }[] }) => ({ failedChats: 0 })), select: vi.fn(), open: vi.fn(async () => {}) }))
 vi.mock('../../../apps/desktop/src/lib/chatUnreadLocator', async original => ({ ...await original<typeof import('../../../apps/desktop/src/lib/chatUnreadLocator')>(), markChatsReadAndRefresh: state.read }))
@@ -48,6 +48,38 @@ const source = chat({ id: 'group', kind: 'group', name: 'Planning', ...unread(2)
 const topic = chat({ id: 'task-topic', kind: 'topic', name: 'Fix login', source_chat_id: source.id, ...unread(8) })
 const orphan = chat({ id: 'orphan-topic', kind: 'topic', name: 'Older task', source_chat_id: 'archived', ...unread(4) })
 const render = (mobile: boolean, chats = [source, topic, orphan]) => renderWithAppProviders(h, createNode(ChatListPanel, { mobile, activeTab: 'chats', placement: mobile ? 'page' : 'sidebar' }), { chat: { chats, setActiveChatId: state.select, openUnreadChat: state.open }, contacts: {} })
+it.each(['🚀', '!!!'])('keeps a hidden conversation out of an unmatched %s search', async query => {
+  const hidden = chat({ id: 'hidden', kind: 'dm', hidden: true, name: 'Private', peer_user_id: 'friend', last_message_at: '2026-06-04T00:00:00Z' })
+  await renderWithAppProviders(h, createNode(ChatListPanel, { mobile: false }), { chat: { chats: [source, hidden] }, contacts: {} })
+  const search = h.container.querySelector<HTMLInputElement>('[data-testid=chat-list-search-input]')!
+  const ids = () => [...h.container.querySelectorAll<HTMLElement>('[data-chat-row]')].map(el => el.dataset.chatRow)
+  expect(ids()).toEqual(['group'])
+  await typeInto(search, 'Private!')
+  expect(ids()).toEqual(['hidden'])
+  await typeInto(search, query)
+  expect(ids()).toEqual([])
+  await typeInto(search, '')
+  expect(ids()).toEqual(['group'])
+})
+
+it('ranks desktop conversation names and retains preview and pinyin matches without exposing topic rows', async () => {
+  const chats = [
+    { ...source, id: 'contains', name: '设计评审', last_message_at: '2026-06-05T00:00:00Z' },
+    { ...source, id: 'exact', name: '设计', last_message_at: '2026-06-04T00:00:00Z' },
+    { ...source, id: 'preview', name: 'Studio', last_message_preview: 'Review pending' },
+    { ...topic, name: '设计' },
+  ]
+  await renderWithAppProviders(h, createNode(ChatListPanel, { mobile: false }), { chat: { chats }, contacts: {} })
+  const search = h.container.querySelector<HTMLInputElement>('[data-testid=chat-list-search-input]')!
+  const ids = () => [...h.container.querySelectorAll<HTMLElement>('[data-chat-row]')].map(el => el.dataset.chatRow)
+  await typeInto(search, '设计')
+  expect(ids()).toEqual(['exact', 'contains'])
+  await typeInto(search, 'sheji')
+  expect(ids()).toEqual(['contains', 'exact'])
+  await typeInto(search, 'pending')
+  expect(ids()).toEqual(['preview'])
+})
+
 const row = () => h.container.querySelector<HTMLElement>('[data-chat-row="group"]')!
 
 it('phone shows one source row, aggregates topic unread, and updates after reading a topic', async () => {
