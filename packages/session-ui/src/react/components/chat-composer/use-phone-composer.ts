@@ -23,13 +23,19 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
   const expandedRef = useRef(false);
   const compact = useRef<DOMRect | null>(null);
   const motion = useRef<Animation[]>([]);
+  const draftUnchanged = useRef(false);
   const stopMotion = useCallback(() => { for (const part of motion.current) part.cancel(); motion.current = []; }, []);
+
+  const settle = useCallback(() => {
+    if (expandedRef.current) return;
+    setFolding(false);
+    setExpanded(false);
+  }, []);
 
   useLayoutEffect(() => {
     if (!mobile) {
       expandedRef.current = false;
       setExpanded(false);
-      root.current?.style.removeProperty('min-height');
       return;
     }
     const node = root.current;
@@ -52,7 +58,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     };
     measure();
     const observer = new ResizeObserver(measure);
-    const content = new MutationObserver(measure);
+    const content = new MutationObserver(() => { draftUnchanged.current = false; measure(); });
     observer.observe(editor);
     if (chatDraft) observer.observe(node);
     content.observe(editor, { childList: true, subtree: true, characterData: true });
@@ -67,15 +73,31 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
   }, [mobile, root, hasText, chatDraft]);
 
   useLayoutEffect(() => {
-    if (!mobile || !expanded) return;
     const node = root.current;
     if (!node) return;
+    // Release the slot only once React has put the fixed card back in flow.
+    if (!mobile || !expanded) {
+      node.style.removeProperty('min-height');
+      return;
+    }
     const viewport = window.visualViewport;
     const measure = () => {
-      node.style.setProperty('--phone-editor-viewport-top', `${viewport?.offsetTop ?? 0}px`);
-      node.style.setProperty('--phone-editor-viewport-height', `${viewport?.height ?? window.innerHeight}px`);
-      node.style.setProperty('--phone-editor-viewport-left', `${viewport?.offsetLeft ?? 0}px`);
-      node.style.setProperty('--phone-editor-viewport-width', `${viewport?.width ?? window.innerWidth}px`);
+      const { offsetTop: top = 0, offsetLeft: left = 0, width = window.innerWidth, height = window.innerHeight } = viewport ?? {};
+      let changed = false;
+      for (const [key, size] of Object.entries({
+        '--phone-editor-viewport-top': top,
+        '--phone-editor-viewport-left': left,
+        '--phone-editor-viewport-width': width,
+        '--phone-editor-viewport-height': height,
+      })) {
+        changed ||= node.style.getPropertyValue(key) !== `${size}px`;
+        node.style.setProperty(key, `${size}px`);
+      }
+      // The animation captured pixel endpoints before the keyboard changed the viewport.
+      if (changed && motion.current[0]?.playState === 'running') {
+        if (expandedRef.current) stopMotion();
+        else settle();
+      }
     };
     measure();
     viewport?.addEventListener('resize', measure);
@@ -87,7 +109,7 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
       window.removeEventListener('resize', measure);
       for (const edge of ['top', 'height', 'left', 'width']) node.style.removeProperty(`--phone-editor-viewport-${edge}`);
     };
-  }, [mobile, expanded, root]);
+  }, [mobile, expanded, root, stopMotion, settle]);
 
   useLayoutEffect(() => {
     if (!mobile || !expanded || !root.current) return;
@@ -100,24 +122,28 @@ export function usePhoneComposer(mobile: boolean, root: RefObject<HTMLDivElement
     const node = root.current;
     const wasExpanded = expandedRef.current;
     expandedRef.current = false;
-    const settle = () => {
-      if (expandedRef.current) return;
-      setFolding(false);
-      setExpanded(false);
-      node?.style.removeProperty('min-height');
-    };
     if (!node || !chatDraft || !wasExpanded) { settle(); return; }
     setFolding(true);
     // Sending clears the draft right after this call; the next frame knows the card it shrinks to.
     requestAnimationFrame(() => {
-      if (expandedRef.current || !node.isConnected) return;
+      if (expandedRef.current || !node.isConnected || !node.hasAttribute('data-phone-expanded')) return;
       stopMotion();
       motion.current = growPhoneEditor(node, compactPhoneEditor(node), 'reverse');
       motion.current[0].onfinish = settle;
     });
   };
   const toggle = () => {
+    // Only a retap can reuse both endpoints. Sending or editing may change the compact card.
+    const [bar] = motion.current;
+    if (draftUnchanged.current && bar?.playState === 'running') {
+      expandedRef.current = !expandedRef.current;
+      setFolding(!expandedRef.current);
+      bar.onfinish = expandedRef.current ? null : settle;
+      for (const part of motion.current) part.reverse();
+      return;
+    }
     if (expandedRef.current) { collapse(); return; }
+    draftUnchanged.current = true;
     const node = root.current;
     if (node) node.style.minHeight = `${node.getBoundingClientRect().height}px`;
     if (node && !expanded) compact.current = node.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect();

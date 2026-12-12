@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '@/lib/icons'
+import { ChevronDown, ChevronLeft, ChevronUp, X } from '@/lib/icons'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { preserveComposerFocus, preservePanelComposerFocus } from './composer-focus'
 import { PhoneViewportContext } from '../usePhoneViewport'
@@ -60,25 +60,25 @@ export function PhoneComposerControl({ label, icon, active, dot, disabled, onCli
   /** Absent when the control is a menu's Trigger (PhoneRoomMenu): the menu gives it its press, ref and ARIA state. */
   onClick?: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean; menuArrow?: ReactNode
 } & Omit<ComponentProps<typeof Button>, 'children' | 'onClick' | 'className' | 'variant'>) {
+  const arrowDown = caption ? !menuExpanded : menuExpanded
   const value = <span className="gg-phone-composer-control-label" title={caption ? label : undefined}>{labelContent ?? label}</span>
   const signal = dot && <span className="gg-phone-composer-control-dot" data-tone={dot} />
   return <Button ref={ref ?? buttonRef} variant="ghost" className="gg-phone-composer-control gap-1" disabled={disabled}
-    aria-label={labelContent ? `${caption} ${label}` : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
-    data-testid={testId} data-settings-row={caption ? true : undefined} data-active={active || undefined} onClick={onClick} {...trigger}>
-    {caption ? <span className="gg-phone-create-settings-line">
-      <span className="gg-phone-composer-control-caption">{icon}{caption}</span>{value}<ChevronRight aria-hidden />{signal}
-    </span> : <>{menuExpanded === undefined && icon}{value}{menuExpanded !== undefined && (menuArrow ?? (menuExpanded
+    aria-label={caption ? `${caption} ${label}` : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
+    data-testid={testId} data-active={active || undefined} onClick={onClick} {...trigger}>
+    {(caption || menuExpanded === undefined) && icon}{value}
+    {menuExpanded !== undefined && (menuArrow ?? (arrowDown
       ? <ChevronDown data-phone-menu-direction="down" aria-hidden />
-      : <ChevronUp data-phone-menu-direction="up" aria-hidden />))}{signal}</>}
+      : <ChevronUp data-phone-menu-direction="up" aria-hidden />))}{signal}
   </Button>
 }
 
-export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className, shadeClassName }: {
+export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className }: {
   open: boolean; onClose: () => void; title: string; titleCount?: number; children: ReactNode; footer?: ReactNode; testId: string
   /** Child navigation returns one level; the persistent top-right Close dismisses the whole panel. */
   onBack?: () => void
   /** A short model/device menu grows above its row; long lists use the bottom sheet. */
-  anchor?: RefObject<HTMLButtonElement | null>; className?: string; shadeClassName?: string
+  anchor?: RefObject<HTMLButtonElement | null>; className?: string
 }) {
   const { t } = useTranslation('mobileCreateControls')
   const shade = useRef<HTMLDivElement | null>(null)
@@ -123,7 +123,7 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
     onClose()
   }}>
     {open ? <Dialog.Portal>
-      <div ref={setShade} className={['gg-phone-composer-shade', shadeClassName].filter(Boolean).join(' ')}
+      <div ref={setShade} className="gg-phone-composer-shade"
         onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onClose} />
       <Dialog.Popup ref={setPopup} className={['gg-phone-composer-sheet', className].filter(Boolean).join(' ')} data-testid={testId} data-compact={compact || undefined}
         initialFocus={true} finalFocus={false} aria-modal={false}

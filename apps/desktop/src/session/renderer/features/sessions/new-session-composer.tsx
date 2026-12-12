@@ -55,11 +55,12 @@ function seedTourPrefill(draft: ComposerDraft, task: ProductTourTask): void {
 export const NewSessionComposer = observer(function NewSessionComposer(props: Omit<NewSessionComposerProps, 'sessionSettings'>) {
   const { settings, reload } = useSessionSettings();
   // Replaying into an already-open box must not unmount it while the local installation reading arrives.
-  const openedForTour = useRef(Boolean(props.tourTask));
+  const openedForTour = useRef(props.tourTask);
   const localAgents = useReplica(agentInstallationStatus, props.tourTask ? [null] : null);
   // The composer seeds its state once: its place is held until these are read (❌ factory defaults a late value cannot change).
   if (settings.state === 'error') return <div className={sessionComposerFrameClassName}><ReadFailedLine message={messageForUser(settings.error)} onRetry={reload} /></div>;
-  if (settings.state === 'unknown' || (openedForTour.current && localAgents.state === 'unknown')) return <div className={sessionComposerFrameClassName}><Unknown className="h-[7.5rem] w-full" /></div>;
+  const awaitingInstall = props.tourTask && openedForTour.current === props.tourTask && localAgents.state === 'unknown';
+  if (settings.state === 'unknown' || awaitingInstall) return <div className={sessionComposerFrameClassName}><Unknown className="h-[7.5rem] w-full" /></div>;
   return <NewSessionComposerReady {...props} preferredProvider={props.preferredProvider ?? (props.tourTask && localAgents.state === 'value' ? tourPreferredProvider(localAgents.value) : undefined)}
     tourHasNoUsableProvider={localAgents.state === 'value' && !localAgents.value.some(({ reading }) => isAgentSelectable(reading))} sessionSettings={settings.value} />;
 });
@@ -165,9 +166,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   const seededTourTask = useRef<ProductTourTask | undefined>(undefined);
   // Seed before paint; repeated renders, edits, and an intentionally cleared field never refill it.
   useLayoutEffect(() => {
-    if (!tourTask || seededTourTask.current) return;
+    if (seededTourTask.current === tourTask) return;
     seededTourTask.current = tourTask;
-    if (draft && !draft.prompt.trim() && !draft.creating && !draft.pendingMessage) seedTourPrefill(draft, tourTask);
+    if (tourTask && draft && !draft.prompt.trim() && !draft.creating && !draft.pendingMessage) seedTourPrefill(draft, tourTask);
   }, [tourTask, draft]);
   const initialSession = useInitialSessionState(
     projectId,
@@ -189,14 +190,16 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
 
   const { remoteInstall } = initialSession;
   const retryCreation = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => () => { retryCreation.current = undefined; }, [tourTask]);
   const waiting = tourTask?.waitingForHost;
   const attempt = waiting?.attempt;
   const confirmed = attempt && getRegisteredSessionData(attempt.projectId, attempt.sessionId);
   const publishRetry = useCallback((retry: () => void) => {
+    if (!tourTask || readProductTourTask(tourTask.chatId) !== tourTask) return;
     retryCreation.current = retry;
-    if (tourTask?.waitingForHost) tourTask.waitingForHost.retry = retry;
+    if (tourTask.waitingForHost) tourTask.waitingForHost.retry = retry;
   }, [tourTask]);
-  const { handleCreateSession, canCreate, deliveryError, clearDeliveryError } = useCreateSessionCallback({
+  const { handleCreateSession, canCreate, deliveryError } = useCreateSessionCallback({
     selectedProjectId: projectId,
     state,
     initialSession,
@@ -210,15 +213,17 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     agentCardChatId,
     beforeCreate: remoteInstall.beforeCreate,
     onConfirmedCreationFailure: tourTask ? publishRetry : undefined,
-    onHostLost: tourTask && machine ? attempt => { tourTask.waitingForHost = { id: machine.deviceId, label: machine.label, attempt }; } : undefined,
+    onHostLost: tourTask && machine ? (attempt, confirm) => {
+      if (readProductTourTask(tourTask.chatId) === tourTask) tourTask.waitingForHost = { id: machine.deviceId, label: machine.label, attempt, confirm };
+    } : undefined,
     expert,
   });
   useEffect(() => {
     if (!confirmed || !attempt || !tourTask || readProductTourTask(tourTask.chatId) !== tourTask || tourTask.waitingForHost !== waiting) return;
     delete tourTask.waitingForHost;
-    clearDeliveryError();
+    waiting.confirm?.();
     onSessionCreated?.(attempt);
-  }, [confirmed, attempt, tourTask, waiting, onSessionCreated, clearDeliveryError]);
+  }, [confirmed, attempt, tourTask, waiting, onSessionCreated]);
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
   const hasTurnContent =
     initialSession.prompt.trim().length > 0 || initialSession.attachments.length > 0;

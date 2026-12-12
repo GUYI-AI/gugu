@@ -16,14 +16,26 @@ export function rehypeLinkPills() {
 }
 
 function mark(parent: Root | Element): void {
-  for (const node of parent.children) {
+  for (const [index, node] of parent.children.entries()) {
     if (node.type !== 'element') continue
     const href = node.properties?.href
     const classes = Array.isArray(node.properties?.className) ? node.properties.className : []
-    if (node.tagName === 'a' && typeof href === 'string' && !classes.includes(FILE_PILL_CLASS) && linkPillTarget(href)) {
-      node.properties.className = [...classes, LINK_PILL_CLASS]
+    const file = classes.includes(FILE_PILL_CLASS)
+    if (node.tagName !== 'a' || typeof href !== 'string' || (!file && !linkPillTarget(href))) {
+      mark(node)
       continue
     }
-    mark(node)
+    if (!file) node.properties.className = [...classes, LINK_PILL_CLASS]
+
+    // Keep punctuation in the pill's line box, outside its click and copy target.
+    const next = parent.children[index + 1]
+    if (next?.type !== 'text') continue
+    const tail = next.value.match(/^[，、。；：！？…,.!?:;\p{Pe}\p{Pf}]+/u)?.[0]
+    if (!tail) continue
+    next.value = next.value.slice(tail.length)
+    parent.children[index] = {
+      type: 'element', tagName: 'span', properties: { className: ['gg-md-pill-tail'] },
+      children: [node, { type: 'text', value: tail }],
+    }
   }
 }

@@ -64,9 +64,20 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
     return () => { listeners.delete(receive); stop?.() }
   }
   const providerName = (provider: string) => builtinConnectionCatalog(i18n.language).find(app => app.id === provider)?.name ?? provider
-  const message = (error: unknown,provider = 'github',failure = 'connectFailed') => ['outcome-unknown','operation-pending'].includes((error as { code?: string } | null)?.code ?? '')
-    ? `${providerName(provider)}: ${i18n.t('connections:authorizationUnknown')}`
-    : i18n.t((error as { code?: string } | null)?.code === 'device-required' ? 'connections:chooseAppDevice' : `connections:${failure}`,{ name: providerName(provider) })
+  function message(error: unknown,provider = 'github',failure = 'connectFailed') {
+    const { code,errorType } = (error ?? {}) as { code?: string; errorType?: string }
+    if (error instanceof ConnectionError) {
+      if (code === 'PT409') return i18n.t('connections:switching')
+      if (code === '42501' || error.status === 403) return i18n.t('connections:cannotManage')
+    }
+    const name = providerName(provider)
+    if (code === 'outcome-unknown' || code === 'operation-pending') return `${name}: ${i18n.t('connections:authorizationUnknown')}`
+    if (code === 'device-required') return i18n.t('connections:chooseAppDevice',{ name })
+    const rejected = ['auth_failed','credential_rejected','authorization_expired','key_rejected','authorization-expired','authorization-failed','revoked']
+    if (failure === 'connectFailed' && !rejected.includes(errorType ?? code ?? ''))
+      return i18n.t('connections:connectUnavailable',{ name })
+    return i18n.t(`connections:${failure}`,{ name })
+  }
   function safe<Args extends unknown[],Result>(action: (...args: Args) => Promise<Result>,fixedProvider?: string,failure = 'connectFailed') {
     return async (...args: Args) => {
       const provider = fixedProvider ?? String(args[0]),after = connectionActionNoticeScope()

@@ -54,6 +54,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { canPrepareCodex, canRepairCodex } from '../codex-preflight';
 import { useEffectiveProvider } from '@renderer/features/sessions/use-effective-provider';
 import { openComposerImage } from '@/lib/imageViewer';
 import { rememberedProviderOf, sessionpageLegFor } from '@shared/core/sessions/provider-selection';
@@ -1829,7 +1830,7 @@ export function useInitialSessionState(
     harnessNotice,
     remoteInstall,
     harnessNoticeDetail,
-    engineOutdated: engineOutdated && sessionpageSurface === 'acp',
+    engineOutdated: engineOutdated && sessionpageSurface === 'acp' && !canPrepareCodex(selectedAgent),
     connectionPanel: connections.panel,
     setPlatformModel,
     effortOptions,
@@ -1949,10 +1950,10 @@ function useInitialSessionAgentOptions(
           // 没装的 agent 不是 disabled —— 它有动作:点它去装。
           // 别的机器(#6264):分组照那台机器的读数(useAgents 已换成它报的),与本机同一套四态。
           // 那里没装的照样可选 —— 建会话时那台机器当场装(behavior gugu-server 第 6 条);
-          // ❌ 给本机的「去装」:那只会装到这台电脑上。装了起不来的(坏了)不让选。
-          disabled: remoteCreateForActions && a.reading === 'detected-but-broken',
+          // ❌ 给本机的「去装」:那只会装到这台电脑上。自动来源的 Codex 在创建预检时也能修复。
+          disabled: remoteCreateForActions && a.reading === 'detected-but-broken' && !canRepairCodex(a),
           groupLabel: agentGroupLabel(a.reading, translate),
-          action: isAgentSelectable(a.reading) || remoteCreateForActions
+          action: isAgentSelectable(a.reading) || remoteCreateForActions || canRepairCodex(a)
             ? undefined
             : agentRowAction(installingAgents.has(a.id), translate),
         })),

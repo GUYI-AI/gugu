@@ -201,6 +201,7 @@ export async function resolveSessionParent(
     const { nodes, unreached } = await sessionGraph({
       includeArchived: true,
       since: null,
+      fresh: true,
       askOthers: (local) => {
         const parentOf = new Map(local.map((node) => [node.id, node.parentId]));
         const seen = new Set<string>();

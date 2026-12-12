@@ -16,7 +16,7 @@ vi.mock('@gugu/core/local/childProcess', async importOriginal => ({
   spawn: vi.fn(),
 }))
 
-async function crash(stderrChunks: string[], traceProfile?: string) {
+async function crash(stderrChunks: string[], traceProfile?: string, desktop = traceProfile !== undefined) {
   const profile = await mkdtemp(join(tmpdir(), 'gugu-task-browser-trace-'))
   const stderr = new PassThrough()
   const requests = new PassThrough()
@@ -29,7 +29,7 @@ async function crash(stderrChunks: string[], traceProfile?: string) {
     signalCode: null as NodeJS.Signals | null,
   })
   const executable = { path: '/fixture-chrome', version: 'Chromium 158.0.8127.36' }
-  if (!traceProfile) version.mockResolvedValueOnce({ stdout: executable.version, stderr: '' })
+  if (!desktop) version.mockResolvedValueOnce({ stdout: executable.version, stderr: '' })
   vi.mocked(spawn).mockReturnValueOnce(child as unknown as ChildProcess)
   requests.on('data', (chunk: Buffer) => {
     const command = JSON.parse(chunk.toString().slice(0, -1))
@@ -43,7 +43,7 @@ async function crash(stderrChunks: string[], traceProfile?: string) {
   })
   const log = { info: vi.fn(), warn: vi.fn() }
   const browser = createServerSessionBrowser({ binary: () => executable.path, profile,
-    standalone: traceProfile ? { executable, traceProfile } : undefined, log })
+    standalone: desktop ? { executable, traceProfile } : undefined, log })
   try {
     await browser.pageFor('tab', undefined, new AbortController().signal)
     for (const chunk of stderrChunks) stderr.write(chunk)
@@ -96,6 +96,15 @@ describe('task browser exit diagnostics', () => {
     const log = await crash([completeTail + '\n'], 'fixture-profile')
     const exit = log.info.mock.calls.map(([, fields]) => fields).find(fields => fields.event === 'exit')
     expect(exit.stderr).toBe(completeTail.slice(-500))
+  })
+
+  it('redacts desktop stderr even without a trace profile', async () => {
+    const log = await crash(['Request failed https://private.fixture/?secret=private-token\n', 'Crash detail\n'], undefined, true)
+    expect(log.warn).toHaveBeenCalledWith('Task browser exited', {
+      code: null,
+      signal: 'SIGABRT',
+      stderr: 'Request failed [REDACTED_URL]\nCrash detail',
+    })
   })
 
   it('keeps the existing warning for browsers without a trace profile', async () => {

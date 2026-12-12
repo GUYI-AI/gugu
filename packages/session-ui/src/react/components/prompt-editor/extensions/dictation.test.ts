@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { Editor, Node } from '@tiptap/core'
 import { StarterKit } from '@tiptap/starter-kit'
+import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection } from '@tiptap/pm/state'
 import { afterEach, expect, it } from 'vitest'
 import { Dictation, beginDictation } from './dictation'
@@ -45,4 +46,54 @@ it('replaces the mobile provisional text at the caret, including intervening edi
   editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1)))
   dictation.append('开头')
   expect(editor.getText()).toBe('开头前左已确认右')
+})
+
+it.each(['end', 'caret'] as const)('separates adjacent English finals at the %s, without rewriting the original draft', placement => {
+  const editor = new Editor({ extensions: [StarterKit, Dictation], content: '<p>Draft</p>' })
+  editors.push(editor)
+  editor.commands.setTextSelection(6)
+  const dictation = beginDictation(editor, placement)
+  dictation.append('Meet at 3.')
+  dictation.partial('Ple')
+  expect(editor.getText()).toBe('DraftMeet at 3.')
+  dictation.append('Please bring notes.')
+  dictation.append('Room')
+  dictation.append('42')
+  expect(editor.getText()).toBe('DraftMeet at 3. Please bring notes. Room 42')
+  dictation.restore()
+  expect(editor.getText()).toBe('Draft')
+})
+
+it('preserves whitespace, punctuation and mixed Chinese and Japanese turns', () => {
+  const editor = new Editor({ extensions: [StarterKit, Dictation] })
+  editors.push(editor)
+  const dictation = beginDictation(editor)
+  for (const text of ['Hello ', 'there', ', friend.', ' Yes!', '中文。', '接着做', 'code review。', '然后', 'deploy', '到日本', '語']) {
+    dictation.append(text)
+  }
+  expect(editor.getText()).toBe('Hello there, friend. Yes!中文。接着做code review。然后deploy到日本語')
+})
+
+it('does not space a new insertion after moving the caret or editing the previous turn', () => {
+  const editor = new Editor({ extensions: [StarterKit, Dictation] })
+  editors.push(editor)
+  const dictation = beginDictation(editor, 'caret')
+  dictation.append('ac')
+  editor.commands.setTextSelection(2)
+  dictation.append('b')
+  editor.view.dispatch(editor.state.tr.insertText('B', 2, 3))
+  dictation.append('x')
+  expect(editor.getText()).toBe('aBxc')
+})
+
+it('undoes the separator with the final text', () => {
+  const editor = new Editor({ extensions: [StarterKit, Dictation] })
+  editors.push(editor)
+  const dictation = beginDictation(editor)
+  dictation.append('Hello')
+  editor.view.dispatch(closeHistory(editor.state.tr))
+  dictation.append('world')
+  expect(editor.getText()).toBe('Hello world')
+  editor.commands.undo()
+  expect(editor.getText()).toBe('Hello')
 })

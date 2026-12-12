@@ -2,7 +2,7 @@
 import { PasswordRequestCard, passwordCardHeight } from './PasswordRequestCard';
 import { passwordRequest } from '@session-chat/state/message-presentation';
 import { conversationSpeaker, messageReplyReference } from '@session-chat/state/conversation-density';
-import { For, Show, createMemo } from 'solid-js';
+import { Index, Show, createMemo } from 'solid-js';
 import { conversationHeaderLayout } from './conversation-header-layout';
 export { conversationDestinationLayout } from './conversation-destination';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
@@ -125,7 +125,7 @@ export function ConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; 
     <ConversationNarration data={props.data} ctx={props.ctx} />
   }>
     <Show when={(props.data.guguDelivery?.segments.length ?? 0) > 1} fallback={<SingleConversationMessage {...props} />}>
-      <For each={segments(props.data)}>{(segment, index) => <div style={{ 'margin-top': index() ? `${conversationGaps(props.ctx.measureCtx?.().theme.layout?.phone, props.ctx.measureCtx?.().theme.layout?.messageDensity).utterance}px` : '0' }}><SingleConversationMessage {...props} data={segment} /></div>}</For>
+      <Index each={segments(props.data)}>{(segment, index) => <div style={{ 'margin-top': index ? `${conversationGaps(props.ctx.measureCtx?.().theme.layout?.phone, props.ctx.measureCtx?.().theme.layout?.messageDensity).utterance}px` : '0' }}><SingleConversationMessage {...props} data={segment()} /></div>}</Index>
     </Show>
   </Show>;
 }
