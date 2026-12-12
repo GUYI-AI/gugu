@@ -142,7 +142,7 @@ export type HarnessCatalogState = (
      */
     commands?: SessionCommandDefinition[];
   }
-  /** harness 没装（起不来）。界面引导安装。 */
+  /** 插件不存在或解析器确认 harness 没装。界面引导安装。 */
   | { kind: 'not-installed' }
   /**
    * 这个 agent 压根不说 ACP —— 没有活目录这回事，不是「没装」。
@@ -178,7 +178,7 @@ export type HarnessCatalogState = (
        */
       expired?: boolean;
     }
-  /** 装了、登录了，但这次没读出来。界面说原因的类别(`reasonCode`),原文 `reason` 收在可展开处,并给重试。 */
+  /** 这次没读出来。界面说原因的类别(`reasonCode`),原文 `reason` 收在可展开处,并给重试。 */
   | {
     kind: 'unavailable'; reason: string; reasonCode?: HarnessCatalogFailure; startupReason?: CodexStartupKind;
     /** Only with `runtime-outdated`: the version read and the floor it is below. */
@@ -189,7 +189,7 @@ export type HarnessCatalogState = (
 /**
  * 一次读取为什么没读出来 —— 按**事实的来源**分,每一类都对应探针里一个确定的出口(gugu-dev#1822):
  *  · `stalled` —— 进程活着却 `INACTIVITY_LIMIT_MS` 不出一个字节;
- *  · `exited` —— 答完之前进程退出;`spawn` —— 起不来(ENOENT 另判为没装);
+ *  · `exited` —— 答完之前进程退出;`spawn` —— 起不来;
  *  · `protocol` —— initialize / session/new 回了 JSON-RPC 错误;
  *  · `runtime-version` —— 起之前的版本核对没读出版本(`--version` 跑失败);
  *  · `runtime-outdated` —— 读出了版本,低于下限(带 `upgrade`:读到的版本和下限);
