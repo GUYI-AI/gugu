@@ -731,3 +731,57 @@ describe('one socket after the server closes it (统筹 12-12)', () => {
     expect(live[0]!.frames.filter(frame => frame.event === 'phx_join').map(frame => frame.topic).sort()).toEqual(['chat:g1:head', 'chat:g2:head', 'gugu:user:me:events', 'user:me'])
   })
 })
+
+describe('a first sign-in: the list after the channels it brought (@@@first-whole)', () => {
+  const manyGroups = (n: number) => { for (let i = 0; i < n; i += 1) backend.server.add(`many${i}`, 'group') }
+  const lists = () => asked.filter(({ name }) => name === 'my_list').map(({ ids }) => ids)
+  const headsAnswered = () => sockets.sockets.length > 0 && [...backend.server.chats.values()].filter(c => c.kind === 'group' && c.seat)
+    .every(c => joins().includes(`chat:${c.id}:head`)) && sockets.inFlight === 0
+  /** Holds my_list's answers, noting at each request whether every group channel had joined and been answered. */
+  function holdNoting(): boolean[] {
+    const noted: boolean[] = [], held: Array<() => void> = []
+    held.push = (...answers) => { noted.push(headsAnswered()); return Array.prototype.push.apply(held, answers) }
+    backend.held = held
+    return noted
+  }
+
+  it('more groups than one wave of joins: the list twice, nothing by id, the second once every group channel answered', async () => {
+    manyGroups(40)
+    const noted = holdNoting()
+    await start()
+    await wait(3_000)
+    expect(lists()).toEqual([null]) // my own channel stands; the first list is not answered yet
+    for (const answer of backend.held!.splice(0)) answer()
+    await wait(20_000)
+    expect(lists()).toEqual([null, null])
+    expect(noted).toEqual([false, true])
+    for (const answer of backend.held!.splice(0)) answer()
+    backend.held = null
+    await wait(60_000)
+    expect(lists()).toEqual([null, null])
+    expect(at!.names()).toContain('many39')
+  })
+
+  it('the first list hangs and fails at its deadline: nothing goes before it, the next try lists, and the list once more after its channels', async () => {
+    manyGroups(40)
+    backend.held = []
+    await start()
+    await wait(30_000)
+    expect(lists()).toEqual([null])
+    backend.heldFail = true
+    for (const answer of backend.held.splice(0)) answer()
+    backend.held = null
+    await wait(1) // it fails before anything else is answered
+    backend.heldFail = false
+    await wait(60_000)
+    expect(lists()).toEqual([null, null, null])
+    expect(at!.names()).toContain('many39')
+  })
+
+  it('one group channel always refused: the list twice all the same, and nothing by id (the second list answers for it)', async () => {
+    sockets.refused.add('chat:g1:head')
+    await start()
+    await wait(120_000)
+    expect(lists()).toEqual([null, null])
+  })
+})

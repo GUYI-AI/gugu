@@ -17,6 +17,8 @@ export const backend = {
   model: 'before',
   /** Answers of my_list wait here until they are let go, while it is an array. */
   held: null as Array<() => void> | null,
+  /** Those let go fail (the REST deadline), while this is set. */
+  heldFail: false,
   /** The same for my read positions on their way there. */
   heldReads: null as Array<() => void> | null,
   /** People's own rows, as they are read by id; `refuses`: those reads, and the `chats` ones, fail. */
@@ -71,7 +73,10 @@ async function answerOf(name: string, args: Record<string, unknown>): Promise<An
     case 'my_list': {
       const mine = server.myList((args.p_chat_ids as string[] | undefined) ?? null)
       const data = { ...mine, people: mine.people.filter(person => !backend.without.has(person.id)), personal_state_observed_revision: String(backend.log) }
-      if (backend.held) await new Promise<void>(resolve => backend.held!.push(resolve))
+      if (backend.held) {
+        await new Promise<void>(resolve => backend.held!.push(resolve))
+        if (backend.heldFail) return { data: null, error: { message: 'TimeoutError: the request deadline passed' } }
+      }
       return { data, error: null }
     }
     case 'list_rosters': return { data: { complete: true, people: [...new Set((args.p_chat_ids as string[]).flatMap(id => backend.rosters.get(id)?.seats.map(seat => (seat as string[])[0]!) ?? []))]
@@ -154,7 +159,7 @@ export function goOnline(): void { backend.offline = false; socketServer.reachab
 export function resetBackend(): void {
   resetServer()
   asked.length = 0
-  Object.assign(backend, { server: createServer(), log: 0, logged: [], rosters: new Map(), model: 'before', people: new Map(), said: new Map(), myAgents: new Set(), refuses: false, without: new Set(), held: null, heldReads: null, offline: false, refusing: new Set() })
+  Object.assign(backend, { server: createServer(), log: 0, logged: [], rosters: new Map(), model: 'before', people: new Map(), said: new Map(), myAgents: new Set(), refuses: false, without: new Set(), held: null, heldFail: false, heldReads: null, offline: false, refusing: new Set() })
 }
 
 /** Starts the account on this disk, as the app does when it is signed in or started again. */
