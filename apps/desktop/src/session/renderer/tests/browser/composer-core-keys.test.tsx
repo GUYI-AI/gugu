@@ -87,7 +87,8 @@ describe('composer core keys - wiring layer (session-browser)', () => {
     onInputChange.mockReset()
     queryMentions.mockClear()
     queryMentions.mockImplementation(async () => [MENTION])
-    queryCommands.mockClear()
+    queryCommands.mockReset()
+    queryCommands.mockImplementation(async () => [COMMAND])
     render()
     await editor().click()
   })
@@ -254,6 +255,29 @@ describe('composer core keys - wiring layer (session-browser)', () => {
     await until('command query fires with an empty query', () => calledWithEmptyQuery(queryCommands))
     await until('command popup opens', () => popupCount() === 1)
     expect(document.querySelector('[role="listbox"]')?.textContent).toContain('/review')
+  })
+
+  it.each(['Enter', 'Tab'])('desktop %s on a selected command only sends for Enter', async (key) => {
+    queryCommands.mockResolvedValue([{ ...COMMAND, behavior: 'insert', token: '/review' }])
+    await userEvent.keyboard('/rev')
+    await until('the command is selected', () => editor().query()?.getAttribute('aria-activedescendant') != null)
+    await userEvent.keyboard(`{${key}}`)
+    if (key === 'Enter') {
+      expect(onSubmit).toHaveBeenCalledOnce()
+      expect(onSubmit.mock.calls[0]![0].trim()).toBe('/review')
+    } else {
+      expect(editorText()).toBe('/review')
+      expect(onSubmit).not.toHaveBeenCalled()
+    }
+  })
+
+  it('desktop Enter fills a saved prompt without sending', async () => {
+    queryCommands.mockResolvedValue([{ ...COMMAND, id: 'prompt:tidy', name: 'tidy', label: 'tidy', behavior: 'insert', kind: 'prompt', token: 'Tidy up this synthetic draft.' }])
+    await userEvent.keyboard('/tid')
+    await until('the prompt is selected', () => editor().query()?.getAttribute('aria-activedescendant') != null)
+    await userEvent.keyboard('{Enter}')
+    expect(editorApiRef.current?.getText().trim()).toBe('Tidy up this synthetic draft.')
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('wiring layer (session-browser): / opens commands after a hard break', async () => {

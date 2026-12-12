@@ -115,8 +115,6 @@ it('preserves the trusted own-model command when the optional injector returns n
 
 it.each([false, true])('keeps the resident missing-session fallback tied to the fork kind (%s)', async (forkKeepsAgent) => {
   const fork = { input: { ...input.input, sourceSessionId: 'source', forkFromProviderSessionId: 'fork-origin', forkKeepsAgent } };
-  const sourceSession = { id: 'source', title: 'Source', providerId: 'fixture-provider' };
-  const result = await withEmdashPlatformInjection(fork, 'fork', { ...ownFacts, residentNeverRun: true, sourceSession });
-  expect(result.command.input).toMatchObject({ forkSourceSession: sourceSession });
+  const result = await withEmdashPlatformInjection(fork, 'fork', { ...ownFacts, residentNeverRun: true });
   expect(result.command.input).toHaveProperty('freshIfProviderSessionMissing', forkKeepsAgent ? true : undefined);
 });

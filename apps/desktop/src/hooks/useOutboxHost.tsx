@@ -6,6 +6,10 @@ import { useLocalSessionDirectory } from './useLocalSessionDirectory'
 import { useEffect, useRef } from 'react'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands'
+import { fileImageLinks, withoutFileImages } from '@gugu/session-core/acp/inline-file-images'
+import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
+import { i18n } from '@/i18n'
 import { useDevicesStore } from '@/store/devicesContext'
 import { getRendererSession } from '@/lib/sessionPublication'
 import { platform } from '@/platform'
@@ -102,9 +106,15 @@ export function OutboxHost({ accountId }: { accountId: string }) {
         },
       })),
       setSessionInputEnqueueCheck(input => {
-        const device = input.annotations?.length && input.deviceId && hosts.current.find(row => row.device_id === input.deviceId)
+        const device = hosts.current.find(row => row.device_id === input.deviceId)
+        // A phone host has neither command: it says so itself. A picture may stand ahead of the command.
+        const command = device && isPhoneDevice(device) ? undefined : CONTEXT_COMMAND.exec(withoutFileImages(input.text, () => true))?.[1]
+        if (command && (input.attachments?.length || fileImageLinks(input.text).length || readFileLinkLines(input.text).files.length)) {
+          throw new Error(i18n.t('outbox.commandWithFiles', { ns: 'messaging', command: `/${command}` }))
+        }
+        if ((input.queued || input.steerIfBusy) && command === 'clear') throw new Error(i18n.t('outbox.clearWhileWorking', { ns: 'messaging' }))
         // An older host would deliver the words and lose the comments. Refuse before putting the row on its queue.
-        if (device && !device.is_current_device && device.capabilities.task_annotations !== 1) {
+        if (input.annotations?.length && device && !device.is_current_device && device.capabilities.task_annotations !== 1) {
           throw new Error(translateSessionMessage('composer.annotationHostUpdateRequired'))
         }
       }),

@@ -179,7 +179,7 @@ export class ChildAcpProcessHost implements AcpRuntimeProcessHost {
   private trackOutput(child: ChildProcess, terminal = false): void {
     // Provider stderr is diagnostic; a host terminal's stderr is command output.
     for (const source of [child.stdout, ...(terminal ? [child.stderr] : [])]) {
-      if (!source) continue;
+      if (!source || child.pid === undefined) continue;
       const gate = outputPressureGate(source);
       this.outputSources.add(gate);
       child.once('exit', () => this.outputSources.delete(gate));

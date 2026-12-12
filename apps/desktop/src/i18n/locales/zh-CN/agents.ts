@@ -40,7 +40,7 @@ export default {
       "truncated": "仅显示前 {{count}} 项",
       "truncated_one": "仅显示前 {{count}} 项",
       "truncated_other": "仅显示前 {{count}} 项",
-      "use": "使用此目录",
+      "use": "使用这个文件夹",
       "home": "主目录",
       "filterPlaceholder": "筛选这个文件夹",
       "filterClear": "清空筛选",
@@ -90,6 +90,7 @@ export default {
       "thinking": "思考中"
     },
     "toolCallUnit": "次工具调用",
+    "openSession": "进入智能体对话",
     "viewDetails": "{{name}} {{status}}，查看运行详情",
     "viewMore": "查看另外 {{count}} 个运行中的智能体",
     "viewMore_one": "查看另外 {{count}} 个运行中的智能体",

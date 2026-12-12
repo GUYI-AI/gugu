@@ -22,7 +22,7 @@ import { TeamCheckbox, TeamDialog, TeamReadingState } from './TeamPrimitives'
 import { CapDialog, type CapTarget } from './TeamCredits'
 import { TeamMemberCommandDialog, TeamMemberMenu, type TeamMemberCommand } from './TeamMembers'
 import { TeamInviteDialog } from './TeamMemberCommands'
-import type { TeamDirectoryUsageMember, TeamMember, TeamTopupRecord } from './types'
+import type { TeamDirectoryUsageMember, TeamMember, TeamTopupRecord } from '../../session/shared/team/types'
 import './team.css'
 
 type ListState = 'active' | 'invited' | 'disabled'

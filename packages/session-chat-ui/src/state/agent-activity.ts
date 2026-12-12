@@ -1,7 +1,8 @@
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import type { TurnInputs } from '@gugu/session-core/session-record/reply-process';
 import { sendAddressesOf, type SendAddresses } from '@gugu/session-core/session-record/send-addresses';
 import { keepUnchangedUnits, presentedField, withUnitFields, type RenderUnit, type SegmentCtx } from '../core/units';
-import type { ChatMessage, TranscriptItem, TranscriptTurn, TurnCompletionItem } from '../model';
+import type { ChatMessage, TranscriptItem, TurnCompletionItem } from '../model';
 import type { MessageSenderTarget } from '../lib/sender-target';
 
 export type ActivityActor = { id: string; name: string; target: MessageSenderTarget };
@@ -85,15 +86,15 @@ export function outgoingActivity(id: string, addresses: SendAddresses | undefine
     ...(group ? { group } : {}), count: addresses.confirmed ? count : 0, live: !addresses.confirmed };
 }
 
-export function pendingActivity(items: readonly TranscriptItem[], turn: TranscriptTurn, ctx: SegmentCtx): AgentActivityEvent | null {
+export function pendingActivity(items: readonly TranscriptItem[], inputs: TurnInputs, ctx: SegmentCtx): AgentActivityEvent | null {
   const pending = items.findLast(item => item.kind === 'mcp-tool-call' && item.status === 'running');
-  return pending ? outgoingActivity(pending.id, sendAddressesOf(pending, turn), ctx) : null;
+  return pending ? outgoingActivity(pending.id, sendAddressesOf(pending, inputs), ctx) : null;
 }
 
-export function hasUnconfirmedSend(items: readonly TranscriptItem[], turn: TranscriptTurn): boolean {
+export function hasUnconfirmedSend(items: readonly TranscriptItem[], inputs: TurnInputs): boolean {
   return items.some(item => {
     if (item.kind !== 'mcp-tool-call' || item.status !== 'done') return false;
-    const addresses = sendAddressesOf(item, turn);
+    const addresses = sendAddressesOf(item, inputs);
     return addresses !== null && !addresses.confirmed;
   });
 }

@@ -20,7 +20,7 @@ import { normalizeBrowserUrl } from '@shared/browser';
 import { COMMANDS } from '@shared/commands';
 import { runGitFetch, runGitPublishBranch, runGitPull, runGitPush } from './git-action-handlers';
 import { WORKSPACE_APP_KIND } from '@renderer/features/chats/chat-tabs/chat-panel-item';
-import { startSideSession } from './start-side-session';
+import { canStartSideSession, startSideSession } from './start-side-session';
 import { terminalEnabledSnapshot } from '@renderer/features/settings/use-terminal-enabled';
 
 type SessionView = ReturnType<typeof getSessionView>;
@@ -41,6 +41,7 @@ function workspaceCommands(projectId: string, sessionId: string, sessionView: Se
     // ── Conversations ──────────────────────────────────────────────────
     {
       ...COMMANDS['session.sideSession'],
+      enabled: canStartSideSession(projectId, sessionId),
       // spec session-resume:任务内没有「新建会话」这个动作了 —— 新建必须带首轮,
       // 而那个只填标题的弹窗给不出首轮。这里给的是从当前会话分一支临时的侧边任务;
       // 真正的新建走 app.newSession(⌘N),它带着第一句话。

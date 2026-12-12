@@ -19,65 +19,65 @@
  * its named exports are not seen by an ESM import.
  */
 
-/** Theme-dependent: written once per theme (and per OS contrast / transparency setting). */
+/** Theme-dependent: written once per theme (and per OS contrast / transparency setting). Third: what it is for, as the guide page `apps/ui` prints it. */
 export const APP_PALETTE_COLORS = [
-  ['--em-background', 'var(--bg)'],
-  ['--em-surface', 'var(--bg)'],
-  ['--em-surface-input', 'var(--input-bg)'],
-  ['--em-background-1', 'var(--card)'],
-  ['--em-background-3', 'var(--muted)'],
-  ['--em-background-muted', 'var(--muted)'],
-  ['--em-foreground', 'var(--fg)'],
-  ['--em-accent-11', 'var(--fg)'],
-  ['--em-foreground-muted', 'var(--muted-fg)'],
-  ['--em-foreground-passive', 'var(--faint-fg)'],
-  ['--em-border', 'var(--border)'],
-  ['--em-border-1', 'var(--border-strong)'],
+  ['--em-background', 'var(--bg)', 'the page'],
+  ['--em-surface', 'var(--bg)', 'the page'],
+  ['--em-surface-input', 'var(--input-bg)', 'a search box'],
+  ['--em-background-1', 'var(--card)', 'a card'],
+  ['--em-background-3', 'var(--muted)', 'a quiet fill: code, an open button'],
+  ['--em-background-muted', 'var(--muted)', 'a quiet fill: code, an open button'],
+  ['--em-foreground', 'var(--fg)', 'text'],
+  ['--em-accent-11', 'var(--fg)', 'text'],
+  ['--em-foreground-muted', 'var(--muted-fg)', 'secondary text'],
+  ['--em-foreground-passive', 'var(--faint-fg)', 'the faintest text, and icons'],
+  ['--em-border', 'var(--border)', 'a line'],
+  ['--em-border-1', 'var(--border-strong)', 'a stronger line'],
   // The primary is ink (design.md): near-white on dark, near-black on light — never a second accent.
-  ['--em-accent-9', 'var(--primary)'],
-  ['--em-accent-contrast', 'var(--primary-fg)'],
+  ['--em-accent-9', 'var(--primary)', 'the primary fill: ink, not a hue'],
+  ['--em-accent-contrast', 'var(--primary-fg)', 'text on the primary fill'],
   // gugu has one red, one green, one amber and one blue (--live: links, selected, running).
   // Foregrounds are for text: they keep 4.5:1 on a surface. A fill is another token: --danger-solid under a white label
   // (6.47, the host's ui/Button danger; white on --danger-fg is 2.77 in dark), --danger / --warn with nothing on them.
-  ['--em-foreground-destructive', 'var(--danger-fg)'],
-  ['--em-danger-solid', 'var(--danger-solid)'],
-  ['--em-danger', 'var(--danger)'],
-  ['--em-warn', 'var(--warn)'],
+  ['--em-foreground-destructive', 'var(--danger-fg)', 'error text'],
+  ['--em-danger-solid', 'var(--danger-solid)', 'a red fill under white text'],
+  ['--em-danger', 'var(--danger)', 'a red fill with nothing on it'],
+  ['--em-warn', 'var(--warn)', 'an amber fill with nothing on it'],
   // White text on the saturated red — the same --color-white the host's ui/Button danger uses (#7333). Not --primary-fg:
   // that is the inverted ink, the surface colour in dark (#0f0f0f), and would turn the red button's label dark grey.
-  ['--em-color-white', 'var(--color-white)'],
-  ['--em-background-destructive', 'var(--danger-tint)'],
-  ['--em-foreground-success', 'var(--ok-fg)'],
-  ['--em-background-success', 'var(--ok-tint)'],
-  ['--em-foreground-warning', 'var(--warn-fg)'],
-  ['--em-background-warning', 'var(--warn-tint)'],
-  ['--em-foreground-info', 'var(--live-fg)'],
-  ['--em-background-info', 'var(--live-soft)'],
-  ['--em-syntax-keyword', 'var(--syntax-keyword)'],
-  ['--em-syntax-string', 'var(--syntax-string)'],
-  ['--em-syntax-number', 'var(--syntax-number)'],
-  ['--em-syntax-type', 'var(--syntax-type)'],
+  ['--em-color-white', 'var(--color-white)', 'white, in both themes'],
+  ['--em-background-destructive', 'var(--danger-tint)', 'behind error text'],
+  ['--em-foreground-success', 'var(--ok-fg)', 'success text'],
+  ['--em-background-success', 'var(--ok-tint)', 'behind success text'],
+  ['--em-foreground-warning', 'var(--warn-fg)', 'warning text'],
+  ['--em-background-warning', 'var(--warn-tint)', 'behind warning text'],
+  ['--em-foreground-info', 'var(--live-fg)', 'links, and what is running'],
+  ['--em-background-info', 'var(--live-soft)', 'behind info text'],
+  ['--em-syntax-keyword', 'var(--syntax-keyword)', 'code'],
+  ['--em-syntax-string', 'var(--syntax-string)', 'code'],
+  ['--em-syntax-number', 'var(--syntax-number)', 'code'],
+  ['--em-syntax-type', 'var(--syntax-type)', 'code'],
   // File icon colours (file-icons/manifest.json palette) and the tile wash follow the same host tokens in both themes.
-  ['--em-file-blue', 'var(--file-blue)'],
-  ['--em-file-cyan', 'var(--file-cyan)'],
-  ['--em-file-green', 'var(--file-green)'],
-  ['--em-file-amber', 'var(--file-amber)'],
-  ['--em-file-orange', 'var(--file-orange)'],
-  ['--em-file-red', 'var(--file-red)'],
-  ['--em-file-pink', 'var(--file-pink)'],
-  ['--em-file-purple', 'var(--file-purple)'],
-  ['--em-file-brown', 'var(--file-brown)'],
-  ['--em-file-ink', 'var(--file-ink)'],
-  ['--em-file-mute', 'var(--file-mute)'],
-  ['--em-file-tile-wash', 'var(--file-tile-wash)'],
+  ['--em-file-blue', 'var(--file-blue)', 'a kind of file'],
+  ['--em-file-cyan', 'var(--file-cyan)', 'a kind of file'],
+  ['--em-file-green', 'var(--file-green)', 'a kind of file'],
+  ['--em-file-amber', 'var(--file-amber)', 'a kind of file'],
+  ['--em-file-orange', 'var(--file-orange)', 'a kind of file'],
+  ['--em-file-red', 'var(--file-red)', 'a kind of file'],
+  ['--em-file-pink', 'var(--file-pink)', 'a kind of file'],
+  ['--em-file-purple', 'var(--file-purple)', 'a kind of file'],
+  ['--em-file-brown', 'var(--file-brown)', 'a kind of file'],
+  ['--em-file-ink', 'var(--file-ink)', 'a kind of file'],
+  ['--em-file-mute', 'var(--file-mute)', 'a kind of file'],
+  ['--em-file-tile-wash', 'var(--file-tile-wash)', 'how much of a file colour its tile takes'],
   // State overlays (translucent: right on any surface) and the shadows: lift for what floats, dialog for the dialog (#7333).
-  ['--em-hover', 'var(--hover)'],
-  ['--em-press', 'var(--press)'],
-  ['--em-selected', 'var(--selected)'],
+  ['--em-hover', 'var(--hover)', 'laid over any surface: hovered'],
+  ['--em-press', 'var(--press)', 'laid over any surface: pressed'],
+  ['--em-selected', 'var(--selected)', 'laid over any surface: selected'],
   // The keyboard focus ring (#7333: a ring for the keyboard, none for a click), the host's --focus-ring.
-  ['--em-focus-ring', 'var(--focus-ring)'],
-  ['--em-shadow-lift', 'var(--shadow-lift)'],
-  ['--em-shadow-dialog', 'var(--shadow-dialog)'],
+  ['--em-focus-ring', 'var(--focus-ring)', 'the keyboard focus ring'],
+  ['--em-shadow-lift', 'var(--shadow-lift)', 'the shadow of what floats'],
+  ['--em-shadow-dialog', 'var(--shadow-dialog)', 'the shadow of a dialog'],
 ];
 
 /** Theme-independent scales, in the order tokens.css gives them. */
@@ -247,6 +247,12 @@ function resolve(expression, tokens, seen = []) {
     const comma = inner.indexOf(',');
     const name = (comma === -1 ? inner : inner.slice(0, comma)).trim();
     const fallback = comma === -1 ? null : inner.slice(comma + 1).trim();
+    // The App document supplies these live through its theme context, not a build-time token.
+    if (name === '--text-scale' || name === '--title-scale') {
+      out += expression.slice(at, j);
+      k = j;
+      continue;
+    }
     if (seen.includes(name)) throw new Error(`app palette: ${name} refers to itself (${[...seen, name].join(' → ')})`);
     const value = tokens.get(name);
     if (value !== undefined) out += resolve(value, tokens, [...seen, name]);
@@ -269,16 +275,6 @@ function block(selector, declarations) {
  * @param {string} tokensCss
  * @returns {string}
  */
-/**
- * A scale as an App page gets it: plain px. The phone's text factors (@@@text-scale, `var(--text-scale, 1)` in
- * tokens.css) are written on the host's own <html> and never reach an App's frame, so here they are 1.
- * @param {string} value
- * @returns {string}
- */
-function atAppScale(value) {
-  return value.replace(/^calc\((\d+(?:\.\d+)?)px \* 1\)$/, '$1px')
-}
-
 export function appPaletteCss(tokensCss) {
   const rules = parseRules(tokensCss);
   const colorsOf = (theme, active) => {
@@ -288,7 +284,7 @@ export function appPaletteCss(tokensCss) {
   const dark = colorsOf('dark', []);
   const light = colorsOf('light', []);
   const scaleTokens = tokensFor(rules, 'dark', []);
-  const scales = APP_PALETTE_SCALES.map(([name, token]) => [name, atAppScale(resolve(token, scaleTokens, [name]))]);
+  const scales = APP_PALETTE_SCALES.map(([name, token]) => [name, resolve(token, scaleTokens, [name])]);
   const changed = (base, next) => next.filter(([, value], index) => value !== base[index][1]);
 
   const out = ['@layer gugu {', block(':root', scales)];
@@ -304,7 +300,7 @@ export function appPaletteCss(tokensCss) {
     if (lightDelta.length) parts.push(block(':root[data-gugu-theme="light"]', lightDelta));
     out.push(`@media ${CONDITIONS[condition].page} {\n${parts.join('\n')}\n}`);
   }
-  const mobileScales = APP_PALETTE_SCALES.map(([name, token]) => [name, atAppScale(resolve(token, tokensFor(rules, 'dark', ['mobile']), [name]))]);
+  const mobileScales = APP_PALETTE_SCALES.map(([name, token]) => [name, resolve(token, tokensFor(rules, 'dark', ['mobile']), [name])]);
   const mobileDelta = changed(scales, mobileScales);
   if (mobileDelta.length) out.push(`@media ${CONDITIONS.mobile.page} {\n${block(':root', mobileDelta)}\n}`);
   out.push('}');

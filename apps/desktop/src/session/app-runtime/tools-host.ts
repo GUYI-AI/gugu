@@ -1,7 +1,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
-import { PROGRAM_CALL_META_KEY } from '@shared/extensions/app-runtime-protocol';
+import { PROGRAM_CALL_META_KEY, WORKSPACE_OWNER_TIME_ZONE_META_KEY } from '@shared/extensions/app-runtime-protocol';
 import { programCall } from './program-call';
 
 /**
@@ -32,14 +32,18 @@ import { programCall } from './program-call';
  */
 
 /** Who called and from where: each field from its `_meta` key, as gugu's gateway stamped it; one it did not stamp is absent, never empty. */
-const STAMP = { agent: 'gugu/agent', session: 'gugu/sessionId', workspaceRoot: 'gugu/workspaceRoot', model: 'gugu/model', modelLabel: 'gugu/modelLabel',
+export const STAMP = { agent: 'gugu/agent', session: 'gugu/sessionId', workspaceRoot: 'gugu/workspaceRoot', model: 'gugu/model', modelLabel: 'gugu/modelLabel',
   agentName: 'gugu/agentName', taskTitle: 'gugu/taskTitle', agentFace: 'gugu/agentFace', callId: 'gugu/call' } as const;
-type ToolCall = { [field in keyof typeof STAMP]?: string } & { signal: AbortSignal };
+type ToolCall = { [field in keyof typeof STAMP]?: string } & { signal: AbortSignal; ownerTimeZone?: string };
 
 function callOf(meta: Record<string, unknown> | undefined, signal: AbortSignal): ToolCall {
   const call = Object.fromEntries(Object.entries(STAMP).filter(([, key]) => typeof meta?.[key] === 'string' && meta[key]).map(([field, key]) => [field, meta![key]]));
-  // Older tools save the whole stamp in JSON data. The live signal is accessible, never enumerable.
-  return Object.defineProperty(call, 'signal', { value: signal }) as ToolCall;
+  // Older tools save the whole stamp in JSON data. Live details are accessible, never enumerable.
+  const ownerTimeZone = meta?.[WORKSPACE_OWNER_TIME_ZONE_META_KEY];
+  return Object.defineProperties(call, {
+    signal: { value: signal },
+    ownerTimeZone: { value: typeof ownerTimeZone === 'string' ? ownerTimeZone : undefined },
+  }) as ToolCall;
 }
 
 interface AppTool {
@@ -107,7 +111,7 @@ export async function serveTools(tools: ReadonlyMap<string, AppTool>, transport:
       return text(typeof value === 'string' ? value : (JSON.stringify(value) ?? ''));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const hint = '\nBefore replying to this App error, read guide_read apps-fork. For a missing feature or App bug, ask "Shall I fork a version?" before making changes or building a workaround. Environment problems need their own fix.';
+      const hint = '\nBefore replying to this App error, read guide_read apps/publish/fork. For a missing feature or App bug, ask "Shall I fork a version?" before making changes or building a workaround. Environment problems need their own fix.';
       return { ...text(message + hint), isError: true };
     }
   });

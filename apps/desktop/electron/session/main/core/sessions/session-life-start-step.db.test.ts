@@ -24,6 +24,7 @@ function rig() {
   let report: ((step: LegStartStep) => void) | null = null;
   const unsubscribed = vi.fn();
   const published: LifeView[] = [];
+  const dispatched: { messageId: string; steer: boolean }[] = [];
   const owner = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => lifeStore,
     adapter: () => ({ leg: 'acp', timing: 'next-tool-call',
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
@@ -32,13 +33,16 @@ function rig() {
           : at === 'channel' ? { gen: ctx.gen, timing: 'next-tool-call', nativeSession: null }
             : { at, gen: ctx.gen }) as StageOut[K];
       },
-      dispatch: async () => ({ result: 'accepted', nativeReceiptId: 'native' }),
+      dispatch: async (_have, row, ctx) => {
+        dispatched.push({ messageId: row.message.id, steer: ctx.steer });
+        return { result: 'accepted', nativeReceiptId: 'native' };
+      },
       teardown: async () => {},
       onExit: () => () => {}, onAgent: () => () => {},
       onStartStep: (cb) => { report = cb; return unsubscribed; } } satisfies LegAdapter),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
-  return { owner, channel, published, unsubscribed, report: (step: LegStartStep) => report?.(step), subscribed: () => report !== null };
+  return { owner, channel, published, dispatched, unsubscribed, report: (step: LegStartStep) => report?.(step), subscribed: () => report !== null };
 }
 
 it('shows the step the leg reports inside channel, and drops it once the session is ready', async () => {
@@ -104,5 +108,20 @@ it('lets a caller of startAndAwait go on once the engine is up, before its deliv
   expect(r.owner.read('s').kind).toBe('ready');
   // A run already up answers at once.
   await r.owner.startAndAwait('s');
+  await r.owner.signOut();
+});
+
+it('takes a delivery queued while the session started into the first turn, ahead of later ones', async () => {
+  const r = rig(); await r.owner.signIn('A');
+  r.owner.enqueue({ sessionId: 's', messageId: 'first', text: 'first', kind: 'ordinary' });
+  await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('channel'));
+  r.owner.enqueue({ sessionId: 's', messageId: 'second', text: 'second', kind: 'ordinary' });
+  r.channel.resolve();
+  await r.owner.quiescent('s');
+  // The first opens the turn; the second goes into it at once, as a delivery arriving after the start would.
+  expect(r.dispatched).toEqual([{ messageId: 'first', steer: false }, { messageId: 'second', steer: true }]);
+  r.owner.enqueue({ sessionId: 's', messageId: 'third', text: 'third', kind: 'ordinary' });
+  await r.owner.quiescent('s');
+  expect(r.dispatched.map(d => d.messageId)).toEqual(['first', 'second', 'third']);
   await r.owner.signOut();
 });

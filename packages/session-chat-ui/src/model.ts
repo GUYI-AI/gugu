@@ -69,7 +69,7 @@ export type ChatAttachment = {
    * ⚠️ 两种都长在**同一条附件条**上 —— owner 2026-09-10:「这里的逻辑和创建任务时候保持
    * 一致才对」。此前非图片附件是正文里一枚裸的文字 pill,同一条消息里两件附件长成两个样子。
    */
-  kind?: 'image' | 'file' | 'annotation';
+  kind?: 'image' | 'file';
   /** The row's second line: an annotation's comment. */
   detail?: string;
   /** Hover text when the row's name is a shortened form (an annotation's whole target). */
@@ -523,32 +523,12 @@ export type DaySeparatorItem = {
   startedAt: number;
 };
 
-/**
- * 一轮工作的时间头（#4874 → #4981）：用户问一句之后、最终回复之前的全部事情
- * （语义折叠后的工具句、中间发言、改动）上面的一行，写的是**跑了多久**。
- *
- * owner 2026-09-06：「我的 toolcall 以语义的形式来表达,多个 toolcall 拼成一段带量化的
- * 一段话……这也是折叠。整体来讲,就套个时间头」「时间头本身算是过程的折叠,只不过是运行
- * 完成后,时间头是对过程的折叠」。
- * ⇒ 跑着的时候「已处理 16s」在数、底下的内容摊开着看得见；跑完了同一条头收起整轮过程
- * （不分几步，点开还原），写总时长。语义句（`tool-run`）是过程**里**的折叠，头是整轮的。
- * ❌ 不再写「过程 · N 步」。agent 自己开头的一轮（后台命令跑完、完成通知把它叫醒）同样有头、
- * 只留最后一句话（#69，owner 2026-10-22，推翻 09-06「自发轮没有头」）；跑完却一句话没留下的不套头。
- *
- * 由 `flattenTier` 在宿主开了 `SegmentCtx.foldTurnProcess`（Base 视图）时插进单元流；
- * 展开与否读的是 ViewState 的那一把折叠开关（同 tool-group），所以切 tab、重挂 view
- * 都不丢。被用户打断（cancelled）或异常（error）收尾的轮没有头——那些轮本来就带
- * turn-outcome 行，过程正是读者要看的东西。
- *
- * 回放拿不到 outcome（`loadSession` 只重放内容、不重放回合边界），已提交层里
- * outcome 缺席实际只有这一个来源，按「不折」处理会让重开的会话一条都不折 ——
- * 所以缺席也折，判据见 `planTurnFold`。
- */
 /** A start step in the words a person reads (`transcript.startWord.*`). */
 export type StartWord = 'prepare' | 'engine-check' | 'engine' | 'session';
 /** A starting session's live label: `phase:word` keeps it one string, so equality and passthrough need nothing new. */
 export type StartPhase = 'starting' | 'restoring' | 'connecting' | `${'starting' | 'restoring'}:${StartWord}`;
 
+/** 一段过程的状态行，也用于首句等待和空轮确认。 */
 export type TurnProcessItem = {
   conversationPreviousSpeaker?: string;
   kind: 'turn-process';

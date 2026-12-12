@@ -61,11 +61,8 @@ export async function releaseAgentLocalFootprint(
   // ② runtime session —— 本机运行态文件。纯机器状态,没有用户内容,直接删。
   await removeAgentRuntimeSession(agentUserId, env)
 
-  // ③ 已确认永久删除才摘行;自动清理复用同一归档写口,保留原绑定。
-  const removed = await (input.identityRemoved ? removeAgents : archiveAgents)((agent) => agent.gugu_user_id === agentUserId, env)
-
-  // ④ 云端身份确认删除 + 花名册已摘 = 永久不可达 ⇒ 立碑。碑同时按 conversation id 记账,
-  //    让那条仍然活着的会话页会话此后按 identity-none 处理,而不是被重新开户。
+  // ③ 云端确认删除后先立碑，再摘掉唯一记着会话绑定的名册行。中途失败时，重放仍能按原绑定立碑。
+  //    碑按 conversation id 记账，让仍然活着的会话按 identity-none 处理，而不是被重新开户。
   if (input.identityRemoved && record) {
     await recordReapedAgents(
       [{
@@ -78,6 +75,9 @@ export async function releaseAgentLocalFootprint(
       env,
     )
   }
+
+  // ④ 已确认永久删除才摘行;自动清理复用同一归档写口,保留原绑定。
+  const removed = await (input.identityRemoved ? removeAgents : archiveAgents)((agent) => agent.gugu_user_id === agentUserId, env)
 
   unregisterLocalSessionDeliveryForAgent(agentUserId, sessionId || undefined)
   return { rosterRemoved: input.identityRemoved && removed.length > 0, sessionId, name }

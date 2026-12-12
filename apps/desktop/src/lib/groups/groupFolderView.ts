@@ -19,7 +19,7 @@ export function groupFolderMachines(devices: readonly Device[], localId: string 
 }
 
 type Machines = ReturnType<typeof groupFolderMachines>
-type FolderGroup = { key: string; label: string; local: boolean; online: boolean; folders: GroupMount[] }
+type FolderGroup = { key: string; label: string; local: boolean; online: boolean; offline: boolean; folders: GroupMount[] }
 
 export function folderName(path: string): string {
   return basenameFromAnyPath(path) || path
@@ -44,7 +44,7 @@ export function groupFolders(mounts: readonly GroupMount[], machines: Machines, 
     if (!group) {
       const machine = machines.endpoint(mount.deviceId)
       const local = machines.isLocal(mount.deviceId)
-      group = { key, local, label: local ? localLabel : machine?.device.label ?? mount.deviceId, online: local || machine?.device.is_online === true, folders: [] }
+      group = { key, local, label: local ? localLabel : machine?.device.label ?? mount.deviceId, online: local || machine?.device.is_online === true, offline: !local && machine?.device.is_online === false, folders: [] }
       groups.set(key, group)
     }
     group.folders.push(mount)

@@ -15,13 +15,12 @@ import type { Session, SessionRuntime } from '@shared/core/sessions/sessions';
 import { providerConsumesStartupPrompt } from '@gugu/session-core/agents/plugins';
 import { platformOptionId } from '@shared/platform-model-id';
 import { getPlugin } from '../../agents/plugin-registry';
-import { resolveSessionParent } from '../session-family';
 import { attachAgentToSession, type InternalSessionRelations } from '../attach-agent-to-session';
 import { archiveSession } from '../archiveSession';
 import { bindBirthIdentity, withdrawRefusedCreation } from '../session-birth-identity';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { recordDeliveredSessionDirectMessage, sendMessage } from '../sendMessage';
-import { storedParent } from '../utils';
+import { storedParent, type SessionParent } from '../utils';
 import { UNATTENDED_SESSION_PERMISSION_MODE } from '../unattended-session-autonomy';
 import type { DeliveryEnvelope, SessionRow } from './types';
 import { stopSessionTransport } from '../session-transport-stop';
@@ -84,19 +83,11 @@ async function startSpawnedSession(projectId: string, session: Session, transpor
 }
 
 // Owner 10-14: local, remote and App spawns share ancestry; moving a child in the list must not erase who spawned it.
-/** Always record the spawner separately. An explicit parent uses the same ownership and cycle checks as set_parent. */
-export async function spawnedBy(
+export function spawnedBy(
   by: { localSessionId: string } | { deviceId: string; sessionId: string; agentUserId?: string; name?: string },
-  parentId?: string | null,
-): Promise<{ relations: Omit<InternalSessionRelations, 'spawnedByExtensionId'>; not_reached: string[] }> {
-  const spawner = 'localSessionId' in by ? by : { deviceId: by.deviceId, sessionId: by.sessionId };
-  const { parent, not_reached } = parentId === undefined
-    ? { parent: spawner, not_reached: [] }
-    : await resolveSessionParent(undefined, parentId);
-  return {
-    relations: { ...('localSessionId' in by ? { spawnedBySessionId: by.localSessionId } : { spawnedByRemote: by }), ...storedParent(parent) },
-    not_reached,
-  };
+  parent: SessionParent = by,
+): Omit<InternalSessionRelations, 'spawnedByExtensionId'> {
+  return { ...('localSessionId' in by ? { spawnedBySessionId: by.localSessionId } : { spawnedByRemote: by }), ...storedParent(parent) };
 }
 
 /**

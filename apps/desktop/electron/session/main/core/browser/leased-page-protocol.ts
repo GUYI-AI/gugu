@@ -6,7 +6,7 @@ import { browserPageFeedback } from '@shared/browser-page-feedback';
 import { appPresentation } from '../app-pages/bridge-host';
 
 /** Fence undispatched commands, release dispatched controls, then let the owner detach the protocol. */
-export function leasePageProtocol(contents: WebContents, options: { ready: Promise<void>; capture(params: Record<string, unknown>): Promise<unknown> }) {
+export function leasePageProtocol(contents: WebContents, options: { ready: Promise<void>; allows?(url: string): boolean; capture(params: Record<string, unknown>): Promise<unknown> }) {
   const commands = new AbortController(), input = new LeasedPageInput();
   const feedback = browserPageFeedback(contents, () => appPresentation().locale);
   const lifetimes = new WeakMap<AbortSignal, AbortSignal>();

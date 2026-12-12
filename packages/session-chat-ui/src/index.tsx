@@ -128,7 +128,6 @@ export type {
 
 // ── Command provider ──────────────────────────────────────────────────────────
 
-export type { CommandProvider, ChatCommandMeta } from './core/markdown/command-provider';
 
 // ── Commands + scroll helpers ─────────────────────────────────────────────────
 

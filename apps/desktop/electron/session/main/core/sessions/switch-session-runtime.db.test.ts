@@ -88,7 +88,7 @@ describe('switchSessionRuntime', () => {
       INSERT INTO sessions (id, project_id, provider, runtime, config, provider_session_id)
         VALUES ('term', 'project-1', 'claude', 'pty',
                 '{"version":"1","type":"pty","model":"claude-sonnet-5","initialPrompt":"yo",' ||
-                '"providerSessionEndpoint":"http://127.0.0.1:1234/","firstUtterance":"yo"}',
+                '"firstUtterance":"yo"}',
                 'provider-session-2');
     `);
   });
@@ -119,7 +119,7 @@ describe('switchSessionRuntime', () => {
     );
   });
 
-  it('编程 → 通用:由 session-life 停掉终端腿,并丢掉那个进程的控制端点', async () => {
+  it('编程 → 通用:由 session-life 停掉终端腿', async () => {
     await switchSessionRuntime('project-1', 'term', 'acp');
 
     expect(mocks.stopSession).toHaveBeenCalledExactlyOnceWith({ sessionId: 'term', reason: 'reconfigure' });
@@ -129,8 +129,6 @@ describe('switchSessionRuntime', () => {
     expect(row?.provider_session_id).toBe('provider-session-2');
     const config = configOf(fixture, 'term');
     expect(config.type).toBe('acp');
-    // 端点属于那个已经没了的 TUI 进程;留着就是一条死链。
-    expect(config.providerSessionEndpoint).toBeUndefined();
     expect(config.initialPrompt).toBeUndefined();
   });
 

@@ -99,7 +99,7 @@ it.each(['sessions', 'archived_sessions'])('collects a paginated ancestor in %s 
   expect(scan).toMatchObject({ indexed: 1, invalid: 0, rows: [{ id, files: [{ nativeId: id }, { nativeId: other, relativePath: `${folder}/rollout-${other}.jsonl` }] }] });
   await verifyCodexTaskFiles(f.root, scan.rows);
   await rm(parent);
-  expect(await scanCodexTasks(f.root)).toMatchObject({ indexed: 1, rows: [], blocked: [{ id, reason: 'missing-history' }] });
+  expect(await scanCodexTasks(f.root)).toMatchObject({ indexed: 1, rows: [], blocked: [{ id, title: 'Task', reason: 'missing-history' }] });
 });
 
 it('refuses cyclic lineage and detects an altered ancestor in the scan revision', async () => {

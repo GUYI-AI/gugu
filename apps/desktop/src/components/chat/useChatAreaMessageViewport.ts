@@ -1,4 +1,4 @@
-import { useRef, type MouseEvent } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { isDom } from '@shared/dom-realm'
 import { useMessageListViewport } from './useMessageListViewport'
 
@@ -6,6 +6,7 @@ export function useChatAreaMessageViewport(options: Parameters<typeof useMessage
   const viewport = useMessageListViewport(options)
   const emptyMessageViewport = useRef<HTMLDivElement>(null)
   const dismissMobileComposer = useRef<(() => void) | null>(null)
+  const [phonePickerOpen, setPhonePickerOpen] = useState(false)
 
   const onMessageAreaTap = (event: MouseEvent<HTMLDivElement>) => {
     const element = viewport.scrollerRef.current ?? emptyMessageViewport.current
@@ -17,5 +18,5 @@ export function useChatAreaMessageViewport(options: Parameters<typeof useMessage
     dismissMobileComposer.current?.()
   }
 
-  return { ...viewport, emptyMessageViewport, dismissMobileComposer, onMessageAreaTap }
+  return { ...viewport, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap }
 }

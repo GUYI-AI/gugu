@@ -693,8 +693,9 @@ function decodeStandardSessionUpdate(raw: unknown): NormalizedEvent {
 
     case 'available_commands_update': {
       const raw = update as unknown as { availableCommands?: unknown };
-      const commands = Array.isArray(raw.availableCommands) ? raw.availableCommands : [];
-      return { kind: 'commands', commands };
+      return Array.isArray(raw.availableCommands)
+        ? { kind: 'commands', commands: raw.availableCommands }
+        : { kind: 'ignored' };
     }
 
     case 'usage_update': {

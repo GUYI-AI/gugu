@@ -26,8 +26,8 @@ function deliveryReceipt(row: LifeView['pending']['items'][number] | undefined, 
  * stays in its queue until the page has the end, or it would land under the running turn and be pushed down a row when
  * the turn's end arrives (#2367). An inserted message belongs in the running turn and never waits for its end. What the
  * person's stop held waits there too (`waitingMessage`). */
-export function waitingInQueue(row: LifeView['pending']['items'][number], hold: LifeView['hold'], tail?: TranscriptTurn): boolean {
-  if (waitingMessage(row, hold)) return true
+export function waitingInQueue(row: LifeView['pending']['items'][number], tail?: TranscriptTurn): boolean {
+  if (waitingMessage(row)) return true
   if (row.waits !== true) return false
   return row.state === 'dispatching' && !row.inserted && !!tail && !tail.outcome
     && !tail.items.some(item => item.kind === 'message' && item.role === 'user' && item._meta?.guguClientMessageId === row.messageId)
@@ -44,7 +44,7 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
   turns: readonly TranscriptTurn[], starting?: PendingPrompt['starting'], hasOlder = false): PendingPrompt[] {
   if (!view) return previous.filter(input => (input.delivery?.state !== 'accepted' && input.delivery?.state !== 'receiving')
     || !pendingPromptLanded(input, turns))
-  const rows = view.pending.items.filter(row => !waitingInQueue(row, view.hold))
+  const rows = view.pending.items.filter(row => !waitingInQueue(row))
   // A row that waits in the queue is drawn there, whatever this projection drew before (a stop held it after it went).
   const waiting = new Set(view.pending.items.filter(row => !rows.includes(row)).map(row => row.messageId))
   const ids = new Set([...previous.map(input => input.id), ...rows.map(row => row.messageId)].filter(id => !waiting.has(id)))

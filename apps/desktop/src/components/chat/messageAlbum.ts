@@ -1,4 +1,5 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { isStickerImage } from './messageStickerPresentation'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 
 // #2581 Files sent at once are one message: each file keeps its own row (upload, failure, resend stay per file) and the
@@ -41,10 +42,12 @@ function inSendOrder(a: MessageItem, b: MessageItem): number {
  */
 export function collapseSendGroups<Row extends { type: string; message: MessageItem }>(rows: readonly Row[]): { rows: readonly Row[]; albums: MessageAlbums } {
   const byKey = new Map<string, MessageItem[]>()
+  const stickerSends = new Set<string>()
   let grouped = false
   for (const row of rows) {
     const key = row.type === 'message' ? sendKey(row.message) : null
     if (!key) continue
+    if (isStickerImage(row.message)) stickerSends.add(key)
     const members = byKey.get(key)
     if (members) { members.push(row.message); grouped = true } else byKey.set(key, [row.message])
   }
@@ -53,7 +56,8 @@ export function collapseSendGroups<Row extends { type: string; message: MessageI
   const drawn: Row[] = []
   for (const row of rows) {
     const key = row.type === 'message' ? sendKey(row.message) : null
-    const members = key ? byKey.get(key)! : null
+    // Forwarding still writes one send. Draw a marked image and its neighbours as separate rows, not album tiles.
+    const members = key && !stickerSends.has(key) ? byKey.get(key)! : null
     if (!members || (members.length < 2 && !sendStillArriving(members))) { drawn.push(row); continue }
     if (members[0] !== row.message) continue
     const ordered = [...members].sort(inSendOrder)

@@ -169,3 +169,57 @@ it("keeps a running turn starting, for the composer too, until its agent's lifec
   host.show([done(turn('a', 0, 'one')), answered], runtime('runtime-1'));
   expect(store.affordances.isWorking).toBe(false);
 });
+
+const said = (one: TranscriptTurn, ...texts: string[]): TranscriptTurn => ({
+  ...one,
+  items: [...one.items, ...texts.map((text, at) => ({ kind: 'message' as const, id: `${one.id}:r${at}`, seq: at + 1, role: 'assistant' as const, text, at: 150 + at }))],
+});
+
+it('patches the running turn in place when a push only adds to it', async () => {
+  const before = done(turn('a', 0, 'one')), live = turn('runtime-1', 1, 'go');
+  const { store } = await opened([before, said(live, 'first')], runtime('runtime-1'));
+  const { transcript } = store.chatState;
+  const finished = transcript.history.get(), drawn = transcript.activeTurn.get();
+  host.show([before, said(live, 'first', 'second')], runtime('runtime-1'));
+  expect(transcript.activeTurn.get()!.items.map(item => item.id)).toEqual(['runtime-1:m', 'runtime-1:r0', 'runtime-1:r1']);
+  // Neither the finished turns nor the running one were replaced. That each unchanged item stays too needs the client build
+  // of Solid: tests/browser/running-turn-patch.test.ts.
+  expect.soft(transcript.activeTurn.get()).toBe(drawn);
+  expect.soft(transcript.history.get()).toBe(finished);
+});
+
+it('draws the new words of a row it patched in place', async () => {
+  const before = done(turn('a', 0, 'one')), live = turn('runtime-1', 1, 'go');
+  const { store } = await opened([before, said(live, 'fir')], runtime('runtime-1'));
+  host.show([before, said(live, 'first')], runtime('runtime-1'));
+  expect(store.chatState.transcript.activeTurn.get()).toEqual(said(live, 'first'));
+});
+
+it('draws another running turn whole while the finished ones stay', async () => {
+  const before = done(turn('a', 0, 'one')), placeholder = { ...turn('queued-1', 1, 'go'), outcome: { kind: 'done' as const } }, next = turn('runtime-2', 1, 'other');
+  const { store } = await opened([before, placeholder], runtime('queued-1'));
+  host.show([before, next], runtime('runtime-2'));
+  expect(committedIds(store)).toEqual(['a']);
+  expect(store.chatState.transcript.activeTurn.get()).toEqual(next);
+  expect(store.chatState.transcript.state.turnStatus).toBe('generating');
+  host.show([before], runtime(null));
+  expect(runningId(store)).toBeNull();
+  expect(store.chatState.transcript.state.turnStatus).toBe('done');
+});
+
+it('replaces the finished turns when one ends, an older page comes, or a copy is read again', async () => {
+  const before = done(turn('a', 1, 'one')), live = turn('runtime-1', 2, 'go');
+  const { store } = await opened([before, live], runtime('runtime-1'));
+  const { transcript } = store.chatState;
+  const older = done(turn('older', 0, 'zero'));
+  host.show([older, before, live], runtime('runtime-1'));
+  expect(transcript.history.get()).toEqual([older, before]);
+  // The same ids read again from the record are other objects: the page draws the new ones.
+  const again = said(before, 'recorded');
+  host.show([older, again, live], runtime('runtime-1'));
+  expect(transcript.history.get()).toEqual([older, again]);
+  host.show([older, again, done(live)], runtime(null));
+  expect(transcript.history.get()).toEqual([older, again, done(live)]);
+  expect(runningId(store)).toBeNull();
+  expect(transcript.findItemById('runtime-1:m')).toEqual(live.items[0]);
+});

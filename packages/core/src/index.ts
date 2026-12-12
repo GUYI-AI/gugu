@@ -62,7 +62,8 @@ export type {
   LocalSessionIndex,
   LocalSessionIndexOptions,
   LocalSessionPage,
-  LocalSessionQuery
+  LocalSessionQuery,
+  ManagedSessions
 } from './local/agent/sessionIndex'
 export { TRANSCRIPT_SOURCE_IDS } from './shared/types/transcripts'
 export type {

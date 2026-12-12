@@ -1,6 +1,6 @@
 import { hasWorkspaceFailure } from './stores/session-page-guards';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { hostStatusLabel } from '@renderer/features/remote-hosts/connection-status';
+import { hostStatusLabel, machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status';
 import { machineLinkState } from '@renderer/lib/machine-clients';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -10,7 +10,7 @@ import type { SessionPageStore } from './stores/session-store';
 /**
  * Preparation screens and action notifications name the same unavailable machine, while its line is not open, with the
  * sidebar dot's own sentence for its state (connecting, reconnecting, offline, sign-in, too old: `hostStatusLabel`).
- * A machine the list does not have is offline.
+ * An unavailable directory entry does not prove the machine is offline.
  */
 export function machineUnavailableLabel(projectId: string): string | null {
   const reason = workspaceReachLabel(projectId);
@@ -21,7 +21,9 @@ export function machineUnavailableLabel(projectId: string): string | null {
   const state = remoteHostsStore.connectionState(machine);
   if (machineLinkState(machine) === 'open') return null;
   const device = remoteHostsStore.device(machine);
-  return hostStatusLabel(state ?? 'offline', device?.label ?? machine, device?.lastSeenAt,
+  const label = device?.label ?? machine;
+  if (state === null || state === 'reconnecting') return machineUnavailableReason(state, label, translateSessionMessage);
+  return hostStatusLabel(state, label, device?.lastSeenAt,
     Date.now(), translateSessionMessage, device?.signInExpiredAt);
 }
 

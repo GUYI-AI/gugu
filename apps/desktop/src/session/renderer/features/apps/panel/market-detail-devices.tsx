@@ -12,7 +12,7 @@ import { menuButtonRowClassName, menuRowCheckClassName, menuRowLabelClassName } 
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { formatAgo, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
+import { machineUnavailableReason, formatAgo, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { machineLibraryHost, type LibraryHost } from '@renderer/features/library/library-host';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -97,13 +97,15 @@ export function useMarketDevicePicker<Reading, Plan>({
     const row = { id: device.id, name: device.label };
     if (running.includes(device.id)) return { ...row, state: 'working', detail: translate('apps.installing') };
     if (!remoteHostReachable(device)) {
-      const waking = remoteHostsStore.cloudScope(device.id)?.state === 'waking';
-      const ago = formatAgo(device.lastSeenAt, Date.now(), translate);
+      const connection = remoteHostsStore.connectionState(device.id);
+      const offline = connection === 'offline' && device.signInExpiredAt === undefined;
+      const ago = offline ? formatAgo(device.lastSeenAt, Date.now(), translate) : null;
       return {
         ...row,
         state: 'blocked',
-        detail: translate(waking ? 'marketDetail.waking' : 'marketDetail.offline'),
-        hint: !waking && ago ? translate('marketDetail.lastSeen', { ago }) : undefined,
+        detail: connection === 'waking' ? translate('marketDetail.waking') : offline ? translate('marketDetail.offline')
+          : machineUnavailableReason(connection, device.label, translate, undefined, device.signInExpiredAt),
+        hint: ago ? translate('marketDetail.lastSeen', { ago }) : undefined,
       };
     }
     const reading = readingOf(device.id);
