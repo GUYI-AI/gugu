@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { usePaneContext } from '@renderer/features/tabs/pane-context';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -22,6 +23,7 @@ function isFromDialog(event: KeyboardEvent): boolean {
 }
 
 export function useArrowKeyNavigation(count: number, onEnter: (index: number) => void) {
+  const { isFocusedPane } = usePaneContext();
   const [selectedIndex, setSelectedIndex] = useState(0);
   const selectedIndexRef = useRef(0);
   const onEnterRef = useRef(onEnter);
@@ -35,6 +37,7 @@ export function useArrowKeyNavigation(count: number, onEnter: (index: number) =>
   }, [onEnter]);
 
   useEffect(() => {
+    if (!isFocusedPane || !count) return;
     const handler = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
@@ -59,7 +62,7 @@ export function useArrowKeyNavigation(count: number, onEnter: (index: number) =>
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [count]);
+  }, [count, isFocusedPane]);
 
   return { selectedIndex, setSelectedIndex };
 }
