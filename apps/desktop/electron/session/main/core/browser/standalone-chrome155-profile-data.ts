@@ -152,6 +152,29 @@ async function quotaKeys(root: string, scratch: string): Promise<Map<string, str
   finally { await rm(snapshot, { recursive: true, force: true }); }
 }
 
+async function quotaBucketEntries(store: string) {
+  return await existing(store, 'directory') ? readdir(store, { withFileTypes: true }) : [];
+}
+
+async function verifyQuotaBuckets(store: string, quota: Map<string, string>): Promise<void> {
+  // Partitioned/nondefault IndexedDB and Cache Storage live under the numeric bucket directory.
+  // Resolve the exact key via QuotaManager; never infer it from a hashed cache directory.
+  for (const entry of await quotaBucketEntries(store)) {
+    if (entry.isFile()) continue;
+    const key = quota.get(entry.name);
+    if (!entry.isDirectory() || !key) throw invalidLayout();
+    const bucket = path.join(store, entry.name);
+    if (await existing(path.join(bucket, 'BackgroundFetch'), 'directory')) throw unsupportedBackgroundFetch();
+    const cache = path.join(bucket, 'CacheStorage');
+    if (await existing(cache, 'directory')) {
+      const index = path.join(cache, 'index.txt');
+      if (await existing(index, 'file')) {
+        if (new CacheIndex(await readFile(index)).storageKey() !== key) throw invalidLayout();
+      } else if ((await readdir(cache)).length) throw invalidLayout();
+    }
+  }
+}
+
 /** The only accepted layout is the checksum-pinned Browser Use Chrome 155, with its process already exited. */
 export async function readChrome155ProfileKeys(profile: string, version: string, scratch: string): Promise<string[]> {
   if (version !== CHROME155_LAYOUT) throw invalidLayout();
@@ -179,23 +202,7 @@ export async function readChrome155ProfileKeys(profile: string, version: string,
   const legacy = await existing(indexed, 'directory') ? (await readdir(indexed)).map(legacyIndexedDbKey) : [];
   const caches = await cacheKeys(path.join(workers, 'CacheStorage'));
 
-  // Partitioned/nondefault IndexedDB and Cache Storage live under the numeric bucket directory.
-  // Resolve the exact key via QuotaManager; never infer it from a hashed cache directory.
-  const entries = await existing(store, 'directory') ? await readdir(store, { withFileTypes: true }) : [];
-  for (const entry of entries) {
-    if (entry.isFile()) continue;
-    const key = quota.get(entry.name);
-    if (!entry.isDirectory() || !key) throw invalidLayout();
-    const bucket = path.join(store, entry.name);
-    if (await existing(path.join(bucket, 'BackgroundFetch'), 'directory')) throw unsupportedBackgroundFetch();
-    const cache = path.join(bucket, 'CacheStorage');
-    if (await existing(cache, 'directory')) {
-      const index = path.join(cache, 'index.txt');
-      if (await existing(index, 'file')) {
-        if (new CacheIndex(await readFile(index)).storageKey() !== key) throw invalidLayout();
-      } else if ((await readdir(cache)).length) throw invalidLayout();
-    }
-  }
+  await verifyQuotaBuckets(store, quota);
   return [...new Set([
     ...quota.values(), ...legacy, ...caches,
     ...(local.get(LOCAL_PREFIX) ?? []).map(key => serializedKey(key.slice(LOCAL_PREFIX.length))),
