@@ -133,6 +133,102 @@ private func proof(_ scope: GuguPushRetirementScope, kind: GuguPushCleanupKind =
 }
 
 @Suite @MainActor struct GuguPushClientTests {
+    // Mirrors the ordinary local-first exit. No verified-retirement method or client rebuild.
+    private func localExit(_ f: Fixture) -> GuguPushCleanupEvidence {
+        let scope = GuguPushRetirementScope(binding: f.current, originalSessionId: f.originalSessionId)
+        f.client.invalidate()
+        return proof(scope)
+    }
+
+    private func confirmed(_ evidence: GuguPushCleanupEvidence, _ f: Fixture) throws {
+        try f.client.confirmLocalSignOut(evidence)
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func ordinaryLogoutThenLoginUsesTheSamePushClient(lostReceipt: Bool, switchAccount: Bool) async throws {
+        let f = Fixture()
+        f.provider.failRegister = lostReceipt
+        let first = await code { try await f.client.register(expectedBinding: f.current) }
+        #expect(first == (lostReceipt ? "registration_unknown" : "success"))
+        let closed = localExit(f)
+        f.provider.failRegister = false
+        f.originalSessionId = UUID().uuidString.lowercased()
+        if switchAccount { f.current = binding(ownerB) }
+        try confirmed(closed, f)
+        _ = try await f.client.register(expectedBinding: f.current)
+        #expect(f.provider.registrations.count == 2)
+        #expect(f.provider.registrations.last?.binding == f.current)
+        #expect(try await f.client.status(expectedBinding: f.current).serverRegistered)
+    }
+
+    @Test(arguments: [true, false])
+    func oldRequestFinishingAfterCloseCannotBlockTheNextLogin(lostReceipt: Bool) async throws {
+        let f = Fixture()
+        f.provider.delayRegister = true
+        let pending = Task { await code { try await f.client.register(expectedBinding: f.current) } }
+        await waitUntil { f.provider.registerGate != nil }
+        let old = try #require(f.provider.registrations.first)
+        let closed = localExit(f)
+        f.current = binding(ownerB)
+        f.originalSessionId = UUID().uuidString.lowercased()
+        f.provider.delayRegister = false
+        let gate = try #require(f.provider.registerGate)
+        f.provider.registerGate = nil
+        try confirmed(closed, f)
+        let login = await code { try await f.client.register(expectedBinding: f.current) }
+        if lostReceipt { gate.resume(throwing: URLError(.timedOut)) }
+        else { gate.resume(returning: f.provider.receipt(old)) }
+        #expect(await pending.value != "success")
+        #expect(login == "success")
+        _ = try await f.client.register(expectedBinding: f.current)
+        #expect(try await f.client.status(expectedBinding: f.current).serverRegistered)
+    }
+
+    @Test(arguments: [true, false])
+    func closeWakesBlockedLoginOnlyOnce(switchAccount: Bool) async throws {
+        let f = Fixture()
+        var wakes = 0
+        f.client.onRegistrationUnblocked = { wakes += 1 }
+        f.provider.failRegister = !switchAccount
+        _ = await code { try await f.client.register(expectedBinding: f.current) }
+        let closed = localExit(f)
+        f.originalSessionId = UUID().uuidString.lowercased()
+        if switchAccount { f.current = binding(ownerB) }
+        f.provider.failRegister = false
+        for _ in 0..<2 {
+            #expect(await code { try await f.client.register(expectedBinding: f.current) } != "success")
+        }
+        try confirmed(proof(.init(binding: closed.scope.binding, originalSessionId: f.originalSessionId)), f)
+        try confirmed(proof(.init(binding: binding(ownerA, UUID().uuidString.lowercased()),
+                                  originalSessionId: closed.scope.originalSessionId)), f)
+        #expect(throws: GuguPushFailure.self) {
+            try f.client.confirmLocalSignOut(.init(scope: closed.scope, kind: .installationFenced, fenceId: nil))
+        }
+        #expect(wakes == 0)
+        #expect(await code { try await f.client.register(expectedBinding: f.current) } != "success")
+        #expect(f.provider.registrations.count == 1)
+        try confirmed(closed, f)
+        try confirmed(closed, f)
+        #expect(wakes == 1)
+        f.preferences = .init(chatEnabled: false, taskEnabled: false, chatSoundEnabled: false, taskSoundEnabled: false)
+        _ = try await f.client.register(expectedBinding: f.current)
+        #expect(f.provider.registrations.count == 2)
+        #expect(f.provider.receipts[f.provider.registrations[1].generation]?.preferences == f.preferences)
+    }
+
+    @Test func lateCloseLeavesNewLoginOnSameDeviceIntact() async throws {
+        let f = Fixture()
+        _ = try await f.client.register(expectedBinding: f.current)
+        let closed = localExit(f)
+        f.originalSessionId = UUID().uuidString.lowercased()
+        _ = try await f.client.register(expectedBinding: f.current)
+        let latest = try #require(f.provider.registrations.last)
+        try confirmed(closed, f)
+        #expect(try await f.client.status(expectedBinding: f.current).serverRegistered)
+        _ = try await f.client.revoke(expectedBinding: f.current)
+        #expect(f.provider.revocations.map { $0.receipt.ticket } == [latest])
+    }
+
     @Test func bridgeCompositionPreservesExactCleanupLedgerAndWithdrawsOldAuthority() async throws {
         let f = Fixture()
         _ = try await f.client.register(expectedBinding: f.current)
@@ -261,7 +357,7 @@ private func proof(_ scope: GuguPushRetirementScope, kind: GuguPushCleanupKind =
 
     @Test func mismatchedAckIsRejected() async {
         let f = Fixture()
-        f.provider.replaceAck = .init(ticket: .init(binding: binding(ownerB), generation: UUID()), registrationId: UUID().uuidString.lowercased(), serverGeneration: UUID(), preferences: f.preferences)
+        f.provider.replaceAck = .init(ticket: .init(binding: binding(ownerB), generation: UUID(), originalSessionId: f.originalSessionId), registrationId: UUID().uuidString.lowercased(), serverGeneration: UUID(), preferences: f.preferences)
         #expect(await code { _ = try await f.client.register(expectedBinding: f.current) } == "registration_unknown")
     }
 

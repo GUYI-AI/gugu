@@ -19,6 +19,8 @@ import Foundation
     private var known: [String: GuguPushRegistrationReceipt] = [:]
     private var settled: [UUID: GuguPushRegistrationReceipt] = [:]
     private var serverClearedTickets: Set<UUID> = []
+    private var waitingForClose: GuguPushRetirementScope?
+    var onRegistrationUnblocked: (() -> Void)?
     private var registrationAttempted = false
     private var retiring = false
     private var cleanBindings: [GuguPushBinding] = []
@@ -87,7 +89,8 @@ import Foundation
         try requireRegistrationIdle(expectedBinding, sessionId: sessionId)
         guard settings.visibleAlertsAllowed else { throw GuguPushFailure.permission }
         invalidate(); activeBinding = expectedBinding; phase = .awaitingAPNs
-        let ticket = GuguPushTicket(binding: expectedBinding, generation: generation)
+        waitingForClose = nil
+        let ticket = GuguPushTicket(binding: expectedBinding, generation: generation, originalSessionId: sessionId)
         let selected = preferences()
         do {
             let token = try await platform.deviceToken(ticket: ticket) {
@@ -106,7 +109,7 @@ import Foundation
             registrationAttempted = true
             cleanBindings.removeAll { $0 == expectedBinding }
             let request = GuguPushRegistrationRequest(ticket: ticket, preferences: selected,
-                deviceToken: token, originalSessionId: sessionId)
+                deviceToken: token)
             let task = Task { try await provider.register(request) }
             rpc = (request, task)
             let ack: GuguPushRegistrationReceipt
@@ -314,6 +317,23 @@ import Foundation
     }
     var hasUnattributedDeduplication: Bool { !seen.isEmpty }
 
+    /// Ordinary logout completes after the next login may already have published.
+    /// The close proves absence for exactly one login, never for its successor.
+    func confirmLocalSignOut(_ proof: GuguPushCleanupEvidence) throws {
+        try proof.validate(expectedScope: proof.scope)
+        if let pending = rpc?.request.ticket, pending.scope == proof.scope {
+            // A late acknowledgement or timeout cannot recreate the closed write.
+            serverClearedTickets.insert(pending.generation)
+            rpc = nil
+        }
+        if uncertain?.ticket.scope == proof.scope { uncertain = nil }
+        known = known.filter { $0.value.ticket.scope != proof.scope }
+        if waitingForClose == proof.scope {
+            waitingForClose = nil
+            onRegistrationUnblocked?()
+        }
+    }
+
     /// Local withdrawal only. Known/pending writes survive for exact cleanup.
     func invalidate() {
         generation = UUID(); receipt = nil; activeBinding = nil; phase = .none
@@ -365,19 +385,26 @@ import Foundation
         }
         settled[request.ticket.generation] = ack
         known[ack.registrationId] = ack
-        if uncertain?.ticket.binding == request.ticket.binding, uncertain?.originalSessionId == request.originalSessionId {
+        if uncertain?.ticket.scope == request.ticket.scope {
             uncertain = nil
         }
         cleanBindings.removeAll { $0 == ack.ticket.binding }
     }
     private func requireRegistrationIdle(_ binding: GuguPushBinding, sessionId: String) throws {
+        let scope = GuguPushRetirementScope(binding: binding, originalSessionId: sessionId)
+        try scope.validate()
+        if let pending = rpc?.request.ticket, pending.scope != scope {
+            waitingForClose = pending.scope
+        }
         guard !retiring, rpc == nil, phase != .awaitingAPNs,
               !platform.registrationPending else { throw GuguPushFailure.busy }
         // Supersede an unknown outcome only with a fresh write from the very same login.
-        if let uncertain, uncertain.ticket.binding != binding || uncertain.originalSessionId != sessionId {
+        if let uncertain, uncertain.ticket.scope != scope {
+            waitingForClose = uncertain.ticket.scope
             throw GuguPushFailure.stale
         }
-        guard known.values.allSatisfy({ $0.ticket.binding == binding }) else {
+        if let previous = known.values.first(where: { $0.ticket.binding != binding }) {
+            waitingForClose = previous.ticket.scope
             throw GuguPushFailure(code: "revocation_unknown", message: "Previous owner notification registration must be retired first")
         }
     }
