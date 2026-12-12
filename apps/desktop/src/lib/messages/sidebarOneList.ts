@@ -52,12 +52,12 @@ type AgentHomes = {
    * reachable only from the agent's own row, so that agent keeps it.
    */
   readonly inGroups: ReadonlySet<string>
-  /** Agents with a top-level task (no parent session). */
-  readonly withTopLevelSession: ReadonlySet<string>
+  /** Agents with a task that can give their DM a row, including legacy children outside groups. */
+  readonly withRowSession: ReadonlySet<string>
   /** Agents pinned to the sidebar (固定到左侧栏): a pinned session of theirs lives in a group. */
   readonly pinned: ReadonlySet<string>
-  /** Agents whose every known session is a fork (has a parent session): a fork lives under its parent, never in the list. */
-  readonly onlyForks: ReadonlySet<string>
+  /** Agents reachable only through nested sessions in the directory. */
+  readonly onlyNested: ReadonlySet<string>
 }
 
 /**
@@ -80,52 +80,73 @@ function agentsInGroups(
   return agents
 }
 
-/** A fork with a listed parent is nested. A fork whose parent is archived or unread keeps a row until its parent is listed. */
-type AgentSessionHomes = Pick<AgentHomes, 'withTopLevelSession' | 'onlyForks'> & {
+/** A missing parent (archived or not read yet) leaves its child eligible for a row. */
+type AgentSessionHomes = Pick<AgentHomes, 'withRowSession' | 'onlyNested'> & {
   /**
-   * #2599 For each agent with a top-level task: the conversations those tasks were created from (null = one was created
+   * #2599 For each agent with a row-eligible task: the conversations those tasks were created from (null = one was created
    * from no conversation, or by a host that does not say).
    */
   readonly bornIn: ReadonlyMap<string, ReadonlySet<string | null>>
 }
 
-export function agentTaskHomes(machines: readonly Pick<DeviceSessions, 'sessions'>[]): AgentSessionHomes {
-  const withTopLevelSession = new Set<string>()
-  const listed = new Set(machines.flatMap(({ sessions }) => sessions.map((session) => session.conversationId)))
-  const topLevel = new Set<string>()
-  const forked = new Set<string>()
-  const bornIn = new Map<string, Set<string | null>>()
-  for (const { sessions } of machines) {
-    for (const session of sessions) {
-      const agentId = session.agent?.userId
-      if (!agentId) continue
-      if (session.parentConversationId && listed.has(session.parentConversationId)) {
-        forked.add(agentId)
-        continue
-      }
-      topLevel.add(agentId)
-      withTopLevelSession.add(agentId)
-      const chats = bornIn.get(agentId) ?? new Set<string | null>()
-      chats.add(session.bornInChatId ?? null)
-      bornIn.set(agentId, chats)
+type AgentTask = Pick<DeviceSessions['sessions'][number], 'conversationId' | 'parentConversationId' | 'bornInChatId' | 'agent'>
+
+/**
+ * Before #5252 a whole tree could be created outside groups. A desktop private chat has no child
+ * column, so its children's existing DMs must remain reachable when the parent loads. Only an
+ * explicit null means no birth chat. Walk down from visible roots so cycles never qualify.
+ */
+function ungroupedTasks(tasks: ReadonlyMap<string, AgentTask>): Set<string> {
+  const outside = new Set<string>()
+  const children = new Map<string, string[]>()
+  for (const { conversationId, parentConversationId, bornInChatId } of tasks.values()) {
+    if (bornInChatId !== null) continue
+    if (!parentConversationId || !tasks.has(parentConversationId)) {
+      outside.add(conversationId)
+      continue
     }
+    const siblings = children.get(parentConversationId) ?? []
+    siblings.push(conversationId)
+    children.set(parentConversationId, siblings)
   }
-  return { withTopLevelSession, onlyForks: new Set([...forked].filter((agentId) => !topLevel.has(agentId))), bornIn }
+  for (const id of outside) {
+    for (const child of children.get(id) ?? []) outside.add(child)
+  }
+  return outside
+}
+
+export function agentTaskHomes(machines: readonly { sessions: readonly AgentTask[] }[]): AgentSessionHomes {
+  const tasks = new Map(machines.flatMap(({ sessions }) => sessions.map(session => [session.conversationId, session] as const)))
+  const outside = ungroupedTasks(tasks)
+  const nested = new Set<string>()
+  const bornIn = new Map<string, Set<string | null>>()
+  for (const session of tasks.values()) {
+    const agentId = session.agent?.userId
+    if (!agentId) continue
+    if (session.parentConversationId && tasks.has(session.parentConversationId) && !outside.has(session.conversationId)) {
+      nested.add(agentId)
+      continue
+    }
+    const chats = bornIn.get(agentId) ?? new Set<string | null>()
+    chats.add(session.bornInChatId ?? null)
+    bornIn.set(agentId, chats)
+  }
+  return { withRowSession: new Set(bornIn.keys()), onlyNested: new Set([...nested].filter(id => !bornIn.has(id))), bornIn }
 }
 
 /**
- * The one place an owned agent earns a row of its own: it lives in no group and it is not only a fork,
+ * The one place an owned agent earns a row of its own: it lives in no group and is not exclusively nested,
  * or the user pinned it to the sidebar (固定到左侧栏), which keeps its row although it lives elsewhere.
  */
 function agentHasOwnRow(agentId: string, homes: AgentHomes): boolean {
-  return homes.pinned.has(agentId) || (!homes.inGroups.has(agentId) && !homes.onlyForks.has(agentId))
+  return homes.pinned.has(agentId) || (!homes.inGroups.has(agentId) && !homes.onlyNested.has(agentId))
 }
 
 /**
  * Does the one list show this conversation. It holds three kinds, in the list's own order (pinned first, then recent
  * activity): my standalone agents, groups, direct messages with people. Topics are never rows here.
  * `listed` = the list's shared isChatListed rule for this conversation.
- * A standalone agent with a top-level task is shown before its DM has a message: that task is the conversation. So is
+ * A standalone agent with a row-eligible task is shown before its DM has a message: that task is the conversation. So is
  * a pinned agent's pinned session (a top-level task too).
  */
 export function oneListShows(
@@ -136,7 +157,7 @@ export function oneListShows(
   if (chat.kind === 'topic') return false
   const agent = agentConversationOf(chat.kind, chat.peer_user_id)
   if (!agent) return listed
-  return agentHasOwnRow(agent, homes) && (listed || homes.withTopLevelSession.has(agent) || homes.pinned.has(agent))
+  return agentHasOwnRow(agent, homes) && (listed || homes.withRowSession.has(agent) || homes.pinned.has(agent))
 }
 
 /**
@@ -202,8 +223,8 @@ export function useAgentHomes(
   )
   return useMemo(
     () => ({
-      withTopLevelSession: sessions.withTopLevelSession,
-      onlyForks: sessions.onlyForks,
+      withRowSession: sessions.withRowSession,
+      onlyNested: sessions.onlyNested,
       inGroups: agentsInGroups(chats, sessions.bornIn, archivedGroups),
       pinned: new Set(pins.map((pin) => pin.agentUserId)),
     }),

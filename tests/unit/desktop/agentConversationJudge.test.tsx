@@ -50,7 +50,7 @@ const row = (id: string, kind: 'dm' | 'group' | 'topic', peer: string | null) =>
   ({ id, kind, peer_user_id: peer, name: id, alias: null, peer_alias: null, first_unread: null, calls: 0, last_message_at: '2026-12-05T00:00:00Z' })
 const chats = [row('dm-mine', 'dm', 'mine'), row('dm-retired', 'dm', 'retired'), row('dm-theirs', 'dm', 'theirs'),
   row('dm-person', 'dm', 'person'), row('group', 'group', null), row('topic', 'topic', null)]
-const homes = { withTopLevelSession: new Set(['mine', 'person']), onlyForks: new Set<string>(), inGroups: new Set<string>(), pinned: new Set<string>() }
+const homes = { withRowSession: new Set(['mine', 'person']), onlyNested: new Set<string>(), inGroups: new Set<string>(), pinned: new Set<string>() }
 
 let host: HTMLDivElement, root: Root
 let open: ReturnType<typeof useOwnedAgentConversationEntry>
