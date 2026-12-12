@@ -301,6 +301,36 @@ describe('several files at once: files, and list save', () => {
     expect(calls).toEqual([['canDelete', [{ id: a }, { id: c }]], ['remove', { id: a }], ['remove', { id: c }]])
   })
 
+  test('list: the agent can recover from rows "all" by saving every match without rows', async () => {
+    ENTRIES.splice(0, ENTRIES.length, ...ids(41).map((id, at) => entry(id, `shot-${at}.png`, 'binary')))
+    const [local, remote] = InMemoryTransport.createLinkedPair()
+    const server = await serveTools(toolsOf(await tools(), 'workspace/tools.js'), remote, { name: 'files', version: '1' })
+    const client = new Client({ name: 'list-test', version: '1' })
+    await client.connect(local)
+    try {
+      const list = (args: Record<string, unknown>) => client.callTool({ name: 'list', arguments: { chat_id: CHAT, ...args }, _meta: { 'gugu/agent': AGENT } })
+      const help = (await client.listTools()).tools.find(tool => tool.name === 'list')!.inputSchema.properties
+      expect.soft(help).toMatchObject({ rows: { description: expect.stringMatching(/save: true.*omit rows/i) } })
+      const refused = await list({ rows: 'all', save: true })
+      expect(refused.isError).toBe(true)
+      expect.soft(refused.content).toEqual([{ type: 'text', text: expect.stringMatching(/^rows .*"all".*save: true.*omit rows/i) }])
+      expect(calls).toEqual([])
+      const read = async (args: Record<string, unknown>) => {
+        const result = await list(args)
+        expect(result.isError).not.toBe(true)
+        return JSON.parse((result.content as { text: string }[])[0]!.text)
+      }
+      expect(await read({})).toMatchObject({ rows: '1-20', next: '21-40' })
+      expect(await read({ rows: '21-40' })).toMatchObject({ rows: '21-40', next: '41-60' })
+      const saved = await read({ save: true })
+      expect(saved).toEqual({ chat_id: CHAT, total: 41, saved_to: expect.any(String) })
+      expect(JSON.parse(readFileSync(saved.saved_to, 'utf8')).map((row: { file: string }) => row.file)).toEqual(ids(41).map(id => `gugu-file://${id}`))
+    } finally {
+      await client.close()
+      await server.close()
+    }
+  })
+
   test('list save: every matching row, no window, as JSON in the agent\'s own folder on this computer; the answer is its path and count', async () => {
     const { list } = await tools()
     ENTRIES.splice(0, ENTRIES.length, ...ids(45).map((id, at) => entry(id, `shot-${at}.png`, 'binary')), entry(DOC, 'notes.md', 'text'))

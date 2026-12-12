@@ -398,6 +398,8 @@ export const EXTENSION_CAPABILITIES = [
    * (superRefine),于是「给 agent 加了东西却没问过用户」在清单层就写不出来。
    */
   'agents:tools',
+  // Scripts the person approved one by one, run on this computer and on machines they reach over SSH (`gugu.runScript`).
+  'scripts:run:all-machines',
   // 读写这个人的提示词(输入框 `/` 里「我的」那一组):`gugu.prompts`。只有装了它的 App 的 agent 才碰得到,默认谁都没有。
   'prompts',
   // 发系统横幅。横幅是咕咕唯一的提醒通道,扩展借用它就要在装的时候说出来。
@@ -428,6 +430,7 @@ export const CAPABILITY_SAYS: Readonly<Record<ExtensionCapability, string>> = {
   'agents:control:all': 'any agent on this computer',
   'agents:control:all-machines': 'on all their computers',
   'agents:tools': 'your programs and skills, given to the agents on this computer. Declared exactly when you contribute either',
+  'scripts:run:all-machines': 'running scripts the person approved, on this computer and machines they reach over SSH',
   prompts: 'the person\'s own prompts, read and changed',
   notifications: 'banners',
 };

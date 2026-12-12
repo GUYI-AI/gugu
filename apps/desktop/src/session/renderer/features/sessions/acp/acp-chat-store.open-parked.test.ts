@@ -278,6 +278,54 @@ describe('a session this page created, before the host has prepared it', () => {
     return store;
   };
 
+  it.each(['empty', 'stand-in', 'other-id', 'held', 'finished', 'background', 'before-attach'] as const)(
+    'keeps Stop only through this creation dispatch until the live turn takes over (%s)', async (mode) => {
+      const store = creating();
+      const live = liveSession();
+      const id = mode === 'other-id' ? 'previous' : `${store.sessionId}:creation:0`;
+      const row: PendingRow = { seq: 1, messageId: id, text: 'Build the release notes', preview: 'Build',
+        kind: 'ordinary', state: 'dispatching', failure: null };
+      const started = mode === 'empty' || mode === 'stand-in' || mode === 'before-attach';
+      const standIn = { ...echoOf(id), id: `stand-in-${store.sessionId}`, outcome: { kind: 'done' as const } };
+      host.storedPages = [mode === 'stand-in' ? page(standIn) : page()];
+      try {
+        create.mockResolvedValueOnce(live);
+        if (mode !== 'before-attach') running.set(store.sessionId, 'running');
+        store.bootstrap();
+        runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+        await vi.waitFor(() => expect(host.storedReads).toBe(1));
+        if (mode !== 'before-attach') await vi.waitFor(() => expect(store.session).toBe(live));
+        life.pend(store.sessionId, 'starting', [{ ...row, messageId: `${store.sessionId}:creation:0`, state: 'queued' }]);
+        life.pend(store.sessionId, 'ready', [row]);
+        expect(store.affordances.canCancel).toBe(true);
+        if (mode === 'finished') live.sessionState.push({ ...readyState, lastTurnOutcome: 'stopped' });
+        if (mode === 'background') live.sessionState.push({ ...readyState, isGenerating: true, backgroundAgentCount: 1 });
+        // Real acceptance: the row disappears before this page sees the runtime's working snapshot.
+        life.pend(store.sessionId, 'ready', [], mode === 'held' ? 'user-stop' : null);
+        expect(store.affordances).toMatchObject({ isWorking: started, canCancel: started });
+        if (!started) return;
+        if (mode === 'before-attach') {
+          store.stop();
+          expect(life.stop).toHaveBeenCalledWith(store.sessionId);
+          life.pend(store.sessionId, 'dormant', [], 'user-stop');
+          expect(store.affordances.canCancel).toBe(false);
+          return;
+        }
+        live.sessionState.push({ ...readyState, lifecycle: 'working', activeTurnId: 'first', isGenerating: true });
+        expect(store.affordances.canCancel).toBe(true);
+        live.sessionState.push({ ...readyState, lastTurnOutcome: 'stopped' });
+        expect(store.affordances.canCancel).toBe(false);
+        // The receipt can outlive a turn; a fresh ready snapshot must not revive it.
+        live.sessionState.push(readyState);
+        expect(store.affordances.canCancel).toBe(false);
+        live.sessionState.push({ ...readyState, lifecycle: 'working', activeTurnId: 'second', isGenerating: true });
+        expect(store.affordances.canCancel).toBe(true);
+        live.sessionState.push({ ...readyState, lastTurnOutcome: 'errored' });
+        expect(store.affordances.canCancel).toBe(false);
+      } finally { store.dispose(); }
+    },
+  );
+
   it('draws its first message, starting, under the id the host will give it, and opens no timeline and no start', async () => {
     const store = creating();
     host.storedReads = 0; life.reads = 0; life.start.mockClear();

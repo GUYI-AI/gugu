@@ -168,11 +168,11 @@ describe('chat editor draft writes', () => {
       await renderWithAppProviders(harness, <Host />)
       const chatInput = input()
       await act(async () => { writeComposer(chatInput, 'group message draft'); requestGroupAgentCreation('chat') })
-      const sheet = document.querySelector<HTMLElement>('[data-testid="phone-group-agent-sheet"]')!
+      const sheet = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')!
       await act(async () => { writeComposer(sheet.querySelector<HTMLElement>('[contenteditable="true"]')!, 'phone task draft') })
       await clickElement(sheet.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!)
       expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', taskChatId: 'chat', projectId: 'project', cwd: '/fixture', prompt: 'phone task draft' }))
-      expect(document.querySelector('[data-testid="phone-group-agent-sheet"]')).toBeNull()
+      expect(document.querySelector('[data-testid="agent-watch-create-page"]')).toBeNull()
       expect(input()).toBe(chatInput)
       expect(readComposer(chatInput)).toBe('group message draft')
     } finally { Object.defineProperty(window, 'innerWidth', width) }

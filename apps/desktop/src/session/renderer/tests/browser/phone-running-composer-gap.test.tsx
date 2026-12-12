@@ -19,15 +19,16 @@ import '@/i18n/registerMessagingCatalog'
 
 // Only the remote roster/activity are fixtures. ChatAreaPanel owns the actual
 // dock, running slot, group menu, editor and their production spacing.
-const activity = vi.hoisted(() => ({ count: 12 }))
+const activity = vi.hoisted(() => ({ count: 12, namePrefix: '检查图片的智能体' }))
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: null, error: null, reload: vi.fn(), authorityRevision: 0 }) }))
-vi.mock('@/lib/groupRunningTokenModels', async original => ({ ...await original<object>(), groupRunningTokens: () => Array.from({ length: activity.count }, (_, i) => ({ id: `gap-agent-${i}`, name: `检查图片的智能体 ${i}`, avatarUrl: null, avatarSeed: String(i), stateKey: 'running', toolCount: 0, lastActiveAt: null })) }))
+vi.mock('@/lib/groupRunningTokenModels', async original => ({ ...await original<object>(), groupRunningTokens: () => Array.from({ length: activity.count }, (_, i) => ({ id: `gap-agent-${i}`, name: `${activity.namePrefix} ${i}`, avatarUrl: null, avatarSeed: String(i), stateKey: 'running', toolCount: 0, lastActiveAt: null })) }))
 
+const initialTextScale = document.documentElement.style.getPropertyValue('--text-scale')
 let harness: ReturnType<typeof createReactHarness> | undefined
-afterEach(() => { harness?.cleanup(); document.documentElement.removeAttribute('data-phone-shell'); delete document.documentElement.dataset.theme })
+afterEach(() => { activity.namePrefix = '检查图片的智能体'; harness?.cleanup(); document.documentElement.style.setProperty('--text-scale', initialTextScale); document.documentElement.removeAttribute('data-phone-shell'); delete document.documentElement.dataset.theme })
 
 const phase = 'after'
 const rect = (element: Element) => {
@@ -161,4 +162,35 @@ it('updates the running marker while the signed room menu stays available during
   await draw('room-b', 0)
   await until('the new empty room restores its menu without an old running slot', () => harness!.container.querySelector('[data-phone-composer-controls]')!.getBoundingClientRect().height > 40)
   expect(harness.container.querySelector('[data-running-bar-slot]')!.getBoundingClientRect().height).toBe(0)
+})
+
+it.each(['light', 'dark'])('centers +5 in the %s group running pill at 375px and 125% text', async theme => {
+  await page.viewport(375, 812)
+  document.documentElement.dataset.theme = theme
+  document.documentElement.style.setProperty('--text-scale', '1.25')
+  document.documentElement.setAttribute('data-phone-shell', '')
+  harness = createReactHarness()
+  Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column' })
+  const group = chat({ id: 'running-count-room', kind: 'group', name: 'Running count' })
+  activity.count = 6
+  activity.namePrefix = '检查图片检查图片检查图片检查图片的智能体'
+  await renderWithAppProviders(harness, <LocalizationProvider><PhoneViewportShell mobile style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <ChatAreaPanel mobile imPage />
+  </PhoneViewportShell></LocalizationProvider>, { chat: {
+    activeChat: group, activeChatId: group.id, messages: [message({ id: 'running-count-message', chat_id: group.id, content: 'Running agents' })],
+  } })
+  const root = harness.container
+  const surface = root.querySelector<HTMLElement>('[data-signed-phone-group]')!
+  const more = () => surface.querySelector<HTMLElement>('.rtb-more .rtb-pill')
+  await until('exactly five tokens overflow', () => more()?.textContent === '+5')
+  const capsule = more()!
+  expect(getComputedStyle(capsule).fontSize).toBe('15px')
+  const token = surface.querySelector<HTMLElement>('.rtb-tok:not([data-folded]) .rtb-pill')!
+  const range = document.createRange()
+  range.selectNodeContents(capsule)
+  const text = range.getBoundingClientRect()
+  expect(text.left - rect(capsule).left).toBeCloseTo(rect(capsule).right - text.right, 1)
+  expect(rect(capsule).top).toBe(rect(token).top)
+  expect(rect(capsule).height).toBe(rect(token).height)
+  expect(getComputedStyle(capsule).borderRadius).toBe(getComputedStyle(token).borderRadius)
 })

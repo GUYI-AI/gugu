@@ -9,6 +9,7 @@
  * 字阶与圆角按本仓视觉规格收敛(上游是 `text-2xl` / `rounded-full`),见 README 的逐条改动表。
  */
 import type { FC, ReactNode } from 'react';
+import { PaneEmptyState } from '@/components/ui/PaneEmptyState';
 import { Button } from '@renderer/lib/ui/button';
 import { cn } from '@renderer/utils/utils';
 
@@ -20,10 +21,11 @@ export type ThreadSuggestion = {
   prompt: string;
 };
 
-type ThreadWelcomeProps = {
-  title: ReactNode;
-  /** 标题下一行弱化的说明(页头 PageHeader 的 description 同一个字样);没有就不画。 */
-  description?: ReactNode;
+export type ThreadWelcomeCopy =
+  | { title: ReactNode; description?: ReactNode }
+  | { emptyCaption: string };
+
+type ThreadWelcomeProps = ThreadWelcomeCopy & {
   suggestions?: ThreadSuggestion[];
   /** 点击建议芯片。宿主负责真的把它提交出去 —— 这里不做占位按钮。 */
   onSelectSuggestion?: (suggestion: ThreadSuggestion) => void;
@@ -33,21 +35,24 @@ type ThreadWelcomeProps = {
 };
 
 export const ThreadWelcome: FC<ThreadWelcomeProps> = ({
-  title,
-  description,
   suggestions,
   onSelectSuggestion,
   suggestionsLabel,
   className,
+  ...copy
 }) => (
   <div
     data-slot="aui-thread-welcome"
     className={cn('flex flex-col items-center gap-4 px-4 text-center', className)}
   >
-    <h1 className="gg-type-page-title animate-in text-foreground duration-[var(--dur-med,180ms)] fade-in slide-in-from-bottom-1 fill-mode-both">
-      {title}
-    </h1>
-    {description ? <p className="text-sm text-foreground-muted">{description}</p> : null}
+    {'emptyCaption' in copy ? <PaneEmptyState caption={copy.emptyCaption} /> : (
+      <>
+        <h1 className="gg-type-page-title animate-in text-foreground duration-[var(--dur-med,180ms)] fade-in slide-in-from-bottom-1 fill-mode-both">
+          {copy.title}
+        </h1>
+        {copy.description ? <p className="text-sm text-foreground-muted">{copy.description}</p> : null}
+      </>
+    )}
     {suggestions && suggestions.length > 0 && onSelectSuggestion ? (
       <div
         data-slot="aui-thread-welcome-suggestions"

@@ -54,6 +54,9 @@
 /* An ellipsis box ends on the text's advance and cut the last glyph's edge; give the ink 1px. */
 .gg-phone-chat-dock .rtb-nm { padding-inline-end: 1px; margin-inline-end: -1px; }
 
+/* Split the existing 12px inset around the count: this pill has no leading avatar. */
+[data-signed-phone-group] .gg-phone-chat-dock .rtb-more .rtb-pill { padding-inline: 6px; }
+
 /* The room or agent toolbar stays in the same moving card as the draft, above either the keyboard or its picker. */
 :is([data-signed-phone-group], [data-agent-conversation]) [data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:not([data-phone-expanded]) {
   --gg-phone-draft-inline-end: 16px;
