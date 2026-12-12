@@ -196,6 +196,7 @@ export const chatPanelTabProvider = createTabProvider<typeof CHAT_PANEL_TAB_KIND
   // The host's preview holds a message and a file version of this moment: gone with the window, as before.
   isPersistent: (item) => item.kind !== null,
   initialize: stateResource,
+  // Closing hands back what it was opened from (a link's message), once the tab is gone.
   onBeforeClose: (entry, _resource, ctx, request) => {
     if (!request.navigation) stageTabRestore(chatIdOfView(ctx), entry.tabId, entry.state);
     return true;
