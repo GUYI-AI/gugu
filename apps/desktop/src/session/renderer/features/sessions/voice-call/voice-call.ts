@@ -217,33 +217,37 @@ export class AgentVoiceCall {
         this.stopAudio()
         this.scheduleReport()
         break
-      case 'audio':
-        if (this.binaryAttempt) { this.resetReportAttempt(); this.stopAudio() }
-        clearTimeout(this.reportPlaybackTimer)
-        clearTimeout(this.greetingTimer)
-        if (this.synthesizingPrompt) this.stopSynthesis()
-        this.reports.audio()
-        if (this.reports.hasReportAudio) clearTimeout(this.reportDeadline)
-        this.deferReport(250)
-        this.play({ id: this.id, pcm: event.pcm, sampleRate: 24_000 })
-        break
+      case 'audio': this.handleRealtimeAudio(event.pcm); break
       case 'audio-end':
         if (this.binaryAttempt) break
         if (this.reports.end()) clearTimeout(this.reportDeadline)
         this.reportPlaybackDrained()
         this.deferReport(250)
         break
-      case 'tool':
-        if (event.name === 'end_call') { this.close(); break }
-        clearTimeout(this.greetingTimer)
-        if (event.name === 'report_task') {
-          this.sendRealtimeResult(event.callId, { result: this.reports.read() ?? translateSessionMessage('voice.call.task.noReport') })
-          if (this.reports.active && !this.reports.hasReportAudio) this.armReportDeadline()
-        } else {
-          void this.task?.call(event.callId, event.name, event.args)
-          this.deferReport(250)
-        }
-        break
+      case 'tool': this.handleRealtimeTool(event); break
+    }
+  }
+
+  private handleRealtimeAudio(pcm: Uint8Array): void {
+    if (this.binaryAttempt) { this.resetReportAttempt(); this.stopAudio() }
+    clearTimeout(this.reportPlaybackTimer)
+    clearTimeout(this.greetingTimer)
+    if (this.synthesizingPrompt) this.stopSynthesis()
+    this.reports.audio()
+    if (this.reports.hasReportAudio) clearTimeout(this.reportDeadline)
+    this.deferReport(250)
+    this.play({ id: this.id, pcm, sampleRate: 24_000 })
+  }
+
+  private handleRealtimeTool(event: Extract<RealtimeVoiceEvent, { type: 'tool' }>): void {
+    if (event.name === 'end_call') { this.close(); return }
+    clearTimeout(this.greetingTimer)
+    if (event.name === 'report_task') {
+      this.sendRealtimeResult(event.callId, { result: this.reports.read() ?? translateSessionMessage('voice.call.task.noReport') })
+      if (this.reports.active && !this.reports.hasReportAudio) this.armReportDeadline()
+    } else {
+      void this.task?.call(event.callId, event.name, event.args)
+      this.deferReport(250)
     }
   }
 
@@ -561,13 +565,7 @@ export class AgentVoiceCall {
     // Leave the input ID available until the real turn appears.
     if (ended && !turn.outcome && !turn.endedAt) return
     const turnId = turn.referenceId ?? turn.id
-    for (const item of turn.items) {
-      if (item.kind !== 'message' || item.role !== 'user') continue
-      const clientId = item._meta?.guguClientMessageId
-      const matchesClientId = typeof clientId === 'string' && this.inputs.delete(clientId)
-      const matchesItemId = this.inputs.delete(item.id)
-      if (matchesClientId || matchesItemId) this.ownedTurns.add(turnId)
-    }
+    this.claimVoiceTurn(turn, turnId)
     if (!this.ownedTurns.has(turnId)) return
     this.currentTurn = turnId
     if (this.suppressed.has(turnId)) {
@@ -578,6 +576,16 @@ export class AgentVoiceCall {
       }
       return
     }
+    this.enqueueReply(turn, turnId, ended)
+    this.pump()
+    if (ended) {
+      this.ownedTurns.delete(turnId)
+      this.suppressed.delete(turnId)
+      if (this.currentTurn === turnId) this.currentTurn = undefined
+    }
+  }
+
+  private enqueueReply(turn: TranscriptTurn, turnId: string, ended: boolean): void {
     for (const item of turn.items) {
       if (item.kind !== 'message' || item.role !== 'assistant' || item.ownerNotification) continue
       const key = `${turnId}:${item.id}`
@@ -590,11 +598,15 @@ export class AgentVoiceCall {
         if (this.queue.length < 24) this.queue.push(sentence)
       }
     }
-    this.pump()
-    if (ended) {
-      this.ownedTurns.delete(turnId)
-      this.suppressed.delete(turnId)
-      if (this.currentTurn === turnId) this.currentTurn = undefined
+  }
+
+  private claimVoiceTurn(turn: TranscriptTurn, turnId: string): void {
+    for (const item of turn.items) {
+      if (item.kind !== 'message' || item.role !== 'user') continue
+      const clientId = item._meta?.guguClientMessageId
+      const matchesClientId = typeof clientId === 'string' && this.inputs.delete(clientId)
+      const matchesItemId = this.inputs.delete(item.id)
+      if (matchesClientId || matchesItemId) this.ownedTurns.add(turnId)
     }
   }
 

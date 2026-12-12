@@ -49,6 +49,21 @@ export function openRealtimeVoice(headers: Record<string, string>, voice: string
   })
   socket.addEventListener('error', finish)
   socket.addEventListener('close', finish)
+  function emitAudio(event: z.infer<typeof envelope>) {
+    if (!admitAudio) return
+    const pcm = Buffer.from(event.audio ?? event.delta ?? '', 'base64')
+    if (pcm.length && pcm.length % 2 === 0) emit({ type: 'audio', pcm: Uint8Array.from(pcm) })
+  }
+
+  function emitTools(event: z.infer<typeof envelope>) {
+    const calls = Array.isArray(event.items) ? event.items : event.items ? [event.items] : []
+    for (const item of calls) {
+      const call = toolCall.parse(item)
+      const callId = call.call_id ?? call.callId
+      if (callId && callId.length <= 200) emit({ type: 'tool', callId, name: call.name, args: call.arguments })
+    }
+  }
+
   socket.addEventListener('message', ({ data }) => {
     if (closed) return
     try {
@@ -74,21 +89,8 @@ export function openRealtimeVoice(headers: Record<string, string>, voice: string
           admitAudio = false
           emit({ type: 'interrupt' })
           break
-        case 'response.output_audio.delta': {
-          if (!admitAudio) break
-          const pcm = Buffer.from(event.audio ?? event.delta ?? '', 'base64')
-          if (pcm.length && pcm.length % 2 === 0) emit({ type: 'audio', pcm: Uint8Array.from(pcm) })
-          break
-        }
-        case 'response.function_call_arguments.done': {
-          const calls = Array.isArray(event.items) ? event.items : event.items ? [event.items] : []
-          for (const item of calls) {
-            const call = toolCall.parse(item)
-            const callId = call.call_id ?? call.callId
-            if (callId && callId.length <= 200) emit({ type: 'tool', callId, name: call.name, args: call.arguments })
-          }
-          break
-        }
+        case 'response.output_audio.delta': emitAudio(event); break
+        case 'response.function_call_arguments.done': emitTools(event); break
       }
     } catch { finish() }
   })

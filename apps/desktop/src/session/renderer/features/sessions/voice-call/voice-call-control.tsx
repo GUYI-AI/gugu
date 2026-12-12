@@ -84,6 +84,32 @@ export function VoiceCallControl({ store, eligible, anchor }: { store: AcpChatSt
     send={(transcript, id) => sendThroughCustody(store, transcript, [], [], false, undefined, id)} />
 }
 
+function useMobileCallLifecycle(call: RefObject<AgentVoiceCall | null>, setAppActive: (active: boolean) => void) {
+  useEffect(() => {
+    if (platform.kind !== 'capacitor') return
+    const onVisibility = () => { if (document.hidden) call.current?.close() }
+    document.addEventListener('visibilitychange', onVisibility)
+    // iOS briefly becomes inactive for the microphone permission dialog; only cut the call on backgrounding.
+    let watching = true
+    const pause = App.addListener('pause', () => {
+      if (!watching) return
+      call.current?.close()
+      setAppActive(false)
+    })
+    const resume = App.addListener('resume', () => { if (watching) setAppActive(true) })
+    for (const subscription of [pause, resume]) void subscription.catch(() => {})
+    return () => {
+      watching = false
+      document.removeEventListener('visibilitychange', onVisibility)
+      for (const subscription of [pause, resume]) void subscription.then(handle => handle.remove()).catch(() => {})
+    }
+  }, [call, setAppActive])
+}
+
+function retainVoiceCallStore(windowOwned: boolean, store?: AcpChatStore) {
+  return windowOwned && store ? retainAcpChatStore(store) : undefined
+}
+
 export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef, send, store, turns }: {
   sessionId: string
   eligible: boolean
@@ -120,25 +146,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
   const [preferences, setPreferences] = useState<VoiceCallPreferences>({ speaker: 'default', rate: 0 })
   const [error, setError] = useState<{ kind: CallError; detail?: string } | null>(null)
 
-  useEffect(() => {
-    if (platform.kind !== 'capacitor') return
-    const onVisibility = () => { if (document.hidden) call.current?.close() }
-    document.addEventListener('visibilitychange', onVisibility)
-    // iOS briefly becomes inactive for the microphone permission dialog; only cut the call on backgrounding.
-    let watching = true
-    const pause = App.addListener('pause', () => {
-      if (!watching) return
-      call.current?.close()
-      setAppActive(false)
-    })
-    const resume = App.addListener('resume', () => { if (watching) setAppActive(true) })
-    for (const subscription of [pause, resume]) void subscription.catch(() => {})
-    return () => {
-      watching = false
-      document.removeEventListener('visibilitychange', onVisibility)
-      for (const subscription of [pause, resume]) void subscription.then(handle => handle.remove()).catch(() => {})
-    }
-  }, [])
+  useMobileCallLifecycle(call, setAppActive)
 
   useEffect(() => {
     if (windowOwned || !canProbe || !available) return
@@ -201,7 +209,7 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
     let observe: (() => void) | undefined
     let owner: WindowCall | undefined
     try {
-      if (windowOwned && store) lease = retainAcpChatStore(store)
+      lease = retainVoiceCallStore(windowOwned, store)
       const instance = new AgentVoiceCall({
         sessionId,
         transport,
@@ -309,6 +317,38 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
   const label = translate('voice.call.start')
   const desktopCall = windowOwned && eligible && activeWindowCall?.sessionId === sessionId ? activeWindowCall : null
   const mobileCall = !windowOwned && phase !== 'idle'
+  return <VoiceCallEntryView {...{ label, desktopCall, mobileCall, portalTarget, deviceId, placeMobileEntry, start, error,
+    phase, muted, level, preferences, activeDual, mode: canUseRealtime ? preferredMode : undefined, setPreferredMode,
+    onMute: () => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) },
+    onEnd: () => call.current?.close(),
+    onPreferences: (value: VoiceCallPreferences) => { setPreferences(value); call.current?.setPreferences(value) },
+    onPreview: (value: VoiceCallPreferences) => call.current?.preview(translate('voice.call.previewText'), value) ?? false,
+  }} />
+}
+
+function VoiceCallEntryView({ label, desktopCall, mobileCall, portalTarget, deviceId, placeMobileEntry, start, error,
+  phase, muted, level, preferences, activeDual, mode, setPreferredMode, onMute, onEnd, onPreferences, onPreview }: {
+  label: string
+  desktopCall: WindowCall | null
+  mobileCall: boolean
+  portalTarget?: HTMLElement | null
+  deviceId: string | null
+  placeMobileEntry: React.RefCallback<HTMLButtonElement>
+  start: () => void
+  error: { kind: CallError; detail?: string } | null
+  phase: string
+  muted: boolean
+  level: number
+  preferences: VoiceCallPreferences
+  activeDual: boolean
+  mode?: 'single' | 'dual'
+  setPreferredMode: (mode: 'single' | 'dual') => void
+  onMute: () => void
+  onEnd: () => void
+  onPreferences: (value: VoiceCallPreferences) => void
+  onPreview: (value: VoiceCallPreferences) => boolean
+}) {
+  const { translate } = useSessionMessages()
   return <>
     <Hint label={label} side="top"><Button type="button" size="icon" variant="ghost"
       ref={placeMobileEntry} aria-label={label} aria-pressed={Boolean(desktopCall || mobileCall)} onClick={start}
@@ -320,11 +360,8 @@ export function VoiceCallEntry({ sessionId, eligible, deviceId, panel, panelRef,
         {desktopCall && <div className="pointer-events-auto max-w-full"><VoiceCallToolbar {...desktopCall.controls} /></div>}
         {mobileCall && <div className="pointer-events-auto max-w-full"><VoiceCallToolbar
           connecting={phase === 'connecting'} muted={muted} level={level} preferences={preferences} activeDual={activeDual}
-          mode={canUseRealtime ? preferredMode : undefined} onMode={setPreferredMode}
-          onMute={() => { call.current?.mute(!muted); setMuted(!muted); setLevel(0) }}
-          onEnd={() => call.current?.close()}
-          onPreferences={value => { setPreferences(value); call.current?.setPreferences(value) }}
-          onPreview={value => call.current?.preview(translate('voice.call.previewText'), value) ?? false}
+          mode={mode} onMode={setPreferredMode}
+          onMute={onMute} onEnd={onEnd} onPreferences={onPreferences} onPreview={onPreview}
         /></div>}
         {error && <span className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-xs" role="alert">{translate(`voice.call.${error.kind}`)} {error.detail}</span>}
       </div>, portalTarget)}

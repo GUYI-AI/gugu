@@ -150,41 +150,43 @@ export function registerAgentVoiceCall(getWindow: () => WebContents | undefined,
     z.object({ type: z.literal('close'), id }),
   ])
   let realtime: { id: string; sender: WebContents; connection: ReturnType<typeof openRealtimeVoice>; voice: string; rate: number; key: string; report?: { attemptId: string; controller: AbortController } } | undefined
+  function startRealtime(command: Extract<z.infer<typeof realtimeRequest>, { type: 'start' }>, sender: WebContents) {
+    const key = settings?.SPEECH_API_KEY?.trim()
+    if (!key) throw new Error('DSH speech API key is required for realtime calls')
+    realtime?.connection.close()
+    const voice = command.preferences.speaker === 'default'
+      ? settings?.SPEECH_REALTIME_SPEAKER || voiceCallSpeakers.xiaohe : voiceCallSpeakers[command.preferences.speaker]
+    const rate = command.preferences.rate
+    const connection = openRealtimeVoice({ 'X-Api-Key': key }, voice, rate,
+    event => {
+      if (event.type === 'closed') {
+        if (realtime?.connection === connection) {
+          realtime.report?.controller.abort()
+          realtime = undefined
+        }
+        sender.removeListener('destroyed', close)
+        sender.removeListener('render-process-gone', close)
+        sender.removeListener('did-start-navigation', onNavigate)
+      }
+      if (!sender.isDestroyed()) sender.send(realtimeVoiceEvents, { id: command.id, event })
+    }, { instructions: command.instructions, greetOnConnect: command.greetOnConnect })
+    const close = () => connection.close()
+    const onNavigate = (_event: unknown, _url: string, sameDocument: boolean, mainFrame: boolean) => {
+      if (mainFrame && !sameDocument) close()
+    }
+    realtime = { id: command.id, sender, connection, voice, rate, key }
+    sender.once('destroyed', close)
+    sender.once('render-process-gone', close)
+    sender.on('did-start-navigation', onNavigate)
+    return connection.ready
+  }
+
   ipcMain.handle(realtimeVoiceChannel, async (event, payload: unknown) => {
     const sender = event.sender
     if (sender !== getWindow() || event.senderFrame?.parent !== null) throw new Error('Voice call unavailable')
     const command = realtimeRequest.parse(payload)
     if (command.type === 'available') return Boolean(settings?.SPEECH_API_KEY?.trim())
-    if (command.type === 'start') {
-      const key = settings?.SPEECH_API_KEY?.trim()
-      if (!key) throw new Error('DSH speech API key is required for realtime calls')
-      realtime?.connection.close()
-      const voice = command.preferences.speaker === 'default'
-        ? settings?.SPEECH_REALTIME_SPEAKER || voiceCallSpeakers.xiaohe : voiceCallSpeakers[command.preferences.speaker]
-      const rate = command.preferences.rate
-      const connection = openRealtimeVoice({ 'X-Api-Key': key }, voice, rate,
-      event => {
-        if (event.type === 'closed') {
-          if (realtime?.connection === connection) {
-            realtime.report?.controller.abort()
-            realtime = undefined
-          }
-          sender.removeListener('destroyed', close)
-          sender.removeListener('render-process-gone', close)
-          sender.removeListener('did-start-navigation', onNavigate)
-        }
-        if (!sender.isDestroyed()) sender.send(realtimeVoiceEvents, { id: command.id, event })
-      }, { instructions: command.instructions, greetOnConnect: command.greetOnConnect })
-      const close = () => connection.close()
-      const onNavigate = (_event: unknown, _url: string, sameDocument: boolean, mainFrame: boolean) => {
-        if (mainFrame && !sameDocument) close()
-      }
-      realtime = { id: command.id, sender, connection, voice, rate, key }
-      sender.once('destroyed', close)
-      sender.once('render-process-gone', close)
-      sender.on('did-start-navigation', onNavigate)
-      return connection.ready
-    }
+    if (command.type === 'start') return startRealtime(command, sender)
     if (realtime?.id !== command.id || realtime.sender !== sender) {
       if (command.type === 'close' || command.type === 'cancel-report') return
       throw new Error('Realtime voice session is closed')

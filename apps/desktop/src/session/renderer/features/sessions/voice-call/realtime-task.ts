@@ -37,6 +37,10 @@ export class RealtimeTask {
     }
     if (name !== 'delegate_task') { this.options.result(callId, this.options.translate('voice.call.task.unsupported')); return }
     if (task) { this.options.result(callId, this.options.translate('voice.call.task.busy')); return }
+    await this.delegate(callId, args)
+  }
+
+  private async delegate(callId: string, args: unknown): Promise<void> {
     let value: unknown = args
     if (typeof args === 'string') {
       try { value = JSON.parse(args) } catch { value = undefined }
