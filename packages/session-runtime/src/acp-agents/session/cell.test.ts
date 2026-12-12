@@ -3797,29 +3797,55 @@ describe('Q540 person Stop does not replay native steering', () => {
     } };
   }
 
-  it.each(['resolved', 'rejected'])('returns an unsent host steer to the host when Stop precedes attachment preparation (%s)', async result => {
+  it.each([
+    ['codex', 'resolved'], ['codex', 'rejected'], ['gemini', 'resolved'], ['gemini', 'rejected'],
+  ])('%s: Stop during attachment preparation returns the unsent insert to its host (%s)', async (providerId, result) => {
     const file = Promise.withResolvers<{ data: string; mimeType: string }>();
     const resolveAttachment = vi.fn(() => file.promise);
-    const r = rig('codex', { resolveAttachment });
+    const r = rig(providerId, { resolveAttachment, supportsSteering: providerId === 'codex' });
     try {
       await r.start();
       const input = { text: 'with a file', origin: 'manual' as const, clientMessageId: 'held-steer',
         attachments: [{ type: 'attachment' as const, id: 'a1', mimeType: 'image/png' as const }] };
       const steer = r.cell.promptDetached(input, { steerIfBusy: true, noQueue: true });
       await vi.waitFor(() => expect(resolveAttachment).toHaveBeenCalledOnce());
+      r.cell.push({ kind: 'message', role: 'assistant', messageId: 'during', text: 'still working' });
       await r.cell.cancel(undefined, true);
       await r.stopped();
       if (result === 'resolved') file.resolve({ data: 'image-bytes', mimeType: 'image/png' });
       else file.reject(new Error('attachment stopped'));
       const busy = { success: false, error: { type: 'session_busy' } };
-      await expect(steer.admission).resolves.toMatchObject(busy);
-      await expect(steer.completion).resolves.toMatchObject(busy);
+      await expect.soft(steer.admission).resolves.toMatchObject(busy);
+      await expect.soft(steer.completion).resolves.toMatchObject(busy);
       await flushDrains();
       expect(r.agent.extMethod).not.toHaveBeenCalled();
-      expect(r.agent.prompt).toHaveBeenCalledOnce();
+      expect.soft(r.agent.prompt).toHaveBeenCalledOnce();
       expect(r.cell.sessionState.queuedPrompts).toEqual([]);
       expect(r.cell.history().active).toBeNull();
-      expect(r.cell.history().committed.at(-1)?.outcome?.kind).toBe('cancelled');
+      const turn = r.cell.history().committed.at(-1);
+      expect(turn?.outcome?.kind).toBe('cancelled');
+      expect(turn?.items.flatMap(item => item.kind === 'message' ? [item.text] : []))
+        .toEqual(['already running', 'still working']);
+    } finally { r.cell.dispose(); }
+  });
+
+  it('does not replay a concurrent host prompt already dispatched before Stop', async () => {
+    const r = rig('gemini', { supportsSteering: false });
+    const sent = Promise.withResolvers<{ stopReason: 'cancelled' }>();
+    try {
+      await r.start();
+      r.agent.prompt.mockReturnValueOnce(sent.promise);
+      const steer = r.cell.promptDetached({ text: 'already dispatched', origin: 'manual',
+        attachments: [{ type: 'attachment', id: 'a1', mimeType: 'image/png' }] }, { steerIfBusy: true, noQueue: true });
+      await vi.waitFor(() => expect(r.agent.prompt).toHaveBeenCalledTimes(2));
+      await r.cell.cancel(undefined, true);
+      sent.resolve({ stopReason: 'cancelled' });
+      await r.stopped();
+      await expect(steer.admission).resolves.toMatchObject({ success: true, data: { queued: false, steered: true } });
+      expect(r.agent.prompt).toHaveBeenCalledTimes(2);
+      expect(r.cell.sessionState.queuedPrompts).toEqual([]);
+      expect(r.cell.history().committed.at(-1)?.items.filter(item => item.kind === 'message' && item.text === 'already dispatched'))
+        .toMatchObject([{ attachments: [{ id: 'a1' }] }]);
     } finally { r.cell.dispose(); }
   });
 
