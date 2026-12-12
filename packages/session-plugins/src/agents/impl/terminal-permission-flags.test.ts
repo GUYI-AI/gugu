@@ -22,45 +22,38 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
     'ai-review': ['--permission-mode', 'auto'],
     'full-access': ['--dangerously-skip-permissions'],
   },
-  // codebuddy(#7525):档名与 Claude 同(`codebuddy --help`「--permission-mode … acceptEdits, bypassPermissions, default, plan」)。
+  // codebuddy(#7525):档名与 Claude 同。其余 harness 只有「每次询问 / 完全访问」两档(照 Orca)。
   codebuddy: {
-    plan: ['--permission-mode', 'plan'],
     'read-only': ['--permission-mode', 'default'],
-    edit: ['--permission-mode', 'acceptEdits'],
     'full-access': ['--permission-mode', 'fullAccess'],
   },
   antigravity: { edit: ['--mode', 'accept-edits'], 'full-access': ['--dangerously-skip-permissions'] },
   gemini: {
-    plan: ['--approval-mode=plan'],
-    edit: ['--approval-mode=auto_edit'],
-    'full-access': ['--approval-mode=yolo'],
-  },
-  cursor: { plan: ['--plan'], 'read-only': ['--mode', 'ask'], 'full-access': ['-f', '--approve-mcps'] },
-  qwen: {
-    plan: ['--approval-mode=plan'],
     'read-only': ['--approval-mode=default'],
     'full-access': ['--approval-mode=yolo'],
   },
-  kimi: { plan: ['--plan'], 'full-access': ['--auto'] },
+  cursor: { 'read-only': ['--mode', 'ask'], 'full-access': ['-f', '--approve-mcps'] },
+  qwen: {
+    'read-only': ['--approval-mode=default'],
+    'full-access': ['--approval-mode=yolo'],
+  },
+  kimi: { 'full-access': ['--auto'] },
   hermes: { 'full-access': ['--yolo'] },
-  kilocode: { plan: ['--agent', 'plan'], 'read-only': ['--agent', 'ask'], 'full-access': ['--agent', 'full-access'] },
+  kilocode: { 'read-only': ['--agent', 'ask'], 'full-access': ['--agent', 'full-access'] },
   codex: {
-    edit: ['-s', 'workspace-write', '-a', 'on-request', '-c', 'approvals_reviewer="user"'],
     'ai-review': ['-s', 'workspace-write', '-a', 'on-request', '-c', 'approvals_reviewer="auto_review"'],
-    'read-only': ['-s', 'read-only'],
+    'read-only': ['-s', 'read-only', '-a', 'on-request'],
     'full-access': ['-c', 'approval_policy="never"', '-c', 'sandbox_mode="danger-full-access"'],
   },
   droid: { 'full-access': ['--auto', 'high'] },
   copilot: { 'full-access': ['--allow-all-tools'] },
 };
 
-/** 终端腿不在 argv 上兑现的格,每条写明理由。 */
 const NOT_ON_ARGV: Record<string, { modes: readonly GuguPermissionMode[]; reason: string }> = {
   copilot: { modes: ['read-only'], reason: 'copilot 1.0.124 --help 只有放行的旗标(--allow-*),没有「每次都问」的旗标;不加就是问' },
-  opencode: { modes: ['plan', 'edit', 'full-access'], reason: '档位由会话包写进 OPENCODE 配置(default_agent 和 permission 规则);2.x 没有对应的旗标' },
+  opencode: { modes: ['read-only', 'full-access'], reason: '档位由会话包写进 OPENCODE 配置(default_agent 和 permission 规则);2.x 没有对应的旗标' },
   mimocode: { modes: ['plan', 'edit', 'full-access'], reason: 'MiMo reads its mode from the generated session configuration; it has no per-tier argv flags' },
-  kilocode: { modes: ['edit'], reason: '编辑档就是默认的 code agent,规则在 KILO_CONFIG_CONTENT' },
-  kimi: { modes: ['edit'], reason: 'kimi 0.40.1 --help 只有 --yolo/--auto/--plan,没有「每次都问」的旗标' },
+  kimi: { modes: ['read-only'], reason: 'kimi 0.40.1 --help 只有 --yolo/--auto/--plan,没有「每次都问」的旗标;不加旗标就是它的 default' },
   hermes: { modes: ['edit'], reason: 'hermes v0.21.0 --help 只有 --yolo,没有「每次都问」的旗标' },
 };
 
@@ -97,8 +90,8 @@ describe('终端腿:每一档的 argv 带的正是这一档的旗标', () => {
     expect(cells).toEqual(expect.arrayContaining([
       { id: 'claude', mode: 'read-only', isResuming: false },
       { id: 'claude', mode: 'read-only', isResuming: true },
-      { id: 'gemini', mode: 'edit', isResuming: false },
-      { id: 'kimi', mode: 'plan', isResuming: true },
+      { id: 'gemini', mode: 'read-only', isResuming: false },
+      { id: 'codex', mode: 'read-only', isResuming: true },
     ]));
     const uncovered = cells.filter(({ id, mode }) => !EXPECTED[id]?.[mode] && !NOT_ON_ARGV[id]?.modes.includes(mode));
     expect(uncovered).toEqual([]);

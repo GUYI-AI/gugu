@@ -9,12 +9,13 @@ import { SAID_LOOK, saidMarker } from '@session-chat/state/rv-marker';
 
 export const INPUT_SEND_FAILURE_HEIGHT = 22;
 /** A person's message is drawn by its render-verify marker (@@@rv-marker), so the page and the check read one field. */
-function sendLook(item: ChatMessage, status: ChatMessage['sendStatus']): 'sending' | 'delivered' | 'failed' | null {
+function sendLook(item: ChatMessage, status: ChatMessage['sendStatus']): 'sending' | 'delivered' | 'failed' | 'awaiting-choice' | null {
   if (item.publicationFailed) return 'failed';
+  if (status?.state === 'awaiting-choice') return 'awaiting-choice';
   const marker = saidMarker({ ...item, sendStatus: status });
   return marker ? SAID_LOOK[marker.state] : inputSendLook(status);
 }
-export const inputSendStatusHeight = (item: ChatMessage): number => sendLook(item, item.sendStatus) === 'failed' ? INPUT_SEND_FAILURE_HEIGHT : 0;
+export const inputSendStatusHeight = (item: ChatMessage): number => item.sendStatus?.state === 'awaiting-choice' || sendLook(item, item.sendStatus) === 'failed' ? INPUT_SEND_FAILURE_HEIGHT : 0;
 
 /** The three dots, and where on the sending ring (r 5.5 around 7.5, 7.5) each one starts as the ring unfolds into them. */
 const RECEIVE_UNFOLD_MS = 320;
@@ -56,6 +57,12 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
         {RECEIVE_DOTS.map((dot, index) => <circle cx={dot.x} cy="7.5" r="1.3" fill="currentColor" class="gg-receive-dot"
           style={{ '--gg-unfold-x': `${dot.fromX}px`, '--gg-unfold-y': `${dot.fromY}px`, 'animation-delay': `0ms, ${RECEIVE_UNFOLD_MS + index * 140}ms` }} />)}
       </svg>
+    </Show>
+    <Show when={status()?.state === 'awaiting-choice'}>
+      <div data-send-state="awaiting-choice" role="status"
+        style={{ height: `${INPUT_SEND_FAILURE_HEIGHT}px`, 'text-align': 'right', 'font-size': '12px', color: vars.fgMuted }}>
+        {t('transcript.waitingForEngineChoice')}
+      </div>
     </Show>
     <Show when={ended()}>
       <div data-send-state={status()?.state} role="alert" title={props.item.publicationFailed ? undefined : status()?.error}

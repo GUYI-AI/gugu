@@ -151,8 +151,7 @@ export function useGrowingList({ count, getKey, estimateSize, scroller, isSticky
       const g = grownNow.current, v = view.current
       if (g && v && (v.start < g.start || v.end > g.end)) wake()
     },
-    // The first frame already shows the lines that fit, before the scroller's size is observed.
-    initialRect: { width: 0, height: scroller?.clientHeight || globalThis.innerHeight || 800 },
+    // TanStack measures on attachment and caches the observed rect for render.
     overscan,
     gap,
     paddingStart: padding,

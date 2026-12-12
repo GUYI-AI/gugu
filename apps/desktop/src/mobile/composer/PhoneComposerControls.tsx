@@ -64,7 +64,7 @@ export function PhoneComposerControl({ label, icon, active, dot, disabled, onCli
   const value = <span className="gg-phone-composer-control-label" title={caption ? label : undefined}>{labelContent ?? label}</span>
   const signal = dot && <span className="gg-phone-composer-control-dot" data-tone={dot} />
   return <Button ref={ref ?? buttonRef} variant="ghost" className="gg-phone-composer-control gap-1" disabled={disabled}
-    aria-label={caption ? `${caption} ${label}` : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
+    aria-label={caption ? `${caption} ${label}` : labelContent ? label : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
     data-testid={testId} data-active={active || undefined} onClick={onClick} {...trigger}>
     {(caption || menuExpanded === undefined) && icon}{value}
     {menuExpanded !== undefined && (menuArrow ?? (arrowDown

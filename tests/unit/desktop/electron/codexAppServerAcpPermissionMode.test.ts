@@ -120,15 +120,16 @@ it('hot-switches approval policy with each builtin profile while preserving nati
   expect(requests().find((m) => m.method === 'thread/start')?.params.config).not.toHaveProperty('model_auto_compact_token_limit')
   for (const [profile, approvalPolicy] of [
     ['auto-review', 'on-request'],
-    [':workspace', 'on-request'],
     [':danger-full-access', 'never'],
-    [':read-only', 'never'],
-    [':workspace', 'on-request'],
+    [':read-only', 'on-request'],
   ]) {
     const response = await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'mode', value: profile })
     expect(response.error).toBeUndefined()
     expect(settings().at(-1)).toEqual({ threadId: 'thread-permission', permissions: profile === 'auto-review' ? ':workspace' : profile, approvalPolicy, approvalsReviewer: profile === 'auto-review' ? 'auto_review' : 'user' })
   }
+  // Codex's own workspace profile is no Gugu tier (Codex has no edits-only tier): passed through like a custom one.
+  expect((await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'mode', value: ':workspace' })).error).toBeUndefined()
+  expect(settings().at(-1)).toEqual({ threadId: 'thread-permission', permissions: ':workspace' })
   expect((await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'mode', value: 'custom' })).error).toBeUndefined()
   expect(settings().at(-1)).toEqual({ threadId: 'thread-permission', permissions: 'custom' })
   const before = settings()

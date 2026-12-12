@@ -187,7 +187,11 @@ async function checkComposer(providerId: string, check?: () => Promise<void>) {
   }
 }
 
-it('shows the recorded OpenCode permission while cold metadata catches up, without selecting a native row', async () => {
+it.each([
+  ['edit', 'Ask for approval'],
+  ['read-only', 'Ask for approval'],
+  ['full-access', 'Full access'],
+])('shows the effective OpenCode tier for %s while metadata is cold, without selecting a native row', async (permissionMode, label) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -201,7 +205,7 @@ it('shows the recorded OpenCode permission while cold metadata catches up, witho
     active.renderComposer = true;
     active.source = { sessions: new Map([[id, {
       status: 'closed', markSeen: async () => {},
-      data: { id, providerId: 'opencode', model: 'synthetic-model', permissionMode: 'edit', platformModel: null },
+      data: { id, providerId: 'opencode', model: 'synthetic-model', permissionMode, platformModel: null },
     }]]) };
     active.read.mockResolvedValue({ ok: true, value: { permissionOptions: {
       selected: null, available: [{ id: 'build', name: 'Build' }, { id: 'plan', name: 'Plan' }],
@@ -225,9 +229,9 @@ it('shows the recorded OpenCode permission while cold metadata catches up, witho
     ));
     await vi.waitFor(() => expect(composerSlot.querySelector('[data-slot=composer-permission-mode]')).not.toBeNull());
     const triggerLabel = composerSlot.querySelector('[data-slot=composer-permission-mode]')!;
-    expect(triggerLabel.textContent).toBe('Edit');
-    expect(triggerLabel.getAttribute('title')).toBe('Edit');
-    expect(triggerLabel.closest('button')?.getAttribute('aria-label')).toBe('Edit');
+    expect(triggerLabel.textContent).toBe(label);
+    expect(triggerLabel.getAttribute('title')).toBe(label);
+    expect(triggerLabel.closest('button')?.getAttribute('aria-label')).toBe(label);
     expect(triggerLabel.hasAttribute('data-permission-mode-id')).toBe(false);
     expect(active.refreshAuth).not.toHaveBeenCalled();
   } finally {

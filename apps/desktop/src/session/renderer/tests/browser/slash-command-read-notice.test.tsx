@@ -48,7 +48,7 @@ function ExistingComposer() {
   const queryCommands = useComposerSlashItems({
     store: { session: null, commands: [] } as unknown as Parameters<typeof useComposerSlashItems>[0]['store'],
     promptLibrary: fixture.promptLibrary, promptOverrides: {}, translate: translateSessionMessage,
-    providerId: 'codex', harnessCatalog: fixture.catalog!,
+    providerId: 'codex', harnessCatalog: fixture.catalog!, planOffered: false,
   })
   return <ChatComposer onSubmit={() => {}} queryCommands={queryCommands} />
 }

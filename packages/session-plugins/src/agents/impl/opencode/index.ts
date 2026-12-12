@@ -125,6 +125,7 @@ export const plugin = definePlugin(
     autoApprove: {
       kind: 'supported',
       modes: OPENCODE_PERMISSION_MODES,
+      modesExhaustive: true,
     },
     auth: {
       kind: 'supported',
