@@ -165,7 +165,7 @@ export default {
     "bio": "简介",
     "bioPlaceholder": "自我介绍（可选）",
     "email": "邮箱",
-    "loggingOut": "退出中...",
+    "loggingOut": "正在退出登录…",
     "logout": "退出登录",
     "name": "名称",
     "nameRequired": "名称不能为空",
