@@ -1,3 +1,4 @@
+import { rendererLogger } from '@/lib/log'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import type { CallSessionFailure } from './prepare-call-session'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
@@ -8,6 +9,8 @@ import type { VoiceCallTransport } from './voice-call-transport'
 import { RealtimeTask } from './realtime-task'
 import { RealtimeReports, type TaskReport } from './realtime-reports'
 import workletUrl from './capture-worklet.mjs?url'
+
+const log = rendererLogger('voice-call')
 
 interface CallOptions {
   sessionId: string
@@ -306,14 +309,14 @@ export class AgentVoiceCall {
       this.degradeRealtime(stage)
       return
     }
-    console.warn('[voice-call] disconnected', stage)
+    log.warn({ stage }, 'Voice call disconnected')
     this.options.error('connect')
     this.close()
   }
 
   private degradeRealtime(stage: string): void {
     if (this.closed || !this.realtimeStarted) return
-    console.warn('[voice-call] realtime fallback', stage)
+    log.warn({ stage }, 'Realtime voice fallback')
     this.realtimeStarted = false
     this.connectionGeneration++
     this.contextReportId = undefined
