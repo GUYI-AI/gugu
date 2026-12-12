@@ -73,6 +73,8 @@ export type SendAttachmentOptions = {
   annotations?: TurnAnnotation[]
   threadRootId?: string | null
   isThreadRoot?: boolean
+  /** Explicit presentation for a single picked sticker; not inferred from the attachment. */
+  isSticker?: true
   /** The files among them sent read-only: fixed when the message is sent, never changed after. */
   readOnly?: ReadonlySet<File>
 }

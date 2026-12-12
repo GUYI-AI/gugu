@@ -26,7 +26,7 @@ vi.mock('./new-session-composer', () => ({
     <div data-composer-placeholder={typeof placeholder === 'function' ? placeholder('Claude') : placeholder} data-send-project={projectId ?? ''}>{verb?.tag(undefined)}</div>
   ),
 }));
-vi.mock('./composer-empty-hero', () => ({ ComposerEmptyHero: () => null }));
+vi.mock('./agent-creation-body', () => ({ AgentCreationBody: () => null }));
 vi.mock('@renderer/features/sidebar/session-keyboard-nav', () => ({ focusSessionComposer: () => {} }));
 vi.mock('./composer-tray', () => ({
   ComposerTray: ({ folderPicker, children }: { folderPicker?: React.ReactNode; children: React.ReactNode }) => (

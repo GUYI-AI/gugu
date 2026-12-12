@@ -27,7 +27,6 @@ import {
   unbindAppSurfaces,
   setPickedDevices,
   updateAppSurfaceLayout,
-  pushBindingSurfaces,
 } from '@main/core/apps/app-bridge';
 import { deliverToChatFilePage } from './app-surface-events';
 import {
@@ -56,7 +55,6 @@ import { installPlan } from '@main/core/apps/install-plan';
 import type { HandedConsent } from '@shared/extensions/install-consent-flow';
 import { installPrepared } from '@main/core/apps/install-prepared';
 import { EXTENSION_ARCHIVE_MIME, packInstalledApp } from '@main/core/apps/app-archive';
-import { closeCheckPages } from '@main/core/apps/app-check';
 import { installAppFromAttachment, type AttachmentInstall } from '@main/core/apps/app-attachment-install';
 import { installAppFromMarket, type MarketInstall } from '@main/core/apps/app-market-install';
 import { autoUpdateApps } from '@main/core/apps/auto-update-apps';
@@ -295,7 +293,7 @@ export const appsController = createRPCController({
     itemId?: string;
   } & Partial<import('@shared/extensions/app-runtime-protocol').AppWhere>) => {
     try {
-      // A page the host draws is the person's to work (owner 10-14); only main's own `app_check` binds one for an agent.
+      // A page the host draws is the person's to work (owner 10-14); never an agent's.
       await bindAppSurface({ ...args, operator: { kind: 'person' } });
       return { success: true };
     } catch (error) {
@@ -831,26 +829,6 @@ export const appsController = createRPCController({
     } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
   },
 
-  /** #1925 The window drawing an App's main page beside its bound conversation: which, for this account (host-only). */
-  conversationSurfaceBindings: async (args: { ownerId: string }) => {
-    try {
-      const { grantedSurfaceBindings } = await import('./app-unread-bindings');
-      return { success: true as const, data: { ownerId: args.ownerId, bindings: await grantedSurfaceBindings(args.ownerId) } };
-    } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
-  },
-
-  /** #1925 What that window draws now (null: not the conversation): the App's pages hear `gugu.bindings.onSurface`. */
-  reportConversationSurface: async (args: { extensionId: string; tabKind: string; tabId: string; shown: { chatId: string; collapsed: boolean } | null }) => {
-    try {
-      const { reportConversationSurface } = await import('./app-unread-bindings');
-      if (reportConversationSurface(args)) {
-        void pushBindingSurfaces(args.extensionId)
-          .catch((error: unknown) => log.warn('App conversation surface could not be told to its pages:', error));
-      }
-      return { success: true as const };
-    } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
-  },
-
   /** API 61 (app-credentials.ts): the saved credential an App uses per website, read and picked in its permissions. Never a value. */
   appCredentials: async (args: { extensionId: string }) => {
     try {
@@ -963,8 +941,7 @@ export const appsController = createRPCController({
       // Capabilities need no reload: the bridge asks for the granted set on every
       // call, so a withdrawn capability stops working on the next call either way.
       reloadAppSurfaces(installed.manifest.id);
-      // The window's projections of the binding (rail unread, #1925 the conversation beside the page) read it again.
-      if (args.permission === 'chat:unread' || args.permission === 'chat:surface') events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
+      if (args.permission === 'chat:unread') events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
       void notifyInstalledAppsChanged();
       return { success: true, data: { revoked: service.revokedPermissions(args.extensionId) } };
     } catch (error) {
@@ -1230,9 +1207,8 @@ export const appsController = createRPCController({
       // before asynchronous storage cleanup can yield to a heartbeat.
       void notifyInstalledAppsChanged();
       // Its tabs may still be open. Unbound in the same tick as the delete, so no callback of theirs
-      // runs against an extension that is gone — and app_check's kept pages of it go.
+      // runs against an extension that is gone.
       unbindAppSurfaces(args.extensionId);
-      closeCheckPages({ extensionId: args.extensionId });
       // The bundle is gone; its storage must go with it, or a reinstall would
       // silently inherit state the user believed they had removed.
       // Uninstall cancels now, unlike an upgrade's drain. Do not clear data while its old process can still write it.

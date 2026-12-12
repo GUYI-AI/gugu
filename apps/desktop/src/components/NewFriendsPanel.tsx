@@ -1,6 +1,6 @@
 import { useGroupDisplayName } from '../hooks/useGroupDisplayName'
 import { GroupInvitationRow, GroupInvitationsPanel } from './contacts/GroupInvitationsPanel'
-import { ContactsPageFrame } from './contacts/ContactsPageFrame'
+import { ContactsPageFrame, ContactsPanelHeader } from './contacts/ContactsPageFrame'
 import { Illustration } from './ui/Illustration'
 import { PaneEmptyState } from './ui/PaneEmptyState'
 import { messageForUser } from '../lib/userFacingError'
@@ -32,10 +32,6 @@ const joinRequestLog = rendererLogger('contacts/group-join-requests')
 // border-color 只在 active/inactive 各给一次(base 不带)——同元素上两个 border-color utility 会被 Tailwind
 // 生成序裁决、className 顺序不作数(#2103 真机审:base 的 border-transparent 曾盖掉 active 的 accent 下划线)。
 const requestTabsClass = 'nfp-reqtabs mx-3.5 mb-3'
-const requestHeadClass = 'nfp-head window-drag-region flex shrink-0 items-center gap-[9px] px-4 pb-3 pt-4 text-[length:var(--font-title)] font-semibold [-webkit-app-region:no-drag]'
-// @@@1944 该按钮只在移动端渲染（onBack-gated）且是页面唯一出口 → 按 #1787 触控规范:
-// ≥44px 触控目标（size-11）+ .gg-pressable 按压反馈（hover 在触屏无效）；负 margin 保持头部视觉密度。
-const requestBackButtonClass = 'nfp-back-btn gg-pressable -my-2.5 -ml-2.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] border-none bg-transparent p-0 text-[var(--fg)]'
 const requestBodyClass = 'nfp-reqbody flex-1 overflow-y-auto px-2 py-0.5'
 const requestEmptyClass = 'nfp-req-empty !py-[54px] text-center text-[length:var(--font-body)] text-[var(--text-secondary)]'
 
@@ -188,23 +184,6 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
   </div>
 }
 
-// ── Back chevron icon ─────────────────────────────────────────────────────────
-
-function BackChevron() {
-  // prototype: <svg width="17" height="17" viewBox="0 0 24 24">...chevron-left</svg>
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none">
-      <path
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.5"
-        d="m15 5-6 7 6 7"
-      />
-    </svg>
-  )
-}
-
 // ── NewFriendsPanel (exported) ────────────────────────────────────────────────
 
 // @@@add-friend-unify NewFriendsPanel 现在是纯「新的请求」面板——只看/处理收发的好友申请。
@@ -353,14 +332,7 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack, focusGroups }: { onOp
         overflow: 'hidden',
       }}
     >
-      {/* Header — prototype .reqview-head (lines 789, 236–237) */}
-      <div className={requestHeadClass}>
-        {/* 返回 chevron — prototype #req-back; mobile-only (@@@1944) */}
-        <button className={requestBackButtonClass} aria-label={t('common.back')} onClick={onBack}>
-          <BackChevron />
-        </button>
-        {t('friendRequests.title')}
-      </div>
+      <ContactsPanelHeader title={t('friendRequests.title')} onBack={onBack} />
 
       {/* Segmented tabs — prototype .avseg.reqtabs (line 790). @@@1944 每个 tab 带自己桶的
           待处理计数：入口角标只给总数，落在非默认 tab 的请求（如发给你 Agent 的申请）必须在

@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import type { AcpClient } from '@gugu/session-core/agents/plugins';
 import type { InitializeResponse } from '@agentclientprotocol/sdk';
@@ -126,7 +127,6 @@ export async function createAcpAgentConnection(
     await connectionScope.dispose();
     return acpErr.spawnFailed(toSerializedError(e));
   }
-  if (spawn.release) handle.onExit(spawn.release);
 
   // 投递进程绑定 —— 宿主**实际从这个 handle 的 stdout 读回复**,所以它就是这条连接的投递进程。
   // 绑定在 spawn 当场构造,❌ 不是事后按存活/时序反推(那只会把"读数时刻挑存活 pid"的偏差换个名字)。
@@ -155,7 +155,18 @@ export async function createAcpAgentConnection(
   // ❌ 不等 stderr 读到 EOF:harness 拉起的孙进程继承了 stderr 还活着时(Bun / node 包装脚本常见),
   // 管道在父进程退出后也不会关,那就是永远等下去。卡住的孙进程归收树(#6353),不归失败原因。
   const processExit = new Promise<{ code: number | null; signal: string | null }>((resolve) => {
-    handle.onExit(exit => { actualExitObserved = true; resolve(exit); });
+    const ended = (exit: { code: number | null; signal: string | null }) => {
+      actualExitObserved = true;
+      resolve(exit);
+      spawn.release?.();
+    };
+    handle.onExit(ended);
+    // A failed spawn has no process to emit exit; an I/O error on a live process is not its exit.
+    void processClosed.then(closed => {
+      if (closed.kind === 'error' && handle.pid === null && (closed.error as NodeJS.ErrnoException).syscall?.startsWith('spawn ')) {
+        ended({ code: null, signal: null });
+      }
+    });
   });
 
   let connection: AcpAgentApi;
@@ -238,8 +249,12 @@ export async function createAcpAgentConnection(
       stderrTail: exit.stderrTail,
     });
     await connectionScope.dispose();
-    const failed = withAdapterExit(cause, exit, stoppedByGugu);
-    return acpErr.initializeFailed(withExplanation(failed, behavior.explainError?.(failed)));
+    const missingCwd = handle.pid === null && cause.code === 'ENOENT' && await stat(spawn.cwd).then(
+      info => !info.isDirectory(), (error: NodeJS.ErrnoException) => error.code === 'ENOENT' || error.code === 'ENOTDIR');
+    const failed = withAdapterExit(missingCwd ? { ...cause, stack: undefined, message: 'Folder not found: ' + spawn.cwd } : cause, exit, stoppedByGugu);
+    return acpErr.initializeFailed(withExplanation(failed, missingCwd
+      ? { key: 'sessionImport.error.projectNotFound', params: { name: spawn.cwd } }
+      : behavior.explainError?.(failed)));
   }
 }
 

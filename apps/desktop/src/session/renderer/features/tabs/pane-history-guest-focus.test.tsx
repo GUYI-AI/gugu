@@ -28,7 +28,7 @@ vi.mock('@renderer/lib/ipc', () => ({ rpc: {
     reportLayout: async () => ({ success: true }),
   },
 } }));
-vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({}) } });
+vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({ 'app.navigateBack': 'Mod+[', 'app.navigateForward': 'Mod+]' }) } });
 vi.mock('@tanstack/react-hotkeys', async (original) => ({ ...await original<typeof import('@tanstack/react-hotkeys')>(), detectPlatform: () => 'mac' }));
 vi.mock('../apps/app-surface-store', () => ({ appSurfaceStore: { setWebContentsId() {}, forgetShared() {} } }));
 vi.mock('../apps/app-settings-page', () => ({ AppSettingsPage: () => null }));
@@ -129,7 +129,7 @@ async function press(key: '[' | ']', tabId: string, page: string) {
     expect(globalBack).not.toHaveBeenCalled(); expect(globalForward).not.toHaveBeenCalled();
   } finally { document.removeEventListener('keydown', received, true); }
 }
-it('keeps host key routing, tab identity and forward history through four keys and a close/reopen cycle', async () => {
+it('keeps custom history key routing, tab identity and forward history through four keys and a close/reopen cycle', async () => {
   let tabId = layout.open(kind, { id: 'folder' }, { from: null, intent: 'newTab' })!;
   await render();
   let guest = await readyGuest();
@@ -232,14 +232,13 @@ it.each(['forward', 'close'] as const)('returns host activeElement to the owning
   }
 });
 
-
-it('shows the reported App activation error in its visible resident tab instead of leaving a blank page', async () => {
-  native.activate.mockResolvedValueOnce({ success: false, error: 'This App has been disabled' });
+it('says a resident App tab could not start, without the host error', async () => {
+  native.activate.mockResolvedValueOnce({ success: false, error: 'ENOENT: main.html' });
   layout.open(kind, { id: 'folder' }, { from: null, intent: 'newTab' });
   await render();
   const page = mount.querySelector<HTMLElement>('[data-extension-view]');
   expect(page?.style.visibility).toBe('visible');
   expect(page?.querySelector('webview')).toBeNull();
-  expect(page?.textContent).toContain('This App has been disabled');
+  expect(page?.textContent).toBe('This App could not be started');
   expect(page?.querySelector('[data-testid="page-loading"]')).toBeNull();
 });

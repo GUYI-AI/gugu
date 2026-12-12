@@ -1,4 +1,9 @@
 import type { RuntimeManager } from '@main/core/runtime/types'
+import type { FileTreeError } from '@gugu/session-core/files'
+
+export class WorkspaceTreeError extends Error {
+  constructor(readonly tree: FileTreeError) { super('Failed to open file tree', { cause: tree }) }
+}
 
 /** A workspace's files runtime and the Git runtime its Git opens from (whether it has Git is read later, from disk). */
 export async function acquireWorkspaceRuntime(
@@ -10,7 +15,7 @@ export async function acquireWorkspaceRuntime(
     const files = runtimeLease.value.files
     const openedFileTree = await files.openTree(workDir)
     if (!openedFileTree.success) {
-      throw new Error(`Failed to open file tree: ${JSON.stringify(openedFileTree.error)}`)
+      throw new WorkspaceTreeError(openedFileTree.error)
     }
     const fileTreeLease = openedFileTree.data
 

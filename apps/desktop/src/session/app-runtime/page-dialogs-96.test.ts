@@ -6,7 +6,7 @@ import { noPageDialog } from '@shared/extensions/app-runtime-protocol';
 
 /**
  * 摩擦单 F96: an App page has no `alert` / `confirm` / `prompt`. The runtime — the first script of every App page, on
- * the desktop and in the phone's frame — makes each throw what to do instead, the sentence `app_check` says of a
+ * the desktop and in the phone's frame — makes each throw what to do instead, the sentence `app_install` says of a
  * bundle that calls one; a call from a click is the App's error, recorded like any other; an App's own `alert` is its own.
  * (Control: the parent commit, where the page keeps the browser's own and nothing is recorded.)
  */

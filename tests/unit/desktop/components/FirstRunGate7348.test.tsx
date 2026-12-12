@@ -3,6 +3,7 @@
 // 认识它在助理 App 里);老账号 / 走完的直接进主界面;进度读不到如实说 + 重试,❌ 当新账号重走,❌ 当走完放行。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
+import { i18n } from '@/i18n'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders, typeInto, waitForCondition } from '../../../support/testHarness'
 import { StartupMotionBoundary } from '../../../../apps/desktop/src/components/StartupMotionBoundary'
 import { discardStartupMotion, startStartupMotion } from '../../../../apps/desktop/src/lib/startup-motion'
@@ -290,4 +291,10 @@ describe('first run gate (#7348)', () => {
       harness.cleanup()
     }
   })
+})
+
+it('distinguishes reusing an existing version from a separate background install in Chinese', () => {
+  expect(i18n.t('main:firstRun.harnessLocalUsable', { version: '1.2' })).toBe('使用本机版本 1.2')
+  expect(i18n.t('main:firstRun.installLocalOutdated', { command: 'codex', version: '1.1' })).toBe('本机 codex 1.1 版本过低，正在另行安装…')
+  expect(i18n.t('main:firstRun.installLocalBroken', { command: 'claude' })).toBe('本机 claude 不可用，正在另行安装…')
 })

@@ -23,7 +23,7 @@ import { useTerminalEnabled } from '@renderer/features/settings/use-terminal-ena
 import { HelpImproveSettingGroup } from '../HelpImprove'
 import { AndroidChatBatteryGuidance } from './AndroidChatBatteryGuidance'
 import { useGroupDetailsEntryHint } from '../../lib/messages/groupDetailsEntryHint'
-import { CHAT_FONT_SIZES, MESSAGE_DENSITIES, VOICE_INPUT_LANGUAGES } from '../../../shared/device-preferences'
+import { VOICE_INPUT_LANGUAGES } from '../../../shared/device-preferences'
 
 const LANGUAGE_OPTIONS: readonly LocalePreference[] = ['system', ...SUPPORTED_LOCALES]
 const THEME_OPTIONS = ['light', 'dark', 'system'] as const
@@ -103,37 +103,16 @@ export function GeneralSection() {
             value={devicePreferences.voiceInputLanguage} onChange={voiceInputLanguage => writeDevicePreferences({ voiceInputLanguage })}
             options={VOICE_INPUT_LANGUAGES.map(value => ({ value, label: t(`settings.general.voiceInputLanguageOptions.${value}`) }))} />}
         />
-        {/* 选中态跟随主题偏好。系统偏好解析为浅色时仍选中「跟随系统」。 */}
-        <SettingsRow
-          title={themeLabel}
-          control={mobile ? (
-            <div className="[&_.gg-segtab]:min-h-[var(--control-h-touch)]">
-              <SegmentedTabs ariaLabel={themeLabel} value={themePreference} onChange={setTheme} items={themeChoices} />
-            </div>
-          ) : (
-            <div role="radiogroup" aria-label={themeLabel} className="flex gap-[var(--spacing-xs)]">
-              {themeChoices.map(({ value, label }) => (
-                <Button key={value} variant="option" size="sm" role="radio"
-                  aria-checked={themePreference === value} onClick={() => setTheme(value)}>
-                  {label}
-                </Button>
-              ))}
-            </div>
-          )}
-        />
-        {(['chatFontSize', 'messageDensity'] as const).map(key => {
-          const label = t(`settings.general.${key}`)
-          const items = (key === 'chatFontSize' ? CHAT_FONT_SIZES : MESSAGE_DENSITIES).map(value => ({ value, label: t(`settings.general.${key}Options.${value}`) }))
-          const select = (value: string) => writeDevicePreferences({ [key]: value })
-          return <SettingsRow key={key} title={label} stack={key === 'chatFontSize'} control={mobile ? (
-            <div className="[&_.gg-segtab]:min-h-[var(--control-h-touch)]">
-              <SegmentedTabs ariaLabel={label} value={devicePreferences[key]} onChange={select} items={items} />
-            </div>
-          ) : <div role="radiogroup" aria-label={label} className="flex gap-[var(--spacing-xs)]">
-            {items.map(item => <Button key={item.value} variant="option" size="sm" role="radio"
-              aria-checked={devicePreferences[key] === item.value} onClick={() => select(item.value)}>{item.label}</Button>)}
-          </div>} />
-        })}
+        {/* Appearance: the label on top, its options below (designer 12-12).
+            The choice follows the preference: a system preference that resolves to light still selects System. */}
+        <SettingsRow title={themeLabel} stack control={mobile ? (
+          <div className="w-full min-w-0 [&_.gg-segtabs]:flex-wrap [&_.gg-segtab]:min-h-[var(--control-h-touch)]">
+            <SegmentedTabs ariaLabel={themeLabel} value={themePreference} onChange={setTheme} items={themeChoices} />
+          </div>
+        ) : <div role="radiogroup" aria-label={themeLabel} className="flex gap-[var(--spacing-xs)]">
+          {themeChoices.map(item => <Button key={item.value} variant="option" size="sm" role="radio"
+            aria-checked={themePreference === item.value} onClick={() => setTheme(item.value)}>{item.label}</Button>)}
+        </div>} />
       </SettingsGroup>
 
       <SettingsGroup title={t('settings.general.composerHints')}>

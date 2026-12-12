@@ -12,6 +12,8 @@ export type SessionCallerContext = {
   sessionId: string;
   projectId: string;
   workspaceId: string;
+  /** Set by the native bridge for a view which borrows another session's management context. */
+  executionSelf?: false;
 };
 
 export type SessionAction =
@@ -22,7 +24,7 @@ export type SessionAction =
       prompt: string;
       source_link?: string;
       title?: string;
-      /** The child's working directory on this machine; absent = the caller's working copy (remote: the task workspace). */
+      /** The child's working directory on this machine, in one of its group's folders; absent = the caller's when it is one, else the group's only one. */
       cwd?: string;
       parent_session_id?: string | null;
       transport?: SessionRuntime;
@@ -31,7 +33,7 @@ export type SessionAction =
       /** A model id returned by session_list_models — `platform:<id>` for a Gugu model, otherwise harness-native. */
       model?: string;
       thinking?: string;
-      /** A group of the owner's the child is born in — joined once its identity is minted (persisted on the session row); absent = in no chat. */
+      /** A group of the owner's the child is born in — joined once its identity is minted (persisted on the session row); absent = its parent's tree's group (spawnTreeHome). */
       chat_id?: string;
     }
   | { action: 'ask_user'; questions: Array<{ question: string; header?: string; options: Array<{ label: string; description?: string }>; multi_select?: boolean }>; source_link?: string }
@@ -62,9 +64,7 @@ export type SessionAction =
   /** `app_tab` with a path (摩擦单 F122): open the file with that App — the tab must claim it. */
   | { action: 'open_in_tab'; path: string; app_tab?: string; intent: 'preview' | 'pinned' }
   | { action: 'open_in_tab'; url: string; intent: 'preview' | 'pinned' }
-  | { action: 'open_in_tab'; app_tab: string; intent: 'preview' | 'pinned' }
-  | { action: 'list_tabs' }
-  | { action: 'close_tab'; tab_id: string }
+  | { action: 'open_in_tab'; app_tab: string; phone?: true; intent: 'preview' | 'pinned' }
   | { action: 'get'; session_id?: string }
   | { action: 'stop'; session_id: string }
   | { action: 'archive'; session_id: string; with_children?: boolean; remove_social_identity?: boolean }
@@ -111,6 +111,8 @@ export type SessionSnapshot = {
   pinned: boolean;
   /** 最近一次交互(`last_interacted_at`,侧栏排序用的同一列);列表按它倒序。 */
   last_active_at: string | null;
+  /** The existing local sessions.created_at, not the start of the last turn. */
+  created_at?: string;
   /** ACP live summary. Always null for a pty session, which has no ACP session to summarize. */
   runtime: SessionSummary | null;
   message_route?: SessionMessageRoute;
@@ -132,7 +134,7 @@ export type SessionPreview =
 export type SessionMessageRoute =
   /** 生在群里：对话属于那个群，child 用它自己的 typed session 地址点名。 */
   | { tool: 'message_send'; chat_id: string; to_user_ids: [string] }
-  /** 不在任何群里：没有可见的落点，点对点仍是唯一去处。 */
+  /** 不在任何群里：没有可见的落点，点对点仍是唯一去处。桌面的 session_spawn 不再产生它（spawnTreeHome）；手机本机起的 agent 还是这一种。 */
   | { tool: 'session_message'; to: [string] };
 
 export type SessionRow = typeof sessions.$inferSelect;

@@ -16,7 +16,6 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  */
 export const KIRO_PERMISSION_MODES = {
   'read-only': { id: 'read-workspace' },
-  edit: { id: 'edit-workspace' },
   'full-access': { id: 'allow-all' },
 } satisfies ProviderPermissionModeMap;
 

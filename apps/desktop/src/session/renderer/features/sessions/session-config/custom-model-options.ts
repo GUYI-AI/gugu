@@ -5,7 +5,7 @@ import type { useSessionMessages } from '@renderer/localization/use-session-mess
 import { providerPresets, subscriptionPlans, type ProviderPreset } from '@gugu/session-core/models/provider-presets';
 import type { SubscriptionPlanReading } from '@gugu/session-core/agents/plugins';
 import { vendorName } from '@/i18n/vendorName';
-import { getDomainWithoutSuffix } from 'tldts';
+import { getDomain, getDomainWithoutSuffix } from 'tldts';
 import { modelProviderIcon } from './model-provider-icon';
 import { resolveModelProvider } from './model-provider';
 import { openCustomModelRouteRepair } from '@renderer/lib/open-shell-settings';
@@ -15,9 +15,12 @@ function vendorTag(baseUrl: string | undefined): string | undefined {
   return (baseUrl && getDomainWithoutSuffix(baseUrl)) || undefined;
 }
 
-/** Coding plans use the vendor's Settings label. Metered connections use the address's domain tag. */
-export function connectionTag(preset: ProviderPreset | undefined, baseUrl: string | undefined): string | undefined {
-  return preset?.group === 'coding-plan' && preset.vendor ? vendorName(preset.vendor) : vendorTag(baseUrl);
+const officialDomains = new Set(providerPresets.flatMap(({ endpoints }) => endpoints.map(({ baseUrl }) => getDomain(baseUrl))));
+
+/** Coding plans keep their vendor; only relay addresses with a saved name replace the domain. */
+export function connectionTag(preset: ProviderPreset | undefined, baseUrl: string | undefined, savedName?: string): string | undefined {
+  if (preset?.group === 'coding-plan' && preset.vendor) return vendorName(preset.vendor);
+  return (!officialDomains.has(getDomain(baseUrl ?? '')) && savedName?.trim()) || vendorTag(baseUrl);
 }
 
 /** What a harness's own sign-in reads as: the sign-in reading's kind, and the plan reading when there is one. */
@@ -75,7 +78,7 @@ export function customComposerOptions(
   const convertFrom = agent?.capabilities.customModel?.convertFrom ?? [];
   const availability = { harness: agent?.name ?? '', translate, repairMachine, protocols, accepted: [...protocols, ...convertFrom] };
   const presetOf = (connection: CustomModelConnection) => providerPresets.find(({ id }) => id === connection.preset);
-  const tagOf = (connection: CustomModelConnection) => connectionTag(presetOf(connection), connection.endpoints[0]?.baseUrl);
+  const tagOf = (connection: CustomModelConnection) => connectionTag(presetOf(connection), connection.endpoints[0]?.baseUrl, connection.name);
   // Use Settings order and include connections whose keys are missing when numbering labels.
   const labels = numberSharedLabels(connections, connection => tagOf(connection) ?? connection.name);
   return Object.fromEntries(connections.filter(({ keySaved, pendingImport }) => keySaved && !pendingImport).flatMap((connection) => {

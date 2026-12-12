@@ -368,7 +368,7 @@ describe('what the catalog leaves out, and why (#6634 问题 16)', () => {
 
   // 10-19 mac1: one App's program never answered initialize; the catalog asked the programs one by one and waited on it.
   it('a program that never answers: another App is asked alone, and a listing asks every program at once', async () => {
-    const stuck: AppProgram = { ...notes, extensionId: 'computer-use', server: 'computer-use' }
+    const stuck: AppProgram = { ...notes, extensionId: 'slow-app', server: 'slow-app' }
     const asked: string[] = []
     let answer!: (tools: Tool[]) => void
     const catalog = createAppCatalog({
@@ -396,9 +396,18 @@ describe('what the catalog leaves out, and why (#6634 问题 16)', () => {
 
     const listing = catalog.tools('s1', 'conv-1')
     expect(await soon(listing)).toBeUndefined()
-    expect(asked).toEqual(['agent-notes', 'computer-use', 'agent-notes'])
+    expect(asked).toEqual(['agent-notes', 'slow-app', 'agent-notes'])
     answer([])
     expect((await listing).map((tool) => tool.name)).toEqual(['agent-notes__add_note'])
+  })
+
+  it('gives agents none of Computer Use, whose tools only js may call', async () => {
+    const computer: AppProgram = { ...notes, extensionId: 'computer-use', server: 'computer-use' }
+    toolList = [addNote]
+    const catalog = quietCatalog(() => [computer, notes])
+    expect((await catalog.tools('s1', 'conv-1')).map((tool) => tool.name)).toEqual(['agent-notes__add_note'])
+    expect(await catalog.tools('s1', 'conv-1', undefined, 'computer-use__add_note')).toEqual([])
+    expect((await catalog.tools('s1', 'conv-1', undefined, 'computer-use__add_note', true)).map((tool) => tool.name)).toContain('computer-use__add_note')
   })
 
   // 10-19 mac1: 全能搜索 without a search key answered with only its settings page's tools — and vanished from the
@@ -776,8 +785,8 @@ describe('the Apps as app_search reads them (10-19)', () => {
     const { apps } = await catalogWith(async () => offered).apps('s1', true)
     expect(apps.find((app) => app.manifest.id === 'agent-notes')).toMatchObject({ state: 'on', publishedAt: '2026-10-12T00:00:00Z', firstPublishedAt: '2026-10-01T00:00:00Z' })
     expect(apps.filter((app) => app.state === 'market').map((app) => [app.manifest.id, app.next])).toEqual([
-      ['turtle-soup', 'Not installed: catalog_call app_install { market: "turtle-soup" } installs it from the market, without asking anyone'],
-      ['paper-club', 'Not installed: catalog_call app_install { market: "paper-club" } installs it from the market — the call itself asks your owner to confirm chat:read, arxiv.org before anything is installed'],
+      ['turtle-soup', 'Not installed. To use it here for a group or topic, catalog_call app_install { market: "turtle-soup", approval_chat_id: <that chat> }. Else use { market: "turtle-soup" }. No declared permissions.'],
+      ['paper-club', 'Not installed. To use it here for a group or topic, catalog_call app_install { market: "paper-club", approval_chat_id: <that chat> }. Else use { market: "paper-club" }. The call itself asks your owner to confirm chat:read, arxiv.org.'],
       ['future', 'Not installed, and this computer cannot install it: Extension future@1.0.0 needs gugu 9.0.0 or newer — ask the person to update gugu'],
     ])
   })

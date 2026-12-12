@@ -73,7 +73,7 @@ export function DetailsRow({ icon, label, end, chevron, onClick, danger, testId,
   const activate = disabled ? undefined : onClick
   return <div role={onClick ? 'button' : undefined} tabIndex={activate ? 0 : undefined} data-testid={testId} aria-disabled={disabled || undefined}
     onClick={activate}
-    onKeyDown={activate ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate() } } : undefined}
+    onKeyDown={activate ? (event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); activate() } } : undefined}
     className={`flex min-h-10 items-center gap-[11px] border-b border-[var(--border)] px-1 text-[length:var(--font-body)] ${text ? '' : 'flex-wrap @max-[380px]/details:gap-y-1 @max-[380px]/details:py-[5px]'} ${activate ? 'cursor-pointer' : ''} ${disabled ? 'opacity-50' : ''} ${danger ? 'border-b-0 text-[var(--danger-fg)]' : ''}`}>
     <span className={`flex shrink-0 [&_svg]:size-4 ${danger ? '' : 'text-[var(--muted-fg)]'}`}>{icon}</span>
     <span className="shrink-0 whitespace-nowrap">{label}</span>

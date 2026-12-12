@@ -11,7 +11,8 @@ import { OwnedStdioTransport, lastStderrLine } from '@main/core/mcp/owned-stdio-
 import { appsService } from './apps-root';
 import { revokeAppProgramAccess, withAppProgramAccess } from '../session-extension-services';
 import { programRuntimePath } from './app-runtime-dir';
-import { PROGRAM_CALL_META_KEY } from '@shared/extensions/app-runtime-protocol';
+import { PROGRAM_CALL_META_KEY, WORKSPACE_OWNER_TIME_ZONE_META_KEY } from '@shared/extensions/app-runtime-protocol';
+import { getLocalTimeZone } from '@shared/core/automations/timezone';
 import { recordLiveWindowActivity } from './live-window-activity';
 import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from '@shared/extensions/program-confinement';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
@@ -285,7 +286,7 @@ export function toolVisibleTo(tool: Tool, caller: 'model' | 'app'): boolean {
 
 /**
  * 摩擦单 F119 What programs give agents, as agents call it: `<App id>__<tool>`, whichever program gives it — one rule for
- * the catalog and app_check. A name two programs of one App give is theirs to rename: in `clashes`, never in `tools`.
+ * the catalog and app_install's diagnostics. A name two programs of one App give is theirs to rename: in `clashes`, never in `tools`.
  */
 export function agentToolsOf<P extends { extensionId: string; server: string }>(listed: readonly { program: P; tools: readonly Tool[] }[]) {
   const givers = new Map<string, { program: P; tool: Tool }[]>();
@@ -314,10 +315,18 @@ export function onAppProgramNotification(listener: ProgramNotificationListener):
   return () => void notificationListeners.delete(listener);
 }
 
-/** A notification gugu sends for an App's program itself (the assistant panel), delivered as a stdio program's is: to the App's pages. */
-export function notifyFromNativeProgram(program: Pick<AppProgram, 'extensionId' | 'server'>, notification: Notification): void {
-  for (const listener of notificationListeners) listener(program.extensionId, program.server, notification);
+const useListeners = new Set<(appId: string) => void>();
+
+/**
+ * An agent used an App's program: listed its tools (catalog_list, a session's tool table) or called one. A use is a read
+ * of the market too (auto-update-apps.ts): the App an agent uses is brought up to the market's version.
+ */
+export function onAppProgramUse(listener: (appId: string) => void): () => void {
+  useListeners.add(listener);
+  return () => void useListeners.delete(listener);
 }
+
+const used = (appId: string) => { for (const listener of useListeners) listener(appId); };
 
 let programSource: () => AppProgram[] = () => [];
 
@@ -600,6 +609,7 @@ export const appProgramRegistry: AppPrograms = {
     return null;
   },
   async tools(program) {
+    used(program.extensionId);
     return withAppProgramAccess(program.extensionId, undefined, async (signal) => {
       const refusal = appProgramRegistry.agentToolsRefusal(program.extensionId);
       if (refusal) throw Object.assign(new Error(refusal), { code: 'denied' });
@@ -618,12 +628,18 @@ export const appProgramRegistry: AppPrograms = {
     return instructionsOf.get(versionKeyOf(program));
   },
   call(program, params, { signal: parent, onprogress, agent, sessionId, handed = [], handedChats = [] }) {
+    used(program.extensionId);
     return withAppProgramAccess(program.extensionId, parent, async (signal) => {
       const refusal = appProgramRegistry.agentToolsRefusal(program.extensionId);
       if (refusal) throw Object.assign(new Error(refusal), { code: 'denied' });
       if (program.outdated) throw outdatedProgramError(program);
       const id = randomUUID();
-      const stamped = { ...params, _meta: { ...params._meta, [PROGRAM_CALL_META_KEY]: id } };
+      const meta: NonNullable<CallToolRequest['params']['_meta']> = { ...params._meta, [PROGRAM_CALL_META_KEY]: id };
+      delete meta[WORKSPACE_OWNER_TIME_ZONE_META_KEY];
+      if (program.extensionId === 'workspace' && params.name === 'list' && appsService().origins().workspace === 'preinstalled') {
+        meta[WORKSPACE_OWNER_TIME_ZONE_META_KEY] = getLocalTimeZone();
+      }
+      const stamped = { ...params, _meta: meta };
       const call = use(program, signal, (client) => client.callTool(stamped, undefined, { signal, onprogress, timeout: NO_TIMEOUT_MS }) as Promise<CallToolResult>, { id, agent, sessionId, handed, handedChats });
       return call.then((result) => {
         signal.throwIfAborted();

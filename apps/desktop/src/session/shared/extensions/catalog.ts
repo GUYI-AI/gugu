@@ -38,8 +38,6 @@ export const CAPABILITY_RISK = {
   // The one conversation the person selected for the App, never another: its files read only, and a draft they send or not.
   'chat:files': 'medium',
   'chat:draft': 'medium',
-  // #1925 That conversation drawn by the host beside the App's page: the App sees none of it, only whether it is shown.
-  'chat:surface': 'medium',
   // #1928 That conversation's agent, only when it is the person's own: its schedules seen, and changed — what a schedule
   // says reaches the agent when due, as a word to it would, so changing them reads as high.
   'chat:schedules': 'medium',
@@ -57,6 +55,8 @@ export const CAPABILITY_RISK = {
   'agents:control:all-machines': 'high',
   // Runs a program of the extension's choosing on this machine, with the person's rights.
   'agents:tools': 'high',
+  // Code of an agent's writing, with the person's rights, on every machine they reach: each script is theirs to approve.
+  'scripts:run:all-machines': 'high',
   // Reads and rewrites the person's own prompts; a delete can be undone.
   'prompts': 'medium',
   // A banner under the extension's own name: noise at worst, bounded per minute.

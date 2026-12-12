@@ -92,7 +92,7 @@ export function shallowEqualMessage(a: MessageItem, b: MessageItem): boolean {
   return (
     a.id === b.id &&
     a.chat_id === b.chat_id &&
-    a.file_item_id === b.file_item_id && a.file_blob_id === b.file_blob_id &&
+    a.file_item_id === b.file_item_id && a.file_blob_id === b.file_blob_id && a.is_sticker === b.is_sticker &&
     sameSessionFile(a.session_file, b.session_file) && sameFileMetadata(a.file_metadata, b.file_metadata)
     && sameImageDimensions(a.image_dimensions, b.image_dimensions) &&
     a.send_group_id === b.send_group_id && a.send_group_size === b.send_group_size &&

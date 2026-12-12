@@ -153,3 +153,20 @@ it('a long press brings up no system menu and selects no text', async () => {
   expect(getSelection()?.toString() ?? '').toBe('')
   expect(mentioned('tern')).toBe(true)
 })
+
+it('a finger still held after the menu closed opens no menu of the message it now rests on', async () => {
+  await mount()
+  // The system's long press of that finger arrives after the row is gone; it must not reach the message below.
+  const at = middle(row('tern'))
+  await touch('touchStart', at)
+  await rest(650)
+  expect(mentioned('tern')).toBe(true)
+  const asked = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y })
+  const under = document.elementFromPoint(at.x, at.y)!
+  under.dispatchEvent(asked)
+  await rest(650)
+  await touch('touchEnd')
+  await rest(450)
+  expect(asked.defaultPrevented).toBe(true)
+  expect(document.querySelector('[data-testid="message-action-menu"]')).toBeNull()
+})

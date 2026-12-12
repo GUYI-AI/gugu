@@ -39,13 +39,6 @@ export interface SessionCapabilityBundle {
    * SessionStart hook to read it itself (`SESSION_CONTEXT_AT_OPEN`). Absent for every other harness: they run the hook.
    */
   sessionContext?: string;
-  /**
-   * #7199 The Browser Use App is installed, on and allowed to give agents tools on this machine: the session's browser is
-   * its `browser_*` tools. Set by the host when the session opens; absent = no Gugu browser in this session.
-   */
-  browserUse?: true;
-  /** The host disables harness-owned browser plugins even when its Browser Use App is unavailable. */
-  disableNativeBrowser?: true;
   env: Readonly<Record<string, string | undefined>>;
   model: SessionModelCapability | null;
   autonomy: SessionAutonomyCapability | null;
@@ -68,6 +61,8 @@ export interface ISessionBundleBehavior {
    * reach `materialize`, which writes them into the session's config in this dialect.
    */
   tuiConfigDialect?: ModelConfigDialect;
+  /** Set by a harness whose chat config depends on the installed version: a chat start then passes `harnessVersion`. */
+  acpConfigByVersion?: true;
   materialize(
     ctx: {
       surface: HarnessSessionSurface;
@@ -92,6 +87,8 @@ export interface ISessionBundleBehavior {
        * 谁需要它:按会话存档分两个程序、两个程序收 MCP 的通道又不同的家(Antigravity 聊天面板腿)。
        */
       providerSessionId?: string;
+      /** The installed version a chat start runs; set only for a harness with `acpConfigByVersion`. */
+      harnessVersion?: string | null;
     },
     bundle: SessionCapabilityBundle
   ): SessionMaterialization;

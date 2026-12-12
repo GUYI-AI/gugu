@@ -16,8 +16,12 @@ export function codeEditing({ language, dark, editable }: {
   dark: boolean;
   editable: boolean;
 }): Extension[] {
+  return editingWithTheme(language, codeTheme(dark), editable);
+}
+
+function editingWithTheme(language: Extension, theme: Extension, editable: boolean): Extension[] {
   return [
-    language, codeTheme(dark), drawSelection(), EditorView.lineWrapping,
+    language, theme, drawSelection(), EditorView.lineWrapping,
     EditorState.allowMultipleSelections.of(true),
     EditorState.readOnly.of(!editable),
     search({ top: true }), highlightSelectionMatches(), bracketMatching(), closeBrackets(), indentOnInput(),
@@ -27,10 +31,10 @@ export function codeEditing({ language, dark, editable }: {
 }
 
 /** `codeEditing` with undo/redo on the model (one history per file, whichever view typed). */
-export function codeEditorExtensions({ model, language, dark, editable }: {
+export function codeEditorExtensions({ model, language, theme, editable }: {
   model: TextModel;
   language: Extension;
-  dark: boolean;
+  theme: Extension;
   editable: boolean;
 }): Extension[] {
   // The key's view is the origin, so the restored cursor lands where the key was pressed.
@@ -42,6 +46,6 @@ export function codeEditorExtensions({ model, language, dark, editable }: {
       { key: 'Mod-Shift-z', run: redo, preventDefault: true },
       { key: 'Mod-y', run: redo, preventDefault: true },
     ]),
-    ...codeEditing({ language, dark, editable }),
+    ...editingWithTheme(language, theme, editable),
   ];
 }

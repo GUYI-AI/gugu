@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { applyEdits, modify, parse as parseJsonc, type ParseError } from 'jsonc-parser';
+import { applyEdits, createScanner, findNodeAtLocation, modify, parse as parseJsonc, parseTree, SyntaxKind, type ParseError } from 'jsonc-parser';
 import { parse as parseTOML, stringify as stringifyTOML } from 'smol-toml';
 import { parseDocument } from 'yaml';
 import type { PluginFs } from '../../runtime/fs';
@@ -206,27 +206,41 @@ export function createMcpAdapter(shape: McpConfigShape) {
   ): Promise<void> {
     const content = await fs.read(filePath);
     if (!content) return;
-    try {
-      const parsed = parseMcpFile(content, shape.format);
-      const servers = getServers(parsed, serversKey, serversKeyIsLiteral) ?? {};
-      if (!(name in (servers as Record<string, unknown>))) return;
-      if (shape.format === 'yaml') {
-        // 定点删除,不整文件重写:用户 YAML 里的注释与排版在咕咕删掉它写的那一条之后照旧。
-        const doc = parseYamlDocument(content);
-        doc.deleteIn([...serversKeyPath(serversKey, serversKeyIsLiteral), name]);
-        await fs.write(filePath, doc.toString());
-        return;
+    const path = [...serversKeyPath(serversKey, serversKeyIsLiteral), name];
+    if (shape.format === 'json') {
+      // modify(..., undefined) can erase a sibling's comment or leave {,} for the only entry.
+      // Delete just the property and one separator, skipping trivia when locating the comma.
+      const errors: ParseError[] = [];
+      const root = parseTree(content, errors, { allowTrailingComma: true });
+      if (!root || errors.length) return;
+      const property = findNodeAtLocation(root, path)?.parent;
+      const siblings = property?.parent?.children;
+      if (!property || !siblings) return;
+      const edits = [{ offset: property.offset, length: property.length, content: '' }];
+      const previous = siblings[siblings.indexOf(property) - 1] ?? property;
+      const scanner = createScanner(content, true);
+      scanner.setPosition(previous.offset + previous.length);
+      if (scanner.scan() === SyntaxKind.CommaToken) {
+        edits.push({ offset: scanner.getTokenOffset(), length: 1, content: '' });
       }
-      const filtered = Object.fromEntries(
-        Object.entries(servers as Record<string, unknown>).filter(([k]) => k !== name)
-      );
-      setServers(parsed, filtered, serversKey, serversKeyIsLiteral);
-      const output =
-        shape.format === 'json' ? JSON.stringify(parsed, null, 2) + '\n' : stringifyTOML(parsed);
-      await fs.write(filePath, output);
-    } catch {
-      // ignore parse errors in legacy files
+      return fs.write(filePath, applyEdits(content, edits));
     }
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = parseMcpFile(content, shape.format);
+    } catch {
+      return; // Ignore parse errors in legacy files, not write failures.
+    }
+    const servers = getServers(parsed, serversKey, serversKeyIsLiteral);
+    if (!servers || typeof servers !== 'object' || !Object.hasOwn(servers, name)) return;
+    if (shape.format === 'yaml') {
+      // 定点删除,不整文件重写:用户 YAML 里的注释与排版在咕咕删掉它写的那一条之后照旧。
+      const doc = parseYamlDocument(content);
+      doc.deleteIn(path);
+      return fs.write(filePath, doc.toString());
+    }
+    delete (servers as Record<string, unknown>)[name];
+    await fs.write(filePath, stringifyTOML(parsed));
   }
 
   return {

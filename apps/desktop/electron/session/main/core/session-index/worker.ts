@@ -21,7 +21,7 @@ export type IndexCommand =
   | { kind: 'ready' }
   | { kind: 'read'; sessionId: string; source: IndexSource; force?: boolean; backfill?: boolean; respectRetry?: boolean; check?: boolean }
   | { kind: 'delete'; sessionId: string }
-  | { kind: 'update'; sessionId: string; turns: TranscriptTurn[]; removed: string[] };
+  | { kind: 'update'; sessionId: string; turns: TranscriptTurn[]; removed: string[]; complete: boolean };
 
 /** `stale` answers a `check`: the record changed since it was indexed, and nothing was read. */
 export type IndexReply = { id: number; result: 'ready' | 'indexed' | 'unchanged' | 'missing' | 'stale' } | { id: number; error: string; name: string };
@@ -94,7 +94,10 @@ port.on('message', ({ id, command }: { id: number; command: IndexCommand }) => {
       else if (command.kind === 'read') port.postMessage({ id, result: await read(command) } satisfies IndexReply);
       else {
         if (command.kind === 'delete') store.drop(command.sessionId);
-        else if (active.get(command.sessionId)) store.update(command.sessionId, command.turns, command.removed);
+        else if (active.get(command.sessionId)) {
+          store.update(command.sessionId, command.turns, command.removed);
+          if (command.complete) store.finish(command.sessionId, new Set(command.turns.map(t => t.id)), null);
+        }
         port.postMessage({ id, result: 'indexed' } satisfies IndexReply);
       }
     } catch (error) {

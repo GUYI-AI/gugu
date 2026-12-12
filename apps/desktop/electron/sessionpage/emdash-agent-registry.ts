@@ -64,6 +64,7 @@ export interface LocalSessionFacts {
   title: string
   status: AgentStatusView | null
   isPinned: boolean
+  createdAt?: string
   lastInteractedAt: string | null
   model?: import('../session/main/core/sessions/session-model-fact').SessionModel
 }
@@ -81,6 +82,7 @@ export interface LocalSessionPeer {
   pinned: boolean
   /** Last interaction, the sidebar's sort key; rows come most recent first. */
   last_active_at: string | null
+  created_at?: string
   /** The harness engine recorded in the local agent roster. */
   engine?: string
   model?: import('../session/main/core/sessions/session-model-fact').SessionModel
@@ -135,6 +137,7 @@ export function resolveLocalSessionPeers(
       detail: session.status?.detail ?? null,
       pinned: session.isPinned,
       last_active_at: session.lastInteractedAt,
+      ...(session.createdAt === undefined ? {} : { created_at: session.createdAt }),
       ...(session.model ? { model: session.model } : {}),
     }
   })

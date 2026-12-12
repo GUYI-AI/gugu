@@ -18,6 +18,7 @@ import { openImageFromThumb } from '../../lib/imageViewer'
 import { Button } from '../ui/Button'
 import { useToast } from '../toastContext'
 import { FileAttachmentCard } from './FileAttachmentCard'
+import { isStickerImage, stickerImageBox } from './messageStickerPresentation'
 import { AttachmentUploadOverlay } from './AttachmentUploadOverlay'
 import { useAttachmentUploadProgress, type AttachmentUploadProgress } from '../../lib/attachmentUploadProgress'
 import { useAttachmentChange } from '../../lib/attachmentChanges'
@@ -69,7 +70,8 @@ export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile,
     void attachmentState.refresh(sourceKey)
   }, [changed, fileState, sourceKey])
   const upload = useAttachmentUploadProgress(messageId)
-  const caption = meta.caption ? <div className="contents" data-message-words><Markdown trust="chat" content={meta.caption} message={message} onAccent={isMine} /></div> : null
+  const sticker = isStickerImage(message, sent)
+  const caption = meta.caption ? <div className="contents" data-message-words><Markdown trust="chat" content={meta.caption} message={message} onAccent={isMine && !sticker} /></div> : null
   const fromMetadata = attachmentCardFromMetadata({ meta, messageId, isMine, box, caption, metadata, upload, t })
   if (fromMetadata) return fromMetadata
   const renderable = isRenderableImage(meta.fileName, meta.mimeType)
@@ -81,7 +83,7 @@ export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile,
     return <div className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileGone')} onOpen={() => undefined} />{caption}</div>
   }
   // One image stays one InlineImage from sending to committed (its folder name may still change); another attachment is another one.
-  if (renderable) return <div ref={box} className={FIT_BUBBLE}><InlineImage key={`${messageId}:${meta.sizeBytes}`} meta={meta} messageId={messageId} chatId={chatId} isMine={isMine} />{caption}</div>
+  if (renderable) return <div ref={box} className={FIT_BUBBLE}><InlineImage key={`${messageId}:${meta.sizeBytes}`} meta={meta} messageId={messageId} chatId={chatId} isMine={isMine} sticker={sticker} />{caption}</div>
   const readOnly = metadata.data?.status === 'ready' && metadata.data.revision.read_only === true
   return <div ref={box} className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} readOnly={readOnly} onOpen={() => onOpenFile?.(meta)} onDownload={onDownload} downloadLabel={t('chatArea.filePreview.download')} />{caption}</div>
 }
@@ -146,9 +148,10 @@ interface InlineImageProps {
   messageId: string
   chatId?: string
   isMine: boolean
+  sticker: boolean
 }
 
-function InlineImage({ meta: sent, messageId, chatId, isMine }: InlineImageProps) {
+function InlineImage({ meta: sent, messageId, chatId, isMine, sticker }: InlineImageProps) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   // Observed in either state: a sending row is drawn from its local preview without ever being pending.
@@ -156,13 +159,13 @@ function InlineImage({ meta: sent, messageId, chatId, isMine }: InlineImageProps
   const onMount = useContext(SentMessageSurface)
   const near = useNearViewport(box, !onMount) || onMount
   const meta = useImageFileNow(sent, near)
-  const view = useAttachmentObjectUrl(meta.source, 'thumb', near, meta.fileMetadata, messageId)
+  const view = useAttachmentObjectUrl(meta.source, 'thumb', near, meta.fileMetadata, messageId, sticker)
   const img = useRef<HTMLImageElement>(null)
   const upload = useAttachmentUploadProgress(messageId)
   const holder = view.status === 'failed' ? view.holder : null
   useHolderBack(holder, view.retry)
   const size = originalSize(meta) ?? validSize('link' in view ? view.link : undefined)
-  const imageStyle = inlineImageStyle(size)
+  const imageStyle = sticker ? stickerImageBox : inlineImageStyle(size)
   const ready = view.status === 'ready'
   const sourceKey = sourceKeyOf(meta.source)
   const revision = revisionSha(meta.fileMetadata)
@@ -175,7 +178,7 @@ function InlineImage({ meta: sent, messageId, chatId, isMine }: InlineImageProps
   }, [ready, sourceKey, revision, meta.fileName, meta.mimeType, chatId, messageId, size?.width, size?.height])
 
   const picture = (objectUrl: string, arrived: boolean, onClick: (image: HTMLImageElement) => void, children?: ReactNode) =>
-    <Button ref={box as RefObject<HTMLButtonElement>} variant="ghost" size="icon" onClick={(e) => onClick(e.currentTarget.querySelector('img') as HTMLImageElement)} style={{ display: 'block', width: 'auto', minHeight: 0, padding: 0, border: 'none', background: arrived ? 'var(--muted)' : 'none', cursor: 'zoom-in', position: 'relative', ...imageStyle }}>
+    <Button ref={box as RefObject<HTMLButtonElement>} variant="ghost" size="icon" onClick={(e) => onClick(e.currentTarget.querySelector('img') as HTMLImageElement)} style={{ display: 'block', width: 'auto', minHeight: 0, padding: 0, border: 'none', background: arrived && !sticker ? 'var(--muted)' : 'none', cursor: 'zoom-in', position: 'relative', ...imageStyle }}>
       <img
         ref={img}
         data-testid={AUTOMATION_TEST_IDS.messageAttachmentImage} data-image-viewer-src={objectUrl}

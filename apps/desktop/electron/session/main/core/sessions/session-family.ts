@@ -4,7 +4,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
-import { SESSION_PARENT_CYCLE } from '@shared/core/sessions/sessions';
+import { SESSION_PARENT_CYCLE, sessionBornInChatId } from '@shared/core/sessions/sessions';
 import { sessionParentId, storedParent, type SessionParent } from './utils';
 import type { OtherMachines } from '../../../../../shared/other-machines';
 
@@ -23,7 +23,8 @@ type FamilyMember = {
   label: string | null;
 };
 
-type Linked = FamilyMember & { parentId: string | null };
+/** `bornInChatId`: the chat it was created in (sessionBornInChatId); null = none. */
+type Linked = FamilyMember & { parentId: string | null; bornInChatId: string | null };
 
 let others: OtherMachines | null = null;
 
@@ -65,6 +66,7 @@ async function sessionGraph(options: {
       deviceId: null,
       label: null,
       parentId: sessionParentId(row),
+      bornInChatId: sessionBornInChatId(row.config),
     }));
   if (options.askOthers && !options.askOthers(local)) return { nodes: local, unreached: [] };
   const elsewhere = others ? await sessionsElsewhere(others, options.since, options.fresh) : { sessions: [], unreached: [] };
@@ -132,7 +134,7 @@ async function sessionsElsewhere(
 ): Promise<{ sessions: Linked[]; unreached: UnreachedMachine[] }> {
   try {
     const { sessions, unreached } = await machines.sessions(since, { fresh });
-    const nodes = sessions.map(({ deviceId, label, session: s }) => ({ id: s.conversationId, projectId: s.projectId, deviceId, label, parentId: s.parentConversationId ?? null }));
+    const nodes = sessions.map(({ deviceId, label, session: s }) => ({ id: s.conversationId, projectId: s.projectId, deviceId, label, parentId: s.parentConversationId ?? null, bornInChatId: s.bornInChatId ?? null }));
     return { sessions: nodes, unreached };
   } catch (error) {
     return {
@@ -144,6 +146,39 @@ async function sessionsElsewhere(
       }],
     };
   }
+}
+
+function parentAddress(node: Linked): NonNullable<SessionParent> {
+  return node.deviceId === null ? { localSessionId: node.id } : { deviceId: node.deviceId, sessionId: node.id };
+}
+
+/** Resolve the parent edge and its root's group together. A recently moved remote parent
+ * can belong to another group even when its directory listing is only seconds old. */
+export async function resolveSpawnParent(sessionId: string | null): Promise<{ parent: SessionParent; rootChatId: string | null }> {
+  if (sessionId === null) return { parent: null, rootChatId: null };
+  const walk = (nodes: Linked[]) => {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const seen = new Set<string>();
+    const direct = byId.get(sessionId);
+    let at = direct;
+    while (at?.parentId && !seen.has(at.id)) {
+      seen.add(at.id);
+      const parent = byId.get(at.parentId);
+      if (!parent) return { root: null, brokenAt: at.parentId };
+      at = parent;
+    }
+    return direct && at ? { root: at, direct, brokenAt: null } : { root: null, brokenAt: sessionId };
+  };
+  const { nodes, unreached } = await sessionGraph({
+    includeArchived: true, since: null, fresh: true, askOthers: (local) => walk(local).brokenAt !== null,
+  });
+  const { root, direct, brokenAt } = walk(nodes);
+  if (root) return { parent: parentAddress(direct), rootChatId: root.bornInChatId };
+  const missed = unreached.map((machine) => machine.label ?? machine.detail);
+  const notReached = missed.length ? ` (not reached: ${missed.join(', ')})` : '';
+  // The same words as resolveSessionParent for a parent that is not there at all.
+  if (brokenAt === sessionId) throw new Error(`parent session not found on any of your machines${notReached}`);
+  throw new Error(`session:${brokenAt}, above session:${sessionId}, was not found on any of your machines${notReached}, so the group its tree lives in is unknown; try again when it is reachable`);
 }
 
 /**
@@ -166,6 +201,7 @@ export async function resolveSessionParent(
     const { nodes, unreached } = await sessionGraph({
       includeArchived: true,
       since: null,
+      fresh: true,
       askOthers: (local) => {
         const parentOf = new Map(local.map((node) => [node.id, node.parentId]));
         const seen = new Set<string>();
@@ -191,7 +227,7 @@ export async function resolveSessionParent(
       if (!parentOf.has(at)) not_reached = notReached();
       seen.add(at);
     }
-    parent = node.deviceId === null ? { localSessionId: node.id } : { deviceId: node.deviceId, sessionId: node.id };
+    parent = parentAddress(node);
   }
   return { parent, not_reached };
 }

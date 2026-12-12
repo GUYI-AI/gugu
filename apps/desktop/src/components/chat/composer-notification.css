@@ -1,5 +1,8 @@
 [data-chat-composer-host] { container-type: inline-size; }
 .composer-notification { display: flex; align-items: center; min-width: 0; max-width: 100%; gap: 2px; color: var(--text-secondary); }
+/* On the phone capsule it is a row of its own, not one of the three key columns. */
+[data-phone-capsule] .composer-notification { grid-column: 1 / -1; }
+[data-phone-capsule] .composer-notification .composer-notification-label { max-width: none; }
 .composer-notification-stack { display: flex; align-items: center; height: 32px; flex-shrink: 0; }
 .composer-notification .composer-notification-avatar { padding: 0; width: 24px; height: 32px; min-height: 32px; border-radius: var(--radius-capsule); background: transparent; position: relative; }
 .composer-notification-avatar + .composer-notification-avatar { margin-left: -11px; }

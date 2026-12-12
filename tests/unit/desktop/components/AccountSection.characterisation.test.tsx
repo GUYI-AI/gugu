@@ -130,3 +130,13 @@ it('applies the uploaded avatar to the current profile', async () => {
   expect(fixtures.updateAvatar).toHaveBeenCalledExactlyOnceWith(owner.id, file)
   expect(fixtures.updateUser).toHaveBeenCalledExactlyOnceWith({ ...owner, avatarUrl: 'avatar.png' })
 })
+
+it('identifies sign-out rather than quitting the app while the request is pending', async () => {
+  const pending = Promise.withResolvers<{ success: boolean }>()
+  fixtures.logout.mockReturnValueOnce(pending.promise)
+  await harness.render(<Editor />)
+  const action = button('account.logout')
+  await clickElement(action)
+  expect.soft(action.textContent).toBe('正在退出登录…')
+  await act(async () => pending.resolve({ success: true }))
+})

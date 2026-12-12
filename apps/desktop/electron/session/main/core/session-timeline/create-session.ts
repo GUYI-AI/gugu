@@ -128,7 +128,8 @@ function offeredSessionViews(agent: AgentPayload): SessionpageSessionView[] {
  */
 function declaredPermissionModes(agent: AgentPayload): GuguPermissionMode[] {
   const legs = offeredSessionViews(agent).map(sessionpageLegOfView);
-  return GUGU_PERMISSION_MODES.filter((mode) => mode !== 'ai-review' && (
+  // 规划由 `/plan` 进出,不在新建时的档位里。
+  return GUGU_PERMISSION_MODES.filter((mode) => mode !== 'ai-review' && (mode !== 'plan' || agent.id === 'mimocode') && (
     legs.length === 0
       ? agentSupportsPermissionMode(agent.capabilities, mode)
       : legs.every((leg) => agentSupportsPermissionMode(agent.capabilities, mode, leg))));
@@ -141,17 +142,21 @@ function declaredPermissionModes(agent: AgentPayload): GuguPermissionMode[] {
  * 两处各算一次,手机和桌面迟早会对同一台机器给出不同答案。
  * 状态**原样带过去**(`available` / `missing` / `error`);不能用的也照报,❌ 不静默过滤。
  */
-async function harnessOptions(): Promise<SessionpageHarnessOption[]> {
+export async function harnessOptions(): Promise<SessionpageHarnessOption[]> {
   const payloads = await agentPayloads();
-  return payloads.map((agent) => ({
-    id: agent.id,
-    name: agent.name,
-    status: agent.status,
-    reading: agent.reading,
-    watchable: sessionRecordHarnessForProvider(agent.id) !== null,
-    sessionViews: offeredSessionViews(agent),
-    permissionModes: declaredPermissionModes(agent),
-  }));
+  return payloads.map((agent) => {
+    const sessionViews = offeredSessionViews(agent);
+    return {
+      id: agent.id,
+      name: agent.name,
+      status: agent.status,
+      reading: agent.reading,
+      // A chat session is read from gugu's own journal when the agent keeps no record gugu reads (`journalOnly`).
+      watchable: sessionRecordHarnessForProvider(agent.id) !== null || sessionViews.includes('general'),
+      sessionViews,
+      permissionModes: declaredPermissionModes(agent),
+    };
+  });
 }
 
 export async function createOptions(): Promise<CreateSessionResult<SessionpageSessionCreateOptions>> {
@@ -391,6 +396,7 @@ export async function createModels(
           name: m.name,
           ...(m.description ? { description: m.description } : {}),
           source: m.source,
+          ...(m.subscription ? { subscription: true } : {}),
           ...(m.credit_multiplier !== undefined ? { credit_multiplier: m.credit_multiplier } : {}),
           ...(m.requires_membership ? { requires_membership: true } : {}),
           ...(m.hidden ? { hidden: true } : {}),
@@ -423,7 +429,7 @@ export async function createModels(
 
 export interface CreateSessionDeps {
   /** 这台机器上还没装所选 harness 时先装上;默认是云端 agent.create 用的**同一个** ensureAgentInstalled。 */
-  ensureAgentInstalled: (provider: string) => Promise<void>;
+  ensureAgentInstalled: (provider: string, codexLeg?: ReturnType<typeof sessionpageLegOfView>) => Promise<void>;
 }
 
 /** Validate against the same harness/model effort catalog as the creation picker. */
@@ -455,7 +461,11 @@ export async function resolveCreateEffort(
 }
 
 // 这个模块顶层只有类型 import,真依赖在它里面也是用时再取 —— 静态 import 不会把 electron 拖进单测。
-const defaultCreateSessionDeps: CreateSessionDeps = { ensureAgentInstalled };
+const defaultCreateSessionDeps: CreateSessionDeps = { ensureAgentInstalled: async (provider, codexLeg) => {
+  if (!codexLeg) return ensureAgentInstalled(provider);
+  const { resolveLocalAgentRunContext } = await import('../agents/agent-run-context');
+  await resolveLocalAgentRunContext(provider, { role: codexLeg, startRuntime: { preflightOnly: true } });
+} };
 
 export async function createSession(
   request: SessionpageSessionCreateRequest,
@@ -466,8 +476,7 @@ export async function createSession(
   return result;
 }
 
-async function rejectUndeclaredFast(request: SessionpageSessionCreateRequest, sessionView: SessionpageSessionView) {
-  const { harness, model } = request;
+async function rejectUndeclaredFast({ harness, sessionView, model }: SessionpageSessionCreateModelsRequest) {
   const modelId = model?.trim();
   if (!modelId) return fail('fast_rejected', 'Fast requires an explicit model');
   const fastCustom = customModelRefFromOption(modelId);
@@ -561,9 +570,9 @@ async function createSessionSteps(
      * (prepareCreateSession 的引擎闸)对聊天腿和终端腿一视同仁,没装就报 harness-unavailable。
      * 放在建任务之前:装失败时库里一行都还没写,❌ 不留一条起不来的空壳会话。
      */
-    if (agent.status !== 'available') {
+    if (provider === 'codex' || agent.status !== 'available') {
       try {
-        await deps.ensureAgentInstalled(provider);
+        await deps.ensureAgentInstalled(provider, provider === 'codex' ? sessionpageLegOfView(sessionView) : undefined);
       } catch (error) {
         return creationInstallFailure(provider, error);
       }
@@ -583,12 +592,13 @@ async function createSessionSteps(
         return failStart('model_rejected', (error as Error)?.message ?? String(error), provider, requestedPlatform);
       }
     }
-    const resolvedEffort = await resolveCreateEffort({ ...request, sessionView });
+    const selected = { ...request, sessionView, model: model ?? request.model };
+    const resolvedEffort = await resolveCreateEffort(selected);
     if (!resolvedEffort.ok) return resolvedEffort;
     const effort = resolvedEffort.value;
     if (request.fastMode !== undefined && typeof request.fastMode !== 'boolean') return fail('fast_rejected', 'Fast mode must be a boolean');
     if (request.fastMode) {
-      const fastError = await rejectUndeclaredFast(request, sessionView);
+      const fastError = await rejectUndeclaredFast(selected);
       if (fastError) return fastError;
     }
 
@@ -634,7 +644,7 @@ async function createSessionSteps(
         ...(request.chatId ? { birthGroup: { chatId: request.chatId, asTask: Boolean(agentCardChatId) } } : {}),
       };
 
-      const prepared = await createSessionOps.prepareCreateSession(params);
+      const prepared = await createSessionOps.prepareCreateSession(params, provider === 'codex');
       if (!prepared.success) return failStart('create_task_failed', JSON.stringify(prepared.error), provider, requestedPlatform);
 
       const convRow = db.transaction(tx => createSessionOps.commitCreateSession(prepared.data, tx));

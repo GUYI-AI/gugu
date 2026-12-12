@@ -5,7 +5,7 @@ import { NoticeHost } from '@/components/NoticeHost'
 import { notify, dismissNotice } from '@/lib/notices'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { clickElement, createReactHarness } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n/runtime'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
@@ -31,7 +31,7 @@ it.each(['light', 'dark'] as const)('paints the real notice lower outline and sa
   const composer = document.querySelector<HTMLElement>('[data-slot="composer"]')!
   await until('card settles at the approved 8px gap', () => !!card() && Math.abs(composer.getBoundingClientRect().top - card().getBoundingClientRect().bottom - 8) < 0.01)
   await document.fonts.ready
-  await Promise.all(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})))
+  await waitForEntranceSettled(card())
   const box = card().getBoundingClientRect()
   const shot = await page.screenshot({ path: `__screenshots__/notice-card-edge/${theme}.png`, base64: true })
   const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot.base64}`)).blob())

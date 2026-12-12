@@ -3,7 +3,7 @@ import { catalogCall, toolCallName, type ToolNode } from '@gugu/session-core/acp
 /** Framework-neutral activation of a real tool row. The host may show its already admitted picture. */
 const TOOL_ACTIVATION_EVENT = 'session-tool-activation';
 function liveToolNames(names: readonly string[]): string[] {
-  return names.filter(name => /(?:^|__)(?:computer|browser)[-_]use__/.test(name));
+  return names.filter(name => /(?:^|__)(?:computer|browser)[-_]use__|gugu__js$/.test(name));
 }
 export function toolActivationNames(item: ToolNode): string[] {
   if (item.kind === 'tool-group') return item.children.flatMap(toolActivationNames);

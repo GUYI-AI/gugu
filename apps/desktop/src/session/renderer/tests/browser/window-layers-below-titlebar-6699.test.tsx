@@ -14,7 +14,7 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
-import { until } from '../../../../../../../tests/support/awaitCondition';
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition';
 import { WindowControls } from '@/components/WindowControls';
 import { Sheet } from '@/components/ui/Sheet';
 import '@/i18n';
@@ -102,7 +102,7 @@ it.each(['win', 'linux', 'other'] as const)('%s: an open Sheet lies below the ti
   const viewport = document.querySelector<HTMLElement>('.gg-sheet-viewport')!;
   const card = document.querySelector<HTMLElement>('.gg-sheet-content')!;
   // 遮罩淡入、卡片 pop-in(带位移与缩放):等这两段开场动画放完再量。
-  await Promise.all([backdrop, card].flatMap((el) => el.getAnimations()).map((animation) => animation.finished));
+  await Promise.all([backdrop, card].map(surface => waitForEntranceSettled(surface)));
   expect(backdrop.getBoundingClientRect().top, 'backdrop starts at the title bar row bottom').toBe(row);
   expect(viewport.getBoundingClientRect().top, 'viewport starts at the title bar row bottom').toBe(row);
   expect(backdrop.getBoundingClientRect().bottom, 'backdrop still reaches the window bottom').toBe(innerHeight);

@@ -109,6 +109,8 @@ it('keeps a vanished reviewer visible and says Auto mode is off, without silentl
   // Session naming falls back to the default; the reviewer never does.
   expect(host.querySelector('[data-settings-anchor="review-model"]')!.textContent).not.toContain('the default is used');
   expect(selectedConnection()).toBe(idA);
+  setLocalePreference('zh-CN');
+  await expect.element(page.getByText('所选审查模型不可用，自动模式已关闭。', { exact: false })).toBeVisible();
 });
 
 it('offers the reviewable Gugu models first and stores a platform pick', async () => {

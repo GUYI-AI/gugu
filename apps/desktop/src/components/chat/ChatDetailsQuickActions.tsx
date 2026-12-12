@@ -12,7 +12,8 @@ import { DropdownMenu, searchableMenuClassName } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
 import { ChatAppsPicker } from './ChatAppsPicker'
 import { useChatFolderName } from './chatFolderName'
-import { chatAttention } from '@gugu/core/shared/ui/chatModels'
+import type { ChatKind } from '@gugu/core/shared/types/chat'
+import { chatAttention, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import { GroupTopicsRows, TopicAttention } from './GroupTopicsRows'
 import { topicMenuRows, useGroupTopics } from './useGroupTopics'
 
@@ -21,9 +22,9 @@ import { topicMenuRows, useGroupTopics } from './useGroupTopics'
  * folder, its Apps, a group's topics (a topic's: back to its group). On the desktop 详情 page they are the only entry for each (the group's Files row is
  * the phone's).
  */
-export function ChatDetailsQuickActions({ chatId, isGroup, sourceChatId }: {
+export function ChatDetailsQuickActions({ chatId, kind, sourceChatId }: {
   chatId: string
-  isGroup: boolean
+  kind: ChatKind
   /** A topic's group: its fourth tile is 回到群 (opens the group, the same way as clicking its row). */
   sourceChatId?: string
 }) {
@@ -31,11 +32,12 @@ export function ChatDetailsQuickActions({ chatId, isGroup, sourceChatId }: {
   const folderName = useChatFolderName()
   const appsAnchor = useRef<HTMLButtonElement>(null)
   const [appsOpen, setAppsOpen] = useState(false)
+  const isGroup = kind === 'group'
   const topics = useGroupTopics(isGroup ? chatId : null)
   const topicCalls = topics.reduce((sum, topic) => sum + chatAttention(topic).callsYou, 0)
   return (
     <DetailsTiles>
-      <DetailsTile icon={<Search />} label={t(isGroup ? 'groupDetails.searchHistory' : 'groupDetails.searchChat')} testId="chat-details-search" onClick={() => searchInChat(chatId)} />
+      <DetailsTile icon={<Search />} label={t(isRoomChat(kind) ? 'groupDetails.searchHistory' : 'groupDetails.searchChat')} testId="chat-details-search" onClick={() => searchInChat(chatId)} />
       <DetailsTile icon={<Folder />} label={folderName} testId="chat-details-folder" onClick={() => openPanelItem(chatId, folderItem())} />
       <Popover.Root open={appsOpen} modal={false} onOpenChange={setAppsOpen}>
         <Popover.Trigger ref={appsAnchor} render={<DetailsTile icon={<LayoutGrid />} label={t('header.apps')} testId="chat-details-apps" />} />

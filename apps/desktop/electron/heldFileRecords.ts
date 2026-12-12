@@ -3,6 +3,7 @@
 // device's own store), never by a binding of a project to a group.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { coreLogger } from '@gugu/core/log'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
 import { fileRefKey, requireFileRevision, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
 
@@ -15,7 +16,7 @@ type Records = Partial<Record<string, Record<string, FileRevision>>>
 
 const filePath = (env: NodeJS.ProcessEnv) => join(resolveGuguHome(env), FILE_NAME)
 
-/** The file as it is. Only a first run (no file) reads as empty; any other failure throws (❌ empty records). */
+/** A damaged index is a miss. Only a normal queued write replaces it; I/O errors still stop the caller. */
 async function readRecords(env: NodeJS.ProcessEnv): Promise<Records> {
   let text: string
   try {
@@ -25,9 +26,14 @@ async function readRecords(env: NodeJS.ProcessEnv): Promise<Records> {
     throw new Error(`held file records ${filePath(env)} are unreadable`, { cause: error })
   }
   let parsed: unknown
-  try { parsed = JSON.parse(text) } catch (error) { throw new Error(`held file records ${filePath(env)} are unreadable`, { cause: error }) }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`held file records ${filePath(env)} are not an object`)
-  return parsed as Records
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+  }
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Records
+  coreLogger('file-cache').warn({ reason: parsed === undefined ? 'invalid-json' : 'invalid-root' }, 'Ignoring damaged held file index')
+  return {}
 }
 
 // One write queue for the file: read-modify-write in order, so one writer never drops another's record.

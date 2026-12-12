@@ -74,6 +74,20 @@ async function call(method: string, args: Record<string, unknown>, gesture = fal
   return posted.mock.calls.find(([message]) => (message as { id?: number }).id === id)![0] as Record<string, unknown>
 }
 
+it('passes the native body and title scales alongside the App frame theme', async () => {
+  window.__guguFontScale = 1.8
+  try {
+    host.update({ extensionId: 'notes', tabId: 'app-page:notes.index', tabName: 'notes', chatId: null, capabilities: ['files:read'], locale: 'en-US', themeMode: 'light' })
+    const reply = await call('getContext', {})
+    expect(reply.ok, String(reply.message ?? '')).toBe(true)
+    expect(reply).toMatchObject({
+      ok: true, value: { themeMode: 'light', typographyScale: { body: 1.8, title: 1.25 } },
+    })
+  } finally {
+    delete window.__guguFontScale
+  }
+})
+
 describe('an App page in a chat on the phone: its data folder is the phone\'s own', () => {
   it('readData reads its path from the phone, by the App\'s id; no path reads ""', async () => {
     const read = vi.spyOn(phoneApps.data, 'read').mockResolvedValue('{"a":1}' as never)

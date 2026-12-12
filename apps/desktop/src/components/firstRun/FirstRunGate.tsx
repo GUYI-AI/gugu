@@ -18,11 +18,12 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from '@/lib/replica'
 import { platform } from '../../platform'
 import { ProductTour } from '../productTour/ProductTour'
-import { availableTourSteps } from '../productTour/tourTargets'
+import { openTourSidebar } from '../productTour/tourTargets'
+import type { TourLaunch } from '@/lib/productTourTask'
 import { FeatureFilms } from '../productTour/FeatureFilms'
 import { GroupTour, type GroupTourRequest } from '../productTour/GroupTour'
-import { offerGithubStar } from '../productTour/githubStarNotice'
-import { fullProductTourSteps, TOUR_STEPS, type ProductTourRequest, type TourStepId } from '../../lib/productTour'
+import { afterGithubStar, offerGithubStar } from '../productTour/githubStarNotice'
+import { TOUR_STEPS, type ProductTourRequest, type TourStepId } from '../../lib/productTour'
 import { agentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
 import { watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
 import { FirstRunHarness } from './FirstRunHarness'
@@ -46,7 +47,7 @@ type GateState =
   | { kind: 'harness' }
   | { kind: 'terminal' }
   | { kind: 'tourChoice' }
-  | { kind: 'tour'; run: number; steps: readonly TourStepId[]; start: TourStepId; replay: boolean; chatId?: string; topicAvailable?: boolean }
+  | { kind: 'tour'; run: number; start: TourStepId; replay: boolean; chatId?: string; launch?: TourLaunch }
   | { kind: 'films' }
   | { kind: 'done' }
 
@@ -71,6 +72,7 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
   const { t } = useTranslation('main')
   const [state, setState] = useState<GateState>({ kind: 'loading' })
   const tourRun = useRef(0)
+  const pendingTourStar = useRef<{ userId: string; offer: Promise<void> } | null>(null)
   const [groupTourRequest, setGroupTourRequest] = useState<GroupTourRequest | null>(null)
   const done = useCallback(() => { rememberFirstRunDone(user.id); setState({ kind: 'done' }) }, [user.id])
   // 退回上一页时「已填的内容还在」(规范 7-2):选过的 Agent 记在这里,称呼和身份由 FirstRunProfile 从账号读回。
@@ -112,19 +114,17 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     void agentHomeUpgradeResults.fetch().then((homes) => {
       if (active) showAgentHomeUpgradeNotice(homes)
     }).catch((error: unknown) => log.error({ error: String(error) }, 'read configuration upgrade notices failed'))
-    const stop = watchFirstInstallImportNotices(user.id)
-    return () => { active = false; stop() }
+    let stop: (() => void) | undefined
+    const start = () => { stop = watchFirstInstallImportNotices(user.id) }
+    const pending = pendingTourStar.current
+    const cancel = pending?.userId === user.id ? afterGithubStar(pending.offer, start) : (start(), undefined)
+    return () => { active = false; cancel?.(); stop?.() }
   }, [state.kind, user.id])
 
-  const startTour = useCallback((from: TourStepId | null, replay = true, chatId?: string, topicAvailable?: boolean) => {
-    const sidebar = availableTourSteps()
-    // The desktop product has not drawn any tour targets yet: do not cover an empty screen.
-    if (!sidebar.length) { setState({ kind: 'done' }); return }
-    const steps = fullProductTourSteps(sidebar)
-    const start = from && steps.includes(from) ? from
-      : from === 'resizeSidebar' ? steps.find((step) => TOUR_STEPS.indexOf(step) > TOUR_STEPS.indexOf(from)) ?? 'menu'
-      : 'menu'
-    setState({ kind: 'tour', run: ++tourRun.current, steps, start, replay, chatId, topicAvailable })
+  const startTour = useCallback((from: TourStepId | null, replay = true, chatId?: string, launch?: TourLaunch) => {
+    openTourSidebar()
+    const start = TOUR_STEPS.find((step) => step === from) ?? 'menu'
+    setState({ kind: 'tour', run: ++tourRun.current, start, replay, chatId, launch })
   }, [])
   // 「帮助与导览」(规范 4.3):从第 n 步继续、从头开始、看功能短片。老账号也只从这里看,❌ 自动重放。
   useEffect(() => {
@@ -137,19 +137,19 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
       if (detail?.mode === 'films') setState({ kind: 'films' })
       else if (detail?.mode === 'group') { setState({ kind: 'done' }); setGroupTourRequest({ at: Date.now() }) }
       else if (detail?.mode === 'resume' && detail.chatId) {
-        const { chatId, step, topicAvailable } = detail
+        const { chatId, step, launch } = detail
         // A list not yet read (or a failed read) cannot tell us that the group is gone.
         const resume = () => {
           const groups = readSidebarChatSignals()?.listedGroups
           if (!groups) return
           stopWaiting?.()
-          if (groups.has(chatId)) startTour(step, true, chatId, topicAvailable)
+          if (groups.has(chatId)) startTour(step, true, chatId, launch)
           else startTour(null)
         }
         stopWaiting = subscribeSidebarChatSignals(resume)
         resume()
       }
-      else if (detail?.mode === 'resume') startTour(detail.step, true, undefined, detail.topicAvailable)
+      else if (detail?.mode === 'resume') startTour(detail.step)
       else startTour(null)
     }
     window.addEventListener(UI_EVENTS.reopenProductTour, reopen)
@@ -195,10 +195,10 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
       {state.kind === 'tourChoice' && <div className="ta-first-run ta-first-run-overlay window-drag-region" data-ta-scope data-testid="first-run-tour-choice">
         <FirstRunTourChoice onBack={() => setState({ kind: 'terminal' })}
           onDone={(tour) => { rememberFirstRunDone(user.id); afterFirstRun(tour) }} /></div>}
-      {state.kind === 'tour' && <ProductTour key={`${user.id}:${state.run}`} userId={user.id} steps={state.steps} start={state.start} chatId={state.chatId} topicAvailable={state.topicAvailable} replay={state.replay} onDone={(status) => {
+      {state.kind === 'tour' && <ProductTour key={`${user.id}:${state.run}`} userId={user.id} steps={TOUR_STEPS} start={state.start} chatId={state.chatId} launch={state.launch} replay={state.replay} onDone={(status, successful) => {
+        pendingTourStar.current = status === 'done' && successful === true
+          ? { userId: user.id, offer: offerGithubStar(user.id).catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed')) } : null
         done()
-        // 走完导览(❌ 跳过)才请用户去 GitHub 点 Star。
-        if (status === 'done') void offerGithubStar(user.id).catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed'))
       }} />}
       {state.kind === 'films' && <FeatureFilms onClose={done} />}
       {/* Standalone group replay is explicit only. No second auto-start follows the product guide. */}

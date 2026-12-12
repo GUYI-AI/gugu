@@ -18,31 +18,39 @@ export default {
     "body": "If you like Gugu, a star on GitHub helps more people discover it.",
     "star": "Star on GitHub"
   },
-  "steps": {
-    "assistant": {
-      "title": "Gugu: your assistant",
-      "body": "Click your avatar at the bottom left, then choose Gugu to share your schedule and to-dos."
+  "interface": {
+    "chapter": "Get to know the interface",
+    "interfaceChats": {
+      "title": "Groups and chats are on the left",
+      "body": "Click one to open it. A red number means something needs your attention."
     },
-    "chats": {
-      "title": "Chats",
-      "body": "Click a chat in the sidebar to open it. A red number means something needs your attention."
+    "interfaceResize": {
+      "title": "Drag this edge to resize",
+      "body": "Drag the edge left or right to change the sidebar width."
     },
-    "resizeSidebar": {
-      "title": "Resize the conversation list",
-      "body": "Drag this edge to make the list wider or narrower."
-    },
-    "contacts": {
-      "title": "Contacts: find collaborators",
-      "body": "Click your avatar at the bottom left, then Contacts to find and add collaborators."
-    },
-    "apps": {
-      "title": "Marketplace: extend your agents",
-      "body": "Click your avatar at the bottom left, then Marketplace to find apps that extend what agents can do."
-    },
-    "settings": {
-      "title": "Settings: credits and preferences",
-      "body": "Click your avatar at the bottom left, then Settings to check credits or adjust preferences."
+    "interfaceSplit": { "title": "Drag your agent to split the view", "body": "Drag {{name}} to the right edge, then release to open it beside the group." },
+    "interfaceAvatar": {
+      "title": "More under your avatar",
+      "body": "Open your avatar menu at the bottom left for Contacts, Market, Gugu Assistant, and Settings."
     }
+  },
+  "create": {
+    "installing": "{{name}} is installing. Send will turn on when it’s ready.",
+    "sendingTitle": "Creating your agent",
+    "sendingBody": "It will appear on the left and start working.",
+    "failedTitle": "Could not create the agent",
+    "waitingForHost": "Waiting for {{device}} to connect",
+    "retryWhenConnected": "Retry when it reconnects.",
+    "waitForConfirmation": "Creation will continue when it reconnects. No need to send again.",
+    "failedReason": "Could not create the agent: {{noticeTitle}}",
+    "installingOnDevice": "Installing {{name}} on {{device}}. Creation will continue when it’s ready."
+  },
+  "firstAgent": {
+    "offline": {"title": "Waiting for the computer", "body": "The computer is offline. It will pick up automatically when the computer is on and Gugu is open."},
+    "task": {"title": "Send to create your agent", "body": "We wrote the first task for you. Pick a folder above and send. This creates an agent that will work on the task."},
+    "working": {"title": "Your agent is working", "body": "This is the agent you just created. It’s working on your request and will reply in the group."},
+    "result": {"title": "The result is here", "body": "The result is in this reply. Mention @ {{name}} in the group to give it something else to do.", "fileBody": "Open {{file}} in this reply. Mention @ {{name}} in the group to give it something else to do."},
+    "failure": {"title": "The task didn’t finish", "body": "The reason is below the card. Once it’s resolved, mention @ {{name}} in the group to continue."}
   },
   "group": {
     "endGuide": "End guide",
@@ -64,14 +72,6 @@ export default {
       "agent": {
         "title": "Create an agent in the group",
         "body": "Click Create agent. It joins as a member, and anyone can @ it to give it work."
-      },
-      "mention": {
-        "title": "@ an agent to hand off work",
-        "body": "Type @ in the message box, pick an agent, describe what needs doing, then click Send."
-      },
-      "topic": {
-        "title": "One topic per piece of work",
-        "body": "Click the topic below the message to see its progress and discussion."
       },
       "details": {
         "title": "Click the group name for details",

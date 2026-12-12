@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ read: vi.fn(), life: { read: vi.fn(), reviseQueued: vi.fn(), discardRow: vi.fn(), takesMidReply: vi.fn(), insertWaitsBehindTurn: vi.fn() }, client: { editQueuedPrompt: vi.fn(), deleteQueuedPrompt: vi.fn(), changeQueuePromptOrder: vi.fn(), steerQueuedPrompt: vi.fn(), cancelTurn: vi.fn() } }));
+const mocks = vi.hoisted(() => ({ read: vi.fn(), life: { read: vi.fn(), reviseQueued: vi.fn(), discardRow: vi.fn(), takesMidReply: vi.fn(), insertWaitsBehindTurn: vi.fn(), beginInsertCancellation: vi.fn() }, client: { editQueuedPrompt: vi.fn(), deleteQueuedPrompt: vi.fn(), changeQueuePromptOrder: vi.fn(), steerQueuedPrompt: vi.fn(), cancelTurn: vi.fn() } }));
 vi.mock('@main/core/acp/session-summary-reader', () => ({ readAcpSessionState: mocks.read }));
 vi.mock('@main/core/acp/runtime-process/host', () => ({ getAcpRuntimeClient: async () => mocks.client }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => mocks.life }));
-import { changeConversationQueue } from './conversation-queue';
+import { changeConversationQueue, sendNowEndingTurn } from './conversation-queue';
 
 const prompt = (id: string, origin = 'manual') => ({ id, text: id, origin, hiddenContext: 'retained context', attachments: [], createdAt: 1, updatedAt: 1 });
 beforeEach(() => {
@@ -14,6 +14,7 @@ beforeEach(() => {
   mocks.life.reviseQueued.mockReturnValue(true);
   mocks.life.takesMidReply.mockReturnValue(true);
   mocks.life.insertWaitsBehindTurn.mockReturnValue(false);
+  mocks.life.beginInsertCancellation.mockReset().mockImplementation((_, __, ___, retry) => retry ? undefined : () => {});
 });
 
 it('edits the runtime entry while retaining its context, attachments and edit reservation', async () => {
@@ -89,6 +90,72 @@ describe('messages waiting in the host queue', () => {
     expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
   });
 
+  it('does not insert the same host row twice while it is still waiting for delivery', async () => {
+    mocks.life.reviseQueued.mockImplementationOnce(() => {
+      mocks.life.read.mockReturnValue({ pending: { items: [{ ...waiting('h1'), inserted: true }, waiting('h2')] } });
+      return true;
+    });
+    const action = { kind: 'send-now', id: 'h1' } as const;
+    await Promise.all([changeConversationQueue('s', action), changeConversationQueue('s', action)]);
+    expect(mocks.life.reviseQueued).toHaveBeenCalledExactlyOnceWith('s', { kind: 'insert', messageId: 'h1' });
+  });
+
+  it.each([
+    { type: 'invalid_state', message: 'cancel refused' },
+    { type: 'cancel_failed', message: 'cancel refused', cause: { code: -32602 } },
+  ])('retries cancellation of the original active turn after $type without reinserting', async error => {
+    const row = { ...waiting('h1'), inserted: true };
+    const action = { kind: 'send-now', id: 'h1' } as const;
+    let retry: string | undefined;
+    mocks.life.reviseQueued.mockImplementationOnce(() => {
+      mocks.life.read.mockReturnValue({ pending: { items: [row] } });
+      return true;
+    });
+    mocks.life.insertWaitsBehindTurn.mockReturnValue(true);
+    mocks.life.beginInsertCancellation.mockImplementation((_session, _id, turn, existing) => {
+      if (existing && retry !== turn) return;
+      retry = undefined;
+      return (confirmed: boolean) => {
+        if (!confirmed) return;
+        retry = turn;
+        mocks.life.read.mockReturnValue({ pending: { items: [{ ...row, insertCancellationRetry: true }] } });
+      };
+    });
+    mocks.client.cancelTurn.mockResolvedValueOnce({ success: false, error });
+    await expect(changeConversationQueue('s', action)).rejects.toThrow('cancel refused');
+    expect(retry).toBe('t1');
+    await Promise.all([changeConversationQueue('s', action), changeConversationQueue('s', action)]);
+    expect(mocks.life.reviseQueued).toHaveBeenCalledTimes(1);
+    expect(mocks.client.cancelTurn.mock.calls).toEqual([[{ sessionId: 's', turnId: 't1' }], [{ sessionId: 's', turnId: 't1' }]]);
+  });
+
+  it.each(['transport', 'wrapped-timeout', 'provider-internal', 'turn-ended', 'new-turn', 'dispatched'] as const)(
+    'does not offer or make a cancel retry when %s', async outcome => {
+      const action = { kind: 'send-now', id: 'h1' } as const;
+      const complete = vi.fn();
+      const pending = () => ({ pending: { items: [{ ...waiting('h1'), inserted: true }] } });
+      mocks.life.reviseQueued.mockImplementationOnce(() => { mocks.life.read.mockImplementation(pending); return true; });
+      mocks.life.insertWaitsBehindTurn.mockReturnValue(true);
+      mocks.life.beginInsertCancellation.mockImplementation((_, __, ___, retry) => retry ? undefined : complete);
+      mocks.client.cancelTurn.mockImplementationOnce(async () => {
+        if (outcome === 'transport') throw new Error('request timed out');
+        if (outcome === 'wrapped-timeout') return { success: false, error: { type: 'cancel_failed', cause: { code: 'ETIMEDOUT' } } };
+        if (outcome === 'provider-internal') return { success: false, error: { type: 'cancel_failed', cause: { code: -32603 } } };
+        if (outcome === 'turn-ended') mocks.read.mockResolvedValue({ isGenerating: false, activeTurnId: null, queuedPrompts: [] });
+        if (outcome === 'new-turn') mocks.read.mockResolvedValue({ isGenerating: true, activeTurnId: 't2', queuedPrompts: [] });
+        if (outcome === 'dispatched') {
+          mocks.life.read.mockReturnValue({ pending: { items: [{ ...waiting('h1'), inserted: true, state: 'dispatching' }] } });
+          mocks.life.insertWaitsBehindTurn.mockReturnValue(false);
+        }
+        return { success: false, error: { type: 'invalid_state', message: 'cancel refused' } };
+      });
+      await expect(changeConversationQueue('s', action)).rejects.toThrow();
+      expect(complete).toHaveBeenCalledExactlyOnceWith(outcome === 'dispatched');
+      // The real SessionLife finish also checks queued custody, covered by its SQLite-backed test.
+      await changeConversationQueue('s', action).catch(() => {});
+      expect(mocks.client.cancelTurn).toHaveBeenCalledExactlyOnceWith({ sessionId: 's', turnId: 't1' });
+    });
+
   it('a turn that ended while the message was being inserted is not stopped: the turn the message opened goes on', async () => {
     mocks.read.mockResolvedValue({ isGenerating: true, queuedPrompts: [] });
     await changeConversationQueue('s', { kind: 'send-now', id: 'h1' });
@@ -108,6 +175,19 @@ describe('messages waiting in the host queue', () => {
     await expect(changeConversationQueue('s', { kind: 'send-now', id: 'h1' })).rejects.toThrow('already went');
     await expect(changeConversationQueue('s', { kind: 'reorder', ids: ['h1', 'a'] })).rejects.toThrow('queue changed');
   });
+});
+
+it("a denial's note goes first and ends a working turn; on an idle agent nothing is stopped", async () => {
+  await sendNowEndingTurn('s', 'n1');
+  expect(mocks.life.reviseQueued).toHaveBeenCalledWith('s', { kind: 'insert', messageId: 'n1' });
+  expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
+  vi.clearAllMocks();
+  mocks.life.reviseQueued.mockReturnValueOnce(false);
+  await sendNowEndingTurn('s', 'already-gone');
+  expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
+  mocks.read.mockResolvedValue({ isGenerating: false, queuedPrompts: [] });
+  await sendNowEndingTurn('s', 'n2');
+  expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
 });
 
 // Spec agent-dm-rendering §二 (#224): what the person's stop held waits in the pending area like any waiting message.

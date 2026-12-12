@@ -1,3 +1,5 @@
+import { parseAttachmentContent } from './attachmentModels.ts'
+import { conversationLink } from './guguLink.ts'
 import { REACTIONS } from './reactionCatalog.ts'
 
 type StickerMood = 'work' | 'mood' | 'celebration'
@@ -66,3 +68,12 @@ export function assertStickerReuseGroup(kind: unknown, reuse: string | undefined
 }
 
 export const STICKER_REUSE_DESCRIPTION = 'Reuse one already-public image in the same ordinary group, replying to its msg: ID. The server checks the audience and reuses the existing file. No DM, private gallery, other room, topic, thread, or whisper.'
+
+/** Receipt facts for the same confirmed group message, never inferred from the agent's tool arguments. */
+export function confirmedStickerReceipt(row: Readonly<Record<string, unknown>>) {
+  if (row.content_type !== 'attachment' || row.is_sticker !== true || typeof row.content !== 'string'
+    || typeof row.id !== 'string' || typeof row.chat_id !== 'string' || typeof row.file_item_id !== 'string') return
+  const attachment = parseAttachmentContent(row.content, { file_item_id: row.file_item_id })
+  if (attachment) return { is_sticker: true as const, file_name: attachment.fileName, size_bytes: attachment.sizeBytes,
+    mime_type: attachment.mimeType, source_link: conversationLink(row.chat_id, row.id) }
+}

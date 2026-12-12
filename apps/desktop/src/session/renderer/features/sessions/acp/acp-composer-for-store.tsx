@@ -4,7 +4,7 @@ import type { SessionContextChoice } from '@shared/core/sessions/session-config'
 import { useContextThresholds } from '../session-config/use-context-thresholds';
 import { usePermissionMenu } from '@renderer/features/sessions/session-config/use-permission-menu';
 import { withAutoReviewHint } from './auto-review-permission-hint';
-import { customModelAcceptsImages, customModelEfforts, customModelOptionId, customModelRefFromOption, subscriptionModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelAcceptsImages, customModelEfforts, customModelOptionId, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { useReplica } from '@/lib/replica';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { AnnotationTray } from '../annotations/annotation-tray';
@@ -32,6 +32,7 @@ import { reloadWorkingModel } from './reload-working-model';
 import type {
   ComposerAgentOption,
   ComposerAttachment,
+  ComposerModelOption,
   PromptEditorRef,
 } from '@gugu/session-ui/react/components';
 import { observer } from 'mobx-react-lite';
@@ -114,9 +115,11 @@ import {
   type McpSessionPanelAdapterSkill,
 } from '@renderer/features/mcp/components/mcp-session-panel-adapter';
 import { CONTEXT_COMMAND, invokesCommand, clientSlashCommand } from '@gugu/session-core/acp/commands';
+import { X } from '@/lib/icons';
+import { Button } from '@renderer/lib/ui/button';
 import { classifyProviderPermissionMode, launchPermissionTier, type TurnAnnotation } from '@gugu/session-core/acp/client';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
+import { agentOffersFastMode, customModelFastSupported, fastTokenMultiplier, sessionFastMode } from '../session-config/fast-mode';
 import { fastModeHint } from '../session-config/fast-mode-hint';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { useCodexPreparationNotice } from '@renderer/lib/stores/use-codex-preparation-notice';
@@ -129,6 +132,10 @@ import { declaredMessageKey } from '@renderer/localization/declared-message-key'
 //
 // Keyed by conversationId in the parent so that drafts, focus, and editor state
 // reset when switching conversations — the same isolation the old remount gave.
+
+function canChangeModel(capabilities: unknown, options: Record<string, ComposerModelOption> | null, id: string, enableFast?: true): boolean {
+  return !!capabilities && (!enableFast || options?.[id]?.modelFeatures?.fastSupported === true);
+}
 
 export const ComposerForStore = observer(function ComposerForStore({
   store,
@@ -273,16 +280,16 @@ export const ComposerForStore = observer(function ComposerForStore({
   const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements);
   const resolveHostAsk = hostBand?.resolve;
   const permissionRequest =
-    hostBand?.request ?? toComposerPermission(store.permissionQueue[0], translate, (id) => store.hasActiveToolCall(id));
+    hostBand?.request ?? toComposerPermission(store.permissionQueue[0], translate, (id) => store.hasActiveToolCall(id), hostSession?.data.providerId);
   const permissionRequestId = permissionRequest?.requestId;
   const handleResolvePermission = useCallback(
-    (optionId: string | null) => {
+    (optionId: string, note?: string) => {
       if (resolveHostAsk) {
         resolveHostAsk(optionId);
         return;
       }
-      if (!optionId || !permissionRequestId) return;
-      store.resolvePermission(permissionRequestId, optionId);
+      if (!permissionRequestId) return;
+      return store.resolvePermission(permissionRequestId, optionId, note);
     },
     [store, permissionRequestId, resolveHostAsk]
   );
@@ -401,6 +408,17 @@ export const ComposerForStore = observer(function ComposerForStore({
   const providerPermissionModeMap = agents?.find((agent) => agent.id === providerId)?.capabilities
     ?.autoApprove.modes;
 
+  // Orca's plan mode: not a tier but a mode over the recorded one — `/plan` enters it, the 「计划」 chip's × returns to the tier.
+  // Read live while the session runs (the agent may leave plan itself), from the record while it is stopped.
+  const planHost = sessionRecord;
+  const planModeMap = providerPermissionModeMap;
+  const planModeId = planModeMap?.['read-only'] ? planModeMap.plan?.id : undefined;
+  const tierModeId = planHost?.permissionMode ? planModeMap?.[planHost.permissionMode]?.id : undefined;
+  const planning = !!planModeId && (store.session ? store.permissionMode === planModeId : !!planHost?.planMode);
+  const planOffered = !!planModeId && !!tierModeId && !planning && !store.isTransient;
+  const enterPlan = useCallback(() => { if (planModeId) void store.setMode(planModeId); }, [store, planModeId]);
+  const leavePlan = useCallback(() => { if (tierModeId) void store.setMode(tierModeId); }, [store, tierModeId]);
+
   // ── 会话内的模型 / 强度:能不能改,按会话自己报得出什么来判 ────────────────────
   //
   // @@@session-options-disabled — 口径:**平台目录里有 = 当场交给 ACP; BYOK 活会话报得出来的 =
@@ -425,8 +443,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   const permissionGroup = usePermissionMenu({ provider: providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
     machine: machineRegistry.machineOf(store.projectId),
     model: composerSelectedOptionId({ platformModel: platformCatalog.sessionSelection?.modelId, model: store.model, customModel: runningCustomModel }) ?? null });
-  // A stopped OpenCode session already has its own persisted tier. If the native option mapping is still
-  // loading, display that tier without claiming that a particular provider row has been selected.
+  // Stopped OpenCode sessions can still record legacy edit, which now asks before edits.
+  // Show the effective tier while metadata is cold, without selecting a native row.
   const detachedPermissionTier = providerId === 'opencode' ? store.detachedPermissionTier : null;
   const sessionPermissionOptions = sessionPermissionModeOptions(
     permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
@@ -463,7 +481,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   //   开销:主进程按 provider 缓存、不等 harness(冷缓存在后台探);远端按会话所在那台机器问(hook 自己选线)。
   const [catalogMenuSession, setCatalogMenuSession] = useState<string | null>(null);
   const readOwnCatalog = providerId === 'codex' || route !== 'own' || !store.session || catalogMenuSession === store.sessionId;
-  const harnessCatalog = useHarnessModelCatalog(readOwnCatalog ? providerId : null, 'acp');
+  const harnessCatalog = useHarnessModelCatalog(readOwnCatalog ? providerId : null, 'acp', store.sessionId);
   const modelPreparationNotice = useCodexPreparationNotice(harnessCatalog.preparation);
   const onModelMenuOpen = () => {
     platformCatalog.refresh();
@@ -581,9 +599,9 @@ export const ComposerForStore = observer(function ComposerForStore({
     [store.modelOptions, startupOwnOptions]
   );
   const modelFooter = useComposerModelFooter(platformCatalog.models, machineRegistry.machineOf(store.projectId) ?? null);
-  const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, machineRegistry.machineOf(store.projectId) ?? null, runningPlatformModel,
-    composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }),
-    harnessCatalog.state.subscriptionGroups?.find(group => group.current)?.connectionId);
+  const selectedModelOption = composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel });
+  const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, machineRegistry.machineOf(store.projectId) ?? null,
+    runningPlatformModel, selectedModelOption);
 
   const planForOption = useCallback((id: string) => planModelSwitch({
     selection: composerModelSelection(id),
@@ -595,6 +613,9 @@ export const ComposerForStore = observer(function ComposerForStore({
     liveSetting: providerCapabilities?.acp.liveSettings?.model,
   }), [advertisedModels, platformCatalog.models, runningOn, runningCustomModel, store.model, providerCapabilities]);
 
+  const fastModelIds = store.fastModelIds;
+  const canHotSwitchFast = agentOffersFastMode(providerCapabilities) && route !== 'unknown' && !runningCustomModel
+    && !store.loadError;
   const sessionModelOptions = useMemo(() => {
     // 能力声明还没到 ⇒ 还答不出「哪些能当场换」:❌ 不拿「未声明」去判(那会把整张菜单暂时置灰)。
     if ((!merged && !retiredModel && !runningCustomModel) || !providerCapabilities) return null;
@@ -604,7 +625,11 @@ export const ComposerForStore = observer(function ComposerForStore({
         // 四态见 @@@session-options-disabled。hot / reload 都是"能选",
         // unavailable / unsupported 才置灰 —— ❌ 别按 `platform:` 前缀判,那会把能重开换成的也灰掉。
         const plan = planForOption(id);
-        if (plan.kind !== 'unavailable' && plan.kind !== 'unsupported') return [id, option];
+        const fastSupported = canHotSwitchFast && plan.kind === 'hot'
+          && fastModelIds.has(plan.wireValue);
+        if (plan.kind !== 'unavailable' && plan.kind !== 'unsupported') {
+          return [id, fastSupported ? { ...option, modelFeatures: { ...option.modelFeatures, fastSupported } } : option];
+        }
         return [
           id,
           {
@@ -635,7 +660,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     }
     return options;
   }, [merged, retiredModel, planForOption, runningCustomModel, runningPlatformModel,
-    providerCapabilities, translate]);
+    providerCapabilities, translate, canHotSwitchFast, fastModelIds]);
 
   const effortOptionsForModel = (optionId: string) => {
     const plan = planForOption(optionId);
@@ -670,7 +695,9 @@ export const ComposerForStore = observer(function ComposerForStore({
       void store.setMode(modeId).then((outcome) => {
         if (outcome?.kind !== 'restart-required') return;
         const tier = classifyProviderPermissionMode(outcome.requestedValue, providerPermissionModeMap);
-        if (!permissionReloads) {
+        // A live adapter may need a fresh process for this particular launch config.
+        // A side chat borrows its source's record; never restart that record for it.
+        if (!permissionReloads && (!outcome.launchPermissions || store.isTransient)) {
           reportUnwiredRestart('permission', outcome.requestedValue);
           return;
         }
@@ -796,7 +823,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     store.isTransient || !sessionRecord?.providerSessionId ? undefined
       : model => restartForContext(model, sessionRecord.contextChoice?.model === model ? sessionRecord.contextChoice : undefined));
   const handleModelChange = useCallback(
-    (optionId: string, effort?: string, effortPicked?: boolean) => {
+    (optionId: string, effort?: string, effortPicked?: boolean, enableFast?: true) => {
       if (writingModel.current) {
         toast({ title: translate('composer.settingChanging') });
         return;
@@ -804,7 +831,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       // gugu-dev#1579 A level picked on the model being switched to is the person's: it follows later switches.
       if (effortPicked && effort) rememberPickedEffort(store.sessionId, effort);
       // 与 `sessionModelOptions` 同一个前提:能力声明没到,菜单本来就没摆出来。
-      if (!providerCapabilities) return;
+      if (!canChangeModel(providerCapabilities, sessionModelOptions, optionId, enableFast)) return;
       if (
         store.loadError
         && !sessionRegistry.get(store.sessionId)?.sessions.get(store.sessionId)?.data.providerSessionId
@@ -838,18 +865,25 @@ export const ComposerForStore = observer(function ComposerForStore({
         const catalogName = platformCatalog.models
           .find((entry) => entry.id === plan.modelId)?.displayName;
         const source = selection.source === 'platform' ? 'platform' : 'own';
+        const reportTargetUnavailable = () => reportInputFailure(
+          translate('chat.modelUnavailableTitle', { agentName: providerId ?? '' }),
+          undefined, translate('chat.modelSwitchUnsupportedHint'),
+        );
+        const recoverHotSwitch = () => {
+          if (enableFast) return reportTargetUnavailable();
+          return applyReload({
+            dimension: 'model', value: plan.modelId, label: catalogName ?? runtimeModelId(plan.modelId) ?? '', source, effort,
+          });
+        };
+        const applyPickedOptions = async (effectiveValue: string) => {
+          if (effort !== undefined) await handleEffortChange(effort);
+          if (enableFast && effectiveValue !== plan.wireValue) return reportTargetUnavailable();
+          if (enableFast) await store.setFastMode(true);
+          setInputFailure(null);
+        };
         writingModel.current = true;
         void store.setModel(plan.wireValue).then(async (outcome) => {
-          if (outcome?.kind === 'restart-required') {
-            await applyReload({
-              dimension: 'model',
-              value: plan.modelId,
-              label: catalogName ?? runtimeModelId(plan.modelId) ?? '',
-              source,
-              effort,
-            });
-            return;
-          }
+          if (outcome?.kind === 'restart-required') return recoverHotSwitch();
           // 活会话确认生效之后,会话记录跟上(宿主的 `recordLiveModelSwitch`,与 Agent 级改模型同一个写者)。
           // 不跟上:不报当前模型的家(copilot)触发器读的就是旧记录;任何一家冷启动都按旧记录 spawn(#6182)。
           // 运行时分叉视图(`isTransient`)没有会话记录,活会话本身就是它的全部。
@@ -857,11 +891,7 @@ export const ComposerForStore = observer(function ComposerForStore({
             platformCatalog.refresh();
             return;
           }
-          if (store.isTransient) {
-            if (effort !== undefined) await handleEffortChange(effort);
-            setInputFailure(null);
-            return;
-          }
+          if (store.isTransient) return applyPickedOptions(outcome.effectiveValue);
           // 记的是活会话**确认在跑的**那个(`effectiveValue`),不是我们请求的那个 —— provider 可能把别名规范成另一条。
           // 平台模型的生效值是它自己的寻址形式(`gugu-platform/<id>`),翻回规范 id;翻不出就是我们请求的那条(copilot 这类不回读的家)。
           const recorded = source === 'platform'
@@ -869,7 +899,7 @@ export const ComposerForStore = observer(function ComposerForStore({
                 outcome.effectiveValue,
                 platformCatalog.models.map((entry) => entry.id),
               ) ?? plan.modelId
-            : (customModelRefFromOption(plan.modelId) || subscriptionModelRefFromOption(plan.modelId)) ? plan.modelId : outcome.effectiveValue;
+            : customModelRefFromOption(plan.modelId) ? plan.modelId : outcome.effectiveValue;
           try {
             await rpc.sessions.recordLiveModelSwitch({
               sessionId: store.sessionId,
@@ -881,8 +911,7 @@ export const ComposerForStore = observer(function ComposerForStore({
             reportInputFailure(translate('chat.modelSwitchNotRecordedTitle', { target: catalogName ?? plan.modelId }), error instanceof Error ? error.message : String(error));
             return;
           }
-          if (effort !== undefined) await handleEffortChange(effort);
-          setInputFailure(null);
+          await applyPickedOptions(outcome.effectiveValue);
           platformCatalog.refresh();
         }).finally(() => { writingModel.current = false; });
         return;
@@ -1010,7 +1039,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   }, [runningCustomModel, customFeatures, store.effort, store.effortOptions, beforeStartEfforts, declaredEffortOptions, providerCapabilities, runningPlatformModel, platformCatalog.models, translate]);
 
   const submitCommandOrPrompt = (value: string, insert: boolean, fromMenu = false) => {
-    const command = clientSlashCommand(value);
+    const command = planOffered && !store.queuedPromptEdit && value.trim() === '/plan' ? 'plan' : clientSlashCommand(value);
     if (!command) return fromMenu ? undefined : submitProviderPrompt(value, insert);
     if (!fromMenu) {
       const editor = editorApiRef.current;
@@ -1018,6 +1047,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       if (!editor && store.draftText === value) store.setDraftText('');
     }
     switch (command) {
+      case 'plan': return enterPlan();
       case 'mcp': return openMcpPanel();
       case 'resume': appState.navigation.navigate('session-history'); return;
       case 'effort':
@@ -1046,9 +1076,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   useEffect(() => {
     if (liveUnrecordedEffort) rememberLiveEffort(store.sessionId, liveUnrecordedEffort);
   }, [liveUnrecordedEffort, store.sessionId]);
-  const querySlashItems = useComposerSlashItems({ store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog: harnessCatalog.state });
+  const querySlashItems = useComposerSlashItems({ store, promptLibrary, promptOverrides, translate, providerId, harnessCatalog: harnessCatalog.state, planOffered });
 
-  const selectedModelOption = composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel });
   // 换了模型、新模型还没报读数:记录里那份已用量,分母换成此刻模型的窗口(recordedContextUsage)。
   const usage = store.usageIn(selectedModelOption ? sessionModelOptions?.[selectedModelOption]?.modelFeatures?.contextWindowSize : undefined);
   const a = store.affordances;
@@ -1138,6 +1167,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         permissionRequest={permissionRequest}
         permissionQueueCount={store.permissionQueue.length}
         onResolvePermission={handleResolvePermission}
+        agentName={agents?.find((agent) => agent.id === providerId)?.name ?? undefined}
         queuedPrompts={queuedPrompts}
         // 排队条打印的是原文,而 @ 提及在原文里是它的地址 —— 显示成名字,与输入框里的 pill、
         // 聊天记录里的 pill 一致(点进去编辑仍是原文,那才是真要发出去的东西)。
@@ -1192,15 +1222,23 @@ export const ComposerForStore = observer(function ComposerForStore({
           providerPermissionModeMap
         ), providerId, runningCustomModel ? 'api-key' : costSource, providerPermissionModeMap)}
         detachedPermissionLabel={detachedPermissionTier ? {
-          name: translate(PERMISSION_TIER_LABEL_KEYS[detachedPermissionTier]),
+          name: translate(PERMISSION_TIER_LABEL_KEYS[detachedPermissionTier === 'edit' ? 'read-only' : detachedPermissionTier]),
           destructive: detachedPermissionTier === 'full-access',
         } : undefined}
+        // While planning, the selector shows the tier the session returns to (plan is the chip beside it).
         selectedPermissionMode={selectedPermissionModeId(
-          store.permissionMode ?? (store.recordedPermissionTier ? providerPermissionModeMap?.[store.recordedPermissionTier]?.id : undefined),
+          (planning ? tierModeId : store.permissionMode) ?? (store.recordedPermissionTier ? providerPermissionModeMap?.[store.recordedPermissionTier]?.id : undefined),
           sessionPermissionOptions,
           providerPermissionModeMap
         )}
         onPermissionModeChange={handleModeChange}
+        toolbarExtra={planning ? (
+          // Orca's plan chip, beside the tier: its × leaves plan for the tier the session keeps.
+          <Button data-slot="plan-mode-chip" variant="secondary" size="xs" disabled={!tierModeId} title={translate('composer.exitPlanMode')}
+            aria-label={translate('composer.exitPlanMode')} onClick={leavePlan}>
+            {translate('composer.planMode')}<X data-icon="inline-end" aria-hidden />
+          </Button>
+        ) : undefined}
         agentOptions={agentOptions}
         agentOptionsLoading={agentsReading.state === 'unknown'}
         selectedAgent={providerId ?? undefined}

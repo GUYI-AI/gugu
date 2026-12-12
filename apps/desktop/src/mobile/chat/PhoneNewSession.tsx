@@ -6,9 +6,8 @@ import { useToast } from '@/components/toastContext'
 import { messageForUser } from '@/lib/userFacingError'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { groupJoinDenialKey } from '@/lib/groupAgentJoin'
-import './phone-new-session.css'
 
-const CreateSessionSheet = lazy(() => import('../agent-watch/CreateSessionPage').then(module => ({ default: module.CreateSessionSheet })))
+const GroupCreationPage = lazy(() => import('../agent-watch/CreateSessionPage').then(module => ({ default: module.GroupCreationPage })))
 
 export function PhoneGroupAgentCreation({ chatId, name }: { chatId: string; name: string }) {
   const [open, setOpen] = useState(false)
@@ -26,7 +25,7 @@ export function PhoneGroupAgentCreation({ chatId, name }: { chatId: string; name
   }, [chatId])
 
   return open && <Suspense fallback={null}>
-    <CreateSessionSheet group={{ chatId, name }} onClose={() => setOpen(false)}
+    <GroupCreationPage group={{ chatId, name }} onClose={() => setOpen(false)}
       onCreated={(device, _session, _firstPrompt, result) => {
         setOpen(false)
         const birthGroup = result?.birthGroup

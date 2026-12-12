@@ -345,6 +345,8 @@ export interface IAcpBehavior {
    * and Gugu's permission menu would go on showing the old level. Lower-case names, aliases the agent does not list included.
    */
   withheldCommands?: readonly string[];
+  /** Native mode that needs a fresh process because this launch's config would outlive the mode switch. */
+  permissionReloadTarget?(spawnEnv: Readonly<Record<string, string>>): string | undefined;
   /** Provider-owned record/replay contract; the runtime does not infer it from the provider id. */
   historyRecovery?: {
     /** Replayed user messages are canonical evidence of received communication deliveries. */

@@ -175,6 +175,13 @@ afterEach(() => {
 });
 
 describe('transcript scroll behaviour across the P3 row redraw', () => {
+  it('positions idle transcript rows without reserving a transform layer per row', async () => {
+    const { scrollEl } = await mountTranscript(48);
+    const rows = [...scrollEl.querySelectorAll('[data-chat-rows] > [data-index]')];
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.some(row => getComputedStyle(row).willChange.includes('transform'))).toBe(false);
+  });
+
   it.each(['done', 'cancelled'] as const)('keeps a short reply at its natural position while active, %s, and reopened', async status => {
     const { state, host, scrollEl, remount } = await mountTranscript(0, { height: 600 });
     state.transcript.activeTurn.set({

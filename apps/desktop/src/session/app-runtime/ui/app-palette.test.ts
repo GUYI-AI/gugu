@@ -92,7 +92,8 @@ describe('the App palette, from tokens.css', () => {
   it('gives the scales once, theme-free', () => {
     const scales = block(':root');
     for (const [name] of APP_PALETTE_SCALES) expect(scales.get(name), name).toMatch(/\S/);
-    expect(scales.get('--em-font-body')).toBe('14px');
+    expect(scales.get('--em-font-body')).toBe('calc(14px * var(--text-scale, 1))');
+    expect(scales.get('--em-font-caption')).toBe('calc(12px * var(--text-scale, 1))');
     expect(scales.get('--em-radius-control')).toBe('8px');
     // #7333 the dialog's corners are the host's dialog role, not the card's surface 12.
     expect(scales.get('--em-radius-dialog')).toBe('16px');

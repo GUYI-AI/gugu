@@ -265,12 +265,12 @@ const AgentScheduleDetailView = observer(function AgentScheduleDetailView({
         </div>
         <NextRunBanner automationId={automation.id} />
         <div className="flex flex-col gap-2 rounded-lg bg-background-1 p-2 text-sm">
-          <span className="flex items-start gap-2 text-foreground-muted">
+          <div className="flex items-start gap-2 text-foreground-muted">
             <AutomationAgentAvatar sessionId={automation.agentSessionId} />
             {gone
               ? translate('automations.agentScheduleNoteGone')
               : translate('automations.agentScheduleNote', { name: agent?.name ?? '' })}
-          </span>
+          </div>
           <span className="text-xs text-foreground-passive">
             {translate('automations.agentScheduleText')}
           </span>

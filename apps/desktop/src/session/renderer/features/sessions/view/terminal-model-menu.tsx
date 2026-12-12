@@ -84,7 +84,7 @@ export function TerminalModelMenu({
       if ((value as { sessionId?: unknown } | null)?.sessionId === sessionId) refreshPlatformCatalogRef.current();
     });
   }, [sessionId]);
-  const harnessCatalog = useHarnessModelOptions(providerId, 'tui');
+  const harnessCatalog = useHarnessModelOptions(providerId, 'tui', sessionId);
   const modelPreparationNotice = useCodexPreparationNotice(harnessCatalog.preparation);
   const agents = useAgents();
   const capabilities = agents.state === 'value' ? agents.value.find((agent) => agent.id === providerId)?.capabilities ?? null : null;

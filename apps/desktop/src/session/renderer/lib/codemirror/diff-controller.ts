@@ -1,10 +1,11 @@
 import { getChunks, goToNextChunk, goToPreviousChunk, MergeView, originalDocChangeEffect, unifiedMergeView } from '@codemirror/merge';
-import { EditorSelection, type Extension } from '@codemirror/state';
+import { Compartment, EditorSelection, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { registerCodeEditorHistory } from '@renderer/lib/editor/activeCodeEditor';
 import type { DiffSideState, DiffViewState } from '@renderer/lib/editor/diff-view-state';
 import type { TextModel } from '@renderer/lib/text-model/text-model';
 import { codeEditorExtensions } from './code-editor';
+import { codeTheme } from './theme';
 import { bindModel } from './model-binding';
 import { diffOverview } from './diff-overview';
 
@@ -19,6 +20,7 @@ export function createDiffController({ parent, original, modified, style, langua
   save: () => void;
 }) {
   const writable = modified.writable;
+  const theme = new Compartment();
   const cleanups: Array<() => void> = [];
   // One overview ruler, on the modified side (the only side in unified mode).
   const extensions = (model: TextModel, editable: boolean, overview: boolean): Extension[] => [
@@ -27,7 +29,7 @@ export function createDiffController({ parent, original, modified, style, langua
       { key: 'Alt-F5', run: goToNextChunk }, { key: 'Alt-Shift-F5', run: goToPreviousChunk },
     ]),
     lineNumbers(), overview ? diffOverview : [],
-    codeEditorExtensions({ model, language, dark, editable }),
+    codeEditorExtensions({ model, language, theme: theme.of(codeTheme(dark)), editable }),
   ];
   const config = (model: TextModel, editable: boolean, overview: boolean) => ({
     doc: model.doc, extensions: extensions(model, editable, overview),
@@ -85,6 +87,11 @@ export function createDiffController({ parent, original, modified, style, langua
     mainIndex: view.state.selection.mainIndex, scrollLeft: view.scrollDOM.scrollLeft,
   });
   return {
+    setDark(next: boolean) {
+      const effects = theme.reconfigure(codeTheme(next));
+      left?.dispatch({ effects });
+      right.dispatch({ effects });
+    },
     snapshot: (): DiffViewState => ({ original: left ? snapshot(left) : saved?.original ?? null, modified: snapshot(right), scrollTop: scroll.scrollTop }),
     destroy: () => { cleanups.forEach(dispose => dispose()); destroy(); },
   };

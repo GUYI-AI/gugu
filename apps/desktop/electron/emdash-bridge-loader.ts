@@ -1,5 +1,5 @@
 // Loading the session-page bridge, split out of main.ts: adopt the module app.whenReady preloaded, keep it in main.ts's
-// emdashBridge, and hand it the host hooks it needs (webview policy, app_check, guide pictures, notifications, the
+// emdashBridge, and hand it the host hooks it needs (webview policy, guide pictures, notifications, the
 // extension host-window channel, PATH and login-shell readers, credential probes). main.ts keeps loadEmdashBridge as a
 // function declaration: it returns the cached bridge itself and calls this only while there is none.
 // ❌ No value import of ./sessionpage/emdash-main-bridge here: the module is still loaded only by main.ts's dynamic
@@ -25,7 +25,6 @@ import {
 import { buildProbePlatformCredentials, buildNativeHistoryProbeCredentials } from './harness-catalog-probe-env'
 import { loginShellEnvSnapshot, refreshUserPath } from './shellPath'
 import { heldPlatformModelForSession } from './sessionpage/sessionpage-platform-model'
-import { setAppCheckAvailable } from './mcp/gugu-app-tool'
 import { setGuideLookPicture } from './mcp/gugu-guide-tool'
 import type { CrossMachineSessions } from './cross-machine-sessions'
 import type { createProjectionDeviceRuntime } from './projection-device-runtime'
@@ -77,11 +76,9 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     // boot 是可失败的(失败时宿主只 log 后继续,见下方调用点),把安全策略挂在它后面 =
     // 一旦出问题就从「默认拒绝」退化成「默认放行」。注册幂等,boot 里那次照旧。
     emdashBridge.registerWebviewAttachPolicy()
-    // F14 (L7-b) 列出来就得能用:会话 MCP server 建出来之前就定下 app_check 列不列。
-    setAppCheckAvailable(emdashBridge.emdashExtensionCheckAvailable())
     // 同理:guide_read apps/ui 的图只在能开隐藏页的地方有(咕咕 server 上那篇指南只有字)。
     const bridgeForPicture = emdashBridge
-    setGuideLookPicture(bridgeForPicture.emdashExtensionCheckAvailable() ? () => bridgeForPicture.emdashLookPicture() : null)
+    setGuideLookPicture(process.env.GUGU_SERVER_MODE !== '1' ? () => bridgeForPicture.emdashLookPicture() : null)
     // @@@5301 同理,加载即注入:会话页 agent 通知的正文。不注入的后果是所有人收到英文兜底,
     // 而且不报错 —— 与上面那条 webview 策略同一类「失败时静默退化」的坑。
     publishSessionHostLocale()

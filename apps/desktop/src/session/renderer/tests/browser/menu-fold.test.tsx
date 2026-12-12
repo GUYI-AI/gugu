@@ -1,3 +1,4 @@
+import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 /**
  * 折叠是不是真能用:真指针悬浮展开、里面的行点了收起整个菜单且动作生效,键盘同样走得到。
  * jsdom 的合成事件看不到 Base UI 的悬浮和两层菜单的开合,所以放在真浏览器里。
@@ -102,8 +103,7 @@ async function mountFolderPicker(folders: ComposerFolderPlace[], available: (fol
   await expect.element(page.getByTestId('group-agent-other-folder')).toBeVisible()
   const popup = document.querySelector<HTMLElement>('[data-slot="dropdown-menu-content"]')!
   await vi.waitFor(() => expect(popup.getBoundingClientRect().width).toBeGreaterThan(0))
-  await vi.waitFor(() => expect(popup.hasAttribute('data-starting-style')).toBe(false))
-  await Promise.all(popup.getAnimations().map(animation => animation.finished))
+  await waitForEntranceSettled(popup)
   return popup
 }
 

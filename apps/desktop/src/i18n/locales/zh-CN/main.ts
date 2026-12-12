@@ -104,7 +104,7 @@ export default {
     "sectionsBack": "返回连接器",
     "connectorEditFailed": "无法保存连接器设置，请重试。",
     "manageConnections": "管理连接",
-    "appSkills": "App 带的技能 · 在各自的 App 里管理",
+    "appSkills": "App 带的技能",
     "librarySkills": "技能 · 这台电脑上所有智能体都能用",
     "appSkillsFailed": "App 带的技能读取失败",
     "folderGroup": "文件夹 {{name}}",
@@ -113,7 +113,7 @@ export default {
     "addSkill": "添加技能",
     "addSkillFailed": "这个文件夹里没有可用的 SKILL.md（需要 name 和 description）。",
     "searchSkills": "搜索技能",
-    "importedSkills": "已导入 · 按来源，开关决定给谁",
+    "importedSkills": "已导入",
     "importedShared": "共用目录 {{root}}",
     "shareOwn": "只给 {{names}}",
     "shareAll": "给所有智能体",
@@ -301,14 +301,14 @@ export default {
     "helpImproveFailed": "设置保存失败，请重试。",
     "harnessRecommended": "推荐",
     "harnessTitle": "选择智能体",
-    "harnessSub": "可多选。本机够新的直接用，否则咕咕在后台装一份。",
-    "harnessLocalUsable": "用你本机的 {{version}}",
-    "harnessLocalOutdated": "本机 {{version}} 太旧，咕咕会装一份",
-    "harnessLocalBroken": "本机的 {{command}} 运行不起来，咕咕会装一份",
-    "harnessLocalMissing": "本机没有，咕咕会装一份",
-    "installLocalOutdated": "你的 {{command}} {{version}} 太旧，正在另装一份…",
-    "installLocalBroken": "你的 {{command}} 运行不起来，正在另装一份…",
-    "installLocalMissing": "本机没有 {{name}}，正在下载…",
+    "harnessSub": "可多选。优先使用本机可用的版本，否则咕咕将在后台安装。",
+    "harnessLocalUsable": "使用本机版本 {{version}}",
+    "harnessLocalOutdated": "本机版本 {{version}} 过低，将另行安装",
+    "harnessLocalBroken": "本机 {{command}} 不可用，将另行安装",
+    "harnessLocalMissing": "本机未安装，咕咕将自动安装",
+    "installLocalOutdated": "本机 {{command}} {{version}} 版本过低，正在另行安装…",
+    "installLocalBroken": "本机 {{command}} 不可用，正在另行安装…",
+    "installLocalMissing": "本机未安装 {{name}}，正在下载…",
     "harnessSelect": "选择 {{name}}",
     "harnessMore": "更多",
     "harnessMoreHint": "进入咕咕后选择",
@@ -323,9 +323,9 @@ export default {
     "terminalTitle": "终端",
     "terminalSub": "习惯用命令行操作 Claude Code 或 Codex？开启后可以继续在终端里使用。",
     "terminalToggle": "启用终端",
-    "tourChoiceTitle": "界面导览",
-    "tourChoiceSub": "用 1 分钟了解左侧栏。",
-    "tourChoiceStart": "开始导览（1 分钟）",
+    "tourChoiceTitle": "建第一个智能体",
+    "tourChoiceSub": "带你建一个群，在群里说一件事，智能体就建好并开始干活。",
+    "tourChoiceStart": "开始",
     "tourChoiceSkip": "跳过导览",
     "skip": "跳过",
     "back": "上一步",
@@ -475,14 +475,13 @@ export default {
       "model": "模型",
       "permission": {
         "plan": { "name": "只出方案", "desc": "仅生成方案，不执行工具" },
-        "read-only": { "name": "只读", "desc": "可读取，不可修改；执行操作前需你确认，在 harness 设置中已允许的工具除外" },
-        "edit": { "name": "可改文件", "desc": "修改文件无需确认，其他危险操作仍需确认" },
-        "ai-review": { "name": "自动模式", "desc": "需要授权时交给 AI 审查。连续被拒达到上限时会停下来请你处理。" },
-        "full-access": { "name": "全部放行", "desc": "跳过所有权限检查" }
+        "read-only": { "name": "每次询问", "desc": "改文件、跑命令前先问（harness 设置里已允许的除外）" },
+        "edit": { "name": "自动接受编辑", "desc": "自动允许改文件和文件操作，其余先问" },
+        "ai-review": { "name": "替我批准", "desc": "由审查替你批准请求；连续被拒时会请你处理。" },
+        "full-access": { "name": "完全访问", "desc": "改文件、跑命令都不问" },
+        "own": { "name": "用 harness 自己的设置", "desc": "按 harness 自己的权限设置运行" }
       },
-      "permissionDefaultHint": "未指定时使用「可改文件」",
       "effort": "推理档",
-      "effortDefaultHint": "未指定时使用引擎的默认强度",
       "permissionLabel": "权限档",
       "lastUsedDropped": "上次使用的{{items}}在此机器上不可用，已恢复默认。",
       "lastUsedJoiner": "、",
@@ -532,15 +531,6 @@ export default {
     },
     "notify": {
       "status": "{{name}} {{status}}"
-    },
-    "options": {
-      "pick": "选择{{name}}",
-      "back": "返回",
-      "unknownValue": "未知",
-      "close": "收起",
-      "title": "智能体选项",
-      "mode": "权限档",
-      "effort": "推理档"
     }
   },
   "auth": {
@@ -692,10 +682,6 @@ export default {
         "system": "跟随系统",
         "zh-CN": "简体中文"
       },
-      "chatFontSize": "字体大小",
-      "messageDensity": "消息密度",
-      "chatFontSizeOptions": {"small": "小", "standard": "标准", "large": "大", "larger": "更大", "largest": "特大"},
-      "messageDensityOptions": {"compact": "紧凑", "standard": "标准", "loose": "宽松"},
       "voiceInputLanguage": "语音输入语言",
       "voiceInputLanguageDescription": "指定语音转文字的识别语种。默认自动识别语种，中文字形跟随界面语言。",
       "voiceInputLanguageOptions": {
@@ -907,7 +893,7 @@ export default {
         "help": "帮助"
       },
       "items": {
-        "newAgent": "创建智能体",
+        "newAgent": "新建智能体",
         "settings": "设置",
         "exit": "退出",
         "undo": "撤销",
@@ -958,7 +944,7 @@ export default {
       "previous": "上一张"
     },
     "my": "我的",
-    "newAgent": "创建智能体",
+    "newAgent": "新建智能体",
     "newTask": "新建智能体",
     "sessionExpired": {
       "description": "正在自动重试。恢复连接前，无法发送消息或新建智能体。",

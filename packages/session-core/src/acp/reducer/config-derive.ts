@@ -39,7 +39,7 @@ function toModeOption(raw: RawOption): ModeOption {
 function toModelChoice(raw: RawOption): ModelChoice {
   const opt: ModelChoice = { id: raw.value, name: raw.name };
   if (raw.description) opt.description = raw.description;
-  // features left undefined — not present in the current stream
+  if (raw._meta?.['gugu:fast-supported'] === true) opt.features = { fastSupported: true };
   return opt;
 }
 

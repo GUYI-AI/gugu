@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto'
 import { app } from 'electron'
 import { appKey } from '@shared/extensions/app-identity'
 import type { ExtensionManifest, ExtensionMcpServerContribution } from '@shared/extensions/manifest'
-import type { AppPicture } from '@shared/extensions/extension-check'
+import type { AppApprovalDestination } from '@shared/extensions/host-actions'
+import type { AppPicture } from '@shared/extensions/app-picture'
 import { appAgentRoster, appLocalSessionAgent, runAppInstallForSession } from '../session-extension-services'
 import { log } from '@main/lib/logger';
 import { appSourcesRoot, appDataRoot, appsService } from './apps-root'
@@ -13,7 +14,6 @@ import { installAppBridgeRelay, requestAppInstallConsent, setAppHostWindowChanne
 import { pushAppStateToAllSurfaces, pushContextToAllSurfaces } from './app-bridge'
 import { runAppAgentAction } from './app-agent-actions'
 import { askInstallInSession } from './consent-in-session'
-import { checkAppSurface } from './app-check'
 import { lookGalleryPicture } from './app-look-picture'
 import { ensurePreinstalledApps } from './preinstalled-apps'
 import { stopAllAppBackgrounds, syncAppBackgrounds } from './app-background'
@@ -46,19 +46,17 @@ async function requesterOf(sessionId: string): Promise<{ name: string; agentUser
 export function createHostAppManagement(headlessServer: boolean) {
   async function runEmdashAppAction(
     action: unknown,
-    caller: { sessionId?: string; workspaceRoot?: () => Promise<string | null>; hasApp?: (appId: string) => Promise<boolean>; signal?: AbortSignal } = {},
+    caller: { sessionId?: string; approval?: AppApprovalDestination; workspaceRoot?: () => Promise<string | null>; hasApp?: (appId: string) => Promise<boolean>; signal?: AbortSignal } = {},
   ): Promise<unknown> {
     const sessionId = caller.sessionId
     const perform = (signal?: AbortSignal) => runAppAgentAction(action, {
       // D-31: an agent's install is asked as an approval in its session — wherever the person follows it — and here too.
       requestInstallConsent: sessionId
-        ? async (request) => askInstallInSession(sessionId, request, await requesterOf(sessionId), undefined, signal)
+        ? async (request) => askInstallInSession(sessionId, request, await requesterOf(sessionId), undefined, signal, caller.approval)
         : requestAppInstallConsent,
       headless: headlessServer,
       // A Gugu server has no window to tell of an install (161 10-15: it installs Apps too): nothing to wait on there.
       ...(headlessServer ? { notifyInstalledChanged: async () => undefined } : {}),
-      // 摩擦单 F5: the App run as a hidden page with the context a real open gives it, read back, closed.
-      checkSurface: checkAppSurface,
       appSourcesRoot,
       ...(caller.workspaceRoot ? { callerWorkspaceRoot: caller.workspaceRoot } : {}),
       ...(caller.sessionId ? { callerSessionId: caller.sessionId } : {}),
@@ -70,10 +68,7 @@ export function createHostAppManagement(headlessServer: boolean) {
     return runAppInstallForSession(sessionId, caller.signal, perform)
   }
 
-  /** F14 (L7-b) Whether app_check can run here: its hidden page needs a window, and a Gugu server has none. */
-  const emdashAppCheckAvailable = () => !headlessServer
-
-  return { runEmdashExtensionAction: runEmdashAppAction, emdashExtensionCheckAvailable: emdashAppCheckAvailable }
+  return { runEmdashExtensionAction: runEmdashAppAction }
 }
 
 /**
@@ -153,7 +148,7 @@ export function emdashAppGiven(appId: string): { app: string | null; here: strin
   return { app: identity ? appKey(identity) : null, here: identity ? service.givenHere(identity) : null }
 }
 
-/** The picture guide apps/ui shows: this build's look, drawn in a hidden page (only where app_check can run). */
+/** The picture guide apps/ui shows: this build's look, drawn in a hidden page (a Gugu server has no window for one). */
 export function emdashLookPicture(): Promise<AppPicture> {
   return lookGalleryPicture()
 }

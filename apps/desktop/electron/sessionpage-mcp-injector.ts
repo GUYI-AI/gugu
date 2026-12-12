@@ -25,6 +25,7 @@ import {
   PRODUCT_CAPABILITY_PACKAGES,
   providerDeliversModelViaConfigFile,
   providerUsesSessionProcessConfig,
+  sessionAcpConfigByVersion,
 } from './capability-bundle'
 import { applySessionMaterialization, skillUnmountedNotice } from './session-materialization'
 import { requireRuntimeAuth } from '@gugu/core/cloud/runtimeAuthProvider'
@@ -52,12 +53,12 @@ export interface SessionpageMcpInjectorDeps {
   authProvider: () => RuntimeAuthProvider | null
   /** main.ts `let primaryGuguMcpHost`: read at every point the old code read it. */
   primaryGuguMcpHost: () => DesktopGuguMcpHost | null
-  /** main.ts `let emdashBridge`: read when the session-only bridge is built. */
+  /** main.ts `let emdashBridge`: read when the session-only bridge is built, and for a harness's installed version. */
   emdashBridge: () => EmdashBridgeModule | null
   appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
   runLocalSessionAction: (
     auth: RuntimeAuth,
-    context: Omit<EmdashSessionStartInfo, 'lifecycle'>,
+    context: Omit<EmdashSessionStartInfo, 'lifecycle'> & { executionSelf?: false },
     action: unknown,
     signal: AbortSignal,
   ) => Promise<unknown>
@@ -85,13 +86,16 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
   } = deps
   return async (info, provisioned, applyMaterialization = (apply) => apply()) => {
     const persistedSessionId = info.sourceSessionId ?? info.sessionId
+    const harnessVersion = sessionAcpConfigByVersion(info.providerId)
+      ? (await emdashBridge()!.resolveLocalAcpSpawnContext(info.providerId)).harnessVersion
+      : null
     if (!provisioned) {
       if (!authProvider()) throw new Error('[sessionpage] MCP injector: runtime auth provider not ready')
       if (!primaryGuguMcpHost()) throw new Error('[sessionpage] MCP injector: Gugu MCP host not ready')
       const runAction = (action: unknown, auth: RuntimeAuth, signal: AbortSignal) =>
         runLocalSessionAction(
           auth,
-          { ...info, sessionId: persistedSessionId },
+          { ...info, sessionId: persistedSessionId, executionSelf: false },
           action,
           signal,
         )
@@ -172,6 +176,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           cwd: info.cwd,
           lifecycle: info.lifecycle,
           providerSessionId: openedProviderSession(info),
+          harnessVersion,
         })
         let forkNotice: ReturnType<typeof skillUnmountedNotice> = null
         await applyMaterialization(async () => {
@@ -261,7 +266,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         // 与实际工具面不符,由工具缺席自己说话:调不存在的工具当场拿到错误。
         promptBlocks: { platform: GUGU_PLATFORM_BLOCK },
         packages: PRODUCT_CAPABILITY_PACKAGES,
-      }, { cwd: info.cwd, lifecycle: info.lifecycle, providerSessionId: openedProviderSession(info) })
+      }, { cwd: info.cwd, lifecycle: info.lifecycle, providerSessionId: openedProviderSession(info), harnessVersion })
       // The session-only bridge mounts no extension skills, so there is nothing to skip and no notice to carry.
       await applyMaterialization(async () => { await applySessionMaterialization({
         cwd: info.cwd,
@@ -449,6 +454,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         cwd: info.cwd,
         lifecycle: info.lifecycle,
         providerSessionId: openedProviderSession(info),
+        harnessVersion,
       })
       injectMark('capabilities-loaded')
       const { unmountedSkills } = await applySessionMaterialization({

@@ -15,6 +15,7 @@ vi.mock('@/components/firstRun/agent-installer', () => ({ installAgents }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionManagerStore: () => ({ createSession: mocks.createSession }),
   getSessionPageStore: () => ({ workspaceId: 'workspace' }),
+  sessionViewKind: () => 'ready',
   asProvisioned: (value: unknown) => value,
 }));
 vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'fixture-owner' } }) }));
@@ -2769,6 +2770,23 @@ describe('InitialSessionField', () => {
       };
     }
 
+    it.each(['auto', 'method', 'path'])('lets only automatic Codex reach preflight below the chat floor (%s)', async (kind) => {
+      await addAgents({ ...acpAgent('codex', 'Codex', {}), used: { kind } });
+      harnessCatalog({ kind: 'unavailable', reason: 'old Codex', reasonCode: 'runtime-outdated',
+        upgrade: { installedVersion: '0.120.0', supportedFloor: '0.136.0' } });
+      await renderField({ provider: 'codex' });
+      expect(latestState?.provider).toBe('codex');
+      expect(latestState?.engineOutdated).toBe(kind !== 'auto');
+    });
+
+    it.each(['auto', 'path'])('selects broken Codex for preflight only in automatic mode (%s)', async (kind) => {
+      await addAgents({ ...acpAgent('codex', 'Codex', {}), used: { kind }, status: 'error', reading: 'detected-but-broken' });
+      await renderField();
+      const codex = chatComposerProps().agentOptions?.find(option => option.id === 'codex');
+      expect(codex).toBeDefined();
+      expect(Boolean(codex?.action)).toBe(kind !== 'auto');
+    });
+
     async function flush() {
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     }
@@ -2872,7 +2890,7 @@ describe('InitialSessionField', () => {
       await renderField();
       const options = chatComposerProps().permissionModeOptions ?? {};
       // Claude's own ids (default / acceptEdits / bypassPermissions) are keyed by the level each stands for.
-      expect(Object.keys(options)).toEqual(['read-only', 'edit', 'full-access']);
+      expect(Object.keys(options)).toEqual(['read-only', 'edit', 'full-access', 'own']);
       expect(options['read-only']).toMatchObject({
         name: 'sessionSettings.permissionReadOnly',
         description: 'sessionSettings.permissionReadOnlyHint|Claude Code',
@@ -2917,7 +2935,7 @@ describe('InitialSessionField', () => {
 
       expect(latestState?.permissionMode).toBe('read-only');
       expect(latestState?.autoApprove).toBe(false);
-      expect(Object.keys(chatComposerProps().permissionModeOptions ?? {})).toEqual(['read-only', 'full-access']);
+      expect(Object.keys(chatComposerProps().permissionModeOptions ?? {})).toEqual(['read-only', 'full-access', 'own']);
       expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
 
       await act(async () => chatComposerProps().onPermissionModeChange?.('full-access'));

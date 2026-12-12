@@ -16,7 +16,7 @@ import { publishChatSummaries } from '@/lib/chatSummariesBridge'
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { chat, device, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { normalCodexModelRows, normalCodexSelectedId } from './fixtures/phone-normal-model-catalog'
 import '@/components/session-watch/agent-watch.css'
 import '@/components/session-watch/phone-conversation.css'
@@ -91,7 +91,7 @@ async function openWork() {
   await page.getByTestId('agent-watch-create-model-device').click()
   await until('phone Work reads native thinking options', () => !!document.querySelector('[data-testid="agent-watch-create-controls-sheet"] [data-testid="phone-thinking-options"]'))
   await until('phone Work is fully visible', () => getComputedStyle(document.querySelector('[data-testid="agent-watch-create-controls-sheet"]')!).opacity === '1')
-  await Promise.all(document.querySelector<HTMLElement>('[data-testid="agent-watch-create-controls-sheet"]')!.getAnimations().map(animation => animation.finished))
+  await waitForEntranceSettled(document.querySelector<HTMLElement>('[data-testid="agent-watch-create-controls-sheet"]')!)
   await document.fonts.ready
 }
 async function closeWork() {

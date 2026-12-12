@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { frame } from '../../support/dialogExit'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Device, DeviceSessionSummary } from '@gugu/core/shared/types/chat'
@@ -172,7 +171,6 @@ describe('ProjectsPage — 置顶分区与父子树(对齐桌面侧栏)', () => 
       .closest('.gg-aw-item-wrap')!
       .querySelector<HTMLButtonElement>('[data-testid="agent-watch-session-menu"]')!
     await act(async () => menu.click())
-    await frame()
     expect(document.querySelector('[role="menu"]'), 'owner 10-26:贴着 ⋯ 弹菜单,❌ 底部抽屉').not.toBeNull()
     await act(async () => document.querySelector<HTMLElement>('[data-testid="agent-watch-session-pin"]')!.click())
     expect(document.querySelector('[data-testid="agent-watch-session-pin"]'), '点了就收').toBeNull()

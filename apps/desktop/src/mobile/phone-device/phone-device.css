@@ -9,8 +9,7 @@ div.gg-phone-capabilities {
 
 .gg-phone-device-page,
 .gg-phone-capabilities,
-.gg-phone-setup,
-.gg-phone-capability-sheet {
+.gg-phone-setup {
   --phone-font-note: var(--phone-font-caption, calc((var(--font-caption) + var(--font-body)) / 2));
   --phone-surface: color-mix(in oklab, var(--muted) 36%, var(--bg));
 }
@@ -29,11 +28,9 @@ div.gg-phone-capabilities {
 .gg-phone-setup .gg-settings-note { font-size: var(--phone-font-note); line-height: var(--lh-body); }
 .gg-phone-device-page > .gg-settings-note { font-size: var(--font-prose); line-height: var(--lh-prose); }
 .gg-phone-device-page [data-slot='button'],
-.gg-phone-setup [data-slot='button'],
-.gg-phone-capability-sheet [data-slot='button'] { min-height: var(--control-h-touch); }
+.gg-phone-setup [data-slot='button'] { min-height: var(--control-h-touch); }
 .gg-phone-device-page [data-slot='button'][data-variant='secondary'],
-.gg-phone-setup [data-slot='button'][data-variant='secondary'],
-.gg-phone-capability-sheet [data-slot='button'][data-variant='secondary'] { border-color: transparent; background: var(--phone-surface); }
+.gg-phone-setup [data-slot='button'][data-variant='secondary'] { border-color: transparent; background: var(--phone-surface); }
 .gg-phone-capabilities .gg-section-label,
 .gg-phone-host-control .gg-section-label,
 .gg-phone-device-page .gg-section-label,
@@ -47,8 +44,6 @@ div.gg-phone-capabilities {
   letter-spacing: 0;
 }
 .gg-phone-capability-status,
-.gg-phone-capability-notice,
-.gg-phone-capability-error,
 .gg-phone-host-status {
   font-size: var(--phone-font-note);
   line-height: var(--lh-body);

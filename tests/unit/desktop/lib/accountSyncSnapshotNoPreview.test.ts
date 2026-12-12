@@ -45,3 +45,18 @@ describe('a conversation with no visible message in the account snapshot', () =>
     expect(rows[0]).toMatchObject({ last_message_at: at })
   })
 })
+
+it.each([
+  ['human sticker', 'me', { is_sticker: true }, true],
+  ['agent sticker', 'agent', { is_sticker: true }, true],
+  ['ordinary file with the same name', 'agent', { is_sticker: false }, undefined],
+  ['recalled sticker', 'agent', { is_sticker: false, retracted_at: at }, undefined],
+  ['old backend response', 'agent', {}, undefined],
+] as const)('keeps the server sticker marker on a cold start: %s', (_label, sender, marker, expected) => {
+  const input = { ...snapshot, previews: [{ chat_id: 'dm1', created_at: at, content_type: 'attachment',
+    sender_user_id: sender, preview: 'sticker.webp', ...marker }] }
+  const { cells } = decodeAccountSnapshot(input, 'me')
+  const [chat] = assemble(cells, 'me')
+  expect(chat?.last_message_preview).toBe('sticker.webp')
+  expect(chat?.last_message_is_sticker).toBe(expected)
+})

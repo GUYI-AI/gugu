@@ -209,16 +209,6 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
   };
 }
 
-/** The fill the transparent iframe inherits inline (the first painted ancestor, not the window's theme). */
-function pageBackground(box: HTMLElement): string {
-  for (let element: HTMLElement | null = box; element; element = element.parentElement) {
-    const color = getComputedStyle(element).backgroundColor;
-    // CSSOM serializes an alpha of zero as legacy rgba(..., 0) or the modern (... / 0).
-    if (color !== 'transparent' && !/^rgba\(.+,\s*0\)$|\/\s*0\)$/.test(color)) return color;
-  }
-  return 'var(--bg, Canvas)';
-}
-
 function pageExpansion(box: HTMLElement, wrapper: HTMLElement, host: FigureHost, reflow: () => void, retain: () => void) {
   const events = wrapper.ownerDocument.defaultView!;
   let listeners: AbortController | undefined;
@@ -226,7 +216,6 @@ function pageExpansion(box: HTMLElement, wrapper: HTMLElement, host: FigureHost,
     if (!wrapper.hasAttribute('popover')) return;
     if (wrapper.matches(':popover-open')) wrapper.hidePopover();
     for (const name of ['popover', 'role', 'aria-label', 'aria-modal']) wrapper.removeAttribute(name);
-    wrapper.style.removeProperty('--gg-md-page-background');
     listeners?.abort();
     reflow();
     if (focus) expand.focus({ preventScroll: true });
@@ -251,7 +240,6 @@ function pageExpansion(box: HTMLElement, wrapper: HTMLElement, host: FigureHost,
   close.innerHTML = CLOSE;
   const open = (event: Event) => {
     event.stopPropagation();
-    wrapper.style.setProperty('--gg-md-page-background', pageBackground(box));
     wrapper.setAttribute('role', 'dialog');
     wrapper.setAttribute('aria-label', host.labels.page);
     wrapper.setAttribute('aria-modal', 'true');

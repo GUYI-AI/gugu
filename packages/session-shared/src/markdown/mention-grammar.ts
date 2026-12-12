@@ -5,7 +5,7 @@
  * Pure TypeScript — no remark/unified dependencies.
  */
 
-import { markdownLiteral } from '@gugu/core/shared/markdownLiteral';
+import { bracketedMention } from '@gugu/core/shared/markdownLiteral';
 
 /** Discriminator for the two inline-chip syntax forms. */
 export type MentionSyntax = 'at-bare' | 'at-bracket';
@@ -129,12 +129,6 @@ function findClosingParen(line: string, start: number): number {
 }
 
 /**
- * Characters that require an angle-bracket URL destination in CommonMark.
- * Bare link destinations forbid spaces and unbalanced parentheses.
- */
-const NEEDS_ANGLE = /[\s()]/;
-
-/**
  * A draft's words, then its pills: a line apart, or a blank line when the words end in a `> ` quote — a quote's
  * last line would otherwise run on into the pills and take them in.
  */
@@ -194,13 +188,25 @@ export function stringifyMention(m: {
   target?: string;
   kind: MentionKind | null;
 }): string {
-  if (m.kind === 'custom' && m.target && m.target !== m.label) {
-    const dest = NEEDS_ANGLE.test(m.target) ? `<${m.target}>` : m.target;
-    return `@[${markdownLiteral(m.label)}](${dest})`;
-  }
-  if ((m.kind === 'file' || m.kind === 'issue') && m.target) {
-    const dest = NEEDS_ANGLE.test(m.target) ? `<${m.target}>` : m.target;
-    return `@[${markdownLiteral(m.label)}](${dest})`;
+  if (m.target && (m.kind === 'file' || m.kind === 'issue' || (m.kind === 'custom' && m.target !== m.label))) {
+    return bracketedMention(m.label, m.target);
   }
   return `@${m.target ?? m.label}`;
+}
+
+// CJK sentence punctuation ends a bare URL: GFM autolinks would otherwise swallow `。` / `，` into the link.
+export const CJK_URL_STOPS = new Set('。．，、？！：；（）【】「」『』〈〉《》');
+/**
+ * Any gugu scheme as written in text — gugu-file / gugu-chat / gugu-widget, and a build's own (`gugu://session/<id>`, …).
+ * Which of them is a link is parseGuguLink's call alone; no list of kinds is kept here.
+ */
+export const GUGU_SCHEME = String.raw`gugu(?:-[a-z0-9-]+)?:\/\/`;
+/** gugu's own links as an agent writes them bare. */
+export const GUGU_LINK_IN_TEXT = new RegExp(String.raw`${GUGU_SCHEME}[^\s()[\]<>"'\x60]+`, 'gi');
+
+/** The raw URL's end according to the sent-message grammar; the suffix stays prose. */
+export function trimBareGuguLink(text: string): string {
+  const chars = [...text];
+  const stop = chars.findIndex((ch) => CJK_URL_STOPS.has(ch));
+  return (stop < 0 ? text : chars.slice(0, stop).join('')).replace(/[.,:;!?]+$/, '');
 }

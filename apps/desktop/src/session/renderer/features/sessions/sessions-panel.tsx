@@ -1,6 +1,6 @@
 import { observer } from 'mobx-react-lite';
 import { useContext, useEffect, useRef, useState } from 'react';
-import { PermissionBand } from '@gugu/session-ui/react/components';
+import { ApprovalCard } from '@gugu/session-ui/react/components';
 import { useHostAskBand } from '@renderer/features/apps/use-session-host-ask';
 import { SessionHostQuestion } from '@renderer/features/apps/session-host-question';
 import { SessionPasswordRequest } from '@renderer/features/apps/session-password-request';
@@ -305,7 +305,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
             : null}
           {hostBand ? (
             <div className="px-2 pt-1" data-testid="session-terminal-host-ask">
-              <PermissionBand request={hostBand.request} onResolve={hostBand.resolve} />
+              <ApprovalCard request={hostBand.request} onResolve={(optionId) => hostBand.resolve(optionId)} />
             </div>
           ) : null}
           <SessionHostQuestion sessionId={activeSessionStoreId} session={activeSession} />

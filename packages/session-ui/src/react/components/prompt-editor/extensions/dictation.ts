@@ -43,6 +43,7 @@ export const Dictation = Extension.create({
 export function beginDictation(editor: Editor, placement: 'end' | 'caret' = 'end') {
   const snapshot = editor.state.doc
   const selection = editor.state.selection.toJSON()
+  let previous: { doc: typeof snapshot; end: number } | undefined
   const partial = (text: string) => {
     if (editor.isDestroyed) return
     const anchor = placement === 'caret' ? caretAnchor(editor, partialKey.getState(editor.state)?.anchor) : undefined
@@ -55,8 +56,14 @@ export function beginDictation(editor: Editor, placement: 'end' | 'caret' = 'end
       const position = placement === 'caret'
         ? caretAnchor(editor, partialKey.getState(editor.state)?.anchor)
         : editor.state.doc.content.size - 1
+      // Only join consecutive finals from this recording, never the existing draft or a manual edit.
+      if (previous?.doc === editor.state.doc && previous.end === position && /^[\p{Script=Latin}\d]/u.test(text)) {
+        text = ' ' + text
+      }
       // insertText maps selection through the insertion without taking the focus.
-      editor.view.dispatch(editor.state.tr.insertText(text, position).setMeta(partialKey, null))
+      const tr = editor.state.tr.insertText(text, position).setMeta(partialKey, null)
+      editor.view.dispatch(tr)
+      previous = /[\p{Script=Latin}\d.,!?;:]$/u.test(text) ? { doc: tr.doc, end: position + text.length } : undefined
     },
     restore() {
       if (editor.isDestroyed) return

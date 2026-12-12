@@ -392,6 +392,23 @@ export default {
     "configurationCount": "{{count}} versions",
     "versionNames": { "production": "Gugu", "beta": "Gugu Beta" },
     "phoneActions": {
+      "recordingSync": {
+        "title": "Send recordings to a computer",
+        "description": "Send new recordings from the Android folder you choose to your computer as they grow. Gugu does not record or turn on speakerphone.",
+        "chooseDesktop": "Choose a receiving computer",
+        "folder": "Recording folder",
+        "permission": "Choose recording folder",
+        "needNotifications": "Enable the phone host notification to see when recording sync is active.",
+        "needHost": "Enable the phone host first.",
+        "start": "Start syncing",
+        "stop": "Stop syncing",
+        "on": "Recording sync is on",
+        "paused": "Recording sync is paused",
+        "failed": "Could not update recording sync settings",
+        "directoryUnavailable": "The recording folder is unavailable. Progress is saved.",
+        "pendingFrame": "The latest recording frame is incomplete. Sync can resume when it is complete.",
+        "transferFailed": "A recording could not be sent or saved. Other recordings can still sync."
+      },
       "setupLater": "Use Gugu first",
       "setupUnavailable": "Could not open phone settings",
       "host": {
@@ -536,7 +553,6 @@ export default {
         "files_documents": "Used to access the Documents folder on this Mac.",
         "files_downloads": "Used to access the Downloads folder on this Mac.",
         "files_other": "Used to access other locations on this Mac.",
-        "screen": "Used to read what is shown on this computer.",
         "clipboard": "Used to read and write clipboard contents.",
         "location": "Used to use this device's location for local context and geocoding.",
         "device": "Used to read this device's battery and power state.",

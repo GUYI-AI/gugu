@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { getAgentTypeLabel, isAgentType, isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
@@ -28,6 +29,15 @@ export type PickerSource =
   | { key: 'recent'; kind: 'recent'; entries: PickerEntry[] }
   | { key: 'people'; kind: 'people'; entries: PickerEntry[] }
   | { key: string; kind: 'device'; section: ContactsDeviceSection; entries: PickerEntry[] }
+
+export function pickerSourceLabel(source: PickerSource, t: TFunction<'contacts'>): string {
+  if (source.kind === 'recent') return t('memberPicker.recent')
+  if (source.kind === 'people') return t('panel.contactSectionTitle')
+  const { scope, displayLabel, key } = source.section
+  if (scope === 'local') return displayLabel ? t('memberPicker.localDevice', { name: displayLabel }) : t('panel.localDeviceSectionTitle')
+  if (scope === 'cloud') return t('panel.cloudDeviceSectionTitle')
+  return scope === 'device' ? (displayLabel ?? key) : t('panel.agentSectionTitle')
+}
 
 interface PickerModel {
   people: PickerEntry[]

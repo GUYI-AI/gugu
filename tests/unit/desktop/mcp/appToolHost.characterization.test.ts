@@ -2,15 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { runAppAction } from '../../../../apps/desktop/electron/mcp/app-tool-host'
 
-const chat = vi.hoisted(() => ({ sendCard: vi.fn(), widgetScope: vi.fn(), attachment: vi.fn(), dataFile: vi.fn() }))
+const chat = vi.hoisted(() => ({ approval: vi.fn(), sendCard: vi.fn(), attachment: vi.fn(), dataFile: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs', () => ({
+  appApprovalChatOf: chat.approval,
   sendAppCardOf: chat.sendCard,
   appAttachmentOf: chat.attachment,
-  widgetCheckScopeOf: chat.widgetScope,
   groupDataFileOf: chat.dataFile,
 }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/app-tool-host', () => ({
-  runHumanToolAction: vi.fn(),
+  runHumanToolAction: (_session: string, _name: string, signal: AbortSignal, perform: (signal: AbortSignal) => unknown) => perform(signal),
 }))
 
 const context: GuguMcpContext = {
@@ -25,7 +25,52 @@ const context: GuguMcpContext = {
 }
 
 describe('host-side App actions', () => {
-  beforeEach(() => { chat.sendCard.mockReset(); chat.widgetScope.mockReset(); chat.attachment.mockReset(); chat.dataFile.mockReset() })
+  beforeEach(() => { chat.approval.mockReset(); chat.sendCard.mockReset(); chat.attachment.mockReset(); chat.dataFile.mockReset() })
+
+  const approval = { action: 'install', market: 'day-calendar', approval_chat_id: '123456' }
+  const agent = { ...context, grantKey: 'taskpage:session-1' }
+  const devices = async () => [{ device_id: 'remote' }, { device_id: 'here', label: 'Host', this_machine: true }]
+
+  it('only an actual Ask posts, using its id and the session host, without an archive or chat grant', async () => {
+    const post = vi.fn(async (_id: string, _content: string) => undefined)
+    chat.approval.mockResolvedValue({ chatId: 'room', post })
+    const run: NonNullable<GuguMcpContext['runAppAction']> = async (input, _signal, destination) => {
+      expect(input).toEqual({ action: 'install', market: 'day-calendar' })
+      expect(destination).toMatchObject({ chatId: 'room', agentUserId: context.agentId })
+      destination!.post('ask-1', 'Calendar', 'Helper')
+      return { installed: false, outcome: 'declined' }
+    }
+    await expect(runAppAction(approval, agent, run, devices)).resolves.toMatchObject({
+      outcome: 'declined', public_reply: expect.stringContaining('one sentence'), approval_card: { message_id: 'ask-1', audience: 'owner_only' },
+    })
+    expect(post).toHaveBeenCalledExactlyOnceWith('ask-1', expect.any(String))
+    expect(JSON.parse(post.mock.calls[0]![1])).toEqual({
+      v: 1, type: 'app-install', text: 'Calendar', agentName: 'Helper', deviceId: 'here', machineLabel: 'Host', sessionId: 'session-1',
+    })
+    const quiet = { installed: true, asked: false }
+    await expect(runAppAction(approval, agent, async () => quiet, devices)).resolves.toEqual(quiet)
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(chat.sendCard).not.toHaveBeenCalled()
+  })
+
+  it('keeps a private expiry final and does not suggest a new install', async () => {
+    chat.approval.mockResolvedValue({ chatId: 'room', post: async () => undefined })
+    const result = await runAppAction(approval, agent, async (_input, _signal, destination) => {
+      destination!.post('expired', 'Calendar', 'Helper')
+      return { installed: false, outcome: 'timeout', message: 'Ask again when the person is around.' }
+    }, devices)
+    expect(result).toMatchObject({
+      installed: false, outcome: 'timeout', message: 'The private request expired. Do not retry.',
+      public_reply: expect.stringContaining('one sentence'),
+    })
+  })
+
+  it.each(['chat_id', 'device', 'source_dir', 'file', 'variant', 'app', 'data'])('refuses an approval mixed with %s before dispatch', async key => {
+    const run = vi.fn()
+    await expect(runAppAction({ ...approval, [key]: 'other' }, agent, run, devices)).rejects.toThrow()
+    expect(run).not.toHaveBeenCalled()
+    expect(chat.approval).not.toHaveBeenCalled()
+  })
 
   it('bumps and repacks once when the chat already has different bytes for this version', async () => {
     const action = { action: 'pack', chat_id: 'storage-chat', source_dir: '/fixture/example' }
@@ -102,25 +147,6 @@ describe('host-side App actions', () => {
     expect(chat.sendCard).not.toHaveBeenCalled()
   })
 
-  it('uses the resolved widget scope and rejects a caller-supplied conflicting tab kind', async () => {
-    const id = '00000000-0000-4000-8000-000000000001'
-    const widget = { item_id: 'fixture-widget' }
-    const scope = { tabKind: 'example.main', chatId: 'storage-chat', widget }
-    chat.widgetScope.mockResolvedValue(scope)
-    const run = vi.fn(async (_action: unknown) => 'checked')
-    const action = { action: 'check', message_id: `msg:${id}` }
-
-    expect(await runAppAction(action, context, run, undefined)).toBe('checked')
-    expect(chat.widgetScope).toHaveBeenCalledExactlyOnceWith(context, { messageId: id })
-    expect(run).toHaveBeenCalledExactlyOnceWith({
-      action: 'check', tab_kind: scope.tabKind, chat_id: scope.chatId, widget,
-    }, undefined)
-    run.mockClear()
-    await expect(runAppAction({ ...action, tab_kind: 'another.main' }, context, run, undefined))
-      .rejects.toThrow('this widget uses example.main, not another.main')
-    expect(run).not.toHaveBeenCalled()
-  })
-
   it('makes the data file under the name the App opens in a chat (chatFile), whatever the file is called, in its .appdata folder', async () => {
     const action = { action: 'install', chat_id: 'storage-chat', market: 'jianghu', data: { file_path: '/fixture/save.jianghu.json', file_name: 'journey.jianghu.json' } }
     const installed = { installed: true, id: 'jianghu', tabs: [{ tab_kind: 'jianghu.main' }, { tab_kind: 'jianghu.world', chat_files: ['.jianghu.json'], chat_file: '西游.jianghu.json' }] }
@@ -129,7 +155,10 @@ describe('host-side App actions', () => {
     chat.dataFile.mockResolvedValue({ item: { id: 'fixture-save', chat_id: 'storage-chat' }, link: 'gugu-file://fixture-save', reused: true })
     chat.sendCard.mockResolvedValue({ alreadyThere: false, differs: false, messageId: 'card' })
 
-    await runAppAction(action, context, run, undefined)
+    const answer = await runAppAction(action, context, run, undefined)
     expect(chat.dataFile).toHaveBeenCalledExactlyOnceWith(context, { chatId: 'storage-chat', filePath: '/fixture/save.jianghu.json', fileName: '西游.jianghu.json', folder: '.appdata/jianghu' })
+    expect(answer).toMatchObject({ data_file: { reused: true }, message_id: 'card', file_path: packed.file_path })
+    expect(run.mock.calls.map(([input]) => (input as { action: string }).action)).toEqual(['install', 'pack_installed'])
+    expect(chat.sendCard).toHaveBeenCalledOnce()
   })
 })

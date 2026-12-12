@@ -9,14 +9,14 @@ export const CORE_TOOL_RISKS: Readonly<Record<string, ToolRisk>> = {
     session_list_harnesses session_list_models`),
   ...entries('read', 'medium', `activity_chat_list activity_context activity_list
     message_conversations download_file message_history message_invitations message_search owner_friends_list
-    group_folder_list schedule_list session_children session_get session_list_tabs session_peers session_search group_join_requests
+    group_folder_list schedule_list session_children session_get session_peers session_search group_join_requests
     profile_lookup profile_whoami session_devices message_members message_rules topic_list topic_members group_info group_list
-    widget_get expert_list expert_get sticker_catalog`),
-  ...entries('write', 'medium', `profile_update expert_save expert_use schedule_cancel schedule_create
-    session_close_tab session_open_in_tab session_set_parent session_stop group_avatar_set group_leave
+    expert_list expert_get sticker_catalog`),
+  ...entries('write', 'medium', `sticker_save sticker_manage profile_update expert_save expert_use schedule_cancel schedule_create
+    session_open_in_tab session_set_parent session_stop group_avatar_set group_leave
     group_announcement_delete group_announcement_post group_announcement_update topic_delete`),
   ...entries('send', 'medium', `message_send file_put session_message widget_send session_ask_user`),
-  ...entries('execute', 'high', `app_check app_create app_pack session_spawn`),
+  ...entries('execute', 'high', `app_create app_pack js js_reset session_spawn`),
   ...entries('owner', 'high', `message_send_as_owner`),
   ...entries('social', 'high', `contact_friend message_invite topic_invite topic_open group_create group_add_agent group_join_decide`),
   ...entries('permission', 'high', `app_install app_manage group_remove_member group_set_role group_update
@@ -40,7 +40,7 @@ export const DEVICE_ACTION_RISKS: Readonly<Record<string, ToolRisk>> = {
     fs.volumes.list imessage.chats.list imessage.conversation.get imessage.search imessage.unread location.get
     mail.accounts.list mail.mailboxes.list mail.messages.find mail.messages.get mail.messages.contentPreview.get mail.messages.list
     notes.folders.list notes.get notes.list perf.capture perf.history perf.snapshot reminders.get reminders.list reminders.lists.get reminders.sources.list
-    reminders.status screen.get sdef.get shortcuts.list system.apps.list system.get system.shell.get
+    reminders.status sdef.get shortcuts.list system.apps.list system.get system.shell.get
     system.user.get system.users.list`),
   ...entries('write', 'medium', `calendar.calendars.create calendar.calendars.delete calendar.calendars.update
     calendar.events.create calendar.events.delete calendar.events.update clipboard.write contacts.delete contacts.update

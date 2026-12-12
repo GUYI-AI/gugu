@@ -81,7 +81,7 @@ describe('desktop model menu search', () => {
     await userEvent.type(search, 'coding')
     await until('description match', () => rowNames().join() === 'gpt-5.6-codex')
 
-    // Who offers a model matches too: the platform rows carry the Gugu group label.
+    // The compact label still names the Gugu source in the flat menu.
     await userEvent.clear(search)
     await userEvent.type(search, 'gugu')
     await until('source match', () => rowNames().join() === 'GLM 5.2')

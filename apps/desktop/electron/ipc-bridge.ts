@@ -11,6 +11,7 @@ import {
   APP_PICK_DISPATCH_TARGET_METHOD,
   APP_CHOOSE_CREDENTIAL_METHOD,
   APP_CHOOSE_DEVICE_METHOD,
+  APP_APPROVE_SCRIPTS_METHOD,
   INSTALL_CONSENT_HUMAN_WINDOW_MS,
 } from '../src/session/shared/extensions/host-actions'
 import { rendererDrawingId } from './foundation/window-drawer'
@@ -44,6 +45,7 @@ const HUMAN_DECISION_TIMEOUT_MS = new Map<string, number>([
   [APP_PICK_DISPATCH_TARGET_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
   [APP_CHOOSE_CREDENTIAL_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
   [APP_CHOOSE_DEVICE_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
+  [APP_APPROVE_SCRIPTS_METHOD, INSTALL_CONSENT_HUMAN_WINDOW_MS + 30_000],
 ])
 
 const pendingByDomain = new Map<RendererCommandDomain, Map<string, PendingRendererCommand>>(

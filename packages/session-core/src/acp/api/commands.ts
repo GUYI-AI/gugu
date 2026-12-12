@@ -156,7 +156,9 @@ export const steerQueuedPromptCommandSchema = z.object({
   id: z.string(),
 });
 /** turnId: stop only that turn (`SessionState.activeTurnId` as the caller read it); once it ended there is nothing to stop. */
-export const cancelTurnCommandSchema = z.object({ sessionId: z.string(), turnId: z.string().optional() });
+export const cancelTurnCommandSchema = z.object({
+  sessionId: z.string(), turnId: z.string().optional(), personStop: z.literal(true).optional(),
+});
 /** #5117 停一个后台任务;`taskId` 是派发它那次调用的 tool_use id(或供应商的 task id)。 */
 export const stopBackgroundTaskCommandSchema = z.object({
   sessionId: z.string(),

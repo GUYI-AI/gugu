@@ -352,7 +352,6 @@ export default {
     "publicValue": "Public; people can request to join",
     "removed": "Removed",
     "removeFromGroup": "Remove from group chat",
-    "agentLeaveGroup": "Remove the Agent from this group",
     "roles": {
       "admin": "Admin",
       "member": "Member",

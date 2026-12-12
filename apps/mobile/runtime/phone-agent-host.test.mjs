@@ -1467,7 +1467,7 @@ test('same-phone session_spawn persists its trusted input proof and never execut
   const fx = await fixture(async (command, hooks) => {
     if (command.agentUserId !== sourceId) { childTurns += 1; return { status: 'done', text: '[NO_REPLY]' } }
     await hooks.extraTools.find((tool) => tool.name === 'fixture_read').execute()
-    child = await hooks.extraTools.find((tool) => tool.name === 'session_spawn').execute('spawn-with-calendar', { harness: 'pi', prompt: '创建子任务中的日历秘密', chat_id: 'not_in_any_chat' })
+    child = await hooks.extraTools.find((tool) => tool.name === 'session_spawn').execute('spawn-with-calendar', { harness: 'pi', prompt: '创建子任务中的日历秘密' })
     await gate
     return { status: 'done', text: '[NO_REPLY]' }
   }, { prepare: async (input) => { agents = await seedPhoneAgents(input, [sourceId]) }, actionFactory: delegatedCalendarActions })

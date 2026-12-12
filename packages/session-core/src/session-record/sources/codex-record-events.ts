@@ -145,7 +145,9 @@ export class CodexRecordEvents {
           if (this.stopped) { await handle.dispose(); return; }
           this.handles.set(path, { ino: info.ino, handle });
           await old?.handle.dispose();
-          break;
+          // A missing child may have appeared before this ancestor started reporting changes.
+          if (path === target) break;
+          path = target;
         } catch (error) {
           // A missing directory is followed from its nearest existing ancestor. A permission/watch failure is real.
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || dirname(path) === path) throw error;

@@ -6,6 +6,7 @@ import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import { app, clipboard, dialog, shell } from 'electron';
 import { dialogWindowFor, getMainWindow } from '@main/app/window';
 import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
+import { defaultDownloadPath } from '@main/core/download-path';
 import { textContextMenuItems } from '@shared/text-context-menu';
 import { isWebLink, linkMenuEntries } from '@shared/link-menu';
 import { sessionHostCopy } from '@main/core/host-copy';
@@ -518,7 +519,7 @@ class AppService implements IInitializable, IDisposable {
   }): Promise<string | undefined> {
     const result = await dialog.showSaveDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
-      defaultPath: args.defaultPath,
+      defaultPath: defaultDownloadPath(args.defaultPath),
       filters: [
         { name: 'JSON', extensions: ['json'] },
         { name: 'All files', extensions: ['*'] },

@@ -1,7 +1,12 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ChildProcess } from 'node:child_process';
 import type { AdapterExit } from '@gugu/session-core/acp';
 import { createScope } from '@gugu/session-wire/util';
 import { expect, it, vi } from 'vitest';
 import { FakeAcpAgent, FakeAcpProcessHost } from '../acp-test-support';
+import { ChildAcpProcessHost } from '../node/child-process-host';
 import { createAcpAgentConnection } from './acp-agent-connection';
 
 function connectionFixture(explainError?: (cause: { message?: string; data?: unknown }) => { key: string } | undefined) {
@@ -118,5 +123,56 @@ it('carries what an exit before initialize means, as a catalog key, when the har
     expect(explain).toHaveBeenCalledOnce();
   } finally {
     await scope.dispose();
+  }
+});
+
+it.each(['folder', 'executable'] as const)('reports a real spawn failure for a missing %s without waiting for exit', async missing => {
+  const host = new ChildAcpProcessHost();
+  const agent = new FakeAcpAgent();
+  const scope = createScope({ label: 'real-spawn-failure' });
+  const dir = await mkdtemp(join(tmpdir(), 'gugu-acp-spawn-'));
+  const absent = join(dir, 'absent');
+  const command = missing === 'executable' ? absent : process.execPath;
+  const cwd = missing === 'folder' ? absent : dir;
+  const release = vi.fn();
+  const onClosed = vi.fn();
+  const start = host.spawn.bind(host);
+  const closed = Promise.withResolvers<void>();
+  const rawError = vi.fn();
+  const rawExit = vi.fn();
+  vi.spyOn(host, 'spawn').mockImplementation(async spec => {
+    const handle = await start(spec);
+    const child = (handle as typeof handle & { child: ChildProcess }).child;
+    handle.onError(rawError);
+    handle.onExit(rawExit);
+    child.once('close', () => closed.resolve());
+    return handle;
+  });
+  agent.initialize.mockReturnValue(new Promise(() => {}));
+  try {
+    const starting = createAcpAgentConnection({ host, behavior: { ...agent.behavior, buildSpawn: vi.fn() } }, {
+      providerId: 'fixture', connectionKey: 'spawn-fixture', scope,
+      spawn: { command, args: ['-e', ''], cwd, env: {}, release }, buildClient: vi.fn(), onClosed,
+    });
+    let finished = false;
+    void starting.then(() => { finished = true; });
+    await closed.promise;
+    expect(rawError).toHaveBeenCalledWith(expect.objectContaining({ code: 'ENOENT' }));
+    expect(rawExit).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(finished).toBe(true), { timeout: 1000 });
+    const result = await starting;
+    expect(result).toMatchObject({ success: false, error: { type: 'initialize_failed', cause: { code: 'ENOENT' } } });
+    if (result.success) throw new Error('fixture process unexpectedly spawned');
+    const cause = result.error.cause!;
+    expect(cause.message).toContain(absent);
+    if (missing === 'folder') {
+      expect(JSON.stringify(cause)).not.toContain(process.execPath);
+      expect(cause.data).toMatchObject({ explanation: { key: 'sessionImport.error.projectNotFound', params: { name: absent } } });
+    }
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(onClosed).not.toHaveBeenCalled();
+  } finally {
+    await scope.dispose();
+    await rm(dir, { recursive: true, force: true });
   }
 });

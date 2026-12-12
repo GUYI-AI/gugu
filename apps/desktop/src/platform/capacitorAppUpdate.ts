@@ -79,6 +79,7 @@ export function parseAndroidUpdateManifest(text: string): AndroidUpdateTarget {
   if (typeof doc?.version !== 'string' || !Array.isArray(doc.platforms)) {
     throw new Error('update manifest has no version / platforms')
   }
+  if (!semver.valid(doc.version)) throw new Error('update manifest version is malformed')
   const android = doc.platforms.filter((p) => (p as { platform?: unknown } | null)?.platform === 'android')
   if (android.length !== 1) throw new Error(`update manifest lists ${android.length} android entries, expected 1`)
   const files = (android[0] as { files?: unknown }).files

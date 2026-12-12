@@ -174,6 +174,15 @@ export function startSessionListSync(
   }
 }
 
+/** Omitted parent, birth chat and agent fields are unknown on older hosts. */
+function sessionPlacementFromDigest(entry: DeviceSessionSummary) {
+  return {
+    ...(entry.parentConversationId !== undefined ? { parentConversationId: entry.parentConversationId } : {}),
+    ...(entry.bornInChatId !== undefined ? { bornInChatId: entry.bornInChatId } : {}),
+    ...(entry.agentUserId !== undefined ? { agent: entry.agentUserId ? { userId: entry.agentUserId } : null } : {}),
+  }
+}
+
 /**
  * 没读到那台机器此刻的列表时,退回**心跳带上来的那份摘要**(Device.session_digest)。
  *
@@ -205,8 +214,7 @@ export function sessionListFromDigest(digest: readonly DeviceSessionSummary[] | 
       ...(entry.isPinned !== undefined ? { isPinned: entry.isPinned } : {}),
       ...(entry.isPinnedToSidebar !== undefined ? { isPinnedToSidebar: entry.isPinnedToSidebar } : {}),
       ...(entry.unseen !== undefined ? { unseen: entry.unseen } : {}),
-      ...(entry.parentConversationId !== undefined ? { parentConversationId: entry.parentConversationId } : {}),
-      ...(entry.agentUserId !== undefined ? { agent: entry.agentUserId ? { userId: entry.agentUserId } : null } : {}),
+      ...sessionPlacementFromDigest(entry),
     })
   }
   return { projects: [...byId.values()], sessions }

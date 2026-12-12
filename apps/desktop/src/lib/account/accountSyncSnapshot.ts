@@ -47,6 +47,7 @@ export function decodeAccountSnapshot(value: unknown, accountId: string) {
     chat_id: String(preview.chat_id), created_at: String(preview.created_at),
     preview: typeof preview.preview === 'string' ? composerCardLine(preview.preview) : null,
     send_group_size: typeof preview.send_group_size === 'number' ? preview.send_group_size : null,
+    ...(preview.is_sticker === true ? { is_sticker: true } : {}),
     notice: parseSystemNotice(preview as Parameters<typeof parseSystemNotice>[0]),
   }]))
   const lines = new Map(snapshot.attention.map((attention) => [String(attention.chat_id), lineValue(attention, previews.get(String(attention.chat_id)) ?? null)]))

@@ -3,14 +3,14 @@ import { win32 } from 'node:path'
 
 /**
  * @@@install-failure-log — the Windows installer's transaction helper (build-resources/nsis/install-transaction.ps1)
- * appends one JSON line per failed install/update to `%ProgramData%\gugu\installer\<exe>.log`, because NSIS shows the
+ * appends one JSON line per failed install/update to `%LOCALAPPDATA%\gugu\installer\<exe>.log`, because NSIS shows the
  * reason only in a details pane that vanishes with the window. On the next start the app copies every line it has not
  * reported yet into its own log. "Not reported yet" is tracked by the last reported line itself, not by comparing
  * timestamps: the installer and this process may disagree about the clock.
  */
-export function installerFailureLogPath(programData: string, executablePath: string): string {
+export function installerFailureLogPath(localAppData: string, executablePath: string): string {
   // Windows-only file, so Windows path rules on every host (the unit tests run on Linux too).
-  return win32.join(programData, 'gugu', 'installer', `${win32.basename(executablePath, win32.extname(executablePath))}.log`)
+  return win32.join(localAppData, 'gugu', 'installer', `${win32.basename(executablePath, win32.extname(executablePath))}.log`)
 }
 
 export function unreportedInstallerFailures(lines: readonly string[], lastReported: string | null): string[] {

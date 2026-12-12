@@ -20,7 +20,7 @@ import { randomUUID } from 'node:crypto'
 import { readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { RuntimeAuthError, type AgentModelSelection, type RuntimeAuthProvider } from '@gugu/core'
+import type { AgentModelSelection, RuntimeAuthProvider } from '@gugu/core'
 import type { AcpPlatformInjection } from '@gugu/session-core/acp'
 import { MODEL_CONFIG_DIALECT, platformArmedEffort, type HarnessSessionSurface, type PlatformCallableRoutes } from '@gugu/session-core/agents/plugins'
 import {
@@ -45,9 +45,11 @@ import {
   platformProtocolForEngine,
   needsSettingsDocument,
   settingsDocumentGoesOnVisibleClientArgv,
+  terminalSettingsOnly,
   type InjectionSurface,
 } from '../engine-injection-contract'
 import {
+  adoptedPlatformAccessForSession,
   checkpointPlatformModelAccess,
   claimPlatformAccessForThisProcess,
   issuePlatformModelAccess,
@@ -55,7 +57,6 @@ import {
   renewPlatformModelAccess,
   settleAdoptedPlatformAccessAtExit,
   modelAccessFailureReason,
-  type ModelAccessFailureReason,
   resolveAgentModelLaunch,
   revokePlatformModelAccess,
 } from '../model-access'
@@ -66,7 +67,7 @@ import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, Pri
 import { recordModelSource } from '../session/main/core/usage/model-source-recorder'
 import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 import type { PlatformCredentialRuntimeObservation } from './sessionpage-platform-recovery'
-import type { HostCatalog } from '../../shared/host-localization'
+import { activeIssueBackoff, clearPlatformIssueBackoff, PlatformCredentialUnavailableError, recordIssueFailure } from './platform-issue-backoff'
 import { hostCopy } from '../host-locale-store'
 import { quoteShellArg } from '../foundation/shell-escape'
 import { serverNow } from '@gugu/core/shared/serverClock'
@@ -81,6 +82,8 @@ import {
 } from '../session/main/core/agents/claude-reviewer'
 import { assertTeamTaskSession, readTeamModelContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from '../team-model-funding'
 import { requireRuntimeAuth } from '@gugu/core'
+
+export { classifyCredentialIssueFailure, clearPlatformIssueBackoff, credentialIssueBackoffMs, resetPlatformIssueBackoffsForTest } from './platform-issue-backoff'
 
 const log = createLogger('sessionpage/platform-model')
 
@@ -785,115 +788,6 @@ async function credentialForHelperRequest(sessionId: string): Promise<string> {
   return credentialForRuntimeRequest(sessionId)
 }
 
-/** 按需签发签不出来时,agent 那一侧看到的原因(文案随宿主语言,见 host-localization credentialUnavailable)。 */
-type PlatformCredentialUnavailableKind = keyof HostCatalog['sessionPlatform']['credentialUnavailable']
-
-/** 原因(`modelAccessFailureReason`)→ agent 界面上那一句的键。积分用完不在签发时拒(网关自己说),所以没有那一句。 */
-const CREDENTIAL_UNAVAILABLE_COPY: Record<ModelAccessFailureReason, PlatformCredentialUnavailableKind> = {
-  'signed-out': 'signedOut',
-  'membership-required': 'membership',
-  'model-unavailable': 'modelUnavailable',
-  'unreachable': 'unreachable',
-  'service-unavailable': 'serviceUnavailable',
-  'team-monthly-cap-reached': 'teamMonthlyCap',
-  'team-credits-exhausted': 'teamCredits',
-}
-
-class PlatformCredentialUnavailableError extends Error {
-  readonly kind: PlatformCredentialUnavailableKind
-  readonly code?: 'credits_exhausted'
-  readonly reason_code?: import('@gugu/session-core/session-record/team-credits').TeamCreditStopReason
-  constructor(readonly reason: ModelAccessFailureReason, cause: unknown) {
-    super(`platform runtime credential could not be reissued: ${reason}`, { cause })
-    this.name = 'PlatformCredentialUnavailableError'
-    this.kind = CREDENTIAL_UNAVAILABLE_COPY[reason]
-    const team = teamModelStopReason(cause)
-    if (team) { this.code = 'credits_exhausted'; this.reason_code = team }
-  }
-}
-
-/** 一次签发失败对用户意味着什么。控制面的原话只进日志,❌ 不送到 agent 界面上。 */
-export function classifyCredentialIssueFailure(error: unknown): PlatformCredentialUnavailableKind {
-  return CREDENTIAL_UNAVAILABLE_COPY[modelAccessFailureReason(error)]
-}
-
-/**
- * 按需签发失败后的退避:第 n 次连续失败之后,这条会话 10s·2^(n-1) 内(封顶 5 分钟)的要票请求
- * 当场拿到同一个原因,不打控制面。
- *
- * 频率与代价:取票脚本/回环中转只在 agent 真要发请求时才来(claude 每个请求最多 3 次,官方文档
- * 「Helper failures」),每次命中退避窗口只花一次本机内存查表;打到控制面的签发(一次 model-access
- * issue,含额度查询与网关调用)每条会话最多 10s、20s、40s、80s、160s 各一次,之后每 5 分钟一次。
- * ❌ 以前:rotate 拒签 → 500 → curl `--retry-delay 1` 每秒重打一次,无止境。
- */
-export function credentialIssueBackoffMs(attempts: number): number {
-  return Math.min(10_000 * 2 ** Math.max(0, attempts - 1), 5 * 60_000)
-}
-
-type IssueBackoff = {
-  agentUserId: string | undefined
-  /**
-   * 替哪个模型签失败的(`null` = 签之前说不出,存量会话按 agent 级配置签)。
-   * #7092 换了模型(会员模型被拒、换个免费的)= 另一次签发,❌ 拿旧模型的拒绝作答。
-   */
-  modelId: string | null
-  error: PlatformCredentialUnavailableError
-  attempts: number
-  retryAt: number
-}
-/**
- * 每条会话最近一次签发失败。取票(credentialForRuntimeRequest)与会话重建(resolvePlatformModelForSession)
- * **共用这一份**判断:退避窗口内两条路都当场给同一个原因,❌ 打控制面。按会话 id 记、❌ 挂在会话手里的那份票上 ——
- * 重建会先结清旧票(那份记录随之没了),挂在票上的话重建一次就绕开了窗口。签成功即清空。
- * #6938 也记下是替哪个 agent 签的:失败说的是那个身份。会话换了身份(云端删了旧的、名册铸了新的),
- * 旧身份的「agent is not owned by caller」❌ 替新身份作答 —— 新身份照常去签。
- */
-const issueBackoffs = new Map<string, IssueBackoff>()
-
-function activeIssueBackoff(sessionId: string, agentUserId: string | undefined, modelId: string | null): IssueBackoff | null {
-  const backoff = issueBackoffs.get(sessionId)
-  return backoff && backoff.agentUserId === agentUserId && sameIssueModel(backoff.modelId, modelId) && Date.now() < backoff.retryAt
-    ? backoff
-    : null
-}
-
-/** 两边都说得出模型、且不是同一个,才算换了模型;有一边说不出就按同一次签发(与改动前一致)。 */
-function sameIssueModel(a: string | null, b: string | null): boolean {
-  return a === null || b === null || a === b
-}
-
-function recordIssueFailure(
-  sessionId: string,
-  agentUserId: string | undefined,
-  modelId: string | null,
-  error: unknown,
-): IssueBackoff {
-  const unavailable = new PlatformCredentialUnavailableError(modelAccessFailureReason(error), error)
-  // 本机还没登录(请求根本没发出去)不记退避:照样失败、照样说原因,但退避护的是控制面,这一下打不到它 ——
-  // 记下了,登录后的第一次要票还要白等一个窗口(开机认回之后,登录前来要票是常态)。
-  // 控制面回的 401(登录失效)照旧退避:那一下是真打到了。
-  if (error instanceof RuntimeAuthError) {
-    issueBackoffs.delete(sessionId)
-    return { agentUserId, modelId, error: unavailable, attempts: 0, retryAt: Date.now() }
-  }
-  const previous = issueBackoffs.get(sessionId)
-  const sameTarget = previous && previous.agentUserId === agentUserId && sameIssueModel(previous.modelId, modelId)
-  const attempts = (sameTarget ? previous.attempts : 0) + 1
-  const backoff = { agentUserId, modelId, error: unavailable, attempts, retryAt: Date.now() + credentialIssueBackoffMs(attempts) }
-  issueBackoffs.set(sessionId, backoff)
-  return backoff
-}
-
-/** 测试口:用例之间别把上一条留下的退避带过去。 */
-export function resetPlatformIssueBackoffsForTest(): void {
-  issueBackoffs.clear()
-}
-
-/** 人点了重试(起任务页 / 私聊横幅的重试、恢复重试、「我开好了」):这条会话真去问一次,❌ 拿窗口里的旧原因作答(#7103)。 */
-export function clearPlatformIssueBackoff(sessionId: string): void {
-  issueBackoffs.delete(sessionId)
-}
-
 /** 给 agent 界面看的那一句;认不出的失败(会话已结束之类)返回 null,由调用方按内部错误处理。 */
 function credentialUnavailableMessage(error: unknown): string | null {
   const team = teamModelStopReason(error)
@@ -1036,7 +930,7 @@ export async function assertUserModelAllowed(
  * 留到自然过期。❌ 不按时间粗暴清扫:同机可能有另一个咕咕实例正在用它自己的文件。判据是写文件的
  * 那个 pid 还在不在。
  */
-export async function sweepStalePlatformSettingsFiles(): Promise<void> {
+export async function sweepStalePlatformSettingsFiles(scope?: 'terminal'): Promise<void> {
   const keep = persistedRelayFiles()
   let entries: string[]
   try {
@@ -1051,6 +945,8 @@ export async function sweepStalePlatformSettingsFiles(): Promise<void> {
     const isCredential = name.startsWith(CREDENTIAL_FILE_PREFIX)
       && ['.curlrc', '.sh', '.cmd', '.token'].some((suffix) => name.endsWith(suffix))
     if (!isSettings && !isCredential) continue
+    // The headless host has no desktop tmux ledger; it may only reap file-only terminals.
+    if (scope && !(isSettings && name.endsWith(`-${scope}.json`))) continue
     // #6264 写它的宿主已经不在,但那条会话还在 tmux 里用它、下一个宿主要认回来:不收。
     if (keep.has(join(tmpdir(), name))) continue
     const prefix = isSettings ? SETTINGS_FILE_PREFIX : CREDENTIAL_FILE_PREFIX
@@ -1234,7 +1130,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
     }
     if (replacement.modelId) held.modelId = replacement.modelId
     held.renewalFailedAt = undefined
-    issueBackoffs.delete(sessionId)
+    clearPlatformIssueBackoff(sessionId)
     // 一次完整签发 = 一条新链:盲续上限从这一刻重新起算。
     held.renewUntil = Date.now() + renewedLifetimeMs()
     persistRelaySession(sessionId)
@@ -1282,7 +1178,7 @@ export interface SessionpagePlatformModel {
   accessSessionId: string | null
   /** Server wall-clock expiry for this generation; null when the session is not on platform quota. */
   expiresAt: string | null
-  /** Provider env for this session; empty when the session is not on platform quota. */
+  /** Relay environment; empty for non-platform sessions and file-only injection. */
   env: Record<string, string>
   /**
    * The model this session's quota designates, or null when not on platform quota.
@@ -1775,7 +1671,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     recordIssueFailure(input.sessionId, agentUserId, input.platformModel?.modelId ?? null, error)
     throw error
   })
-  issueBackoffs.delete(input.sessionId)
+  clearPlatformIssueBackoff(input.sessionId)
   if (!launch.access) return NOT_ON_PLATFORM
 
   // 起始推理档 = 记录里那一档 ∩ 该模型在目录里认的档 ∩ 这家引擎的词表(与 composer 能选的档同一个交集)。
@@ -1810,7 +1706,11 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   // 而不是等到已经开始花额度之后。
   //
   // 方言真值原由已退役的引擎表提供；现随插件代码编译。
-  const modelGoesToConfigFile = providerDeliversModelViaConfigFile(
+  // A file-only terminal has no separate credential channel. Materialize once here, where
+  // the lease owns its lifetime, not later inside the desktop-only bundle.
+  const contract = findInjectionContract(input.providerId, input.surface)
+  const documentOnly = terminalSettingsOnly(contract)
+  const modelGoesToConfigFile = !documentOnly && providerDeliversModelViaConfigFile(
     input.providerId,
     input.surface === 'tui' ? 'tui' : 'acp',
   )
@@ -1907,8 +1807,8 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   //    模型走的是 `modelCapability` → bundle → 配置文件那条路。这时还照旧抛,等于禁掉那条路。
   if (
     !modelGoesToConfigFile
-    && !materialized.extraArgs?.length
-    && !Object.keys(materialized.spawnEnv ?? {}).length
+    && ((!materialized.extraArgs?.length && !Object.keys(materialized.spawnEnv ?? {}).length)
+      || (documentOnly && !materialized.settingsOverride))
   ) {
     throw platformRefusal(
       'not-routable',
@@ -1923,7 +1823,6 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   // 写不写这份 0600 settings 文档、写了之后挂哪儿,都由这一格的注入契约说了算。两个界面都要这份
   // 文档(理由同一个:用户 settings 的 env 块压得住进程环境),但**去处不同** —— 终端会话挂上可见
   // 进程自己的 argv,Chat UI 把路径放进 `_meta` 交给适配器(`--settings` 对 ACP 适配器是个不认识的参数)。
-  const contract = findInjectionContract(input.providerId, input.surface)
   // 表上没有这个引擎(插件引擎)→ 沿用改动前那条按方言判的老规矩,行为不变。
   const legacyVisibleClientArgv = input.surface === 'tui'
     && dialectModelArgsTargetVisibleClient(dialect)
@@ -1945,13 +1844,13 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
             : materialized.settingsOverride,
           credentialFiles.helperCommand,
         )
-      : input.surface === 'tui'
+      : input.surface === 'tui' && !documentOnly
         ? { ...CLAUDE_TUI_BASE_SETTINGS, ...materialized.settingsOverride }
         : materialized.settingsOverride
     : undefined
   let settingsPath: string | undefined
   try {
-    settingsPath = settingsDocument ? await writeSessionSettingsFile(settingsDocument) : undefined
+    settingsPath = settingsDocument ? await writeSessionSettingsFile(settingsDocument, documentOnly ? 'terminal' : undefined) : undefined
   } catch (error) {
     if (credentialFiles) {
       await Promise.all([
@@ -1974,7 +1873,8 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   const result: SessionpagePlatformModel = {
     accessSessionId: launch.access.accessSessionId,
     expiresAt: launch.access.expiresAt,
-    env: dynamicClaude
+    // Do not pass the protocol environment into either the provider bundle or the final PTY.
+    env: documentOnly ? {} : dynamicClaude
       ? stripClaudeStaticCredentials(launch.env as Record<string, string>)
       : usesCredentialProxy
         ? credentialProxyEnv(launch.env as Record<string, string>, launch.access, platformProvider)
@@ -2045,8 +1945,12 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
  * token. The held launch therefore remains reusable while the route resolves each real request
  * against the current lease generation.
  */
-export function heldPlatformModelForSession(sessionId: string): SessionpagePlatformModel | null {
-  return activeAccessSessions.get(sessionId)?.launch ?? null
+export function heldPlatformModelForSession(sessionId: string, reattachingProvider?: string): SessionpagePlatformModel | null {
+  const launch = activeAccessSessions.get(sessionId)?.launch
+  if (launch || !reattachingProvider || !terminalSettingsOnly(findInjectionContract(reattachingProvider, 'tui'))) return launch ?? null
+  // A running document-only client already read its settings. Reuse the adopted generation, not a new launch file.
+  const adopted = adoptedPlatformAccessForSession(sessionId)
+  return adopted ? { ...NOT_ON_PLATFORM, ...adopted } : null
 }
 
 /** Host-only metadata for the Claude search tool; credentials stay in the runtime lease. */
@@ -2203,29 +2107,24 @@ export async function releasePlatformModelsForSurface(surface: InjectionSurface)
 /**
  * 宿主退出:结清本进程手里的令牌,只留下「会话还在 tmux 里跑、且凭据不经宿主供给」的那几张。
  *
- * tmux detach 的意义就是让进程活得比宿主久。凭据写进进程环境的会话(没有 credentialRoute)退出后照样能用它的票,
+ * tmux detach 的意义就是让进程活得比宿主久。凭据在启动时交给进程的会话(环境或一次性文档)退出后照样能用它的票,
  * 这时撤掉就是让它正在跑的那一轮当场失败 ⇒ 不撤,账本行标 detached,由下次启动的宿主接回续期或结清。
  * 不撤的代价有界:宿主是唯一续期者,没人接回的票至多一个续期周期后自然失效,而账本里有它。
- * 凭据由宿主供给的会话(credentialRoute:取票 helper 或回环代理)在宿主退出那一刻就断了粮,留着票也没人能用 ⇒ 照撤。
+ * 依赖宿主供票的会话(取票 helper 或回环代理)只有路由已落盘、下个宿主能接回时才保留。
  * 退出窗口里没撤完的,账本行仍在,下次启动结清。
  */
-/**
- * 这条会话的票能不能留给下一个宿主:凭据写进进程环境的一直能;宿主供给的(取票脚本 / 回环代理 / 宿主写的文件)
- * 只有配了落盘(#6264)、且它那一行确实写进了盘时才能 —— 否则下一个宿主认不回来,留着就是断粮。
- */
-function canOutliveHost(sessionId: string, held: { credentialRoute?: string; settingsPath?: string; credentialConfigPath?: string; helperPath?: string }): boolean {
-  const hostSupplied = Boolean(held.credentialRoute || held.settingsPath || held.credentialConfigPath || held.helperPath)
-  if (!hostSupplied) return true
-  return Boolean(held.credentialRoute)
-    && (relayPersistence?.sessions.list().some((record) => record.key === sessionId) ?? false)
+function canOutliveHost(sessionId: string, held: ActiveRuntimeAccess): boolean {
+  if (held.credentialRoute) return relayPersistence?.sessions.list().some((record) => record.key === sessionId) ?? false
+  if (held.credentialConfigPath || held.helperPath) return false
+  // A document-only terminal reads its settings once. File ownership is for cleanup, not ongoing delivery.
+  return !held.settingsPath || terminalSettingsOnly(findInjectionContract(held.providerId, 'tui'))
 }
 
 export async function releasePlatformModelsAtExit(liveDetachedSessions: ReadonlySet<string> | null): Promise<void> {
   // The local custom-model forwarders and conversion routers go with the host (a second call finds nothing to stop).
   releaseCustomModelForwarders()
   releaseConversionRouters()
-  // 只有终端会话能活在 tmux 里;凭据或文件由宿主供给(取票 route / 回环代理 / 宿主写的 0600 文件)的会话,
-  // 宿主一走就断粮,而那些文件下次启动会被收尸 ⇒ 不保留。
+  // 只有终端会话能活在 tmux 里。
   // `liveDetachedSessions` 为 null = 读不出 tmux:候选全部保留、标 detached,交给下次启动判定 ——
   // 错留一张至多占一个续期周期,错撤一张会让那一轮当场失败。
   const kept = [...activeAccessSessions.entries()].filter(([sessionId, held]) =>

@@ -214,7 +214,11 @@ describe('模型面板:单行清单 · 悬浮详情卡 · 底部去路', () => {
   it('shows a rate and thinking in the card and hides a single context window', async () => {
     await page.elementLocator(rowByName('GLM 5.3 Flash')).hover()
     await until('detail card opens on hover', () => detail()?.textContent?.includes('GLM 5.3 Flash') === true)
-    expect(detail()!.querySelector('[data-slot="composer-model-detail-rate"]')?.textContent).toContain('0.04x')
+    const rateValue = detail()!.querySelector('[data-slot="composer-model-detail-rate"]')!
+    expect(rateValue.textContent).toContain('0.04x')
+    const rateLabel = rateValue.previousElementSibling!
+    const thinkingLabel = detail()!.querySelector('button > span')!
+    expect(rateLabel.getBoundingClientRect().left).toBeCloseTo(thinkingLabel.getBoundingClientRect().left, 0)
     expect(detail()!.querySelectorAll('button')).toHaveLength(1)
     expect(panel()).not.toBeNull()
 

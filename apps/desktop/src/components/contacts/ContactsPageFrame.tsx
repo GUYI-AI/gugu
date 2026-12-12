@@ -22,6 +22,16 @@ export function DrawerBack({ onBack }: { onBack: () => void }) {
   return <span data-drawer-back="" className="absolute z-10"><ModalBack label={ct('common.back')} onBack={onBack} /></span>
 }
 
+// @@@1944 返回只在手机整页传入；保留紧凑页头，44px 触控目标交给 ModalBack。
+export function ContactsPanelHeader({ title, onBack }: { title: string; onBack?: () => void }) {
+  return (
+    <div className="window-drag-region flex shrink-0 items-center gap-[9px] px-4 pb-3 pt-4 text-[length:var(--font-title)] font-semibold [-webkit-app-region:no-drag]">
+      {onBack && <span className="-my-2.5 -ml-2.5 inline-flex"><ModalBack label={ct('common.back')} onBack={onBack} /></span>}
+      {title}
+    </div>
+  )
+}
+
 export function ContactsPageFrame({ title, subtitle, actions, drawer, onCloseDrawer, testId, children }: {
   title: ReactNode
   subtitle?: ReactNode

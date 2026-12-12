@@ -31,6 +31,7 @@ import {
   type RemotePaneRoute,
 } from '../../session-timeline/remote-pane';
 import { requestPaneOpen } from '../session-pane-open';
+import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
 import type { SessionAction, SessionCallerContext } from './types';
 import { callerRow } from './rows';
 
@@ -81,7 +82,7 @@ export async function requireCallerWorkspace(context: SessionCallerContext, sign
  * #6264 咕咕 server 没有窗口:`open_in_tab` 不问本机渲染层(那里没有人,只会干等 10 秒超时),而是交给
  * 正看着这条会话的桌面(remote-pane.ts)。只在 server 上装(embedded-boot);桌面上始终是 null,走本机面板。
  */
-type RemotePaneOpener = Pick<RemotePaneRoute, 'open'>;
+type RemotePaneOpener = Pick<RemotePaneRoute, 'open' | 'watching'>;
 export let remotePaneOpener: RemotePaneOpener | null = null;
 
 export function setRemotePaneOpener(opener: RemotePaneOpener | null): void {
@@ -216,8 +217,9 @@ export async function openSessionBrowserPane(
   target: { projectId: string; sessionId: string },
   url: string | undefined,
   signal?: AbortSignal,
-  /** A browser tab of this session the caller named (session_list_tabs' tab_id). */
+  /** A browser tab of this session the caller named (App API `pages.acquire({ tab })`). */
   tabId?: string,
+  newTab?: boolean,
 ): Promise<string> {
   signal?.throwIfAborted();
   if (remotePaneOpener) throw new Error('this computer has no window: the browser tools only work for sessions on a desktop');
@@ -231,7 +233,7 @@ export async function openSessionBrowserPane(
       sessionId: target.sessionId,
       url: normalized,
       intent: 'pinned',
-      acquire: { tabId, createIfMissing: url !== undefined && tabId === undefined, deadline: Date.now() + 9_000 },
+      acquire: { tabId, createIfMissing: url !== undefined && tabId === undefined, newTab, deadline: Date.now() + 9_000 },
     });
   }, signal).catch((error: unknown) => {
     if (acquisitionId) events.emit(sessionCancelBrowserAcquireChannel, { requestId: acquisitionId });
@@ -243,7 +245,7 @@ export async function openSessionBrowserPane(
   return ack.browserId;
 }
 
-/** Close the browser tab holding this page: an App closing the page it was lent (Browser Use's `browser_close`). */
+/** Close the browser tab holding this page: an App closing the page it was lent (`gugu.pages`). */
 export async function closeSessionBrowserPane(target: { projectId: string; sessionId: string }, browserId: string, signal?: AbortSignal): Promise<void> {
   await requestPaneOpen(sessionManageTabsResultChannel, 'browser page', (requestId) => {
     events.emit(sessionManageTabsChannel, { requestId, projectId: target.projectId, sessionId: target.sessionId, browserId });
@@ -258,6 +260,13 @@ export async function closeSessionBrowserPane(target: { projectId: string; sessi
 export async function showSessionAppPageOnDesktop(sessionId: string, signal?: AbortSignal): Promise<void> {
   if (!remotePaneOpener) return;
   await remotePaneOpener.open(sessionId, { kind: 'task-page' }, 'pinned', signal);
+}
+
+/** On a Gugu server: the tabs beside this session on the desktop showing it, after closing `close`. None while nobody shows it. */
+export async function desktopSessionTabs(sessionId: string, signal: AbortSignal, close?: string): Promise<SessionPaneTab[]> {
+  if (!remotePaneOpener?.watching(sessionId)) return [];
+  const result = await remotePaneOpener.open(sessionId, close === undefined ? { kind: 'tabs' } : { kind: 'close-tab', tabId: close }, 'pinned', signal);
+  return 'tabs' in result ? result.tabs ?? [] : [];
 }
 
 /** A `file:` page an agent names, in its one spelling (`@@@canonical-path`) — its card and output then match the file's. */
@@ -357,6 +366,7 @@ export async function openAppInTab(
     );
     throw new Error(`${requestedKind} opens files and has no tab of its own; open the file instead — ${how.join('; ')}`);
   }
+  if (remotePaneOpener && action.phone) throw new Error('A phone-width tab is worked where it is drawn: this session runs on a computer without a window');
   if (remotePaneOpener) {
     // #1607 A Gugu server has no window: the desktop showing this task draws the App's page, its program runs here.
     const outcome = await remotePaneOpener.open(context.sessionId, { kind: 'app-tab', tabKind: requestedKind }, action.intent, signal);
@@ -371,6 +381,7 @@ export async function openAppInTab(
       sessionId: context.sessionId,
       tabKind: requestedKind,
       intent: action.intent,
+      phone: action.phone,
     });
   }, signal);
   return { opened: true, app_tab: requestedKind, intent: action.intent, ...tabHygiene(ack.tabs) };
@@ -378,7 +389,7 @@ export async function openAppInTab(
 
 /**
  * #7317 Bring up an App's pages that are one per task (`perSession`) in this task, beside the conversation — when the task's
- * agent first uses the App's program (Computer Use's 「电脑」), the way a browser tab comes up for Browser Use. The same
+ * agent first uses the App's program (Computer Use's 「电脑」), the way its browser tab comes up. The same
  * request-and-wait as `open_in_tab`; one already open anywhere in the task stays where it is, and the tab the person is
  * looking at stays in front. Resolves with the tab kinds it brought up.
  */

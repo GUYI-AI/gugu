@@ -40,9 +40,3 @@
     transform: translateY(-2400%);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .gg-running-glyph__strip {
-    animation: none;
-  }
-}

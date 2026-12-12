@@ -9,7 +9,7 @@ import type { ProjectionFrame, ProjectionInput, ProjectionInputOutcome } from '@
 import type { ProjectionPresentation } from '@shared/extensions/projection-presentation';
 import type { SessionAppPageFilePayload } from '@shared/extensions/session-app-page-files';
 import type { SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
-import type { AppBindingSurface, AppBoundList, AppBoundRead, AppUnreadBinding } from '@shared/extensions/unread-binding';
+import type { AppBoundList, AppBoundRead, AppUnreadBinding } from '@shared/extensions/unread-binding';
 
 /**
  * `window.gugu` as an App calls it, every member on every host: its signature, the words the App guide gives it and the API
@@ -287,12 +287,6 @@ export interface GuguBindings {
   list(name: string, options?: { folder?: string }): Promise<AppBoundList>;
   /** One file's text by path, up to 20 MiB. @since 40 */
   read(name: string, path: string): Promise<AppBoundRead>;
-  /** Whether it is drawn beside this page, and your panel's state. @since 41 */
-  surface(name: string): Promise<AppBindingSurface>;
-  /** Collapses or expands your panel. @since 41 */
-  setPanel(name: string, options: { collapsed: boolean }): Promise<AppBindingSurface>;
-  /** What `surface` answers, each time it changes. @since 41 */
-  onSurface(handler: (surface: AppBindingSurface) => void): Off;
   /** That agent's schedules. @since 43 */
   schedules(name: string): Promise<AppBoundSchedules>;
   /** Makes or changes one. @since 43 */
@@ -327,7 +321,7 @@ export interface GuguPageLease {
 }
 
 export interface GuguPages {
-  /** The calling task's browser page, opened at `url` when given. `tab` (API 79): that tab of it, a `tab_id` of `session_list_tabs`. @since 36 */
+  /** The calling task's browser page, opened at `url` when given. `tab` (API 79): that tab of it, by its id in this task. @since 36 */
   acquire(options?: { url?: string; tab?: string }): Promise<GuguPageLease>;
   /** Draws a leased page inside your element; clicks go to the real page. @since 36 */
   mount(element: HTMLElement, id: string, options?: { error?(error: unknown): void }): Promise<{ close(): Promise<void> }>;
@@ -400,7 +394,7 @@ export interface GuguApi {
   getContext(): Promise<Context>;
   /** Theme, language, size, visibility or place changed. */
   onContextChanged(handler: (context: Context) => void): Off;
-  /** Shown on your tab and in `app_check`'s errors. `level: 'hint'`: a note for the author only. */
+  /** Shown on your tab, and to an agent that works it. `level: 'hint'`: a note for the author only. */
   reportError(message: string, options?: { level?: 'error' | 'hint' }): Promise<void>;
 
   /** The tab's title, up to 48 characters; a file's tab shows it on hover. */
@@ -467,6 +461,10 @@ export interface GuguApi {
 
   /** A tool of your own program. `device`: on that computer; `server`: one of several programs. */
   callProgram(tool: string, args?: Json, options?: { server?: string; device?: string }): Promise<{ content: unknown[]; structuredContent?: Json; isError?: boolean }>;
+  /** Asks the person to let you run these scripts, in gugu's sheet with each one's text. @since 82 */
+  approveScripts(scripts: { name: string; script: string }[]): Promise<{ approved: boolean }>;
+  /** Runs a script they approved with `bash -s`. `on`: a `device:<id>` or `ssh:<name>`; absent: this computer. @since 82 */
+  runScript(script: string, options?: { on?: string }): Promise<{ code: number | null; stdout: string; stderr: string; ended: 'exit' | 'timeout' | 'too-much-output' }>;
   /** Your program said something. After a `tools.js` call: `tools/called`, `{ tool }`. */
   onProgramNotification(handler: (note: { server: string; method: string; params?: unknown }) => void): Off;
   /** A file of your data folder; `null`: none. */

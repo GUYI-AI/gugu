@@ -14,6 +14,7 @@ import { parsePtySessionId } from '@shared/core/pty/ptySessionId';
 type SessionProcess = {
   readonly home: 'host' | 'tmux';
   readonly start: 'fresh' | 'reattach';
+  readonly releaseTerminalFiles?: () => Promise<void>;
 };
 
 const processes = new Map<string, SessionProcess>();

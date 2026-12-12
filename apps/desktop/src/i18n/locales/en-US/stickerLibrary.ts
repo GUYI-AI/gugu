@@ -1,4 +1,6 @@
 export default {
+  batchSaved: 'Saved {{count}}', batchDuplicate: 'Already saved {{count}}', batchFailed: 'Failed to save {{count}}.', batchSeparator: ', ',
+  batchLimit: 'Choose up to 60 images at a time.',
   moveFirst: 'Move to front', addSticker: 'Add sticker', rename: 'Rename', delete: 'Delete', menu: 'Sticker options',
   saved: 'Saved to stickers', alreadySaved: 'Already in your stickers', deleted: 'Sticker deleted',
   undo: 'Undo', deleteUndone: 'Sticker restored', undone: 'Save undone', sendNow: 'Send {{name}}',

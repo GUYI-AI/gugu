@@ -31,13 +31,15 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
     const visible = viewport?.keyboardVisible === true || (viewport?.keyboardVisible == null && !!viewport?.inputFocused)
     const closed = width !== previous.width ? openHeight : Math.max(previous.closedHeight, openHeight)
     // A focus/IME notification can precede the resize in either direction. Keep measuring that resize to the end.
-    const occupancy = visible || previous.imeVisible ? Math.max(0, closed - openHeight) : 0
+    // On the way back to the editor, Android may resize before it reports the keyboard.
+    const handingOff = returning && panelOpen && viewport?.inputFocused
+    const occupancy = visible || previous.imeVisible || handingOff ? Math.max(0, closed - openHeight) : 0
     frame.current = { width, closedHeight: closed, imeVisible: visible || occupancy > 0 }
     setHeights(current => {
       const pickerHeight = visible && !panelOpen && occupancy > 0 ? occupancy : current.pickerHeight
       return current.pickerHeight === pickerHeight && current.occupiedHeight === occupancy ? current : { pickerHeight, occupiedHeight: occupancy }
     })
-  }, [enabled, openHeight, viewport?.keyboardVisible, viewport?.inputFocused, panelOpen])
+  }, [enabled, openHeight, viewport?.keyboardVisible, viewport?.inputFocused, panelOpen, returning])
 
   useLayoutEffect(() => {
     if (returning && heights.occupiedHeight >= heights.pickerHeight - 1) completeReturn()

@@ -56,7 +56,7 @@ import { cn } from '@/lib/cn'
 import { messageForUser } from '../lib/userFacingError'
 import { confirmOwnedAgentArchive } from '../lib/archiveOwnedAgent'
 import { isOwnedAgent } from '../lib/ownedAgentConversation'
-import { confirmConversationAction } from '../lib/confirmDanger'
+import { confirmConversationAction, confirmDelete } from '../lib/confirmDanger'
 import { ContactDetail, GroupChatRow, PaneBackButton } from './contacts/ContactDetail'
 import { ct, profileBodyClass, groupChatListCountLabel, groupChatListTitle, groupChatSummaryLabel } from './contacts/contactsPanelStyles'
 interface ContactsPanelProps {
@@ -345,8 +345,8 @@ function ContactsNav({
               </IconButton>
               <IconButton
                 title={ct('tags.delete', { name: group.name })}
-                onClick={() => {
-                  if (window.confirm(ct('tags.deleteConfirm', { name: group.name }))) onDeleteGroup(group.id)
+                onClick={async () => {
+                  if (await confirmDelete(ct('tags.deleteConfirm', { name: group.name }))) await onDeleteGroup(group.id)
                 }}
               >
                 <Trash2 size={13} />

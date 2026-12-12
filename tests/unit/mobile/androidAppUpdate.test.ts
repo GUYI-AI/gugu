@@ -344,6 +344,17 @@ describe('清单形状', () => {
     })
   })
 
+  it.each([['stable', '01.2.3'], ['beta', '1.2.3-beta..1']])('rejects malformed %s versions at the manifest boundary', async (channel, version) => {
+    const text = manifest(version)
+    const staged = { version: '0.2.48', sha256: SHA('a') }
+    const { calls, files } = fakeNative({ version: '0.2.47', channel, manifest: text, downloads: [staged] })
+    const update = await load()
+    expect.soft(() => update.parseAndroidUpdateManifest(text)).toThrow(/manifest/)
+    await expect(update.checkForUpdates()).rejects.toThrow(/manifest/)
+    expect(calls.every((call) => call === 'fetchManifest')).toBe(true)
+    expect(files).toEqual([staged])
+  })
+
   it('形状不对一律报错,❌ 挑一个猜', async () => {
     const { parseAndroidUpdateManifest } = await load()
     const twoApks = JSON.stringify({

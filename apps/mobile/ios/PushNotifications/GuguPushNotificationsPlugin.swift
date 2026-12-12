@@ -23,7 +23,7 @@ final class GuguPushNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
     private var tokenObserver: NSObjectProtocol?
     private var notificationDelegate: GuguPushForwardingDelegate?
     @MainActor init(client: GuguPushClient, platform: GuguUNPushPlatform,
-                    ownerSession: GuguIOSOwnerSession, configuration: GuguIOSBackendConfiguration) {
+                    ownerSession: GuguIOSOwnerSession, configuration: GuguIOSBackendConfiguration, sequenceFile: URL) {
         self.client = client; super.init()
         do {
             // Same Xcode value as App.entitlements. Export must verify the signed
@@ -35,7 +35,7 @@ final class GuguPushNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
             case "production": environment = .production
             default: throw GuguPushFailure.unavailable
             }
-            let transport = try GuguIOSPushTransport(configuration: configuration, authorize: { function, _, binding in
+            let transport = try GuguIOSPushTransport(configuration: configuration, sequenceFile: sequenceFile, authorize: { function, _, binding in
                 guard function == "mobile_push_register" || function == "mobile_push_revoke" else { throw GuguPushFailure.unavailable }
                 let issued = try ownerSession.credentials(expectedBinding: binding)
                 return .init(credentials: issued, validateReceipt: { try ownerSession.validateIssuedPushReceipt(issued) })
@@ -46,6 +46,9 @@ final class GuguPushNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
                     self?.notifyListeners("reconcile", data: ["ownerId": hint.receipt.ticket.binding.ownerId,
                         "kind": hint.kind.rawValue, "revision": hint.revision, "chatId": (hint.chatId as Any?) ?? NSNull()], retainUntilConsumed: true)
                 })
+            client.onRegistrationUnblocked = { [weak self] in
+                self?.notifyListeners("registrationReady", data: [:])
+            }
             tokenObserver = NotificationCenter.default.addObserver(forName: Notification.Name("GuguAPNsTokenChanged"), object: nil, queue: .main) { [weak self] _ in
                 self?.notifyListeners("tokenChanged", data: [:])
             }

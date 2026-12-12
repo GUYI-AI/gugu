@@ -1,5 +1,6 @@
 import type { CommandItem } from '@gugu/session-ui/react/components'
 import type { SessionpageAdvertisedCommand } from '@gugu/session-core/session-record/contract'
+import { clientSlashCommand } from '@gugu/session-core/acp/commands'
 import type { CreationSkill } from './create-skills'
 
 type CommandReadValue = { advertised?: SessionpageAdvertisedCommand[] };
@@ -33,9 +34,15 @@ export function mobileSlashItems(
     // Old hosts gave us the real reference, not a command token. Keep that reference instead of guessing a token.
     fileReference: { id: skill.id, label: skill.id, name: skill.name, description: skill.description, kind: 'file' },
   }))
-  return advertised.map(command => ({
+  return advertised.filter(command => !clientSlashCommand(command.token)).map(command => ({
     ...command, id: command.name, behavior: 'insert',
   }))
+}
+
+/** The desktop's own commands this phone has a control for: choosing or sending one opens it in the Work sheet. */
+export function workSlashCommand(text: string): 'model' | 'effort' | undefined {
+  const command = clientSlashCommand(text)
+  return command === 'model' || command === 'effort' ? command : undefined
 }
 
 export function matchesAdvertisedCommand(text: string, advertised: readonly SessionpageAdvertisedCommand[] | undefined): boolean {

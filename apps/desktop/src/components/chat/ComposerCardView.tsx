@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
+import { EdgeTrace } from '@/components/ui/EdgeTrace'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
-import type { ComposerCard, QuestionCard, AgentCard } from '@gugu/core/shared/ui/agentCardModels'
+import type { ComposerCard, QuestionCard, AppInstallCard, AgentCard } from '@gugu/core/shared/ui/agentCardModels'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType'
@@ -25,6 +26,10 @@ import { useAuth } from '../../store/auth'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import { openAgentCardSession } from './openAgentCardSession'
 import { AgentStatusGlyph } from '../../session/renderer/lib/components/agent-status-indicator'
+import { ProductTourCardResult } from '@/lib/productTourTask'
+import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion'
+import '../productTour/product-tour.css'
+import { InlineAction } from '../settings/addServer/InlineAction'
 import { agentCardBirth } from '../../lib/messages/pendingAgentCardBridge'
 
 /**
@@ -52,7 +57,7 @@ export function ComposerCardHead({ type, agentUserId }: { type: ComposerCard['ty
  * 量值照聊天里的兄弟卡(App 安装包卡:12px 圆角、1px 边、12px 内边距、行距 8px);❌ 上下两截、❌ 另起状态条。
  */
 export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, senderName, time, star, memberProfiles, onOpenTopic, onOpenFile }: {
-  card: Exclude<ComposerCard, QuestionCard>
+  card: Exclude<ComposerCard, QuestionCard | AppInstallCard>
   /** The card's message: a card this device just sent plays its arrival (`CardArrival`). */
   messageId?: string
   isMine: boolean
@@ -81,6 +86,9 @@ export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, sen
   const status = useAgentDisplayStatuses(session ? [session.agentUserId] : [])[session?.agentUserId ?? '']
   // A task's files are folder files linked after its words (`fileLinkLines`): drawn under the words, not as them.
   const words = readFileLinkLines(card.text)
+  const guide = useContext(ProductTourCardResult)
+  const issue = guide?.cardId === messageId ? guide : undefined
+  const failure = issue?.offline ? t('message.sendStatus.failure.hostOffline') : issue?.failure
   return (
     <ComposerCardFrame
       cardType={card.type}
@@ -91,17 +99,26 @@ export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, sen
       star={star}
       text={words.text}
       onOpen={agentCardOpenAction(session, owned, place.local, onOpenTopic)}
-      links={!!onOpenFile && !!session && words.lines.some(line => line.itemId !== null)}
+      links={!!failure || (!!onOpenFile && !!session && words.lines.some(line => line.itemId !== null))}
       arrivalId={messageId}
     >
       {agentCardFiles(session ? words.lines : [], t, onOpenFile)}
-      {agentCardRecipient(session, owned, place.label, identity, agentName, join, status, t)}
+      {agentCardRecipient(session, owned, place.label, identity, agentName, join, issue?.offline ? undefined : status, t)}
+      {failure && <TourCardFailure text={failure} recharge={issue?.recharge} offline={issue?.offline} />}
     </ComposerCardFrame>
   )
 }
 
+export function TourCardFailure({ text, recharge, offline }: { text: string; recharge?: true; offline?: true }) {
+  const action = recharge ? creditExhaustionPrompt().action : undefined
+  const [before, after] = action ? text.split(action.label, 2) : [text]
+  return <span data-tour-card-failure="" className="product-tour-card-failure" data-offline={offline || undefined} onClick={event => event.stopPropagation()}>
+    {before}{action && after !== undefined && <InlineAction onClick={action.onClick}>{action.label}</InlineAction>}{after}
+  </span>
+}
+
 function agentCardAssignment(
-  card: Exclude<ComposerCard, QuestionCard>, memberProfiles: Record<string, MemberProfileCardModel> | undefined,
+  card: Exclude<ComposerCard, QuestionCard | AppInstallCard>, memberProfiles: Record<string, MemberProfileCardModel> | undefined,
   currentUserId: string | undefined, isMine: boolean,
 ) {
   const session = card.type === 'task' ? card : null
@@ -129,7 +146,7 @@ function agentCardMark(session: AgentCard | null) {
   return session ? (session.agentType ? <EngineIcon engine={session.agentType} size={13} /> : <Sparkles size={13} />) : <Clock size={13} />
 }
 
-function agentCardTitle(card: Exclude<ComposerCard, QuestionCard>, t: TFunction<'messaging'>) {
+function agentCardTitle(card: Exclude<ComposerCard, QuestionCard | AppInstallCard>, t: TFunction<'messaging'>) {
   return card.type === 'task' ? t('message.agentCard.title') : `${t('message.agentCard.schedule')}: ${card.type === 'schedule' ? card.scheduleLabel : ''}`
 }
 
@@ -328,7 +345,7 @@ function CardArrival({ id }: { id?: string }) {
     <span aria-hidden className="gg-card-arrival" ref={(node) => { node?.style.setProperty('--gg-arrival-elapsed', `${elapsed}ms`) }}>
       <span className="gg-card-arrival-halo" />
       <span className="gg-card-arrival-sheen"><i /></span>
-      <svg className="gg-card-arrival-trace"><rect pathLength={1} /></svg>
+      <EdgeTrace />
     </span>
   )
 }

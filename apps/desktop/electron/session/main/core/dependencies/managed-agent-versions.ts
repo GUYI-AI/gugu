@@ -1,6 +1,6 @@
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import lockfile from '../../lib/proper-lockfile';
+import { lockLocalFile } from '../../lib/proper-lockfile';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import type { ManagedAgentVersions, ManagedAgentVersionCleanup } from '@shared/core/agents/managed-versions';
 import { managedAgentPrefix, managedMiseBinDir } from './managed-agent-home';
@@ -64,7 +64,7 @@ export async function cleanupManagedAgentVersions(target: MiseTarget, requested:
   const selected = [...new Set(requested)];
   const ctx = await context(target);
   let compromised: Error | undefined;
-  const release = await lockfile.lock(ctx.work, { realpath: false, stale: 30_000, update: 10_000, retries: 0, onCompromised: error => { compromised = error; } });
+  const release = await lockLocalFile(ctx.work, 'immediate', error => { compromised = error; });
   try {
     return await withManagedLauncherPublication(async assertOwned => {
       const before = await ctx.snapshot();

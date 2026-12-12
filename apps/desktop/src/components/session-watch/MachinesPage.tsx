@@ -56,7 +56,6 @@ export function MachinesPage({
       {error && devices.length === 0 ? (
         <AgentWatchNote
           title={t('agentWatch.machines.loadFailed')}
-          detail={error}
           tone="danger"
           testId="agent-watch-machines-error"
         >

@@ -34,7 +34,7 @@ const TRIMMED_FIELDS = ['outputText', 'rawOutput', 'rawInput', 'content'] as con
 /**
  * 工具交回来的图**不随记录走**:每张只留 `{ mimeType, chars }`(`imageRefs`)。The output tile reads them on demand from the owning session.
  *
- * 为什么(owner 10-15「手机上看的话每张图传过去岂不是很 costly」,155 定):随记录下发时,app_check 的四张约
+ * 为什么(owner 10-15「手机上看的话每张图传过去岂不是很 costly」,155 定):随记录下发时,一次 App 检查的四张约
  * 120K 字跟着冷开那一份一起下来,可轮次默认是折叠的,人还没看见(2026-10-15 实抓手机流量)。
  * 图不算裁掉的字 —— 它没丢,还在记录里,❌ 记进 `trimmedChars`。
  */

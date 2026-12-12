@@ -6,7 +6,7 @@ import { ChatBottomDock } from '@/components/chat/ChatBottomDock'
 import { PhoneComposerControl, PhoneComposerControlRow } from '@/mobile/composer/PhoneComposerControls'
 import { RunningBarSlot, RunningTokenBar } from '@/components/RunningTokenBar'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -19,12 +19,14 @@ import '@/mobile/phone-look.css'
 
 const media = vi.hoisted(() => ({
   available: false,
+  ask: vi.fn(async () => {}),
   list: vi.fn(),
   thumbnail: vi.fn(),
   file: vi.fn(),
 }))
 vi.mock('@/mobile/phone-device/recentPhotos', () => ({
   recentPhotosAvailable: () => media.available,
+  askForRecentPhotosOnce: media.ask,
   readRecentPhotos: media.list,
   readRecentPhotoThumbnail: media.thumbnail,
   readRecentPhotoFile: media.file,
@@ -143,6 +145,31 @@ it('selects and removes multiple photos inside one open panel and retains the in
   await expect.element(recent).not.toBeInTheDocument()
 })
 
+it('without photos the tray is only its action row, and takes the keyboard\'s height once photos are allowed', async () => {
+  await page.viewport(375, 817)
+  document.documentElement.setAttribute('data-phone-shell', '')
+  media.available = true
+  media.list.mockResolvedValue([])
+  media.thumbnail.mockResolvedValue(null)
+  let allow!: () => void
+  const answered = new Promise<void>(resolve => { allow = resolve })
+  media.ask.mockClear().mockImplementationOnce(async () => { await answered; media.list.mockResolvedValue([{ id: '1', version: 'allowed:1', name: 'photo-1.png', mime_type: 'image/png' }]) })
+  harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end'
+  await renderWithAppProviders(harness, <LocalizationProvider><ChatBottomDock reserve={false}>
+    <ChatMessageComposer chatId="no-photos" signedPhoneGroup currentUserId="owner" onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+  </ChatBottomDock></LocalizationProvider>)
+  await page.getByTestId('chat-composer-attach-menu').click()
+  const tray = () => harness!.container.querySelector('.gg-phone-composer-panel')!
+  await waitForEntranceSettled(tray())
+  expect(media.ask).toHaveBeenCalledOnce()
+  expect(tray().getBoundingClientRect().height).toBe(41)
+  allow()
+  await until('the photos are shown', () => !!tray().querySelector('.gg-phone-recent-photo'))
+  await waitForEntranceSettled(tray())
+  expect(tray().getBoundingClientRect().height).toBe(296)
+})
+
 it.each([
   { width: 347, theme: 'light', safeBottom: 0 }, { width: 347, theme: 'dark', safeBottom: 0 },
   { width: 390, theme: 'light', safeBottom: 0 }, { width: 390, theme: 'dark', safeBottom: 0 },
@@ -167,7 +194,7 @@ it.each([
   await until('photo grid', () => harness!.container.querySelectorAll('.gg-phone-recent-photo').length === 20)
   const tray = harness.container.querySelector('.gg-phone-composer-panel')!
   expect(tray.getAnimations().map(rise => rise.effect!.getTiming().duration), 'with no keyboard up the tray rises over the signed 250ms').toEqual([250])
-  await Promise.all(tray.getAnimations().map(rise => rise.finished))
+  await waitForEntranceSettled(tray)
   const inPanel = (selector: string) => harness!.container.querySelector<HTMLElement>(selector)!
   const box = (selector: string) => inPanel(selector).getBoundingClientRect()
   const grid = inPanel('.gg-phone-recent-grid')
@@ -250,7 +277,7 @@ it('the signed tray falls over 250ms with the editor, and a reopen on the way do
   const at = (time: number) => { for (const motion of tray()!.getAnimations()) { motion.pause(); motion.currentTime = time } }
   await paperclip.click()
   await until('the first photo', () => !!harness!.container.querySelector('[aria-label="tray-before.png"]'))
-  await Promise.all(tray()!.getAnimations().map(motion => motion.finished))
+  await waitForEntranceSettled(tray()!)
   const open = height()
 
   dismiss.current!()

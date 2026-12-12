@@ -193,7 +193,7 @@ it.each([
   expect.soft(box.offsetHeight).toBe(height);
   const overlay = dialog()!;
   expect.soft(overlay.getBoundingClientRect().right).toBeLessThanOrEqual(width);
-  expect.soft(getComputedStyle(overlay).backgroundColor).toBe(getComputedStyle(host.querySelector('[data-testid=counter-bubble]')!).backgroundColor);
+  expect.soft(getComputedStyle(overlay).backgroundColor).toBe(getComputedStyle(host).backgroundColor);
   await counter.click(enlarged, 'plus');
   await settle();
   expect.soft(counter.value(enlarged)).toEqual({ checked: true, count: 4 });

@@ -9,6 +9,8 @@ import { pageProtocolMaintenance, pageTreeHasFrame } from './page-protocol-maint
 type PageEvent = (method: string, params: Record<string, unknown>, sessionId?: string) => void;
 type PageProtocolOptions = {
   ready?: Promise<void>;
+  /** What the page may show while it is held; by default a page a browser tab opens. */
+  allows?: (url: string) => boolean;
   /** Owning connection lifetime. Individual commands take their own signal in send(). */
   signal?: AbortSignal;
   capture?: (params: Record<string, unknown>) => Promise<unknown>;
@@ -22,6 +24,7 @@ const PAGE_METHODS = new Set(`
   Runtime.enable Runtime.disable Runtime.evaluate Runtime.callFunctionOn Runtime.getProperties
   Runtime.releaseObject Runtime.releaseObjectGroup Runtime.runIfWaitingForDebugger
   Runtime.addBinding Runtime.removeBinding Runtime.getIsolateId
+  DOM.focus
   Page.enable Page.disable Page.getFrameTree Page.getLayoutMetrics Page.navigate Page.reload
   Page.getNavigationHistory Page.navigateToHistoryEntry Page.stopLoading Page.captureScreenshot
   Page.createIsolatedWorld Page.addScriptToEvaluateOnNewDocument Page.removeScriptToEvaluateOnNewDocument
@@ -63,7 +66,8 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
   let attached = false;
   let closed: string | undefined;
   let attaching: Promise<void> | undefined;
-  const navigation = pageNavigationAccess(contents, reason => close(reason));
+  const allows = options.allows ?? isSupportedBrowserNavigationUrl;
+  const navigation = pageNavigationAccess(contents, reason => close(reason), allows);
 
   const assertLive = () => {
     if (closed || contents.isDestroyed()) throw new Error(closed ?? 'the browser tab was closed');
@@ -101,7 +105,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
 
   function onMessage(_event: unknown, method: string, params: Record<string, unknown>, sessionId?: string) {
     if (closed || !attached || (sessionId && !children.has(sessionId))) return;
-    if (method === 'Page.frameStartedNavigating' && typeof params.url === 'string' && !isSupportedBrowserNavigationUrl(params.url)) return;
+    if (method === 'Page.frameStartedNavigating' && typeof params.url === 'string' && !allows(params.url)) return;
     try { assertLive(); }
     catch (error) { close(error instanceof Error ? error.message : String(error)); return; }
     if (method === 'Target.attachedToTarget') {
@@ -174,7 +178,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
       if ((!PAGE_METHODS.has(method) && !targetCommand) || method.startsWith('Target.') && Object.hasOwn(params, 'targetId')) {
         throw new Error(`page protocol: ${method} is not available (this connection drives one tab)`);
       }
-      if (method === 'Page.navigate' && (typeof params.url !== 'string' || !isSupportedBrowserNavigationUrl(params.url))) {
+      if (method === 'Page.navigate' && (typeof params.url !== 'string' || !allows(params.url))) {
         throw new Error('page protocol: unsupported navigation URL');
       }
       if (method === 'Input.dispatchDragEvent' && [params.files, (params.data as { files?: unknown } | undefined)?.files].some(files => Array.isArray(files) && files.length > 0)) {
@@ -198,7 +202,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
           entries: Array<{ id: number; url: string }>;
         };
         const entry = history.entries.find(value => value.id === params.entryId);
-        if (!entry || !isSupportedBrowserNavigationUrl(entry.url)) throw new Error('page protocol: unsupported navigation history URL');
+        if (!entry || !allows(entry.url)) throw new Error('page protocol: unsupported navigation history URL');
         assertLive();
         signal?.throwIfAborted();
         if (sessionId && !children.has(sessionId)) throw new Error('unknown page session');

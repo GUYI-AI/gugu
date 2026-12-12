@@ -12,7 +12,7 @@ import { identityDb } from './supabase'
 const client = identityDb as unknown as SettingsTableClient & VersionedSettingsTableClient
 type Scope = GuguSettingsScope
 
-const readRow = (userId: string, scope: Scope) => readUserSettingsConfig(client, userId, scope)
+const readRow = (userId: string, scope: Scope, signal?: AbortSignal) => readUserSettingsConfig(client, userId, scope, signal)
 
 /**
  * The signed-in account's own settings rows (identity.user_settings), one reading per scope. Occupation, first-run
@@ -23,7 +23,7 @@ const readRow = (userId: string, scope: Scope) => readUserSettingsConfig(client,
 export const ownSettings = replica({
   name: 'ownSettings',
   scope: 'account',
-  read: readRow,
+  networkRead: ({ signal }, userId: string, scope: Scope) => readRow(userId, scope, signal),
   fresh: 10_000,
   // ❌ A retry here: the data client already reads a failed request again quietly (postgrest-js, 1 s / 2 s / 4 s); a second
   // layer multiplies how long a failure takes to be said (the account page: about 32 s instead of 4 s).

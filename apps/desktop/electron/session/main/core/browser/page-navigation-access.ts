@@ -3,24 +3,24 @@ import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { trackPageNavigation } from './page-navigation-tracker';
 
 /** Prune native history so page scripts and native back inputs share the CDP URL boundary. */
-export function pageNavigationAccess(contents: WebContents, revoke: (reason: string) => void) {
+export function pageNavigationAccess(contents: WebContents, revoke: (reason: string) => void, allows: (url: string) => boolean = isSupportedBrowserNavigationUrl) {
   const tracked = trackPageNavigation(contents);
   const reason = 'page protocol: unsupported navigation URL';
   const assertCurrent = () => {
     // A new native view has no committed URL yet; it cannot expose an unsupported document.
-    if (isSupportedBrowserNavigationUrl(contents.getURL() || 'about:blank')) return;
+    if (allows(contents.getURL() || 'about:blank')) return;
     revoke(reason);
     throw new Error(reason);
   };
   const onNavigation = (details: WebContentsDidStartNavigationEventParams) => {
     // The person may still open a local page. Stop the borrowed connection before it can read it.
-    if (details.isMainFrame && !isSupportedBrowserNavigationUrl(details.url)) revoke(reason);
+    if (details.isMainFrame && !allows(details.url)) revoke(reason);
   };
   const onCommitted = (_event: unknown, url: string) => {
-    if (!isSupportedBrowserNavigationUrl(url)) revoke(reason);
+    if (!allows(url)) revoke(reason);
   };
   const onRedirect = (_event: unknown, url: string, _inPlace: boolean, main: boolean) => {
-    if (main && !isSupportedBrowserNavigationUrl(url)) revoke(reason);
+    if (main && !allows(url)) revoke(reason);
   };
   contents.on('did-start-navigation', onNavigation);
   contents.on('did-navigate', onCommitted);
@@ -28,7 +28,7 @@ export function pageNavigationAccess(contents: WebContents, revoke: (reason: str
   return {
     assertCurrent,
     waitForIdle(signal: AbortSignal): Promise<void> {
-      if (!tracked.unsafeLoading()) return Promise.resolve();
+      if (!tracked.unsafeLoading(allows)) return Promise.resolve();
       return new Promise((resolve, reject) => {
         const cleanup = () => {
           clearTimeout(timer);
@@ -38,7 +38,7 @@ export function pageNavigationAccess(contents: WebContents, revoke: (reason: str
           contents.removeListener('did-navigate', stopped);
           signal.removeEventListener('abort', aborted);
         };
-        const stopped = () => { if (!tracked.unsafeLoading()) { cleanup(); resolve(); } };
+        const stopped = () => { if (!tracked.unsafeLoading(allows)) { cleanup(); resolve(); } };
         const aborted = () => { cleanup(); reject(signal.reason); };
         const timer = setTimeout(() => {
           cleanup();
@@ -59,7 +59,7 @@ export function pageNavigationAccess(contents: WebContents, revoke: (reason: str
       const history = contents.navigationHistory;
       const entries = history.getAllEntries(), active = history.getActiveIndex();
       for (let index = entries.length - 1; index >= 0; index -= 1) {
-        if (isSupportedBrowserNavigationUrl(entries[index]!.url)) continue;
+        if (allows(entries[index]!.url)) continue;
         if (index === active || !history.removeEntryAtIndex(index)) {
           const failed = 'page protocol: unsafe navigation history could not be removed';
           revoke(failed);

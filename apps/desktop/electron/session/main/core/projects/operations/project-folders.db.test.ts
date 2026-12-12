@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@main/core/mcp-library/service', () => ({ mcpLibraryService: { list: async () => [] } }));
 // Admission to the birth chat is tested in createSession.test.ts; here the chat admits the agent.
 vi.mock('@main/core/sessions/session-birth-identity', () => ({ bindBirthIdentity: async () => ({ admitted: Promise.resolve() }) }));
+vi.mock('@main/core/agents/agent-run-context', () => ({ resolveLocalAgentRunContext: async () => undefined }));
 vi.mock('@main/core/sessions/impl/harness-availability', () => ({ checkLocalHarnessAvailable: async () => null }));
 vi.mock('@main/core/projects/project-manager', () => ({
   projectManager: { openProject: mocks.opened, getProject: (id: string) => ({ id }) },

@@ -124,8 +124,15 @@ describe('the picked credential, kept per App on this device', () => {
     install();
     service.setCredentialChoice('pr', 'github.com', 'c-mona');
     expect(service.credentialChoice('pr', 'github.com')).toBe('c-mona');
+    // API 82: the scripts the person let it run are kept the same way, by digest, and added to, never replaced.
+    service.approveScripts('pr', ['a', 'b']);
+    service.approveScripts('pr', ['b', 'c']);
+    expect(service.approvedScripts('pr')).toEqual(['a', 'b', 'c']);
+    expect(new AppsService(path.join(work, 'installed')).approvedScripts('pr')).toEqual(['a', 'b', 'c']);
+    expect(service.approvedScripts('other')).toEqual([]);
     service.uninstall('pr');
     install();
     expect(service.credentialChoice('pr', 'github.com')).toBeNull();
+    expect(service.approvedScripts('pr')).toEqual([]);
   });
 });

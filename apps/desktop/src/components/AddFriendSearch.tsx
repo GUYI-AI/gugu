@@ -16,6 +16,7 @@ import { PaneEmptyState } from './ui/PaneEmptyState'
 import { SectionLabel } from './ui/SectionLabel'
 import { CopyValue } from './CopyValue'
 import { useTranslation } from 'react-i18next'
+import { ContactsPanelHeader } from './contacts/ContactsPageFrame'
 import { JoinGroupById } from './contacts/JoinGroupById'
 import { SearchField } from './ui/SearchField'
 import { useBackLayer } from './ui/sheetStack'
@@ -28,18 +29,7 @@ import { isImeComposing } from '@/lib/ime'
 // 同时被 ContactsPanel 的「添加联系人」路由（面板态，showHeader）与 ChatListPanel 的「+ 添加联系人」
 // 弹窗（modal 壳，showHeader=false）复用。服务层与组件层都只有一条链路。
 
-// ── header frame (panel mode) — 与 NewFriendsPanel 头部同款 ────────────────────
-const headClass = 'afs-head window-drag-region flex shrink-0 items-center gap-[9px] px-4 pb-3 pt-4 text-[length:var(--font-title)] font-semibold [-webkit-app-region:no-drag]'
-const backButtonClass = 'afs-back-btn gg-pressable -my-2.5 -ml-2.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-control)] border-none bg-transparent p-0 text-[var(--fg)]'
 const captionClass = 'text-[length:var(--font-caption)] leading-[var(--lh-body)] text-[var(--text-secondary)]'
-
-function BackChevron() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none">
-      <path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="m15 5-6 7 6 7" />
-    </svg>
-  )
-}
 
 // @@@typeahead 边打边搜(owner 11-22:要节制、做优化,参考 Telegram / QQ / GitHub)。参数与出处写在 PR 里:
 //   · 停顿 300 ms 才发(GitHub <auto-complete>、Telegram Web K 都是 300);Enter 立即发,不等。
@@ -400,16 +390,7 @@ export function AddFriendSearch({
 
   return (
     <div className="flex h-full flex-1 flex-col overflow-hidden bg-[var(--bg)]">
-      {showHeader && (
-        <div className={headClass}>
-          {onBack ? (
-            <button className={backButtonClass} aria-label={t('common.back')} onClick={onBack}>
-              <BackChevron />
-            </button>
-          ) : null}
-          {mode === 'group' ? t('joinGroup.title') : t('panel.addContact')}
-        </div>
-      )}
+      {showHeader && <ContactsPanelHeader title={mode === 'group' ? t('joinGroup.title') : t('panel.addContact')} onBack={onBack} />}
 
       {mode === 'group' ? <JoinGroupById headless={!showHeader} /> : (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">

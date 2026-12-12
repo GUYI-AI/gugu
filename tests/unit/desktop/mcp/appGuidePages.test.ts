@@ -30,6 +30,13 @@ describe('App guide pages', () => {
     await expect(withTables(text)).toMatchFileSnapshot(join(PAGES_DIR, file))
   })
 
+  it('explains App typography in words instead of exposing CSS arithmetic', () => {
+    const { text } = APP_GUIDE_PAGES.find(({ topic }) => topic === 'apps/ui')!
+    expect(text).toContain('caption 12px (follows the phone’s system text size)')
+    expect(text).toContain('heading 20px (grows more gently with the phone’s system text size)')
+    expect(text).not.toMatch(/calc\(.*--(?:text|title)-scale/)
+  })
+
   it.each([...GUIDE_TOPICS])('$topic: fits one tool answer', ({ text }) => {
     expect(text.startsWith('# ')).toBe(true)
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(GUIDE_TOPIC_BYTE_BUDGET)

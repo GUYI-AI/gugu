@@ -31,6 +31,8 @@ function codexAppServerCapabilities(bundle: SessionCapabilityBundle) {
     { cwd: '/tmp/worktree', lifecycle: 'fresh' },
   )
 }
+/** Codex's own browser plugins stay off in every session: js works the web pages. */
+const OWN_BROWSER_OFF = ['-c', 'plugins.browser@openai-bundled.enabled=false', '-c', 'plugins.chrome@openai-bundled.enabled=false']
 const started: {
   cwd: string
   extraArgs: string[]
@@ -274,7 +276,7 @@ describe('codex-app-server loader 的 model 单元', () => {
       '-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }',
     ]],
   ])('%s → emits only the selected model fields', (_label, model, expected) => {
-    expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? []).toEqual(expected)
+    expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? []).toEqual([...expected, ...OWN_BROWSER_OFF])
   })
   it('空串 / null → 一条模型或强度都不下发', () => {
     const models: Array<SessionModelCapability | null> = [
@@ -283,7 +285,7 @@ describe('codex-app-server loader 的 model 单元', () => {
     ]
     for (const model of models) {
       expect(codexAppServerCapabilities({ ...base, model }).extraArgs ?? [])
-        .toEqual(['-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }'])
+        .toEqual(['-c', 'projects={ "/tmp/worktree" = { trust_level = "trusted" } }', ...OWN_BROWSER_OFF])
     }
   })
 })
@@ -666,7 +668,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
       deps,
     )
     expect(started).toHaveLength(1)
-    expect(started[0]?.threadStart).toEqual({ approvalPolicy: 'on-request', sandbox: 'workspace-write', approvalsReviewer: 'user' })
+    expect(started[0]?.threadStart).toEqual({ approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' })
   })
   it('没选 model / effort 就不下发这两项,但默认询问权限仍经 thread/start 下发', async () => {
     await provisionAndOverride(
@@ -684,7 +686,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     const args = started[0]?.extraArgs ?? []
     expect(args.some((a) => a.startsWith('model='))).toBe(false)
     expect(args.some((a) => a.startsWith('model_reasoning_effort='))).toBe(false)
-    expect(started[0]?.threadStart).toEqual({ approvalPolicy: 'on-request', sandbox: 'workspace-write', approvalsReviewer: 'user' })
+    expect(started[0]?.threadStart).toEqual({ approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' })
   })
   it('fork 显式交给 app-server 且不发送 fresh-session 待命 prompt', async () => {
     const onProviderSessionId = vi.fn(async () => {})
@@ -709,7 +711,7 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
         agentUserId: 'agent-1:fork-scratch',
         developerInstructions: PLATFORM + guguSessionSurfaceBlock('app-server', 'codex', false) + guguAppsBlock([], []) + IDENTITY,
         forkFromThreadId: 'parent-thread-1',
-        threadStart: { approvalPolicy: 'never', sandbox: 'read-only', approvalsReviewer: 'user' },
+        threadStart: { approvalPolicy: 'on-request', sandbox: 'read-only', approvalsReviewer: 'user' },
         extraArgs: expect.arrayContaining(['model="gpt-5.6-sol"', 'model_reasoning_effort="high"']),
         tuiLoads: undefined,
       }),

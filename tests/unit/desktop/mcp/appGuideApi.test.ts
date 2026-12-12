@@ -37,7 +37,7 @@ describe('window.gugu and the App guide', () => {
   })
 
   it('every argument of the App tools is on the page of its tool', () => {
-    const pageOf = { app_install: 'publish/share.md', app_check: 'publish/check.md', app_pack: 'publish/share.md', app_manage: 'publish/fork.md' } as Record<string, string>
+    const pageOf = { app_install: 'publish/share.md', app_pack: 'publish/share.md', app_manage: 'publish/fork.md' } as Record<string, string>
     for (const [tool, args] of Object.entries(TOOL_ARGS)) {
       const text = withTables(readPage(pageOf[tool]!))
       expect(Object.keys(args).filter((name) => !text.includes(`\`${name}\``)), tool).toEqual([])

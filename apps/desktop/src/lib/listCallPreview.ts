@@ -12,5 +12,6 @@ export function readCallPreview(value: unknown, chatId: string): ChatCallPreview
     throw new Error(`Invalid latest call for conversation ${chatId}`)
   }
   return { chat_id: chatId, message_id: row.message_id, seq: row.seq!, created_at: row.created_at,
-    preview: sendGroupPreview(row.send_group_size) ?? composerCardLine(row.preview) }
+    preview: sendGroupPreview(row.send_group_size) ?? composerCardLine(row.preview),
+    ...(row.is_sticker === true ? { is_sticker: true } : {}) }
 }

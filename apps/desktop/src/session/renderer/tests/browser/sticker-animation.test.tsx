@@ -54,7 +54,15 @@ it('an animated tile plays only while in view; scrolling back reuses its decoded
     port.scrollTop = 0
     await until('scrolling back draws frames again', () => !!host.querySelector<HTMLCanvasElement>('[data-tile="0"] canvas')?.getContext('2d')?.getImageData(47,47,1,1).data[3])
     expect(decode).toHaveBeenCalledTimes(2)
-    // Five columns, at most six rows touch the viewport; the other 60 of the 90 tiles stay unmounted.
-    expect(host.querySelectorAll('[data-tile]').length).toBeLessThanOrEqual(30)
+    const grid = host.querySelector<HTMLElement>('.gg-sticker-grid-window')!
+    const style = getComputedStyle(grid)
+    const columns = style.gridTemplateColumns.split(' ').length
+    const pitch = grid.querySelector('[data-tile]')!.getBoundingClientRect().height + Number.parseFloat(style.rowGap)
+    // The virtual window includes partial visible rows, not an overscan buffer or the whole shelf.
+    const visibleRows = Math.ceil((port.scrollTop + port.getBoundingClientRect().height) / pitch) - Math.floor(port.scrollTop / pitch)
+    const mounted = host.querySelectorAll('[data-tile]').length
+    expect(mounted).toBeLessThanOrEqual(visibleRows * columns)
+    expect(mounted).toBeLessThan(items.length / 2)
+    expect(host.querySelector(`[data-tile="${items.length - 1}"]`)).toBeNull()
   } finally { root.unmount(); host.remove(); draw.mockRestore(); decode.mockRestore() }
 })

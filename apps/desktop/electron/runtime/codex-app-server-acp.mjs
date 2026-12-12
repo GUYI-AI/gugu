@@ -36,7 +36,7 @@ import { isCodexKeyRefusal, withCodexHttpStatus } from '../../../../packages/ses
 import { createCodexSubagents } from './codex-subagents.mjs'
 import { GOAL_TOKENS_FLAG, parseGoalCommand } from '../../../../packages/session-core/src/acp/commands.ts'
 import { UNRECORDED_PROMPT } from '../../../../packages/session-core/src/acp/native-prompt-key.ts'
-import { CODEX_AUTONOMY_BY_MODE, CODEX_PERMISSION_MODES } from '../../../../packages/session-plugins/src/agents/impl/codex/permission-modes.ts'
+import { CODEX_AI_REVIEW_PROFILE, CODEX_AUTONOMY_BY_MODE, CODEX_PERMISSION_MODES } from '../../../../packages/session-plugins/src/agents/impl/codex/permission-modes.ts'
 import { redactAll } from '../../../../packages/session-shared/src/logger/redact.ts'
 
 /** @import {CloseSessionRequest, NewSessionRequest, PromptRequest, SetSessionConfigOptionRequest} from '@agentclientprotocol/sdk/experimental/v2' */
@@ -651,7 +651,18 @@ function withModelConfigOptions(existing, modelSelected, effortSelected, models)
   if (!has('thought_level')) {
     list.push(...effortConfigOptions(modelSelected, effortSelected, models))
   }
-  return list
+  const fastModelIds = new Set(models.filter(codexFastTier).map(({ id }) => id))
+  return list.map((option) => {
+    if (option?.category !== 'model' || !('options' in option) || !Array.isArray(option.options)) return option
+    const entries = option.options.map((entry) => Array.isArray(entry.options)
+      ? { ...entry, options: entry.options.map(withFastAvailability) } : withFastAvailability(entry))
+    return { ...option, options: entries }
+  })
+
+  /** @param {{value?: string, _meta?: Record<string, unknown>}} entry */
+  function withFastAvailability(entry) {
+    return { ...entry, _meta: { ...entry._meta, 'gugu:fast-supported': fastModelIds.has(entry.value ?? '') } }
+  }
 }
 
 // Serialize settings changes even when a preceding change fails.
@@ -952,7 +963,10 @@ function watchNativeAppStartup() {
     const error = tagCodexStartupFailure(new Error(`local Codex app-server exited (code=${code} signal=${signal})`), 'exited')
     rejectAppPending(error)
     appReady = false
-    if (established && !shuttingDown) process.exit(code && code !== 0 ? code : 1)
+    // A request the broken pipe already failed never sees this error; the host's exit record keeps Codex's own code.
+    if (established && !shuttingDown) {
+      process.stderr.write(`[codex-app-server-acp] ${error.message}\n`, () => process.exit(code && code !== 0 ? code : 1))
+    }
   })
   appReader = createJsonlReader({ input: app.stdout, onLine: onAppLine, onError: failProtocol })
   return () => startupStderr
@@ -2840,7 +2854,7 @@ async function setAcpConfigOption(id, params) {
   const autonomy = CODEX_AUTONOMY_BY_MODE[mode]
   await appRequest('thread/settings/update', {
     threadId: sessionId,
-    permissions: mode === 'ai-review' ? ':workspace' : wanted,
+    permissions: mode === 'ai-review' ? CODEX_AI_REVIEW_PROFILE : wanted,
     ...(autonomy ? { approvalPolicy: autonomy.approvalPolicy, approvalsReviewer: autonomy.approvalsReviewer } : {}),
   })
   selectedPermissionProfile = wanted || null
@@ -2937,6 +2951,8 @@ function handleAcpNotification(message) {
   }
 }
 
+// Node's errno when the pipe to the local Codex breaks: the person sees what stopped, not the bare errno.
+const PIPE_LOST = new Set(['ECONNRESET', 'EPIPE'])
 const reader = createJsonlReader({ input: process.stdin, onClose: shutdown, onError: failProtocol, onLine: (line) => {
   let message
   try {
@@ -2961,7 +2977,7 @@ const reader = createJsonlReader({ input: process.stdin, onClose: shutdown, onEr
         forgetPromptInsertion(message.id)
         respond(message.id, null, {
           code: typeof error.code === 'number' ? error.code : -32603,
-          message: error.message || String(error),
+          message: PIPE_LOST.has(error.code) ? `The local Codex process stopped unexpectedly (${error.message})` : error.message || String(error),
           data: error.data,
         })
       })

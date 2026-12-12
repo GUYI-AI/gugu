@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
-import { ModelChoices } from '../../../apps/desktop/src/components/session-watch/CreateOptionsPill'
+import { ModelChoices } from '../../../apps/desktop/src/components/session-watch/ModelChoices'
 import { setLocalePreference } from '../../../apps/desktop/src/i18n'
 import { createNode, createReactHarness } from '../../support/testHarness'
 

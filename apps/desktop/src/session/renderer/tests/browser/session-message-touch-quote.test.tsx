@@ -72,6 +72,18 @@ async function mountMessage(phone = true) {
   return { store, bubble, text };
 }
 
+// Solid's conditional children can emit empty Text markers before the actual message.
+function messageWords(text: HTMLElement): Text {
+  const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT, {
+    acceptNode: node => node.textContent === 'Original message words'
+      ? NodeFilter.FILTER_ACCEPT
+      : NodeFilter.FILTER_SKIP,
+  });
+  const words = walker.nextNode();
+  if (!(words instanceof Text)) throw new Error('Original message words were not rendered as text');
+  return words;
+}
+
 function touch(target: HTMLElement, type: string, x = 20, y = 20) {
   target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', clientX: x, clientY: y }));
 }
@@ -156,7 +168,7 @@ it('offers copying for selected text on Android and keeps its handle adjustments
     const request = (capture.mock.calls[0][0] as CustomEvent<RendererContentContextMenu>).detail;
     expect(request.items.filter(item => 'id' in item).map(item => item.id)).toEqual(['copy']);
     expect(!!request.selectionRange).toBe(true);
-    const node = document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode()!;
+    const node = messageWords(text);
     selection.setBaseAndExtent(node, 0, node, 8);
     finishRendererContentMenu(request.requestId, 'copy');
     await Promise.resolve();
@@ -228,7 +240,7 @@ it('offers 引用 and 评论 on a desktop selection: the comment at the selectio
   window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
   try {
     const range = document.createRange();
-    const words = document.createTreeWalker(text, NodeFilter.SHOW_TEXT).nextNode()!;
+    const words = messageWords(text);
     range.setStart(words, 0); range.setEnd(words, 'Original message'.length);
     document.getSelection()!.removeAllRanges(); document.getSelection()!.addRange(range);
     const box = range.getBoundingClientRect();

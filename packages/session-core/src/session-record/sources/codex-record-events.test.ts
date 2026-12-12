@@ -1,10 +1,11 @@
-import { appendFile, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { awaitFact, awaitPending } from '../../../../../tests/support/awaitFact';
 import { SessionRecordNotFoundError } from './shared';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
+import { CodexRecordEvents } from './codex-record-events';
 import { createCodexJsonlSource } from './codex-jsonl';
 import { createGuguJournalSource } from './gugu-journal';
 import { createSessionTimeline } from '../timeline';
@@ -102,6 +103,53 @@ async function awaitingTimeline(s: Awaited<ReturnType<typeof setup>>, sessionId:
 }
 
 describe('a Codex record not written yet', () => {
+  it('watches a day created while its parent subscription is starting, without a parent event', async () => {
+    const { file, locator } = await setup();
+    const month = dirname(dirname(file));
+    const day = join(month, '23'); // First of the three UTC days around THREAD (November 24).
+    const rollout = join(day, `rollout-${THREAD}.jsonl`);
+    await mkdir(month, { recursive: true });
+    const watches = new Map<string, (events?: readonly WatchEvent[]) => void>();
+    const read = Promise.withResolvers<string>();
+    const driver = new CodexRecordEvents(locator, read.reject, (path, changed) => ({
+      async ready() {
+        if (path === month) await mkdir(day);
+        watches.set(path, changed);
+      },
+      async dispose() { watches.delete(path); },
+    }));
+    cleanups.push(() => driver.stop());
+    await driver.ready();
+    expect(watches.has(day)).toBe(true);
+
+    const consume = vi.fn(async () => { read.resolve(await readFile(rollout, 'utf8')); });
+    driver.activate(consume);
+    await writeFile(rollout, meta);
+    watches.get(day)!([{ kind: 'create', path: rollout }]);
+    expect(await awaitPending('the day watch reports the first rollout', read.promise)).toBe(meta);
+    expect(consume).toHaveBeenCalledExactlyOnceWith(true);
+    driver.stop();
+    expect(watches.size).toBe(0);
+  });
+
+  it('disposes the in-flight watch if stopped while descending from a new ancestor', async () => {
+    const { file, locator } = await setup();
+    const month = dirname(dirname(file));
+    const day = join(month, '23');
+    await mkdir(month, { recursive: true });
+    const active = new Set<string>();
+    const driver = new CodexRecordEvents(locator, vi.fn(), path => ({
+      async ready() {
+        active.add(path);
+        if (path === month) await mkdir(day);
+        if (path === day) driver.stop();
+      },
+      async dispose() { active.delete(path); },
+    }));
+    await driver.ready();
+    expect(active.size).toBe(0);
+  });
+
   it('opens its timeline with no entries, and reads the record when a directory notification says it is there', async () => {
     // The case sends the notification itself. A real one can be lost on macOS under load: node's directory watches
     // share one FSEvents stream that is rebuilt whenever a watch is added, which happens here right as the record's

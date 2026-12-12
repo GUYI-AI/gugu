@@ -129,9 +129,7 @@ const isReleaseProof = (value: unknown) => !!value && typeof value === 'object'
 /**
  * Who made each conversation binding (#1927), as `{ [<owner>/<publisher>/<id>]: 'person' | { host: handle | null } }`: the
  * person in the App's permissions (their chooser, a pick or a removal), or the host itself for the retired assistant's App,
- * with the handle it wrote (records from before the retirement). A binding the host did not write — the person's, or one from before
- * this record — is the person's choice, and the host never writes over it (owner: automation never overrides an explicit
- * choice). Pruned on uninstall and when another publisher's App replaces it, like the bindings.
+ * with the handle it wrote before retirement. Pruned on uninstall or publisher change, like the bindings.
  */
 const BINDING_AUTHORS_FILENAME = '.conversation-binding-authors.json';
 type BindingAuthor = 'person' | { host: string | null };
@@ -140,6 +138,8 @@ type BindingAuthor = 'person' | { host: string | null };
  * vault credential id. On this device only; forgotten on uninstall and when another publisher's App takes the id.
  */
 const CREDENTIAL_CHOICES_FILENAME = '.credential-choices.json';
+/** API 82 The scripts the person let an App run: App id → each text's sha256. Not in its data folder, which the App writes. */
+const APPROVED_SCRIPTS_FILENAME = '.approved-scripts.json';
 
 /** Who published an App installed from a chat or a folder (`PUBLISHERS_FILENAME`). */
 export interface AppPublisher {
@@ -266,8 +266,8 @@ export class AppsService {
   private readonly unreadBindingsFile: JsonFile<Record<string, import('@shared/extensions/unread-binding').StoredUnreadBinding>>;
   private readonly bindingAuthorsFile: JsonFile<Record<string, BindingAuthor>>;
   private readonly credentialChoicesFile: JsonFile<Record<string, Record<string, string>>>;
+  private readonly approvedScriptsFile: JsonFile<Record<string, string[]>>;
   private readonly unreadAuthorities = new Map<string, { scope: string; value: string }>();
-  private readonly surfaceAuthorities = new Map<string, { scope: string; value: string }>();
   /** #1927 (42): who holds a binding's authority past one call (resource subscriptions), told when it may have changed. */
   private readonly bindingAuthorityListeners = new Set<(appId: string) => void>();
   private readonly readings = new Map<string, { stamps: { file: string; stamp: FileStamp | null }[]; installed: InstalledApp }>();
@@ -287,6 +287,8 @@ export class AppsService {
     this.fullDisclosureFile = jsonFile(rootDir, FULL_DISCLOSURE_FILENAME, '[]', stringList(FULL_DISCLOSURE_FILENAME, 'extension ids'));
     this.dockFile = jsonFile(rootDir, DOCK_FILENAME, '[]', stringList(DOCK_FILENAME, 'App ids'));
     this.hiddenTabsFile = jsonFile(rootDir, HIDDEN_TABS_FILENAME, '{}', mapOf<string[]>(HIDDEN_TABS_FILENAME, 'hidden tab names', (tabs) => Array.isArray(tabs) && tabs.every((tab: unknown) => typeof tab === 'string')));
+    this.approvedScriptsFile = jsonFile(rootDir, APPROVED_SCRIPTS_FILENAME, '{}', mapOf<string[]>(APPROVED_SCRIPTS_FILENAME, 'script digests',
+      (value) => Array.isArray(value) && value.every((digest: unknown) => typeof digest === 'string')));
     this.autoUpdateOffFile = jsonFile(rootDir, AUTO_UPDATE_OFF_FILENAME, '[]', stringList(AUTO_UPDATE_OFF_FILENAME, 'App ids'));
     this.givenHereFile = jsonFile(rootDir, GIVEN_HERE_FILENAME, '{}', mapOf<string[]>(GIVEN_HERE_FILENAME, 'places',
       (value) => Array.isArray(value) && value.every((place: unknown) => typeof place === 'string')));
@@ -318,7 +320,7 @@ export class AppsService {
 
   /**
    * Host-only (#1927): the same binding, for one more of its actions — declared on it, and that action's own capability
-   * still granted (`chat:files`, `chat:draft`, `chat:surface`) on top of everything the unread grant needs. Refused
+   * still granted (`chat:files`, `chat:draft`) on top of everything the unread grant needs. Refused
    * otherwise, as that is.
    */
   conversationBinding(ownerId: string, appId: string, name: string, action: Exclude<ConversationBindingAction, 'unread'>): StoredUnreadBinding | null {
@@ -357,58 +359,23 @@ export class AppsService {
     return stampOf(this.unreadAuthorities, appId, scope);
   }
 
-  /**
-   * Host-only stamp (#1925) of what lets the window draw the conversation beside this App's page: the account, this
-   * installation, its switch, its `chat:unread` and `chat:surface` grants, the selection. A new one when any of them changes
-   * for this App, and only then: another App installed, updated, granted or removed leaves it as it is, and so does this
-   * App's `chat:files` / `chat:draft`.
-   */
-  conversationSurfaceAuthority(ownerId: string, appId: string, name: string): string {
-    const binding = this.conversationBinding(ownerId, appId, name, 'surface');
-    const scope = JSON.stringify([ownerId, appKey(this.identityOf(appId)!), this.get(appId).manifestDigest, name, binding?.handle ?? null]);
-    return stampOf(this.surfaceAuthorities, appId, scope);
-  }
-
   private forgetAuthorities(appId: string): void {
     this.unreadAuthorities.delete(appId);
-    this.surfaceAuthorities.delete(appId);
   }
 
-  /**
-   * Only the host's common permission UI calls this (`by` person: the person's own pick or removal), after validating
-   * current membership — or the host's binding of the trusted assistant App (`by` host, assistant-app-entry.ts), which is
-   * refused over a binding the person chose (`conversationBindingChosenByPerson`).
-   */
-  setConversationUnreadBinding(ownerId: string, appId: string, name: string, chatId: string | null, by: 'person' | 'host' = 'person'): void {
+  /** The person's pick or removal in App permissions, after validating membership. */
+  setConversationUnreadBinding(ownerId: string, appId: string, name: string, chatId: string | null): void {
     this.conversationUnreadBinding(ownerId, appId, name);
-    if (by === 'host' && this.conversationBindingChosenByPerson(ownerId, appId, name)) {
-      throw Object.assign(new Error('The person chose this App\'s conversation; the host does not change it'), { code: 'denied' });
-    }
     const key = unreadBindingKey(ownerId, appKey(this.identityOf(appId)!));
     const stored = this.unreadBindingsFile.read();
-    const handle = chatId === null ? null : randomUUID();
     if (chatId === null) delete stored[key];
-    else stored[key] = { ownerId, name, chatId: z.string().uuid().parse(chatId), handle: handle! };
+    else stored[key] = { ownerId, name, chatId: z.string().uuid().parse(chatId), handle: randomUUID() };
     this.unreadBindingsFile.write(readUnreadBindings(stored));
     const authors = this.bindingAuthorsFile.read();
-    authors[key] = by === 'person' ? 'person' : { host: handle };
+    authors[key] = 'person';
     this.bindingAuthorsFile.write(authors);
     this.forgetAuthorities(appId);
     this.bindingAuthorityChanged(appId);
-  }
-
-  /**
-   * Whether this account's binding of this App is the person's choice: they picked or removed it in the App's permissions,
-   * or a binding is there that the host did not write (one from before the record was kept counts as theirs). No binding
-   * and no pick: nobody chose — the host may bind the trusted assistant App (assistant-app-entry.ts).
-   */
-  conversationBindingChosenByPerson(ownerId: string, appId: string, name: string): boolean {
-    const binding = this.conversationUnreadBinding(ownerId, appId, name);
-    const key = unreadBindingKey(ownerId, appKey(this.identityOf(appId)!));
-    const authors = this.bindingAuthorsFile.read();
-    const author = Object.hasOwn(authors, key) ? authors[key]! : undefined;
-    if (author === 'person') return true;
-    return binding !== null && author?.host !== binding.handle;
   }
 
   private forgetConversationUnreadBindings(appId: string): void {
@@ -446,10 +413,21 @@ export class AppsService {
   }
 
   private forgetCredentialChoices(appId: string): void {
-    const stored = this.credentialChoicesFile.read();
-    if (!Object.hasOwn(stored, appId)) return;
-    delete stored[appId];
-    this.credentialChoicesFile.write(stored);
+    for (const file of [this.credentialChoicesFile, this.approvedScriptsFile]) {
+      const stored: Record<string, unknown> = file.read();
+      if (!Object.hasOwn(stored, appId)) continue;
+      delete stored[appId];
+      file.write(stored as never);
+    }
+  }
+
+  /** The digests of the scripts the person let this App run (API 82); a yes adds to them. */
+  approvedScripts(appId: string): string[] {
+    return this.approvedScriptsFile.read()[appId] ?? [];
+  }
+
+  approveScripts(appId: string, digests: readonly string[]): void {
+    this.approvedScriptsFile.write({ ...this.approvedScriptsFile.read(), [appId]: [...new Set([...this.approvedScripts(appId), ...digests])] });
   }
 
   settings(appId: string): AppSettings {
@@ -1047,7 +1025,6 @@ export class AppsService {
     // A binding's other grants (#1927) change what a pending selection authorizes: a chooser drawn before must ask again.
     // The selection itself stays: it is `chat:unread`'s, and each of these is checked again on every call.
     if (permission === 'chat:files' || permission === 'chat:draft') this.unreadAuthorities.delete(appId);
-    if (permission === 'chat:surface') this.forgetAuthorities(appId);
     if (permission === 'chat:schedules' || permission === 'chat:schedules:control') this.unreadAuthorities.delete(appId);
   }
 
@@ -1171,7 +1148,7 @@ export class AppsService {
     const text = readManifestText(bundleDir);
     const parsed = safeParseExtensionManifest(parseManifestJson(text, bundleDir));
     if (!parsed.ok) {
-      throw new Error(`Invalid manifest:\n- ${parsed.issues.join('\n- ')}`);
+      throw new Error(`Invalid manifest: ${parsed.issues.join('; ')}`);
     }
     if (parsed.manifest.id !== dirName) {
       throw new Error(

@@ -194,6 +194,15 @@ export async function resolveAgentExecutable({
     }
   }
 
+  if (providerId === 'codex' && (!selection || selection.kind === 'auto')) {
+    const active = resolveActiveInstallation(installations ?? [], { kind: 'auto' });
+    if (active) return resolveCommandPath(active.realpath, ctx).then(resolved => {
+      if (!resolved) throw harnessIsBeingReplaced([active.realpath], ctx)
+        ? new HarnessUpdatingError(providerId, harnessName) : new HarnessNotInstalledError(providerId, harnessName);
+      return resolved;
+    });
+  }
+
   // Auto-resolution with in-memory cache
   const key = cacheKey(providerId, connectionId);
   const cached = resolvedPathCache.get(key);

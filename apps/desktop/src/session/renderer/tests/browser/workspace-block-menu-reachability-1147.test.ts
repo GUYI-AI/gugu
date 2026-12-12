@@ -73,7 +73,7 @@ const verbs = {
       return { type: 'binary', entry: found, blob: async () => image, close: () => {} };
     },
     onChanged: () => () => {}, upload, replace, remove, showSelection: reported,
-    list: async () => folderEntries,
+    list: async () => folderEntries, canDelete: async () => [false],
   },
 };
 type Row = Exclude<ContentMenuItem, { type: 'separator' }>;
@@ -743,5 +743,38 @@ it('keeps the single editing control outside the text in narrow source and side-
   } finally {
     await page.viewport(1100, 760);
     await toMode('split');
+  }
+});
+
+it('leaves a phone reading press to the system; only ⋯ names the whole file', async () => {
+  const session = cdp() as unknown as { send: (method: string, params: object) => Promise<unknown> };
+  await session.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  try {
+    await page.viewport(375, 700);
+    await toMode('preview');
+    await dismiss();
+    const paragraph = byId('preview').querySelector('p[data-line="3-3"]')!;
+    for (const selected of [false, true]) {
+      if (selected) {
+        document.getSelection()!.selectAllChildren(paragraph);
+        await until('the selection reaches the host', () => !!reported.mock.calls.at(-1)?.[0]);
+      }
+      for (const event of [new PointerEvent('contextmenu', { pointerType: 'touch', bubbles: true, cancelable: true }),
+        new MouseEvent('contextmenu', { bubbles: true, cancelable: true })]) {
+        expect(paragraph.dispatchEvent(event)).toBe(true);
+        expect(menuOpen()).toBe(false);
+      }
+    }
+    await userEvent.click(byId('more'));
+    expect(shown!.args.file).toEqual(entry);
+    expect(shown!.args.selection).toBeUndefined();
+    expect(shown!.args.place).toBeUndefined();
+    expect(find('Copy link')).toBeUndefined();
+    expect(find('Download')).toBeDefined();
+  } finally {
+    await dismiss();
+    document.getSelection()?.removeAllRanges();
+    await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await page.viewport(1100, 760);
   }
 });

@@ -51,10 +51,10 @@ export const row = style({
 // scales with the words it makes room for: 19.5em (≈272px at 14px) still leaves the widest actions (en) a few glyphs.
 const NARROW_BAND = `${bandContainer} (max-width: 19.5em)`;
 export const leadingSlot = style({ position: 'relative', display: 'flex', alignItems: 'center', height: '1.25rem' });
-export const queueLabel = style({
-  color: vars.foregroundMuted, whiteSpace: 'nowrap', lineHeight: '1.25rem',
+export const receiptLabel = style({ color: vars.foregroundMuted, whiteSpace: 'nowrap', lineHeight: '1.25rem' });
+export const queueLabel = style([receiptLabel, {
   '@container': { [NARROW_BAND]: { display: 'none' } },
-});
+}]);
 export const queueIcon = style({
   display: 'none', width: '1rem', height: '1rem', color: vars.foregroundMuted,
   '@container': { [NARROW_BAND]: { display: 'block' } },

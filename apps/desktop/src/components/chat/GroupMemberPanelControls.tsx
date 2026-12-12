@@ -226,7 +226,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
                 if (mobile) closeInfoTab(chatId)
                 onOpenUserChat(target)
               } : undefined}
-              onWhisper={member.id !== currentUserId && onWhisper ? (target) => { profileCard.close(); onWhisper(target) } : undefined}
+              onWhisper={onWhisper ? (target) => { profileCard.close(); onWhisper(target) } : undefined}
               searchChatId={chatId}
               editControls={editControlsFor(member)}
             />

@@ -70,3 +70,14 @@ it('the switch keeps its words where they fit', async () => {
   const { toolbar } = await bar(412, 'en', false);
   expect(toolbar.classList.contains('places-icons')).toBe(false);
 });
+
+it('gives the phone toolbar real 44px targets and body text', async () => {
+  await page.viewport(1100, 800);
+  const { toolbar } = await bar(390, 'en', false);
+  const controls = [...toolbar.querySelectorAll('button')].filter((button) => button.offsetParent);
+  expect(controls.length).toBeGreaterThan(1);
+  for (const button of controls) {
+    expect(button.getBoundingClientRect().height, button.id || button.textContent).toBeGreaterThanOrEqual(44);
+    expect(getComputedStyle(button).fontSize).toBe('14px');
+  }
+});

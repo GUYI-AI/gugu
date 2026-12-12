@@ -5,7 +5,7 @@ import CoreFoundation
 /// authority comes from JavaScript. It must recheck its purpose-bound native
 /// credential capability before I/O and before returning a result.
 @MainActor protocol GuguPushRPCTransport: AnyObject {
-    func call(_ function: String, parameters: [String: Any], binding: GuguPushBinding) async throws -> Any
+    func call(_ function: String, parameters: [String: Any], binding: GuguPushBinding, registrationSession: String?) async throws -> Any
 }
 
 /// Wire mapping frozen at gugu-supabase 3b473356f3b99ab8de6b19c5dec16de586498227.
@@ -42,8 +42,12 @@ import CoreFoundation
                     "p_task_sound_enabled": request.preferences.taskSoundEnabled]
         }
         let raw: Any
-        do { raw = try await transport.call("mobile_push_register", parameters: parameters, binding: request.ticket.binding) }
+        do { raw = try await transport.call("mobile_push_register", parameters: parameters, binding: request.ticket.binding,
+            registrationSession: request.originalSessionId) }
         catch { throw GuguPushFailure(code: "registration_unknown", message: "Notification registration was not confirmed") }
+        if let rejection = raw as? [String: Any], rejection["code"] as? String == "stale_sequence" {
+            throw GuguPushFailure.staleSequence
+        }
         guard let object = raw as? [String: Any], let id = object["registration_id"] as? String,
               let value = object["generation"] as? String, let generation = UUID(uuidString: value),
               generation.uuidString.lowercased() == value else {
@@ -62,7 +66,7 @@ import CoreFoundation
                 "p_installation_id": request.ticket.binding.installationId,
                 "p_registration_id": request.registrationId,
                 "p_generation": request.receipt.serverGeneration.uuidString.lowercased(),
-            ], binding: request.ticket.binding)
+            ], binding: request.ticket.binding, registrationSession: nil)
         } catch { throw GuguPushFailure(code: "revocation_unknown", message: "Server notification revocation was not confirmed") }
         // Reject numeric/string truthiness: only an actual JSON boolean counts.
         guard let number = raw as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else {
@@ -80,7 +84,7 @@ import CoreFoundation
                 "p_installation_id": scope.binding.installationId,
                 "p_device_id": scope.binding.deviceId,
                 "p_original_session_id": scope.originalSessionId,
-            ], binding: scope.binding)
+            ], binding: scope.binding, registrationSession: nil)
         } catch { throw GuguPushFailure(code: "revocation_unknown", message: "Notification installation close was not confirmed") }
         guard let object = raw as? [String: Any],
               let version = object["v"] as? NSNumber, CFGetTypeID(version) != CFBooleanGetTypeID(), version.doubleValue == 1,

@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: {
-    get standaloneSessions() { return state.sessions.map((session) => ({ agentUserId: null, time: 0, ...session })); },
+    standaloneSessions() { return state.sessions.map((session) => ({ agentUserId: null, time: 0, ...session })); },
   },
 }));
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.

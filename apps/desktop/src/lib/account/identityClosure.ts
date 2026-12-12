@@ -5,8 +5,8 @@ import { memoizeByReference } from '../memoizeByReference'
  *
  * 「谁存在」(行 / 关系)和「他长什么样」(身份)存在两张表里,写入方从前得自己**记得**把每个将要引用的 id 的
  * 身份也交上来 —— 没有类型保证、没有结构保证,每新增一个调用点就多一次忘记的机会,忘了就是静默空名字
- * (#5606:好友名下的公开 agent;#5610:群名册)。完备性判据早就作为纯函数存在(chatListIdentityCompleteness
- * 的 hasCompleteChatListIdentities),但只接在读取侧。这里把同一条判据接到写入侧,让契约从「靠人记」变成
+ * (#5606:好友名下的公开 agent;#5610:群名册)。以前只在读取侧检查身份是否齐全。
+ * 这里把同一条判据接到写入侧,让契约从「靠人记」变成
  * 「忘了就在写入那一刻报」—— 报在 async 写路径里,是一条能定位的错误,不是某个 render 里的白屏。
  */
 function collect(identities: readonly unknown[]): ReadonlySet<string> {

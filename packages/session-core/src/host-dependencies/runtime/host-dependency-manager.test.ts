@@ -5,7 +5,7 @@ import { HostDependencyManager } from './host-dependency-manager';
 import { createReplicaLedger, EMPTY_MANAGED_INSTALL_DIRS } from './ledger';
 import type { InstallMethodDetector } from './method-detection';
 import { nextHostDependency, probeAndSettle } from './test-support';
-import { normalizeSelection } from './types';
+import { normalizeSelection, resolveActiveInstallation } from './types';
 import type { DependencyDescriptor, InstallRecord, Provenance } from './types';
 
 describe('bounded inventory probes', () => {
@@ -1562,6 +1562,41 @@ describe('HostDependencyManager enumeration', () => {
         version: null,
       }),
     );
+  });
+
+  it.each([
+    ['0.145.0', '0.176.0', 'mise'],
+    ['0.156.0', '0.176.0', 'mise'],
+    ['0.177.0', '0.176.0', 'local'],
+    ['0.176.0', '0.176.0', 'local'],
+    ['unknown', '0.176.0', 'mise'],
+    ['0.176.0', 'unknown', 'local'],
+  ])('publishes a single automatic Codex source (local %s; managed %s)', async (localVersion, managedVersion, winner) => {
+    const local = '/usr/bin/codex', managed = '/app-managed/bin/codex';
+    const versionCalls: string[] = [];
+    const manager = new HostDependencyManager(makeCtx(async (cmd, args = []) => {
+      if (cmd === 'which') return { stdout: args[0] === '-a' ? `${managed}\n${local}` : managed, stderr: '' };
+      if (cmd === 'realpath') return { stdout: args[0] ?? '', stderr: '' };
+      if (args[0] === '--version') {
+        const isLocal = cmd === local;
+        versionCalls.push(isLocal ? 'local' : 'mise');
+        return { stdout: `codex-cli ${isLocal ? localVersion : managedVersion}`, stderr: '' };
+      }
+      throw new Error(`Unexpected: ${cmd} ${args.join(' ')}`);
+    }), {
+      dependencies: TEST_DEPENDENCIES,
+      installMethodDetector: {
+        detect: async path => path === managed ? { kind: 'mise', confidence: 'confirmed', ours: true } : { kind: 'unknown', confidence: 'inferred' },
+        invalidate: () => {},
+      },
+      getInstallRecord: async () => ({ realpath: managed, version: managedVersion, method: 'mise' }),
+    });
+    await probeAndSettle(manager, 'codex');
+    const state = manager.getHostDependency('codex')!;
+    const chosen = resolveActiveInstallation(state.installations, state.used);
+    expect(chosen?.realpath).toBe(winner === 'local' ? local : managed);
+    expect(state.installations.filter(row => row.isActive)).toEqual([chosen]);
+    expect(versionCalls.sort()).toEqual(['local', 'mise']);
   });
 
   it('enumerates multiple installations from which -a and dedupes by realpath', async () => {

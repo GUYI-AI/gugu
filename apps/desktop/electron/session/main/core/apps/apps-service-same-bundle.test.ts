@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError';
 import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -56,4 +57,12 @@ describe('installing the files that are already installed', () => {
     expect(readFileSync(path.join(installedDir(), 'index.html'), 'utf8')).toBe('<p>new</p>');
     expect(service.origins().reader).toBe('market');
   });
+});
+
+it('keeps the first field error and the 280-character limit for an invalid installed manifest', () => {
+  mkdirSync(installedDir(), { recursive: true });
+  writeFileSync(path.join(installedDir(), 'manifest.json'), '{}');
+  const notice = messageForUser(service.list().invalid[0]!.reason);
+  expect(notice).toMatch(/^Invalid manifest: id: .+; name: /);
+  expect(notice).toHaveLength(280);
 });

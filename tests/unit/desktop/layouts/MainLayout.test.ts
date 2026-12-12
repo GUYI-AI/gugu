@@ -2,12 +2,6 @@ vi.mock('../../../../apps/desktop/src/components/appSlot/OwnedAgentResourcesHost
 const resourceHosts = vi.hoisted(() => ({ host: vi.fn(), suspend: vi.fn(), resume: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/ownedAgentResources', () => ({ hostOwnedAgentResources: resourceHosts.host, suspendOwnedAgentResources: resourceHosts.suspend, resumeOwnedAgentResources: resourceHosts.resume }))
 vi.mock('../../../../apps/desktop/src/hooks/useOutboxHost', () => ({ OutboxHost: () => null }))
-// #1925 Which chats are drawn beside an App's page right now (the host's own answer is AppConversationSurfaceHost.test.tsx's).
-const besideApp = vi.hoisted(() => new Set<string>())
-vi.mock('../../../../apps/desktop/src/lib/appConversationSurfaceBridge', async (original) => ({
-  ...await original<typeof import('../../../../apps/desktop/src/lib/appConversationSurfaceBridge')>(),
-  appConversationSurfaceShows: (chatId: string) => besideApp.has(chatId),
-}))
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import postcss from 'postcss'
@@ -1358,33 +1352,8 @@ it.each(['group', 'topic', 'owned', 'assistant'] as const)('places an annotated 
   else expect(chatStoreMock.setDraftQuote).not.toHaveBeenCalled()
   expect(chatStoreMock.writeDraft).toHaveBeenCalledWith(target, kind === 'owned' ? '① Check this' : { at: 'end', text: '① Check this' })
   expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledWith(target, [expect.objectContaining({ file: expect.objectContaining({ name: 'edited.png', type: 'image/png' }) })])
+  expect(chatStoreMock.sendMessageToChat).not.toHaveBeenCalled()
   if (kind === 'assistant') await act(async () => publishShellIdentity({ retiredAssistant: null, retiredAssistantChatId: null } as never))
-})
-
-// #1925 A `{ binding }` draft reaches main's `draftInChat` as a draft into the bound chat: drawn beside the App's page, that
-// composer takes it and the person stays on the App's page. Control: the same draft, not drawn there, brings the chat up.
-it.each(['group', 'owned'] as const)('a draft for a %s conversation drawn beside an App\'s page lands in that composer; nothing else comes up', async kind => {
-  const target = '0b1e7c1a-0000-4000-8000-000000000003'
-  chatStoreMock.activeChatId = 'other-chat'
-  chatStoreMock.chats = [{ id: target, kind: kind === 'owned' ? 'dm' : 'group', peer_user_id: kind === 'owned' ? 'agent' : null }] as never
-  if (kind === 'owned') sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
-  const navigate = vi.spyOn(appState.navigation, 'navigate').mockImplementation(() => undefined)
-  try {
-    besideApp.add(target)
-    await renderMainLayoutWithToast()
-    await act(async () => { window.dispatchEvent(new CustomEvent(APP_COMPOSE_EVENT, { detail: { chatId: target, text: 'What is first today?\n' } })) })
-    expect(chatStoreMock.writeDraft).toHaveBeenCalledExactlyOnceWith(target, { at: 'end', text: 'What is first today?\n' })
-    expect(chatStoreMock.setDraftQuote).not.toHaveBeenCalled()
-    expect(chatStoreMock.setActiveChatId).not.toHaveBeenCalled()
-    expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
-    expect(navigate).not.toHaveBeenCalled()
-    besideApp.clear()
-    chatStoreMock.writeDraft.mockClear()
-    await act(async () => { window.dispatchEvent(new CustomEvent(APP_COMPOSE_EVENT, { detail: { chatId: target, text: 'again' } })) })
-    // The owned agent's own page takes it (its composer, `setDraftQuote`); a group comes up in the chats.
-    if (kind === 'owned') expect(chatStoreMock.setDraftQuote).toHaveBeenCalledWith(target, null)
-    else expect(chatStoreMock.setActiveChatId.mock.calls.length + sessionPageViewRequests.openChat.mock.calls.length).toBeGreaterThan(0)
-  } finally { besideApp.clear(); navigate.mockRestore() }
 })
 
 it.each(['group', 'topic'] as const)('keeps a private annotated image private in its %s destination draft', async kind => {
@@ -1497,32 +1466,34 @@ describe('MainLayout: an App requested from a topic uses the shared source slot'
     expect(toast).not.toHaveBeenCalled()
   })
 
-  it('appends a cited file and new image without replacing the existing draft attachment', async () => {
-    const chatId = 'draft-citation-chat'
+  it('opens the destination group, appends a cited file and image in order and focuses the draft without sending', async () => {
+    const group = { id: 'draft-citation-chat', kind: 'group' }
+    const chatId = group.id
     const link = 'gugu-file://0c000000-0000-4000-8000-0000000000a1'
     const existing: DraftAttachment = {
       id: 'existing', kind: 'image', file: new File(['original'], 'existing.png', { type: 'image/png' }),
     }
-    chatStoreMock.chats = [{ id: chatId }]
+    chatStoreMock.chats = [group]
     chatStoreMock.draftAttachments[chatId] = [existing]
     draftValues.set(chatId, 'Keep this. ')
-    besideApp.add(chatId)
+    const focus = vi.fn()
+    const hook = vi.spyOn(await import('../../../../apps/desktop/src/layouts/mainLayout/useComposerFocusForUserEntry'), 'useComposerFocusForUserEntry').mockReturnValue(focus)
     try {
       await renderMainLayoutWithToast()
       await act(async () => {
         window.dispatchEvent(new CustomEvent(APP_COMPOSE_EVENT, { detail: {
-          chatId, text: '', refs: [{ label: 'Evidence', link }],
+          chatId, text: 'Review this', refs: [{ label: 'Evidence', link }],
           images: [{ bytes: new ArrayBuffer(3), type: 'image/png', name: 'new.png' }],
         } }))
       })
-      expect(draftValues.get(chatId)).toBe(`Keep this. \n@[Evidence](${link})`)
+      expect(draftValues.get(chatId)).toBe(`Keep this. \nReview this\n@[Evidence](${link})`)
       expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledExactlyOnceWith(chatId, [
         existing, expect.objectContaining({ kind: 'image', file: expect.objectContaining({ name: 'new.png', size: 3 }) }),
       ])
-      expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
-    } finally {
-      besideApp.delete(chatId)
-    }
+      expect(sessionPageViewRequests.openChat.mock.calls[0]?.[0]).toBe(chatId)
+      expect(focus).toHaveBeenCalledWith('quote-attached', chatId)
+      expect(chatStoreMock.sendMessageToChat).not.toHaveBeenCalled()
+    } finally { hook.mockRestore() }
   })
 
   it('toasts an App route lookup error without opening a chat', async () => {

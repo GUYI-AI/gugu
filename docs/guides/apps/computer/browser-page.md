@@ -72,7 +72,7 @@ draw()
 ## The calls
 
 <!-- table: calls pages.acquire pages.mount showTaskPages taskMessage sessionMessage -->
-- `gugu.pages.acquire(options?: { url?: string; tab?: string }): GuguPageLease` (needs `agents:tools`; a program only; API 36): The calling task's browser page, opened at `url` when given. `tab` (API 79): that tab of it, a `tab_id` of `session_list_tabs`.
+- `gugu.pages.acquire(options?: { url?: string; tab?: string }): GuguPageLease` (needs `agents:tools`; a program only; API 36): The calling task's browser page, opened at `url` when given. `tab` (API 79): that tab of it, by its id in this task.
 - `gugu.pages.mount(element: HTMLElement, id: string, options?: { error?(error: unknown): void }): { close(): Promise<void> }` (needs `agents:tools`; a computer's page only; API 36): Draws a leased page inside your element; clicks go to the real page.
 - `gugu.showTaskPages()` (needs `agents:tools`; a program only; API 36): Opens your `perSession` tabs beside the calling task; answers their tab kinds.
 - `gugu.taskMessage(message: { intent: 'pause' | 'continue' })` (needs `agents:tools`; in a click or key; a computer's page only): "Please pause." or "Please continue." to this page's task, in the person's name.

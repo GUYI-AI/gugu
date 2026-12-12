@@ -108,7 +108,7 @@ export default {
     "sectionsBack": "Back to Connectors",
     "connectorEditFailed": "Could not save the connector settings. Try again.",
     "manageConnections": "Manage connections",
-    "appSkills": "Skills from Apps · managed in each App",
+    "appSkills": "Skills from Apps",
     "librarySkills": "Skills · every agent on this computer",
     "appSkillsFailed": "Couldn't read the skills Apps bring",
     "folderGroup": "Folder {{name}}",
@@ -117,7 +117,7 @@ export default {
     "addSkill": "Add skill",
     "addSkillFailed": "This folder has no usable SKILL.md (it needs a name and a description).",
     "searchSkills": "Search skills",
-    "importedSkills": "Imported · each source decides who gets its skills",
+    "importedSkills": "Imported",
     "importedShared": "The shared folder {{root}}",
     "shareOwn": "Only {{names}}",
     "shareAll": "All agents",
@@ -334,9 +334,9 @@ export default {
     "terminalTitle": "Terminal",
     "terminalSub": "Used to driving Claude Code or Codex from the command line? Turn this on to keep using them in a terminal.",
     "terminalToggle": "Enable terminal",
-    "tourChoiceTitle": "Interface tour",
-    "tourChoiceSub": "A one-minute introduction to the left sidebar.",
-    "tourChoiceStart": "Start tour (1 min)",
+    "tourChoiceTitle": "Create your first agent",
+    "tourChoiceSub": "Create a group and tell it what to do. Your agent will start work right away.",
+    "tourChoiceStart": "Start",
     "tourChoiceSkip": "Skip tour",
     "skip": "Skip",
     "back": "Back",
@@ -492,14 +492,13 @@ export default {
       "model": "Model",
       "permission": {
         "plan": { "name": "Plan only", "desc": "Produces a plan only; does not run tools" },
-        "read-only": { "name": "Read-only", "desc": "Can read but not change; asks for confirmation before acting, except for tools allowed in the harness settings" },
-        "edit": { "name": "Can edit files", "desc": "File edits do not require confirmation; other risky actions still do" },
-        "ai-review": { "name": "Auto mode", "desc": "Send approval requests to an AI reviewer. Repeated denials can require your help." },
-        "full-access": { "name": "Full access", "desc": "Skips all permission checks" }
+        "read-only": { "name": "Ask for approval", "desc": "Asks before edits and commands the harness settings don't allow" },
+        "edit": { "name": "Accept edits", "desc": "Approves file edits and file commands; asks for the rest" },
+        "ai-review": { "name": "Approve for me", "desc": "Reviews approval requests for you. Repeated denials can require your help." },
+        "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" },
+        "own": { "name": "Use the harness's own settings", "desc": "Follows the harness's own permission settings" }
       },
-      "permissionDefaultHint": "Not set: uses Can edit files",
       "effort": "Reasoning effort",
-      "effortDefaultHint": "Not set: uses the engine default",
       "permissionLabel": "Permission mode",
       "lastUsedDropped": "The last used {{items}} is not available on this machine. The default is used.",
       "lastUsedJoiner": ", ",
@@ -549,15 +548,6 @@ export default {
     },
     "notify": {
       "status": "{{name}}: {{status}}"
-    },
-    "options": {
-      "pick": "Select {{name}}",
-      "back": "Back",
-      "unknownValue": "Unknown",
-      "close": "Close",
-      "title": "Agent options",
-      "mode": "Permission mode",
-      "effort": "Reasoning effort"
     }
   },
   "auth": {
@@ -709,10 +699,6 @@ export default {
         "system": "System default",
         "zh-CN": "简体中文"
       },
-      "chatFontSize": "Font size",
-      "messageDensity": "Message density",
-      "chatFontSizeOptions": {"small": "Small", "standard": "Standard", "large": "Large", "larger": "Larger", "largest": "Largest"},
-      "messageDensityOptions": {"compact": "Compact", "standard": "Standard", "loose": "Loose"},
       "voiceInputLanguage": "Voice input language",
       "voiceInputLanguageDescription": "The language speech is transcribed in. By default the spoken language is detected automatically, and Chinese is written in the script of the interface language.",
       "voiceInputLanguageOptions": {

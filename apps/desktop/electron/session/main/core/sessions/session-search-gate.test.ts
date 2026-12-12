@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
+import { ownerPanelInputOf } from './session-activity-source';
 import { assertOwnerAsked, type OwnerAskedReads } from './session-search-gate';
 
 const OWNER = 'owner-1';
@@ -11,7 +12,8 @@ const chat = (messageId: string, chatKind: 'group' | 'dm', fromId = 'user:whoeve
   route: 'chat', chat: '216125', chatKind, from: 'Someone', fromId, fromType: 'human',
   messageId: `msg:${messageId}`, at: '2026-12-06 12:00 UTC', content: 'search my tasks for "deploy"',
 });
-const message = (text: string, origin?: string) => ({ kind: 'message', role: 'user', id: `m-${text.length}-${origin}`, text,
+type TestMessage = Extract<TranscriptTurn['items'][number], { kind: 'message' }>;
+const message = (text: string, origin?: string): TestMessage => ({ kind: 'message', role: 'user', id: `m-${text.length}-${origin}`, seq: 1, text,
   ...(origin ? { _meta: { guguOrigin: origin } } : {}) });
 const turnOf = (...items: ReturnType<typeof message>[]) => ({ id: 't1', seq: 1, items } as unknown as TranscriptTurn);
 
@@ -70,4 +72,22 @@ describe('session_search owner check', () => {
     await expect(assertOwnerAsked('s1', reads(turnOf(message(chat('unknown-message', 'group'), 'communication')))))
       .rejects.toThrow('sent by someone other than your owner');
   });
+});
+
+
+it('matches only current owner-typed input to its same-owner journal admission, not queue dispatch time', () => {
+  const at = 1765209600000;
+  const typed = { ...message('收藏上面那张', 'manual'), at, _meta: { guguOrigin: 'manual', guguClientMessageId: 'panel-1' } };
+  const inbound = { ...message(chat('from-friend', 'dm'), 'manual'), at };
+  const byId = (turn: TranscriptTurn | null | undefined) => ownerPanelInputOf(turn, OWNER, id =>
+    ['panel-1', 'panel-2'].includes(id) ? { ownerUserId: OWNER, occurredAt: new Date(at - 2000).toISOString() } : undefined);
+  expect(byId(turnOf(typed))).toEqual({ id: 't1:panel-1', at: at - 2000 });
+  const next = { ...message('留那张就好', 'manual'), at: at + 1, _meta: { guguOrigin: 'manual', guguClientMessageId: 'panel-2' } };
+  expect(byId(turnOf(typed, next))).toEqual({ id: 't1:panel-2', at: at - 2000 });
+  for (const turn of [null, undefined, turnOf(inbound), turnOf(typed, inbound), turnOf(message('old replay', 'manual')),
+    turnOf({ ...typed, at: undefined }), turnOf({ ...typed, _meta: { ...typed._meta, guguClientMessageId: 'not admitted' } }),
+    { ...turnOf(typed), endedAt: at + 1 }]) {
+    expect(byId(turn)).toBeNull();
+  }
+  expect(ownerPanelInputOf(turnOf(typed), OWNER, () => ({ ownerUserId: 'someone else', occurredAt: new Date(at).toISOString() }))).toBeNull();
 });

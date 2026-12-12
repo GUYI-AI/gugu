@@ -582,11 +582,12 @@ function dequeuePromptEffects(queuedPrompts: readonly QueuedPrompt[]): {
   effects: Effect[];
 } {
   const head = queuedPrompts.at(0);
-  if (!head || head.queueEdit || head.queueDispatching) return { queuedPrompts, effects: [] };
+  const ready = (row: QueuedPrompt) => !row.queueEdit && !row.queueDispatching && row.queueTiming !== 'held';
+  if (!head || !ready(head)) return { queuedPrompts, effects: [] };
   const kind = mergeKind(head);
   let end = 1;
   if (kind !== 'alone') {
-    while (end < queuedPrompts.length && !queuedPrompts[end].queueEdit && !queuedPrompts[end].queueDispatching
+    while (end < queuedPrompts.length && ready(queuedPrompts[end])
       && mergeKind(queuedPrompts[end]) === kind) end += 1;
   }
   const sources = queuedPrompts.slice(0, end);

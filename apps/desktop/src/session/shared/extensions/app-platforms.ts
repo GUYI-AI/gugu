@@ -21,7 +21,6 @@ export const PHONE_CAPABILITY_SUPPORT = {
   'chat:unread': 'desktop-only',
   'chat:files': 'desktop-only',
   'chat:draft': 'desktop-only',
-  'chat:surface': 'desktop-only',
   'chat:schedules': 'desktop-only',
   'chat:schedules:control': 'desktop-only',
   'agents:read': 'available',
@@ -33,6 +32,7 @@ export const PHONE_CAPABILITY_SUPPORT = {
   'agents:control:all': 'agent',
   'agents:control:all-machines': 'available',
   'agents:tools': 'agent',
+  'scripts:run:all-machines': 'desktop-only',
   // The person's prompts are the account's; only an App's program (its agent's tools) reads and writes them.
   prompts: 'agent',
   notifications: 'desktop-only',

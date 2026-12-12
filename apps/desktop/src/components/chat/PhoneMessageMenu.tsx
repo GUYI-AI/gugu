@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Menu, MenuItem, MenuSeparator } from '../ui/Menu'
+import { Menu, MenuItem, MenuSeparator, phoneMenuListWidth } from '../ui/Menu'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
 import type { MessageActionItem } from './messageActionItems'
 import { LIFT_SCALE, phoneMenuLayout, type PhoneMenuLayout, type Rect } from './phoneMessageMenuLayout'
@@ -90,7 +90,7 @@ function PhoneMenuBody({ bubble, touchY, mine, items, reactionsDisabled, onReact
       </div>
     )}
     {!expanded && (
-      <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu"
+      <div ref={listRef} className={`gg-phone-menu-list ${phoneMenuListWidth}`} data-testid="message-action-menu"
         style={placePhoneMenuBox(layout?.list, { '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
         {renderPhoneMenuActions(items, danger, onClose)}
       </div>

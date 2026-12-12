@@ -27,6 +27,8 @@ const fixture = [
   ' const ready=()=>out({id:m.id,result:{thread:{id:"same-thread",historyMode:"paginated",turns:[],preview:"before\\u2028middle\\u2029after"},model:"gpt-6.2-sol"}}); if(process.env.SCENARIO==="slow"){process.stderr.write("NATIVE_RESUME_PENDING\\n");const waiting=setInterval(()=>{if(require("fs").existsSync(process.env.RESUME_RELEASE)){clearInterval(waiting);ready()}},10)}else ready();',
   '} else if(m.method==="model/list") out({id:m.id,result:{data:[{id:"gpt-6.2-sol",model:"gpt-6.2-sol",displayName:"GPT-6.2-Sol",supportedReasoningEfforts:[]}]}});',
   'else if(m.method==="turn/start"){',
+ ' if(process.env.SCENARIO==="turn-exit") process.exit(9);',
+' if(process.env.SCENARIO==="pipe-reset") { process.stderr.write("RESET_PIPE\\n"); continue; }',
   ' out({method:"item/started",params:{item:{type:"userMessage",id:"user-1",clientId:m.params.clientUserMessageId,content:m.params.input}}});',
   ' out({id:m.id,result:{turn:{id:"turn-1",status:"completed"}}});',
   ' out({method:"item/agentMessage/delta",params:{threadId:"same-thread",turnId:"turn-1",itemId:"answer",delta:"before\\u2028middle\\u2029after"}});',
@@ -70,6 +72,22 @@ process.on('message', (message) => {
 })
 `)
 
+// A broken pipe to the native process (Windows reports it as `read ECONNRESET`), raised on the bridge's own read of
+// the native stdout once the fixture asks for it.
+const pipeResetShim = 'data:text/javascript,' + encodeURIComponent(`
+import childProcess from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
+const realSpawn = childProcess.spawn
+childProcess.spawn = (...args) => {
+  const native = realSpawn(...args)
+  native.stderr?.on('data', (bytes) => {
+    if (String(bytes).includes('RESET_PIPE')) native.stdout.destroy(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET', syscall: 'read' }))
+  })
+  return native
+}
+syncBuiltinESMExports()
+`)
+
 let dir = ''
 let child: ChildProcess | undefined
 afterEach(async () => {
@@ -95,7 +113,7 @@ async function bridge(scenario = 'unicode') {
   const env: NodeJS.ProcessEnv = { ...process.env, GUGU_HOME: join(dir, 'gugu'), GUGU_USER_DATA_DIR: join(dir, 'userdata'),
     CODEX_HOME: join(dir, 'codex-home'), GUGU_CODEX_BIN: fake, SCENARIO: scenario, RESUME_RELEASE: release }
   delete env.GUGU_PLATFORM_MODELS
-  child = spawn(process.execPath, (scenario === 'slow' || scenario === 'backfill-once' || scenario.startsWith('initialize-')) ? ['--import', clockShim, BRIDGE] : [BRIDGE], { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe', 'ipc'] })
+  child = spawn(process.execPath, (scenario === 'slow' || scenario === 'backfill-once' || scenario.startsWith('initialize-')) ? ['--import', clockShim, BRIDGE] : scenario === 'pipe-reset' ? ['--import', pipeResetShim, BRIDGE] : [BRIDGE], { cwd: dir, env, stdio: ['pipe', 'pipe', 'pipe', 'ipc'] })
   const processChild = child
   const { stdin, stdout, stderr: errorOutput } = processChild
   if (!stdin || !stdout || !errorOutput) throw new Error('Bridge fixture requires piped stdio')
@@ -220,6 +238,23 @@ describe('Codex bridge JSONL boundary', () => {
     const h = await bridge('eof')
     expect(await h.request('session/resume', { sessionId: 'same-thread', cwd: dir, mcpServers: [] }))
       .toMatchObject({ error: { message: expect.stringContaining('exited (code=7'), data: { codexStartupKind: 'exited' } } })
+  })
+  it('keeps the native exit code in its own record when Codex dies after the thread opened', async () => {
+    const h = await bridge('turn-exit')
+    await h.request('session/resume', { sessionId: 'same-thread', cwd: dir, mcpServers: [] })
+    const ended = new Promise(resolve => h.processChild.once('exit', resolve))
+    // The bridge leaves with its native process; the host reads the turn's end from that exit record.
+    await expect(h.request('session/prompt', { sessionId: 'same-thread', prompt: [{ type: 'text', text: 'hi' }] }))
+      .rejects.toThrow('exited (exit=9')
+    await ended
+    expect(h.stderr()).toContain('[codex-app-server-acp] local Codex app-server exited (code=9 signal=null)')
+    expect(h.processChild.exitCode).toBe(9)
+  })
+  it('says the local Codex process stopped when its pipe breaks, not the bare errno', async () => {
+    const h = await bridge('pipe-reset')
+    await h.request('session/resume', { sessionId: 'same-thread', cwd: dir, mcpServers: [] })
+    expect(await h.request('session/prompt', { sessionId: 'same-thread', prompt: [{ type: 'text', text: 'hi' }] }))
+      .toMatchObject({ error: { code: -32603, message: 'The local Codex process stopped unexpectedly (read ECONNRESET)' } })
   })
   it('reports corrupt host input as a parse error and terminates the broken channel', async () => {
     const h = await bridge()

@@ -262,17 +262,12 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
     const spaceAbove = anchorRect.top;
     const openAbove = spaceBelow < 200 && spaceAbove > spaceBelow;
 
-    const style: React.CSSProperties = openAbove
-      ? {
-          position: 'fixed',
-          left: anchorRect.left,
-          bottom: viewportHeight - anchorRect.top + 4,
-        }
-      : {
-          position: 'fixed',
-          left: anchorRect.left,
-          top: anchorRect.bottom + 4,
-        };
+    const style: React.CSSProperties = {
+      position: 'fixed',
+      // At the caret, or as far left of it as the widest list (340px) needs to end 8px inside the window.
+      left: `clamp(8px, ${anchorRect.left}px, max(8px, 100vw - 348px))`,
+      ...(openAbove ? { bottom: viewportHeight - anchorRect.top + 4 } : { top: anchorRect.bottom + 4 }),
+    };
 
     const popup = (
       <div

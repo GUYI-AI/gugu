@@ -1,9 +1,9 @@
-import type { ChatItem } from '@gugu/core/shared/types/chat'
+import type { ChatCallPreview, ChatItem } from '@gugu/core/shared/types/chat'
 import type { SystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { i18n } from '@/i18n'
 import { agentFailureText } from '../agentTurnFailure'
 import { displayAgentReferences } from '../mentionMdast'
-import { markdownPlainText } from '../markdownPlainText'
+import { markdownPlainText, type PreviewLinkName } from '../markdownPlainText'
 import { sendGroupPreview } from '../sendGroupPreview'
 
 // @@@system-notice-text A system row in the reader's language. The server stores one Chinese sentence in content for
@@ -72,7 +72,14 @@ export function systemNoticeText(notice: SystemNotice | null, content: string): 
  * The chat list's last-message line, drawn in the viewer's language: files sent at once as their count, a system row as
  * its notice, anything else its stored preview. Words are made here, not stored, so a language switch redraws them.
  */
-export function chatPreviewText(chat: Pick<ChatItem, 'last_message_preview' | 'last_message_notice' | 'last_message_send_group_size'>): string {
+export function chatPreviewText(
+  chat: Pick<ChatItem, 'last_message_preview' | 'last_message_notice' | 'last_message_send_group_size' | 'last_message_is_sticker'> & Partial<Pick<ChatItem, 'id'>>,
+  call?: ChatCallPreview | null,
+  resolveLink?: PreviewLinkName,
+): string {
+  if (call ? call.is_sticker : chat.last_message_is_sticker) return say('attachmentView.types.image')
+  const preview = (text: string) => markdownPlainText(text, { chartLabel: say('chatPreview.chart'), resolveLink, chatId: call?.chat_id ?? chat.id })
+  if (call) return preview(call.preview)
   return sendGroupPreview(chat.last_message_send_group_size) ?? (chat.last_message_notice ? systemNoticeText(chat.last_message_notice, chat.last_message_preview ?? '')
-    : markdownPlainText(displayAgentReferences(chat.last_message_preview ?? '', (_id, label) => `@${label}`)))
+    : preview(displayAgentReferences(chat.last_message_preview ?? '', (_id, label) => `@${label}`)))
 }

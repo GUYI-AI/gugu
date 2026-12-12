@@ -3,12 +3,9 @@ import { ChevronRight } from '@/lib/icons'
 import { useAuth } from '@/store/auth'
 import { platform } from '@/platform'
 import { UI_EVENTS } from '@/lib/uiEvents'
-import { GROUP_BUILD_STEPS } from '@/lib/groupTour'
-import { fullProductTourSteps, resumableStep, TOUR_STEPS, useProductTourState, type ProductTourRequest } from '@/lib/productTour'
+import { FIRST_AGENT_STEPS, INTERFACE_TOUR_STEPS, interfaceTourStep, resumableStep, useProductTourState, type ProductTourRequest } from '@/lib/productTour'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsPrimitives'
 import '../productTour/catalog'
-import { groupTourTopicAvailability, productTourRoute } from '../productTour/groupTourTargets'
-import { availableTourSteps } from '../productTour/tourTargets'
 
 export function HelpSection() {
   const { t } = useTranslation('productTour')
@@ -17,10 +14,7 @@ export function HelpSection() {
   // Progress not read yet (or unreadable): no 「继续」 entry until it is.
   const progress = tour.state === 'value' ? tour.value : null
   const resume = resumableStep(progress)
-  const sidebar = resume ? availableTourSteps({ reveal: false }) : []
-  const freshGroup = !progress?.chatId && GROUP_BUILD_STEPS.includes(resume as never)
-  const topicAvailable = groupTourTopicAvailability(progress?.chatId, freshGroup, progress?.topicAvailable)
-  const route = productTourRoute(sidebar.length ? fullProductTourSteps(sidebar) : TOUR_STEPS, topicAvailable)
+  const resumeRoute = resume && interfaceTourStep(resume) ? INTERFACE_TOUR_STEPS : FIRST_AGENT_STEPS
   function request(detail: ProductTourRequest) {
     window.dispatchEvent(new Event(UI_EVENTS.closeSettings))
     window.dispatchEvent(new CustomEvent(UI_EVENTS.reopenProductTour, { detail }))
@@ -28,9 +22,9 @@ export function HelpSection() {
   return <SettingsPage>
     {platform.kind === 'electron' && <SettingsGroup>
       {resume && <SettingsRow data-testid="help-tour-resume"
-        title={t('help.resume', { current: Math.max(1, route.indexOf(resume) + 1), total: route.length })}
+        title={t('help.resume', { current: Math.max(1, resumeRoute.findIndex((step) => step === (resumeRoute === FIRST_AGENT_STEPS && progress?.launch ? 'working' : resume)) + 1), total: resumeRoute.length })}
         control={<ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />}
-        onClick={() => request({ mode: 'resume', step: resume, chatId: progress?.chatId, topicAvailable })} />}
+        onClick={() => request({ mode: 'resume', step: resume, chatId: progress?.chatId, launch: progress?.launch })} />}
       <SettingsRow data-testid="help-tour-restart" title={t('help.restart')}
         control={<ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />}
         onClick={() => request({ mode: 'restart' })} />

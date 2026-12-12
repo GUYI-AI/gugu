@@ -167,3 +167,15 @@ it('takes down expired content instead of retaining it as a temporary failure', 
   await vi.waitFor(() => expect(harness.container.textContent).toContain('attachmentView.fileExpired'))
   expect(harness.container.textContent).not.toContain('body v1')
 })
+
+it('drops the previous error without switching back to the opener while a new revision loads', async () => {
+  for (let i = 0; i < 4; i++) attachmentBytes.mockRejectedValueOnce(Object.assign(new Error('temporary failure'), { status: 503 }))
+  await open()
+  await vi.waitFor(() => expect(harness.container.querySelector('[role="alert"]')).not.toBeNull())
+  await act(async () => { chatFileMetadata.set(['f1'], metadata(2)) })
+  await vi.waitFor(() => expect(state.finish).not.toBeNull())
+  expect(harness.container.querySelector('[role="alert"]')).toBeNull()
+  await act(async () => { state.finish!() })
+  await vi.waitFor(() => expect(harness.container.textContent).toContain('body v2'))
+  expect(attachmentBytes).toHaveBeenCalledTimes(5)
+})

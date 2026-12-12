@@ -278,9 +278,9 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
       return lease<Platform>({ command: platform.command, injected: platform.injected,
         ...(platform.autoReview ? { autoReview: platform.autoReview } : {}) }) as PlatformTicket;
     },
-    async cli(have): Promise<ResolvedCli> {
+    async cli(have, signal): Promise<ResolvedCli> {
       const platform = read<Platform>(have.platform);
-      const resolved = await withHostResolvedCli(platform.command, platform.autoReview);
+      const resolved = await withHostResolvedCli(platform.command, platform.autoReview, signal);
       const history = await resumeHistoryFacts(resolved.input, {});
       return lease<Cli>({ command: { ...resolved, input: { ...resolved.input, ...history } } }) as ResolvedCli;
     },
@@ -340,7 +340,9 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
 
 /** Whether `text` opens with a command this harness advertises (its probed catalog: what the composer offered). */
 async function leadsWithHarnessCommand(providerId: string, text: string): Promise<boolean> {
-  const { state } = await lookupHarnessModelCatalog(providerId, { leg: 'acp' });
+  const { state } = providerId === 'codex'
+    ? await (await import('../agents/codex-subscription-catalog')).lookupCodexFirstTurnCatalog()
+    : await lookupHarnessModelCatalog(providerId, { leg: 'acp' });
   const commands = state.kind === 'ready' || state.kind === 'auth-required' ? state.commands ?? [] : [];
   // An empty list would fall back to "starts with a sigil", and a sentence that opens with a path is not a command.
   return commands.length > 0 && invokesCommand(text, commands);

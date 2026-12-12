@@ -4,6 +4,7 @@ import { SettingsGroup, SettingsPage, SettingsRow } from '@/components/settings/
 import { ChevronRight } from '@/lib/icons'
 import { PhoneAgentHostControl } from '../local-agent/PhoneAgentHostControl'
 import { openPhonePermissions } from './phonePermissionsNavigation'
+import { RecordingSyncControl } from './RecordingSyncControl'
 
 /** Phone data is authorized per category for this phone's task Agents only. */
 export function PhoneDeviceActionsPage() {
@@ -14,6 +15,7 @@ export function PhoneDeviceActionsPage() {
   return (
     <SettingsPage className="gg-phone-device-page" data-testid="settings-phone-device-actions">
       <PhoneAgentHostControl key={`host:${userId}`} ownerId={userId} />
+      <RecordingSyncControl key={userId} ownerId={userId} />
       <SettingsGroup presentation="navigation"><SettingsRow title={t('settings.nav.permissions')} data-testid="phone-device-open-permissions" control={<ChevronRight className="size-4" aria-hidden="true" />} onClick={openPhonePermissions} /></SettingsGroup>
     </SettingsPage>
   )

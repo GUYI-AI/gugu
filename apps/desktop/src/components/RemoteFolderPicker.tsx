@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, FolderPlus, Home, Link as LinkIcon, RefreshCw } from '@/lib/icons'
 import { deviceFsMakeDirectory } from '../lib/deviceFs'
 import type { DeviceFsEntry } from '@gugu/core/cloud/deviceFsProtocol'
@@ -287,6 +287,26 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
   const selectedPath = listing?.path ?? ''
   const atHome = Boolean(listing && home && listing.path === home)
 
+  // 路径永远一行:放不下就从最前面一级级省掉,换成一个「…」;省到只剩上一级和当前这级还放不下,名字才各自用省略号。
+  const crumbsRef = useRef<HTMLDivElement | null>(null)
+  const typing = pathDraft !== null
+  const [rowWidth, setRowWidth] = useState(0)
+  useLayoutEffect(() => {
+    const row = crumbsRef.current
+    if (!row || typing) return
+    const observer = new ResizeObserver(() => setRowWidth(row.clientWidth))
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [typing])
+  // 省几级是按这条路径、这个宽度量出来的,换了哪个都从头量。
+  const [omitted, setOmitted] = useState({ path: selectedPath, rowWidth, levels: 0 })
+  const omit = omitted.path === selectedPath && omitted.rowWidth === rowWidth ? omitted.levels : 0
+  const onlyTwoLeft = omit >= segments.length - 2
+  useLayoutEffect(() => {
+    const row = crumbsRef.current
+    if (row && !onlyTwoLeft && row.scrollWidth > row.clientWidth) setOmitted({ path: selectedPath, rowWidth, levels: omit + 1 })
+  }, [omit, onlyTwoLeft, rowWidth, selectedPath])
+
   return (
     <div
       ref={rootRef}
@@ -311,7 +331,7 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           disabled={loading || atHome}
           data-testid="remote-folder-home"
         >
-          <Home size={14} />
+          <Home size={compact ? 16 : 14} />
         </IconButton>
         {pathDraft !== null ? (
           <input
@@ -354,20 +374,21 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
           />
         ) : (
           <>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center" onClick={(event) => { if (event.target === event.currentTarget) startEditingPath() }}>
-              {segments.map((segment, index) => {
-                const last = index === segments.length - 1
+            <div ref={crumbsRef} className="flex min-w-0 flex-1 items-center" onClick={(event) => { if (event.target === event.currentTarget) startEditingPath() }}>
+              {omit > 0 && <Button variant="ghost" size="sm" className="min-h-6 px-1" aria-label={t('create.remoteFolders.pathInput')} onClick={() => startEditingPath()} data-testid="remote-folder-path-omitted">…</Button>}
+              {segments.slice(omit).map((segment, index, shown) => {
+                const last = index === shown.length - 1
                 return (
-                  <span key={`${segment.path}-${index}`} className="inline-flex items-center">
-                    {index > 0 && <ChevronRight size={11} color="var(--faint-fg)" />}
+                  <span key={segment.path} className={cn('inline-flex items-center', onlyTwoLeft && last ? 'min-w-0' : 'shrink-0', onlyTwoLeft && !last && 'max-w-1/2')}>
+                    {(omit > 0 || index > 0) && <ChevronRight size={11} color="var(--faint-fg)" className="shrink-0" />}
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => goTo(segment.path)}
                       disabled={loading}
-                      className={cn('min-h-6 px-1', last ? 'font-semibold text-[var(--fg)]' : 'text-[var(--primary)]')}
+                      className={cn('min-h-6 min-w-0 px-1', last ? 'font-semibold text-[var(--fg)]' : 'text-[var(--primary)]')}
                     >
-                      {segment.label}
+                      <span className="truncate">{segment.label}</span>
                     </Button>
                   </span>
                 )
@@ -564,8 +585,8 @@ export function RemoteFolderPicker({ deviceId, initialPath = '~', onSelect, onCa
         <div className="flex flex-col gap-3 p-[18px]">
           <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{broadTitle}</div>
           <div className="flex justify-end gap-2">
-            <Button size="sm" onClick={dismissBroad}>{t('create.remoteFolders.broadPickAnother')}</Button>
-            <Button size="sm" variant="primary" onClick={() => { choose(true); dismissBroad() }}>{t('create.remoteFolders.broadUseAnyway')}</Button>
+            <Button size="sm" variant="primary" onClick={dismissBroad}>{t('create.remoteFolders.broadPickAnother')}</Button>
+            <Button size="sm" variant="secondary" onClick={() => { choose(true); dismissBroad() }}>{t('create.remoteFolders.broadUseAnyway')}</Button>
           </div>
         </div>
       </Sheet>}

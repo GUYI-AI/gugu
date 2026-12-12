@@ -1,6 +1,8 @@
 import type english from '../en-US/stickerLibrary'
 
 export default {
+  batchSaved: '已存 {{count}} 张', batchDuplicate: '{{count}} 张已经有', batchFailed: '{{count}} 张没存成。', batchSeparator: '，',
+  batchLimit: '每次最多选择 60 张图片。',
   moveFirst: '移到最前', addSticker: '添加表情包', rename: '改名', delete: '删除', menu: '表情包选项',
   saved: '已存为表情包', alreadySaved: '已在表情包中', deleted: '已删除表情包',
   undo: '撤销', deleteUndone: '已恢复表情包', undone: '已撤销保存', sendNow: '发送{{name}}',

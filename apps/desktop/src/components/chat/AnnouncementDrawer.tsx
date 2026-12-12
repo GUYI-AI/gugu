@@ -2,6 +2,7 @@ import { useCallback, useState, type CSSProperties, type JSX, type ReactNode } f
 import { useTranslation } from 'react-i18next'
 import type { GroupAnnouncement } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
+import { confirmDelete } from '../../lib/confirmDanger'
 import { groupAnnouncements } from '../../lib/groupAnnouncements'
 import { useReplica } from '../../lib/replica'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
@@ -64,7 +65,7 @@ export function AnnouncementDrawer({
   }, [chatId, draft, fetchAnnouncements, posting])
 
   const handleDelete = useCallback(async (announcementId: string) => {
-    if (!window.confirm(t('announcement.deleteConfirm'))) return
+    if (!(await confirmDelete(t('announcement.deleteConfirm')))) return
     setError(null)
     try {
       await chatService.deleteAnnouncement(announcementId)

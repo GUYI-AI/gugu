@@ -19,6 +19,33 @@ afterEach(() => { fixture.close(); mock.db = undefined; });
 const turn = (ids: string[]): TranscriptTurn => ({ id: 's:turn:1', seq: 1, initiator: 'user', items: ids.map((id, seq) => ({ kind: 'message', id: `s:turn:1:message:${id}`, seq, role: 'assistant', text: 'reply' })) });
 
 describe('native personal conversation unread', () => {
+  it.each([' [NO_REPLY][NO_REPLY] ', '`[NO_REPLY]`', '[NO_REPLY]\n `[NO_REPLY]`'])('ignores a silent reply %j for unread and preview', text => {
+    noteNativeConversationReplies('s', { ...turn([]), items: [
+      { kind: 'message', id: 'answer', seq: 0, role: 'assistant', text: 'Discuss [NO_REPLY] here', at: 1000 },
+      { kind: 'message', id: 'silent', seq: 1, role: 'assistant', text, at: 2000 },
+    ] });
+    expect.soft(nativeConversationActivity('s')?.text).toBe('Discuss [NO_REPLY] here');
+    expect.soft(nativeConversationUnread('s')).toEqual(['answer']);
+    expect(markNativeConversationVisible('s', ['answer'])).toEqual([]);
+  });
+
+  it('does not extend the assistant silence rule to typed messages, files, annotations or notifications', () => {
+    const text = '`[NO_REPLY]`';
+    noteNativeConversationReplies('s', { ...turn([]), items: [
+      { kind: 'message', id: 'typed', seq: 0, role: 'user', text, at: 1000, _meta: { guguOrigin: 'manual' } },
+    ] });
+    expect(nativeConversationActivity('s')?.text).toBe(text);
+    noteNativeConversationReplies('s', { ...turn([]), items: [
+      { kind: 'message', id: 'file', seq: 0, role: 'assistant', text, attachments: [{ id: 'f', name: 'a.png', mimeType: 'image/png' }] },
+      { kind: 'message', id: 'annotated', seq: 1, role: 'assistant', text, annotations: [{ number: 1, target: 'a', comment: 'b', promptText: 'c' }] },
+      { kind: 'message', id: 'rich', seq: 2, role: 'assistant', text, content: [{ type: 'image' }] },
+      { kind: 'message', id: 'notice', seq: 3, role: 'assistant', text, ownerNotification: { requestId: '11111111-1111-4111-8111-111111111111', requestHash: 'hash' } },
+      { kind: 'message', id: 'bare', seq: 4, role: 'assistant', text: '[NO_REPLY]' },
+      { kind: 'message', id: 'partial', seq: 5, role: 'assistant', text: '[NO_RE' },
+    ] });
+    expect(nativeConversationUnread('s')).toEqual(['file', 'annotated', 'rich', 'notice', 'partial']);
+  });
+
   it('projects an owner reply steered into the real runtime while its original turn remains delivery-started', async () => {
     const delivered = '<gugu_delivery route="chat" chat="group" chat_kind="group" msg="msg:group"><![CDATA[Group input]]></gugu_delivery>';
     const agent = new FakeAcpAgent();

@@ -45,7 +45,7 @@ describe('RemoteFolderPicker', () => {
     })
     await flush()
     expect(container.textContent).toContain('正在连接远程主机')
-    expect(container.textContent).toContain('加载中...')
+    expect(container.textContent).toContain('加载中…')
     const useButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用这个文件夹') as HTMLButtonElement | undefined
     expect(useButton?.disabled).toBe(true)
     await clickElement(useButton!)
@@ -126,7 +126,7 @@ describe('RemoteFolderPicker', () => {
     listMock.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
     await clickElement(container.querySelector('[aria-label="刷新"]') as HTMLElement)
     await flush()
-    expect(container.textContent).toContain('加载中...')
+    expect(container.textContent).toContain('加载中…')
     const useButton = () => Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '使用这个文件夹') as HTMLButtonElement
     expect(useButton().disabled).toBe(true)
     await act(async () => { fail(Object.assign(new Error('设备 RPC timed out'), { name: 'DeviceRpcTimeoutError' })) })
@@ -287,7 +287,9 @@ describe('RemoteFolderPicker', () => {
     const confirm = buttonByText('仍然使用', dialog)!
     expect(dialog.dataset.slot).toBe('dialog-popup')
     expect(dialog.style.getPropertyValue('background')).toBe('var(--card)')
-    expect(confirm.classList).toContain('bg-[var(--primary)]')
+    expect(buttonByText('换一个', dialog)!.classList).toContain('bg-[var(--primary)]')
+    expect(confirm.classList).toContain('border-[var(--border-strong)]')
+    expect(confirm.classList).not.toContain('bg-[var(--primary)]')
   })
 
   it.each([{ path: '/home/bob', warning: '主目录', compact: true }, { path: '/', warning: '根目录', compact: false }])(

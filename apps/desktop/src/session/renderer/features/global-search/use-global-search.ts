@@ -3,7 +3,7 @@ import { chatActor } from '@renderer/lib/chat/actor-identity'
 import { chatDisplayName } from '@renderer/lib/chat/chat-name'
 import { readChatSummary, resolveChatId, useChatSummaries } from '@/lib/chatSummariesBridge'
 import { translateSessionMessage } from '../../localization/locale-store'
-import { readSignal, refreshFailure, replica, replicaAccount, useReplica, valueOf, type Reading } from '@/lib/replica'
+import { refreshFailure, replica, replicaAccount, useReplica, valueOf, type Reading } from '@/lib/replica'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { subscribeMessageGone } from '@/lib/messageGone'
@@ -14,7 +14,7 @@ import { excerpt, type SessionTurnHit, type SessionTurnIndexStatus } from '@shar
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
-import { rankPaletteMatches } from '../command-palette/palette-rank'
+import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { relevance, type RankFacts } from './search-rank'
 import type { SearchChip, SearchFacet } from './search-session'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
@@ -56,11 +56,11 @@ export interface SearchView {
 const messageSearch = replica({
   name: 'messageSearch',
   scope: 'account',
-  read: async (owner, query: string, chatId: string | null, from: string | null, starred: boolean, kinds: readonly string[]): Promise<MessageRow[]> => {
+  networkRead: async ({ postgrest }, owner, query: string, chatId: string | null, from: string | null, starred: boolean, kinds: readonly string[]): Promise<MessageRow[]> => {
     // Words typed on leave this search unshown: its request stops, and the database stops running it.
     // Every filter is the database's (sender, stars, kinds), so a filter finds older messages than the newest page.
-    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT,
-      p_from: from ? [from] : null, p_starred: starred, p_kinds: kinds.length ? kinds : null }).abortSignal(readSignal())
+    const { data, error } = await postgrest(chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT,
+      p_from: from ? [from] : null, p_starred: starred, p_kinds: kinds.length ? kinds : null }))
     if (error) throw new Error(error.message)
     return visibleMessageRows(owner, data as MessageRow[])
   },
@@ -146,11 +146,11 @@ function resolveSearchText(text: string, chips: readonly SearchChip[],
     const [, key, value] = scope
     if (!value) continue
     if (key.toLowerCase() === 'in') {
-      const chat = rankPaletteMatches([...summaries], value, ([, summary]) => [summary.name, summary.alias]).at(0)
+      const chat = rankPickMatches([...summaries], value, ([, summary]) => [summary.name, summary.alias]).at(0)
       if (chat) scopes.push({ kind: 'in', chatId: chat[0] })
       else unresolved = word
     } else {
-      const person = rankPaletteMatches(Object.entries(identities), value, ([, identity]) => [identity.display_name]).at(0)
+      const person = rankPickMatches(Object.entries(identities), value, ([, identity]) => [identity.display_name]).at(0)
       if (person) scopes.push({ kind: 'from', userId: person[0], name: person[1].display_name })
       else unresolved = word
     }

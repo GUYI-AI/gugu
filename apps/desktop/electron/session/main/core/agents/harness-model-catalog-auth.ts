@@ -165,7 +165,7 @@ export class AcpRpcError extends Error {
   authMethods(): HarnessAuthMethod[] | null {
     const data = (this.payload as { data?: { authMethods?: unknown } })?.data;
     const raw = Array.isArray(data?.authMethods) ? data.authMethods : null;
-    // ❌ 不按错误文案匹配 —— 与上面「没装按 errno 判」同一条规矩，这里之前自己破了例：
+    // ❌ 不按错误文案匹配 —— 只认结构化字段：
     // `/auth|login|.../i` 会把 `Unauthorized`、`authentication service unreachable`、任何含
     // `author…` 的 5xx 都读成「要先登录」，然后给出一个空的登录方式列表 —— 界面连"去哪登"
     // 都说不出，用户照着做也修不好。没有结构化字段就当「读不出来」，如实说原因。

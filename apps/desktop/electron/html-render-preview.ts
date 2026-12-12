@@ -7,13 +7,13 @@ import {
   htmlRenderRootCss,
 } from '@gugu/session-chat-ui/html-render'
 import { endPictures, keepPainting, pictureOf, showAtSize } from './sessionpage/host-api/app-look'
-import type { HtmlPreviewRequest, HtmlPreviewResult } from './mcp/gugu-html-preview-tool'
+import type { CardPreviewRequest, HtmlPreviewRequest, HtmlPreviewResult } from './mcp/gugu-html-preview-tool'
 
 /**
  * `html_preview` paints the same document and theme tokens off screen at a sample width. The returned height
  * describes that preview. The message measures its height at the reader's width.
  *
- * The page's own hidden window, as `app_check`'s pictures (extension-look-picture.ts): sandboxed, in an in-memory
+ * The page's own hidden window, as every picture of an App page (app-look-picture.ts): sandboxed, in an in-memory
  * session of its own, no navigation, no popups, no permissions.
  */
 
@@ -95,4 +95,9 @@ export async function previewHtmlRender({ html, width, appearance }: HtmlPreview
       win.destroy()
     }
   }
+}
+
+export async function previewAppCard(request: CardPreviewRequest, agentId: string, signal: AbortSignal, checkScope: (chatId: string, itemId: string) => Promise<{ chatId: string; itemId: string }>): Promise<HtmlPreviewResult> {
+  const { renderAppCardPreview } = await import('./sessionpage/host-api/app-look')
+  return renderAppCardPreview(request, agentId, HTML_PREVIEW_THEMES[request.appearance].background, signal, checkScope)
 }

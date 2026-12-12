@@ -14,13 +14,14 @@ import {
   searchApps,
   type AppSearchRecord,
 } from '../../src/session/shared/extensions/app-search'
+import { JS_APPS } from '../../src/session/shared/extensions/js-apps'
 import { describeWindow, listRowsSchema, parseRows } from './list-window.mjs'
 import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-budget.mjs'
 
 /** A record as the host hands it to app_search: the App, and what the agent does with it next. */
 export interface AppSearchHit extends AppSearchRecord {
   next?: string
-  /** An App that is on: its tabs' tab_kind (session_open_in_tab, app_check). */
+  /** An App that is on: its tabs' tab_kind (session_open_in_tab). */
   tabs?: string[]
   widgetViews?: { view: string; height: number }[]
 }
@@ -58,11 +59,12 @@ export function registerGuguAppSearchTool(server: McpServer, source: AppSearchSo
     }
     const { apps, market } = await found
     const { items, facets } = searchApps(apps, args)
+    const told = (hit: AppSearchHit) => JS_APPS[hit.manifest.id] ?? hit.manifest.contributes.instructions
     const page = (items as AppSearchHit[]).slice(window.from - 1, window.to).map((hit) => ({
       app: hit.manifest.id,
       name: hit.manifest.name,
       ...(hit.manifest.subtitle ? { subtitle: hit.manifest.subtitle } : {}),
-      ...(hit.manifest.contributes.instructions ? { instructions: hit.manifest.contributes.instructions } : {}),
+      ...(told(hit) ? { instructions: told(hit) } : {}),
       state: hit.state,
       version: hit.version,
       category: appCategories(hit.manifest),
@@ -76,7 +78,7 @@ export function registerGuguAppSearchTool(server: McpServer, source: AppSearchSo
       ...(hit.widgetViews?.length ? { widgetViews: hit.widgetViews } : {}),
     }))
     const result = { ...describeWindow(window, items.length, page.length), items: page, facets, ...(market ? { market } : {}),
-      note: 'If none fits and the person wants one made: guide_read apps → app_create (chat: group-json) → app_install(chat_id, data) → app_check. For a missing feature in an existing App: ask to fork (guide_read apps/publish/fork).',
+      note: 'If none fits and the person wants one made: guide_read apps → app_create (chat: group-json) → app_install(chat_id, data) → open it and use it with js. For a missing feature in an existing App: ask to fork (guide_read apps/publish/fork).',
     }
     return { content: [{ type: 'text', text: JSON.stringify(result) }] }
   })

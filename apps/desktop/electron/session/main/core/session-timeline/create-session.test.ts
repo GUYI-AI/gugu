@@ -1,3 +1,8 @@
+vi.mock('../agents/agent-run-context', () => ({
+  resolveLocalAgentRunContext: async (_provider: string, options: {role: string}) => {
+    state.calls.push(`codex.prepare:${options.role}`);
+  },
+}));
 vi.mock('@main/core/agents/custom-models', () => ({ listCustomModels: async () => [] }));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   agentStatus: 'missing' as string,
+  terminalOnly: [] as string[],
   commitCount: 0, finalizeCount: 0,
   calls: [] as string[],
   createParams: [] as Array<{ projectId: string; sessionType?: string }>,
@@ -77,13 +83,13 @@ vi.mock('../sessions/platform-model-selection', () => ({ sessionPlatformModel: a
 vi.mock('@main/core/agents/agent-homes', () => ({ assertAgentHomeImportedForSession: state.legacyImportGuard }));
 vi.mock('@main/core/agents/controller', () => ({
   agentsController: {
-    list: async () => ['codex', 'kimi'].map((id) => ({
+    list: async () => ['codex', 'kimi', ...state.terminalOnly].map((id) => ({
       id,
       name: id === 'codex' ? 'Codex' : 'Kimi',
       status: state.agentStatus,
       capabilities: {
         acp: { kind: 'supported', liveSettings: { fast: { channel: 'acp-config-option', ack: 'ack-read-back' } } },
-        sessionViews: ['general', 'code'],
+        sessionViews: state.terminalOnly.includes(id) ? ['code'] : ['general', 'code'],
         permissionModes: ['plan', 'read-only', 'edit', 'full-access'],
       },
     })),
@@ -146,11 +152,11 @@ vi.mock('@main/core/acp/controller', () => ({
   }),
 }));
 
-vi.mock('@main/core/sessions/spawn-model-selection', () => ({
-  resolveCreateModelChoice: async (_provider: string, _runtime: string, model: string) =>
-    model.startsWith('platform:')
-      ? { model: null, platformModel: { modelId: model.slice('platform:'.length) } }
-      : { model, platformModel: null },
+vi.mock('@main/core/agents/session-platform-model-catalog', () => ({
+  listLocalPlatformModels: async () => ({
+    models: ['platform:deep', 'platform:shallow', 'platform:gpt-x'].map(id => ({ id })),
+    meta: { available: true },
+  }),
 }));
 
 vi.mock('@main/core/acp/acp-start-input', () => ({ acpStartInputFor: () => ({}) }));
@@ -194,11 +200,13 @@ const probe = vi.hoisted(() => ({
   modelEfforts: {} as Record<string, string[]>,
   fast: false,
 }));
-vi.mock('@main/core/agents/session-discovery', () => ({
+vi.mock('@main/core/agents/session-discovery', async importOriginal => ({
+  isHarnessModelChoice: (await importOriginal<typeof import('@main/core/agents/session-discovery')>()).isHarnessModelChoice,
   listLocalModels: async () => ({
     harness_id: 'codex',
     transport: 'acp',
     models: [
+      { id: 'luna', name: 'Luna', source: 'harness' },
       { id: 'gpt-6-astra', name: 'GPT-6-Astra', source: 'harness' },
       { id: 'platform:deep', name: 'Deep', source: 'gugu', reasoning_efforts: ['high'] },
       { id: 'platform:shallow', name: 'Shallow', source: 'gugu', reasoning_efforts: ['low'] },
@@ -230,10 +238,31 @@ describe('createSession reasoning effort validation', () => {
   beforeEach(() => { state.agentStatus = 'available'; state.calls = []; state.createParams = []; probe.efforts = []; probe.modelEfforts = {}; });
   afterEach(() => { probe.efforts = []; probe.modelEfforts = {}; });
 
+  it.each([{ effort: 'high' }, { fastMode: true }])('validates and stores the decoded legacy Codex choice %j', async settings => {
+    const discovery = await import('@main/core/agents/session-discovery');
+    const read = discovery.probeHarnessCatalogState;
+    const check = vi.spyOn(discovery, 'probeHarnessCatalogState').mockImplementation(async (harness, transport, model) =>
+      model === 'luna' ? read(harness, transport, model) : { kind: 'unavailable', reason: 'Only luna is offered' });
+    probe.modelEfforts = { luna: ['high'] };
+    probe.fast = true;
+    try {
+      const result = await createSession({
+        projectId: 'proj-1', harness: 'codex', model: 'subscription:old-account:luna', prompt: 'hi', ...settings,
+      });
+      expect.soft(check.mock.calls.map(call => call[2])).toEqual(['luna']);
+      expect(result).toEqual({ ok: true, value: expect.anything() });
+      expect(state.createParams[0]).toMatchObject({ sessionConfig: { initialSession: { model: 'luna', platformModel: null, ...settings } } });
+    } finally {
+      check.mockRestore();
+      probe.fast = false;
+    }
+  });
+
   it('keeps a harness-advertised level, including names outside any static list', async () => {
     probe.efforts = ['native-level'];
     const result = await createSession({ projectId: 'proj-1', harness: 'codex', model: 'gpt-6-astra', prompt: 'hi', effort: 'native-level' });
     expect(result.ok).toBe(true);
+    expect(state.calls[0]).toBe('codex.prepare:acp');
     expect(state.createParams[0]).toMatchObject({ sessionConfig: { initialSession: { effort: 'native-level' } } });
   });
 
@@ -317,7 +346,7 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
         { ensureAgentInstalled }
       );
       expect(result.ok).toBe(true);
-      expect(ensureAgentInstalled).toHaveBeenCalledWith('codex');
+      expect(ensureAgentInstalled).toHaveBeenCalledWith('codex', sessionView === 'general' ? 'acp' : 'tui');
       expect(state.calls).toEqual([
         'ensureAgentInstalled',
         'prepareCreateSession',
@@ -422,7 +451,7 @@ describe('createSession:所选 harness 在这台机器上还没装', () => {
   it('已经装好:不去装', async () => {
     state.agentStatus = 'available';
     const ensureAgentInstalled = vi.fn(async () => {});
-    const result = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'hi' }, { ensureAgentInstalled });
+    const result = await createSession({ projectId: 'proj-1', harness: 'kimi', prompt: 'hi' }, { ensureAgentInstalled });
     expect(result.ok).toBe(true);
     expect(ensureAgentInstalled).not.toHaveBeenCalled();
   });
@@ -700,5 +729,16 @@ describe('autoReviewOffReason: why Auto mode is off on the create menu (#3940)',
       .toBe('taskConfig.reviewNativeUnavailable');
     expect(autoReviewOffReason({ ...signedOut, nativeReady: true, nativeReviewer: true, hostVerdict: false, hostReason: undefined }))
       .toBe('taskConfig.reviewUnavailable');
+  });
+});
+
+describe('which agents a phone can start', () => {
+  afterEach(() => { state.terminalOnly = []; });
+
+  it('offers an agent with a chat view although gugu reads no record of its own, and not one with only a terminal', async () => {
+    state.terminalOnly = ['terminal-only'];
+    const { harnessOptions } = await import('./create-session');
+    expect(Object.fromEntries((await harnessOptions()).map((option) => [option.id, option.watchable])))
+      .toEqual({ codex: true, kimi: true, 'terminal-only': false });
   });
 });

@@ -61,15 +61,15 @@ export const APP_RUNTIME_GATE_PAGE = `${APP_RUNTIME_BASE}gate.html`;
 
 /**
  * One position of a JSON file written this often a second, every second for this long, is a clock or a frame loop kept in
- * the file: the App's error record gets one hint (摩擦单 F62 / F84), which `app_check` reads back with the
- * pages' records. Nothing is refused or slowed.
+ * the file: the page reports one hint (摩擦单 F62 / F84), which an agent working the page reads with
+ * `getLogs`. Nothing is refused or slowed.
  */
 export const BUSY_WRITES_PER_SECOND = 3;
 export const BUSY_SECONDS = 10;
 
 /**
  * 摩擦单 F96: an App page has no `alert` / `confirm` / `prompt` — a dialog that stops the page would freeze the host, and
- * a phone's frame has none. The runtime makes each of them throw this, on both; `app_check` says the same of a
+ * a phone's frame has none. The runtime makes each of them throw this, on both; `app_install` says the same of a
  * bundle's scripts that call one. One sentence for both, so the author reads what the guide says.
  */
 export const PAGE_DIALOGS = ['alert', 'confirm', 'prompt'] as const;
@@ -639,6 +639,8 @@ export const APP_FILE_MAX_BYTES = 25 * 1024 * 1024;
 export const APP_FRAME_MARKER = 'gugu.app-frame.v1';
 /** The meta key a tool call's own id rides on to the App's program, minted by main for that call (program-call.ts). */
 export const PROGRAM_CALL_META_KEY = 'gugu/call';
+/** Private host stamp for the shipped Files tool's timestamp display, not a tool argument. */
+export const WORKSPACE_OWNER_TIME_ZONE_META_KEY = 'gugu/internal/workspaceOwnerTimeZone';
 
 export type FrameToHost =
   /**

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core'
-import { lockfile } from './sessionpage/host-api/lockfile'
+import { lockLocalFile } from './sessionpage/host-api/lockfile'
 import { TeamFundingError } from './team-model-funding'
 
 export interface TeamIssueSlot {
@@ -60,8 +60,7 @@ export function createTeamIssueIntentStore(home: string) {
   async function locked<T>(slot: TeamIssueSlot, work: (assertOwned: () => void) => Promise<T>): Promise<T> {
     await mkdir(directory, { recursive: true, mode: 0o700 })
     let compromised: Error | undefined
-    const release = await lockfile.lock(path(slot), { realpath: false, stale: 30_000, update: 10_000,
-      retries: { retries: 80, factor: 1, minTimeout: 50, maxTimeout: 50 }, onCompromised: error => { compromised = error } })
+    const release = await lockLocalFile(path(slot), 'teamIntent', error => { compromised = error })
     try { return await work(() => { if (compromised) throw compromised }) }
     finally { await release() }
   }

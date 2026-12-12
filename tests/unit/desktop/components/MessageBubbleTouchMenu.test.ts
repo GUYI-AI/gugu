@@ -24,9 +24,11 @@ const originalPlatformKind = platform.kind
 const originalNativeSelection = platform.textSelection
 const originalCaretRange = Object.getOwnPropertyDescriptor(document, 'caretRangeFromPoint')
 beforeEach(() => {
-  vi.useFakeTimers()
+  // Mock the hold/tooltip delays, not the interval behind the shared window's native animation frames.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.mocked(notifyCopied).mockClear()
   for (const key of ['gugu.reaction-frequency', 'emoji-mart.frequently', 'emoji-mart.last']) localStorage.removeItem(key)
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
   harness = createReactHarness()
   // jsdom has no user-agent font inheritance; the native handoff reads real computed text properties.
@@ -46,6 +48,64 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('MessageBubble touch menu', () => {
+  it('applies trailing-time alignment only to sent bubbleless messages, and on a phone to every sent time on a line of its own', () => {
+    const chrome = postcss.parse(readFileSync('apps/desktop/src/components/chat/messageBubbleChrome.css', 'utf8'))
+    const timeJustification: string[] = []
+    chrome.walkRules(rule => {
+      if (!rule.selector.includes('.msg-time')) return
+      rule.walkDecls('justify-content', declaration => { timeJustification.push(`${rule.selector}: ${declaration.value}`) })
+    })
+    expect(timeJustification).toEqual([
+      '[data-message-bubbleless] > .msg-time[data-mine]:not([data-inline]): flex-end',
+      ':where(:root[data-phone-root]) .msg-time[data-mine]:not([data-inline]): flex-end',
+    ])
+  })
+
+  it.each([false, true])('keeps the chrome of a single large emoji and restores the bubble after editing (mobile=%s)', async compactMobile => {
+    const onReaction = vi.fn(), onQuote = vi.fn()
+    const props = { compactMobile, onReaction, onQuote, onForward: vi.fn(), onDelete: vi.fn(), isGroup: true,
+      showReadReceipt: true, readReceiptRead: 1, readReceiptTotal: 2 }
+    const msg = message({ id: 'emoji-message', is_mine: true, content: '  👩🏽‍💻  ',
+      reactions: [{ emoji: '👍', count: 1, my_reaction: false }] })
+    const render = (changes: Partial<typeof msg>) => renderWithAppProviders(harness, createNode(MessageBubble, { ...props, msg: { ...msg, ...changes } }))
+    const single = () => messageBubble().querySelector('.gg-message-single-emoji, [data-fluent-size="large"] [data-fluent-unicode]')
+    await render({})
+    expect(single()?.textContent).toBe('👩🏽‍💻')
+    expect(messageBubble().style.background).toBe('transparent')
+    expect(messageBubble().hasAttribute('data-bubble-tail')).toBe(false)
+    expect(messageBubble().querySelector('[data-message-time]')?.hasAttribute('data-inline')).toBe(false)
+    const receipts = harness.container.querySelectorAll<HTMLElement>('[data-testid="message-read-receipt"]')
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0]!.style.bottom).toBe(compactMobile ? '-6px' : '0px')
+    expect(messageBubble().contains(receipts[0]!)).toBe(false)
+    await clickElement(document.querySelector('[data-message-reactions] button')!)
+    expect(onReaction).toHaveBeenCalledWith(msg.id, '👍')
+    if (compactMobile) {
+      await longPress()
+      await clickElement(document.querySelector('[data-testid="message-action-reply"]')!)
+    } else {
+      await contextMenu()
+      await clickElement(menuItem('回复'))
+    }
+    expect(onQuote).toHaveBeenCalledWith(expect.objectContaining({ id: msg.id, content: msg.content }))
+    for (const content of ['👍🏿', '🇨🇳', '👨‍👩‍👦', '1️⃣', '❤️']) {
+      await render({ content })
+      expect(single()?.textContent).toBe(content)
+    }
+    for (const changes of [
+      { content: '🙂🙃', edited_at: '2026-12-11T00:00:00Z' },
+      { content: 'hi 🙂', edited_at: '2026-12-11T00:00:00Z' },
+      { content: '@peer 🙂' }, { content: '🏻' }, { content: '🇨' }, { content: '1' }, { content: '❤︎' },
+      { reply_to_message_id: 'reply-target' }, { to_user_ids: ['peer'] }, { file_item_id: 'file' },
+    ]) {
+      await render(changes)
+      expect(single()).toBeNull()
+      expect(messageBubble().style.background).not.toBe('transparent')
+      expect(messageBubble().hasAttribute('data-bubble-tail')).toBe(true)
+      expect(messageBubble().querySelector('[data-testid="message-read-receipt"]')).toBeNull()
+    }
+  })
+
   it.each([true, false])('copies a widget description rather than its JSON (mobile=%s)', async compactMobile => {
     const nativeWrite = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
     const content = JSON.stringify({ v: 2, text: 'Counter result', app: 'counter', view: 'main', data: { privateInput: 42 } })
@@ -242,10 +302,12 @@ describe('MessageBubble touch menu', () => {
   it.each([true, false])('offers no keep or make-temporary on one\'s own file: the file\'s details set how long it is kept (mobile=%s)', async compactMobile => {
     // Control (the parent commit 8ae201b8a): 「设为临时」「持续保存」 sat between 「多选」 and 「删除」 (owner: users cannot tell what they mean).
     await renderMessage(undefined, compactMobile, vi.fn(), { content: '[附件] notes.txt (text/plain)\n[Size] 12\n[Kind] file', file: { id: '12345678-1234-1234-1234-123456789abc' }, isMine: true, onEnterSelectMode: vi.fn() })
-    if (compactMobile) await longPress()
+    // Download is offered only on a press on the file itself.
+    const file = messageBubble().querySelector<HTMLElement>('[data-message-file]')!
+    if (compactMobile) await longPress(file)
     else {
+      await act(async () => { file.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 2 })) })
       await contextMenu()
-      await clickElement(document.querySelector('[data-testid="message-action-more"]')!)
     }
     expect(actionKeys()).toContain('download')
     expect(actionKeys().filter((key) => key.startsWith('keep'))).toEqual([])
@@ -383,7 +445,7 @@ describe('MessageBubble touch menu', () => {
     expect(tokensCss).toMatch(/--font-prose-phone:\s*calc\(15px \* var\(--text-scale, 1\)\)/)
     expect(tokensCss).toMatch(/--lh-prose-phone:\s*calc\(20px \* var\(--text-scale, 1\)\)/)
     expect(bubbleColumn?.style.maxWidth).toBe('calc(100% - 90px)')
-    expect(bubble.style.padding).toBe('calc(6px + var(--message-density-padding, 0px)) calc(10px + var(--message-density-padding, 0px))')
+    expect(bubble.style.padding).toBe('6px 10px')
     // 名字在气泡第一行,比正文小一号(14/20);时间是标注那一档(12/18)。
     expect(bubble.contains(sender), 'the sender name sits inside the bubble').toBe(true)
     expect(sender?.classList.contains('msg-sender')).toBe(true)

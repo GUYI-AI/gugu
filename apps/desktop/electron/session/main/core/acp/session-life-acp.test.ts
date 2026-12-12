@@ -4,6 +4,8 @@ import type { ExitFact, Gen, ProcessLease, StageOut } from '@gugu/core/local/ses
 type Summary = { lifecycle: string; failure?: { kind: string; message: string; exitCode?: number | null; signal?: string | null } | null };
 const h = vi.hoisted(() => ({
   catalog: { kind: 'unknown' } as unknown,
+  current: 'work',
+  lookup: vi.fn(),
   watchers: new Map<string, (summary: Summary | undefined) => void>(),
   gone: null as ((cause: string) => void) | null,
   client: { tag: 'worker-client' },
@@ -56,7 +58,14 @@ vi.mock('./runtime-process/host', () => ({
   },
 }));
 vi.mock('./inject-prompt', () => ({ injectEmdashPromptDetached: h.inject }));
-vi.mock('../agents/harness-model-catalog', () => ({ lookupHarnessModelCatalog: async () => ({ state: h.catalog, refreshing: false }) }));
+vi.mock('../agents/harness-model-catalog', () => ({
+  lookupHarnessModelCatalog: async (id: string, options: unknown) => id === 'codex' ? h.lookup(options) : { state: h.catalog, refreshing: false },
+}));
+vi.mock('../agents/harness-connections', () => ({
+  listSignedInCodexAccounts: async () => ['personal', 'work'].map(id => ({ id, current: id === h.current })),
+}));
+vi.mock('../agent-config/runtime-process/host', () => ({ readPublishedAgentConfig: async () => null }));
+vi.mock('../dependencies/dependency-managers', () => ({ getDependencyManager: async () => ({ get: () => ({ version: '1.2.3' }) }) }));
 vi.mock('@main/lib/logger', () => ({ log: { error: h.logError } }));
 vi.mock('../sessions/session-life-host', () => ({ sessionLifeSources: { reportTurnFailure: h.reportTurnFailure } }));
 vi.mock('./emdash-platform-injector', async original => ({
@@ -221,7 +230,7 @@ describe('session-life ACP leg', () => {
     const platform = await adapter.run('platform', { capabilities: { injection: { command }, facts: {} } } as never, ctx());
     expect(platform).toMatchObject({ injected: true, autoReview: verdict });
     await adapter.run('cli', { platform } as never, ctx());
-    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict);
+    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict, expect.any(AbortSignal));
   });
 
   it('carries an early platform refusal into the existing startup failure path', async () => {
@@ -403,6 +412,45 @@ describe('session-life ACP leg', () => {
       await expect(adapter.dispatch(have, pending, ctx())).rejects.toThrow(TypeError);
     });
     expect(h.inject).not.toHaveBeenCalled();
+  });
+
+  it('dispatches a first slash command from only the Codex catalog the composer warmed', async () => {
+    h.provider = 'codex';
+    h.current = 'work';
+    const adapter = await boundAdapter();
+    h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true }), turnId: 't' });
+    const { readCodexModelCatalog } = await import('../agents/codex-subscription-catalog');
+    const catalog = await vi.importActual<typeof import('../agents/harness-model-catalog')>('../agents/harness-model-catalog');
+    const { resolveInputsHash } = await import('../agents/harness-model-catalog-identity');
+    const inputsHash = await resolveInputsHash('codex', 'acp', '1.2.3', 'work');
+    const probe = vi.fn(async () => null);
+    catalog.setAcpSpawnResolver(probe);
+    catalog.setCatalogStore({
+      read: async () => ({ 'codex:subscription:work': { state: { ...goalCatalog, kind: 'ready' }, inputsHash, probedAt: Date.now() } }),
+      write: async () => undefined,
+    });
+    h.lookup.mockImplementation(options => catalog.lookupHarnessModelCatalog('codex', options));
+    try {
+      const menu = await readCodexModelCatalog({ leg: 'acp', harnessVersion: '1.2.3' }, false);
+      expect(menu).toMatchObject({ refreshing: false, state: { commands: goalCatalog.commands } });
+      await adapter.dispatch(agentCardCapabilities(), agentCardTurn('/goal ship it'), ctx());
+      expect(h.inject.mock.calls.map(call => [call[1].startsWith('<gugu_delivery') ? 'envelope' : call[1], call[2].origin]))
+        .toEqual([['/goal ship it', 'manual'], ['envelope', 'communication']]);
+      await catalog.__drainProbesForTest();
+      expect(probe).not.toHaveBeenCalled();
+      expect(h.lookup).toHaveBeenCalledTimes(2);
+
+      h.current = 'personal';
+      h.inject.mockClear();
+      await adapter.dispatch(agentCardCapabilities(), agentCardTurn('/goal ship it'), ctx());
+      expect(h.inject.mock.calls.map(call => call[2].origin)).toEqual(['communication']);
+      expect(h.lookup).toHaveBeenLastCalledWith({ leg: 'acp', harnessVersion: '1.2.3', connectionId: 'personal' });
+    } finally {
+      await catalog.__drainProbesForTest();
+      catalog.setCatalogStore(null);
+      catalog.setAcpSpawnResolver(async () => null);
+      h.lookup.mockReset();
+    }
   });
 
   // gugu-dev#1644: in a group, an Agent card's first sentence that is one of the harness's commands runs as that command;

@@ -24,7 +24,7 @@ const { MessageBubble } = await import('@/components/chat/MessageBubble')
 const initialLocale = getLocaleSnapshot().preference
 const initialTheme = readThemePreference()
 let harness: ReturnType<typeof createReactHarness>
-afterEach(() => { harness?.cleanup(); setLocalePreference(initialLocale); writeThemePreference(initialTheme) })
+afterEach(() => { harness?.cleanup(); document.documentElement.removeAttribute('data-phone-root'); setLocalePreference(initialLocale); writeThemePreference(initialTheme) })
 const sender = { id: 'peer', displayName: 'Peer', avatar: null, type: 'human' } as MemberProfileCardModel
 /** What the body's last line keeps free for the time: its lead-in and the time as this font draws it, never under the signed width. */
 function timeRoom(root: HTMLElement, lead: number, signed: number) {
@@ -43,6 +43,7 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) 
     harness = createReactHarness()
     harness.container.className = `gugu-skin em${theme}`
     harness.container.setAttribute('data-phone-shell', '')
+    document.documentElement.setAttribute('data-phone-root', '')
     harness.container.setAttribute('data-phone-chat-surface', '')
     harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px`
     const jump = vi.fn()
@@ -79,7 +80,7 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) 
   })
 }
 
-it.each(['running', 'thinking'] as const)('uses the signed phone dot without changing the %s token action or desktop glyph', async stateKey => {
+it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone dock as on desktop, and keeps the token action', async stateKey => {
   await page.viewport(390, 844)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
@@ -89,14 +90,11 @@ it.each(['running', 'thinking'] as const)('uses the signed phone dot without cha
   const bar = <RunningTokenBar tokens={[token]} previewChatId={null} onTokenClick={clicked} />
   await renderWithAppProviders(harness, <><div data-old-running>{bar}</div><ChatBottomDock reserve={false} running above={bar}><div>Input</div></ChatBottomDock></>)
   const tokenButton = harness.container.querySelector<HTMLButtonElement>('.gg-phone-chat-dock .rtb-tok')!
-  const dot = tokenButton.querySelector<HTMLElement>('.rtb-state')!
-  expect(dot.getBoundingClientRect().width).toBe(3)
-  expect(dot.getBoundingClientRect().height).toBe(3)
-  expect(getComputedStyle(dot).borderRadius).toBe('50%')
-  expect(dot.getBoundingClientRect().top - tokenButton.querySelector('.rtb-pill')!.getBoundingClientRect().top).toBe(6)
+  const glyph = (root: Element) => root.querySelector<HTMLElement>('.gg-running-glyph')!.getBoundingClientRect()
+  expect(glyph(tokenButton).width).toBeCloseTo(glyph(harness.container.querySelector('[data-old-running]')!).width, 1)
+  expect(glyph(tokenButton).left).toBeGreaterThan(tokenButton.querySelector('.rtb-nm')!.getBoundingClientRect().right)
   expect(tokenButton.getAttribute('aria-label')).toContain('Agent')
   expect(tokenButton.getAttribute('aria-label')).toContain(i18n.t(`runtime.stateWord.${stateKey}`, { ns: 'agents' }))
-  expect(harness.container.querySelector('[data-old-running] .gg-running-glyph')!.getBoundingClientRect().width).toBeGreaterThan(0)
   await act(async () => { await userEvent.click(tokenButton) })
   expect(clicked).toHaveBeenCalledWith('agent')
 })
@@ -129,6 +127,7 @@ it('reserves the signed plain timestamp minimum but grows for a larger caption',
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   harness.container.setAttribute('data-phone-shell', '')
+  document.documentElement.setAttribute('data-phone-root', '')
   harness.container.setAttribute('data-phone-chat-surface', '')
   await renderWithAppProviders(harness, <MessageBubble msg={message({ id: 'plain', content: 'Short.', created_at: '2026-12-10T19:02:00.000Z', is_mine: true })}
     compactMobile isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />)

@@ -321,24 +321,22 @@ describe('a cite stays in the words; the strip draws attachments only', () => {
     expect(item.text).toBe('');
   });
 
-  it('draws each comment sent beside the words as a row naming its place and comment; measure === offsetHeight', async () => {
-    const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: 'SELECTOR #hero VIEWPORT 800x600' },
-      { number: 2, target: 'https://example.org/', comment: 'Shorter', promptText: 'PAGE URL https://example.org/' }];
+  it('draws annotations within the same measured bubble, before its prose, without a duplicate attachment', async () => {
+    const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: 'SELECTOR #hero VIEWPORT 800x600',
+      source: { kind: 'file' as const, excerpt: 'The copied file selection' } },
+      { number: 2, target: 'https://example.org/', comment: 'Shorter', promptText: 'PAGE URL https://example.org/', source: { kind: 'web' as const } },
+      { number: 3, target: 'Old author', comment: 'Still shown', promptText: 'PROMPT_ONLY' }];
     const item = normalizeMessage({ kind: 'message', id: 'u-note', role: 'user', text: 'apply each comment', annotations });
     expect(item.text).toBe('apply each comment');
-    expect(item.attachments).toEqual([
-      { id: 'annotation:1', kind: 'annotation', name: '1 · index.html', title: 'docs/index.html', detail: 'Make it red' },
-      { id: 'annotation:2', kind: 'annotation', name: '2 · example.org', title: 'https://example.org/', detail: 'Shorter' },
-    ]);
+    expect(item.attachments).toBeUndefined();
     for (const layout of [DOUBLE, SINGLE]) {
       const mounted = await mountUser(item, layout);
-      expect([mounted.chips, mounted.cards]).toEqual([2, 1]);
+      expect([mounted.chips, mounted.cards]).toEqual([0, 1]);
       expect(mounted.computed).toBe(mounted.dom);
-      // The agent's text for a comment is never drawn.
-      expect(mounted.text).toContain('Make it red');
-      expect(mounted.text).not.toMatch(/SELECTOR|VIEWPORT|PAGE URL/);
+      expect(mounted.text).toMatch(/index.html.*The copied file selection.*Make it red.*example.org.*Shorter.*Still shown.*apply each comment/s);
+      expect(mounted.text).not.toMatch(/SELECTOR|VIEWPORT|PAGE URL|1 · index.html|Old author|PROMPT_ONLY/);
       const only = await mountUser(normalizeMessage({ kind: 'message', id: 'u-note-only', role: 'user', text: '', annotations }), layout);
-      expect([only.chips, only.cards]).toEqual([2, 0]);
+      expect([only.chips, only.cards]).toEqual([0, 1]);
       expect(only.computed).toBe(only.dom);
     }
   });

@@ -57,7 +57,9 @@ async function main() {
       if (!family.prefer[mode]) continue;
       const variant = variants[mode];
       if (!variant?.palette) throw new Error(`${family.extension}: 缺 ${mode}`);
-      modes[mode] = variant.palette;
+      modes[mode] = family.id === 'github' && mode === 'light'
+        ? { ...variant.palette, warn: '#9a6700' }
+        : variant.palette;
       labels[mode] = variant.label;
     }
     const [namespace, name] = family.extension.split('.');

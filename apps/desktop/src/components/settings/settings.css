@@ -433,7 +433,7 @@ div.gg-settings-identity {
 }
 .gg-about-text { font-size: var(--font-body); line-height: var(--lh-body); color: var(--text-secondary); }
 .gg-about .gg-about-text { margin-top: var(--spacing-xs); }
-.gg-about-version { display: flex; align-items: center; gap: var(--spacing-md); margin-top: var(--spacing-xs); }
+.gg-about-version { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--spacing-xs) var(--spacing-md); margin-top: var(--spacing-xs); }
 .gg-about-version > .gg-about-text { margin-top: 0; }
 .gg-about-version > .gg-about-link { min-height: 0; padding-inline: 0; gap: 2px; color: var(--fg); }
 .gg-about-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--spacing-sm); margin-top: var(--spacing-xl); }

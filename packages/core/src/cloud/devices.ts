@@ -216,7 +216,7 @@ function normalizeDigestRuntime(row: Record<string, unknown>): Pick<
 }
 
 function normalizeDigestPresentation(row: Record<string, unknown>): Pick<
-  DeviceSessionSummary, 'isPinned' | 'isPinnedToSidebar' | 'unseen' | 'parentConversationId' | 'agentUserId'
+  DeviceSessionSummary, 'isPinned' | 'isPinnedToSidebar' | 'unseen' | 'parentConversationId' | 'bornInChatId' | 'agentUserId'
 > {
   return {
     // 老宿主可能未报告这些状态。缺席与 false 或 null 含义不同。
@@ -224,6 +224,7 @@ function normalizeDigestPresentation(row: Record<string, unknown>): Pick<
     ...(typeof row.isPinnedToSidebar === 'boolean' ? { isPinnedToSidebar: row.isPinnedToSidebar } : {}),
     ...(typeof row.unseen === 'boolean' ? { unseen: row.unseen } : {}),
     ...(typeof row.parentConversationId === 'string' ? { parentConversationId: row.parentConversationId } : {}),
+    ...(row.bornInChatId === null || (typeof row.bornInChatId === 'string' && row.bornInChatId.trim()) ? { bornInChatId: row.bornInChatId } : {}),
     ...(typeof row.agentUserId === 'string' || row.agentUserId === null ? { agentUserId: row.agentUserId } : {}),
   }
 }

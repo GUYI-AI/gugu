@@ -24,3 +24,20 @@ describe('the depth option, however a provider files it', () => {
     expect(groups.fastMode).toMatchObject({ configId: 'fast' });
   });
 });
+
+it('keeps Fast capability on its exact model instead of inheriting the selected model’s setting', () => {
+  const slot = { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'selected',
+    options: [
+      { value: 'selected', name: 'Selected' },
+      { value: 'target', name: 'Target', _meta: { 'gugu:fast-supported': true } },
+      { value: 'other', name: 'Other', _meta: { 'gugu:fast-supported': false } },
+    ],
+  } as SessionConfigOption;
+  const { modelOptions, fastMode } = deriveConfigGroups([slot]);
+  expect(fastMode).toBeNull();
+  expect(modelOptions?.available).toEqual([
+    { id: 'selected', name: 'Selected' },
+    { id: 'target', name: 'Target', features: { fastSupported: true } },
+    { id: 'other', name: 'Other' },
+  ]);
+});

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { sortDevices } from '@/lib/devicesSort'
+import { partitionPhones, sortDevices } from '@/lib/devicesSort'
 import { device } from '../../../support/testHarness'
 
 const labels = (list: readonly { label: string }[]) => list.map(d => d.label)
@@ -27,4 +27,24 @@ it('keeps every device in place while its state moves between online, updating, 
 it('reads numbers in names by value: mac2 before mac10', () => {
   const list = [device('b', [], { label: 'mac10' }), device('a', [], { label: 'mac2' }), device('c', [], { label: 'mac1' })]
   expect(labels(sortDevices(list, 'en'))).toEqual(['mac1', 'mac2', 'mac10'])
+})
+
+it('reuses a correctly marked phone and clears its local flag on iOS host withdrawal', () => {
+  const host = device('host', [], { is_current_device: true,
+    capabilities: { terminals: [], host_kind: 'phone', host_runtime_capability: 1, runtimes: ['pi'] } })
+  const camera = device('camera', [], { capabilities: { terminals: [], host_kind: 'phone', runtimes: [] } })
+  const { machines, phones } = partitionPhones([host, camera], 'host', true)
+  expect(machines[0]).toBe(host)
+  expect(phones[0].is_current_device).toBe(false)
+  expect(partitionPhones(machines, null, true).machines[0].is_current_device).toBe(false)
+  expect(host.is_current_device).toBe(true)
+})
+
+it('marks an action-only phone outside iOS without overwriting other device identities', () => {
+  const computer = device('computer', [], { is_current_device: true })
+  const phone = device('phone', [], { capabilities: { terminals: [], host_kind: 'phone', runtimes: [] } })
+  const { machines, phones } = partitionPhones([computer, phone], 'phone', false)
+  expect(machines[0]).toBe(computer)
+  expect(phones[0].is_current_device).toBe(true)
+  expect(partitionPhones([phone], null, false).phones[0]).toBe(phone)
 })

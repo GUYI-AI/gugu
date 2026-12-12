@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   openExternal: vi.fn(),
   openPath: vi.fn(),
   showItemInFolder: vi.fn(),
+  showSaveDialog: vi.fn(),
   showMenu: vi.fn<(items: ContentMenuEntry[], position: unknown) => void>(),
   eventEmit: vi.fn(),
   checkBundle: vi.fn<(id: string) => Promise<boolean>>(),
@@ -40,6 +41,7 @@ vi.mock('electron', () => ({
   app: {
     getAppPath: vi.fn(() => ''),
     getVersion: mocks.getVersion,
+    getPath: (name: string) => join(testHome, name),
     quit: vi.fn(),
   },
   clipboard: {
@@ -47,6 +49,7 @@ vi.mock('electron', () => ({
   },
   dialog: {
     showOpenDialog: vi.fn(),
+    showSaveDialog: mocks.showSaveDialog,
   },
   shell: {
     openExternal: mocks.openExternal,
@@ -112,6 +115,34 @@ function setPlatform(platform: NodeJS.Platform): void {
     value: platform,
   });
 }
+
+describe('AppService.saveTextFile', () => {
+  it('offers the ACP transcript in Downloads and writes nothing on cancel', async () => {
+    const title = 'Export parsed transcript';
+    const defaultPath = 'session-transcript.json';
+    const filePath = join(testHome, 'cancelled.json');
+    mocks.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath });
+    await expect(appService.saveTextFile({ title, defaultPath, content: '[]' })).resolves.toBeUndefined();
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, {
+      title, defaultPath: join(testHome, 'downloads', defaultPath),
+      filters: [{ name: 'JSON', extensions: ['json'] }, { name: 'All files', extensions: ['*'] }],
+    });
+    await expect(readFile(filePath)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('offers resource history in Downloads but streams to the chosen path', async () => {
+    const title = 'Export resource history';
+    const defaultPath = 'gugu-resource-history-123.json';
+    const filePath = join(testHome, 'chosen.json');
+    mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath });
+    async function* content() { yield '[1'; yield ',2]'; }
+    await expect(appService.saveTextFile({ title, defaultPath, content: content() })).resolves.toBe(filePath);
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, expect.objectContaining({
+      title, defaultPath: join(testHome, 'downloads', defaultPath),
+    }));
+    expect(await readFile(filePath, 'utf8')).toBe('[1,2]');
+  });
+});
 
 describe('AppService.openIn', () => {
   beforeEach(() => {

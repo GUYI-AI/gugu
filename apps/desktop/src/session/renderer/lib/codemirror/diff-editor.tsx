@@ -21,9 +21,16 @@ export const CodeMirrorDiffEditor = observer(function CodeMirrorDiffEditor({ ori
   const modifiedStatus = useModelStatus(modifiedUri);
   const status = failed ? 'error' : originalStatus !== 'ready' ? originalStatus : modifiedStatus !== 'ready' ? modifiedStatus : loaded ? 'ready' : 'loading';
 
+  const controller = useRef<ReturnType<typeof createDiffController> | null>(null);
+  const dark = useRef(effectiveTheme !== 'emlight');
+  useLayoutEffect(() => {
+    // A pending language load must also pick up the most recent theme.
+    dark.current = effectiveTheme !== 'emlight';
+    controller.current?.setDark(dark.current);
+  }, [effectiveTheme]);
+
   useLayoutEffect(() => {
     let disposed = false;
-    let controller: ReturnType<typeof createDiffController> | undefined;
     setFailed(false);
     setLoaded(false);
     if (originalStatus !== 'ready' || modifiedStatus !== 'ready') return;
@@ -32,9 +39,9 @@ export const CodeMirrorDiffEditor = observer(function CodeMirrorDiffEditor({ ori
     if (!original || !modified) throw new Error('Ready diff models are missing');
     void loadLanguage(modified.languageId).then((language) => {
       if (disposed || !mount.current) return;
-      controller = createDiffController({
+      controller.current = createDiffController({
         parent: mount.current, original, modified, style: diffStyle, language,
-        dark: effectiveTheme !== 'emlight', saved: modelRegistry.restoreDiffViewState(originalUri, modifiedUri),
+        dark: dark.current, saved: modelRegistry.restoreDiffViewState(originalUri, modifiedUri),
         save: () => { void modelRegistry.saveFileToDisk(modifiedUri); },
       });
       setLoaded(true);
@@ -45,13 +52,14 @@ export const CodeMirrorDiffEditor = observer(function CodeMirrorDiffEditor({ ori
     });
     return () => {
       disposed = true;
-      if (controller) {
-        modelRegistry.saveDiffViewState(originalUri, modifiedUri, controller.snapshot());
-        controller.destroy();
+      if (controller.current) {
+        modelRegistry.saveDiffViewState(originalUri, modifiedUri, controller.current.snapshot());
+        controller.current.destroy();
+        controller.current = null;
       }
       mount.current?.replaceChildren();
     };
-  }, [originalUri, modifiedUri, diffStyle, effectiveTheme, originalStatus, modifiedStatus]);
+  }, [originalUri, modifiedUri, diffStyle, originalStatus, modifiedStatus]);
 
   return <div className="cm-diff relative h-full">
     <div ref={mount} className="h-full" />

@@ -12,7 +12,7 @@ param(
   [string]$DiagnosticLog,
   # @@@install-failure-log — keep the application-readable failure log in addition
   # to the NSIS diagnostic directory shown before an installation aborts.
-  [string]$FailureLog = (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) ("gugu\installer\" + [IO.Path]::GetFileNameWithoutExtension($Executable) + '.log'))
+  [string]$FailureLog = (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ("gugu\installer\" + [IO.Path]::GetFileNameWithoutExtension($Executable) + '.log'))
 )
 # Runs from NSIS's private plugin directory, never from a directory being renamed.
 # No network, Node installation, profile, user-data deletion, or process termination.

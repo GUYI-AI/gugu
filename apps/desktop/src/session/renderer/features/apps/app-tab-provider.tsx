@@ -50,6 +50,8 @@ type AppTabState = {
    * has loaded, or one whose App is gone, still knows it is this task's own and keeps it.
    */
   perSession?: true;
+  /** A page of its own at a phone's width, opened by the task's agent to check the App; the person's page keeps its own. */
+  phone?: true;
 };
 
 export class AppTabResource implements TabResource {
@@ -61,6 +63,7 @@ export class AppTabResource implements TabResource {
     private readonly readHoldsUnsaved?: () => boolean,
     /** The host opened `filePath` for an App (`ExtensionTabState.byHost`). */
     readonly byHost = false,
+    readonly phone = false,
   ) {}
 
   get holdsUnsaved(): boolean {
@@ -130,9 +133,9 @@ function createAppTabContent(appId: string, kind: string) {
     const { place } = ctx;
     const sessionId = place?.kind === 'session' ? place.sessionId : undefined;
     const viewState = history?.pages[history.index]?.viewState;
-    if (!resource.filePath) return <AppSharedSlot tabKind={kind} sessionId={sessionId} tabId={activeTab.tabId}
+    if (!resource.filePath && !resource.phone) return <AppSharedSlot tabKind={kind} sessionId={sessionId} tabId={activeTab.tabId}
       chatId={place?.kind === 'chat' ? place.chatId : undefined} navigation={navigation} viewState={viewState} perSession={isPerSession(kind)} />;
-    return (
+    const page = (
       <AppTabPane
         extensionId={appId}
         tabKind={kind}
@@ -144,6 +147,7 @@ function createAppTabContent(appId: string, kind: string) {
         {...(resource.byHost ? { byHost: true } : {})}
       />
     );
+    return resource.phone ? <div className="flex h-full justify-center overflow-x-auto"><div className="h-full w-[412px] shrink-0">{page}</div></div> : page;
   });
 }
 
@@ -168,7 +172,7 @@ function createAppTabBarItem(kind: string, titleOf: () => string) {
     // 常驻的那一格对着的是这个任务里那张常驻页,它说的话按页记;认领文件的格才各记各的。
     const claimedFile = tab.resource instanceof AppTabResource ? tab.resource.filePath : undefined;
     const perSession = isPerSession(kind);
-    const surface = claimedFile
+    const surface = claimedFile || (tab.resource instanceof AppTabResource && tab.resource.phone)
       ? own
       : appSurfaceStore.sharedState(residentPageKey(kind, residentPlace({ ...place, tabId: tab.tabId, perSession })));
     // GenericTabItem 是 observer(= React.memo)。每次渲染给一个新数组身份,
@@ -251,13 +255,13 @@ export function createAppTabProvider(
 
   return createTabProvider({
     kind,
-    resourceKey: (state: AppTabState) => (state?.filePath ? `${state.byHost ? 'host\u0000' : ''}${filePathKey(state.filePath)}` : 'app'),
+    resourceKey: (state: AppTabState) => (state?.filePath ? `${state.byHost ? 'host\u0000' : ''}${filePathKey(state.filePath)}` : state?.phone ? 'phone' : 'app'),
     // Its own page beside the conversation takes the width its manifest declares (`sideWidth`, read now: an update can
     // change it); a file opened in it is the conversation's peer, half each.
     sideWidth: (state: AppTabState) => (state?.filePath ? undefined : peekInstalledAppsTracked()?.sideWidth(kind)),
-    onBeforeOpen: (args: AppTabState) => {
+    onBeforeOpen: (args: AppTabState): AppTabState => {
       if (args?.filePath) return { filePath: args.filePath, ...(args.byHost ? { byHost: true } : {}) };
-      return isPerSession(kind) ? { perSession: true } : {};
+      return { ...(isPerSession(kind) ? { perSession: true } : {}), ...(args?.phone ? { phone: true } : {}) };
     },
     initialize: (entry, _handle, ctx) => new AppTabResource(
       appId,
@@ -271,6 +275,7 @@ export function createAppTabProvider(
       },
       () => appSurfaceStore.state(ctx.place?.kind === 'session' ? ctx.place.sessionId : null, entry.tabId).dirtyIn !== null,
       entry.state?.byHost === true,
+      entry.state?.phone === true,
     ),
     dispose: (entry, resource: AppTabResource, ctx) => {
       // A reopened tab starts at its manifest title, not at what an earlier one was told.

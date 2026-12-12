@@ -93,7 +93,7 @@ The desktop shows the card's last picture until `gugu.ready()`.
 The answer has the message and the `widget_id`. A card wakes no agent, follows the chat's rules, and cannot be changed. Sending again makes another card: to show the
 same one, put `gugu-widget://<widget_id>` alone in a paragraph of a message (a message: `gugu-chat://<chat>/<message>`). Up to four
 in a message; inside a sentence, a list, a quote or code they stay links. You can only cite what you may read, and a card from
-another chat leads back to it. `widget_get { widget_id }` reads one back.
+another chat leads back to it. `message_history` gives a card's `app`, `view` and `data` in its own message, and under `cards` in one that cites it.
 
 Someone without the App sees `text` and why: one on the market can be installed there, another needs its card first (`apps/publish/share`).
 

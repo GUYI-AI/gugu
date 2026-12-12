@@ -71,9 +71,6 @@ export const HOST_CALLS = {
   // #1927 (40, `chat:files`): the bound conversation's files, named by the binding and a path there, never by a chat.
   'bindings.list': { verb: 'bindingsList', pack: (name: string, options?: Record<string, unknown>) => ({ ...options, name }) },
   'bindings.read': { verb: 'bindingsRead', pack: (name: string, path: string) => ({ name, path }) },
-  // #1925 (41, `chat:surface`): the conversation drawn beside this page — shown or not, the panel collapsed or not.
-  'bindings.surface': { verb: 'bindingsSurface', pack: (name: string) => ({ name }) },
-  'bindings.setPanel': { verb: 'bindingsSurfacePanel', pack: (name: string, options?: Record<string, unknown>) => ({ ...options, name }) },
   // #1928 (43, `chat:schedules` / `chat:schedules:control`): the bound agent's schedules, named by the binding, never by an agent.
   'bindings.schedules': { verb: 'bindingsSchedules', pack: (name: string) => ({ name }) },
   'bindings.watchSchedules': { verb: 'bindingsSchedulesWatch', pack: (name: string, on: boolean) => ({ name, on }) },
@@ -99,6 +96,8 @@ export const HOST_CALLS = {
   // 64: the host's dialog to pick or save the credential the App uses on that website.
   'credentials.choose': { verb: 'credentialsChoose', pack: (site: string, options?: { hint?: string; help?: string }) => ({ site, ...options }) },
   pickAgent: { verb: 'pickAgent' },
+  approveScripts: { verb: 'approveScripts', pack: (scripts: readonly { name: string; script: string }[]) => ({ scripts }) },
+  runScript: { verb: 'runScript', pack: (script: string, options?: { on?: string }) => ({ script, ...options }) },
   readData: { verb: 'readData', pack: (path: string) => ({ path }) },
   writeData: { verb: 'writeData', pack: (path: string, content: string) => ({ path, content }) },
   listData: { verb: 'listData', pack: (dir = '.') => ({ path: dir }) },
@@ -190,8 +189,6 @@ export const HOST_EVENTS = {
   onProjectionSource: { event: 'projectionSource', only: 'program', pick: (event: Event<'projectionSource'>) => [event.event] },
   onModalFocus: { event: 'modalFocus', only: 'page', pick: (event: Event<'modalFocus'>) => [event.edge] },
   onContextChanged: { event: 'context', pick: (event: Event<'context'>) => [event.context] },
-  /** `gugu.bindings.onSurface(fn)` (41): what `bindings.surface` answers, each time it changes. */
-  'bindings.onSurface': { event: 'bindingSurface', only: 'page', pick: (event: Event<'bindingSurface'>) => [event.surface] },
   /** `gugu.files.onChanged(place, fn)` rides on it; it says files moved, never who moved them. */
   onFilesChanged: { event: 'filesChanged', pick: (event: Event<'filesChanged'>) => [event.watchId, event.change] },
   /** `gugu.files.download(file, { onProgress })` rides on it. */

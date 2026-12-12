@@ -9,7 +9,7 @@ import { sentMessageReceipt } from './reply-process';
 import { sendReceipt } from './send-receipt';
 
 type SentFields = Pick<MessageItem, 'id' | 'chat_id' | 'content' | 'content_type'>
-  & Partial<Pick<MessageItem, 'file_item_id' | 'file_blob_id' | 'session_file'>> & { at?: number };
+  & Partial<Pick<MessageItem, 'file_item_id' | 'file_blob_id' | 'session_file' | 'is_sticker'>> & { at?: number };
 
 /**
  * One message an agent said to people, in the chat's own message shape, so the task timeline draws it with the chat's
@@ -46,7 +46,7 @@ export function sentChatMessagesOf(item: TranscriptItem): MessageItem[] {
   const linked = typeof receipt?.source_link === 'string' ? parseConversationLink(receipt.source_link)?.chatId : undefined;
   const at = item.completedAt ?? item.at;
   const text = typeof args.text === 'string' ? args.text : undefined;
-  if (tool === 'message_send' && !args.file && !args.file_path && !args.files) {
+  if (tool === 'message_send' && receipt?.is_sticker !== true && !args.file && !args.file_path && !args.files) {
     // Its receipt is the one-line `sent (id=…, link=…)`, the link naming the chat the server resolved: the chat is only
     // ever that, never the address the agent wrote (a public number or a name). A receipt without the link gives none.
     const sent = sentMessageReceipt(item);
@@ -72,7 +72,8 @@ export function sentChatMessagesOf(item: TranscriptItem): MessageItem[] {
     const fileLink = typeof file.file === 'string' ? parseGroupFileLink(file.file) : null;
     return [sentChatMessage({ id: id.replace(/^msg:/, ''), chat_id: linked, at, content_type: 'attachment',
       content: attachmentEnvelope(name, size, mime, index === files.length - 1 ? caption : undefined),
-      ...(fileLink ? { file_item_id: fileLink.itemId } : {}), ...(typeof file.file_blob_id === 'string' ? { file_blob_id: file.file_blob_id } : {}) })];
+      ...(fileLink ? { file_item_id: fileLink.itemId } : {}), ...(file.is_sticker === true ? { is_sticker: true } : {}),
+      ...(typeof file.file_blob_id === 'string' ? { file_blob_id: file.file_blob_id } : {}) })];
   });
   // A send is drawn whole or not at all: a file without its card facts leaves the older drawing for every file.
   return messages.length === files.length ? messages : [];

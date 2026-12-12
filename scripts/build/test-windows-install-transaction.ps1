@@ -60,6 +60,12 @@ try {
   [IO.File]::WriteAllText($links, "[links]`r`nold=$oldLink`r`nnew=$newLink`r`n", [Text.Encoding]::Unicode)
   $data = Join-Path $root 'user-data-must-survive'
   [IO.File]::WriteAllText($data, 'preserved')
+  # The transaction fixture overrides FailureLog. Check the actual default separately without writing to a profile.
+  $Executable = 'fixture-beta.exe'
+  $params = [ScriptBlock]::Create([IO.File]::ReadAllText($Helper)).Ast.ParamBlock.Parameters
+  $default = ($params | Where-Object { $_.Name.VariablePath.UserPath -eq 'FailureLog' }).DefaultValue
+  Assert ((& ([ScriptBlock]::Create($default.Extent.Text))) -eq (Join-Path $env:LOCALAPPDATA 'gugu\installer\fixture-beta.log')) 'Failure log is not local to this user and channel'
+  $results += 'default failure log belongs to this Windows user'
   Invoke-Phase prepare
   Payload $stage 'clean'
   Invoke-Phase commit

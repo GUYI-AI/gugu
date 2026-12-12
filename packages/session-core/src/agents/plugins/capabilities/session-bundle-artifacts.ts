@@ -1,4 +1,6 @@
 export interface GeneratedArtifact {
+  /** Private to this terminal across host restarts; reuse the stable path on reattach, remove on terminal exit. */
+  terminalOwned?: boolean;
   path: string;
   content: string;
   mode: 0o600 | 0o644;

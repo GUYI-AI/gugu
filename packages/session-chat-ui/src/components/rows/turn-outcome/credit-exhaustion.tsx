@@ -9,16 +9,7 @@ import { Show } from 'solid-js';
 import { readableLabel, rowTranslator } from '../readable-label';
 import { teamCreditReason } from '@gugu/session-core/session-record/team-credits';
 
-/** Only the gateway's own refusal is evidence that credits interrupted this turn. */
-export function isCreditExhaustion(outcome: TranscriptTurnOutcome): boolean {
-  if (outcome.kind !== 'error' || outcome.signInRequired) return false;
-  if (teamCreditReason(outcome.detail)) return true;
-  const text = outcome.said ?? '';
-  if (/^咕咕积分用完了[。！]/.test(text)) return true;
-  const detail = outcome.detail ?? '';
-  return /["']code["']\s*:\s*["']credits_exhausted["']/.test(detail)
-    && /咕咕积分|Gugu credits/i.test(detail);
-}
+export { isCreditExhaustion } from '@gugu/session-core/session-record/team-credits';
 
 export function creditExhaustionLayout(ctx: MeasureCtx, commands?: ChatCommands, outcome?: TranscriptTurnOutcome) {
   const t = rowTranslator(ctx);

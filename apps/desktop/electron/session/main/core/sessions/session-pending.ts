@@ -4,7 +4,7 @@ import type { Receipt, Seq, SerializedError } from '@gugu/core/local/session-lif
 import { db, type DrizzleTx } from '@main/db/client';
 import { messages, sessionPending, sessionPendingSource, sessions } from '@main/db/schema';
 import type { LifeStore } from './session-life';
-import { pendingView, revisedDelivery, type PendingRow, type PendingSource, type PendingTurn } from './session-life-adapter';
+import { pendingView, revisedDelivery, stoppedDelivery, type PendingRow, type PendingSource, type PendingTurn } from './session-life-adapter';
 import { queueNativeInput, type NativePublicationContext } from './native-publication-journal';
 import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 
@@ -151,6 +151,16 @@ export function isLifeSession(sessionId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get() !== undefined;
 }
 
+function disarmStoppedInsert(tx: DrizzleTx, sessionId: string, seq: Seq, receipt: Receipt): void {
+  if (receipt.state !== 'queued' || !receipt.disarmInsert) return;
+  const row = tx.select({ id: messages.id, metadata: messages.metadata }).from(sessionPending)
+    .innerJoin(messages, eq(messages.id, sessionPending.messageId))
+    .where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, seq))).get()!;
+  const meta = metadata(row.metadata);
+  tx.update(messages).set({ metadata: JSON.stringify({ ...meta, delivery: stoppedDelivery(meta.delivery) }) })
+    .where(eq(messages.id, row.id)).run();
+}
+
 export const lifeStore: LifeStore = {
   read(sessionId) {
     const row = db.select({ archivedAt: sessions.archivedAt, hold: sessions.lifeHold, providerSessionId: sessions.providerSessionId, config: sessions.config })
@@ -210,6 +220,7 @@ export const lifeStore: LifeStore = {
         }
         if (effect.e === 'write-receipt') {
           const receipt = effect.receipt;
+          disarmStoppedInsert(tx, sessionId, effect.seq, receipt);
           const changed = tx.update(sessionPending).set({ state: receipt.state,
             attempt: receipt.state === 'dispatching' ? receipt.attempt : null,
             nativeReceiptId: receipt.state === 'accepted' ? receipt.nativeReceiptId : null,

@@ -17,7 +17,7 @@ import {
 import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
 import type { SessionOptionGroup } from '@gugu/session-core/session-record/contract';
 import { withAutoReviewHint, type ReviewCostSource } from '../acp/auto-review-permission-hint';
-import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, runtimeModelId, subscriptionModelOptionId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { useReplica } from '@/lib/replica';
 import { customModels } from './custom-models';
 import { customComposerOptions } from './custom-model-options';
@@ -54,6 +54,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { canPrepareCodex, canRepairCodex } from '../codex-preflight';
 import { useEffectiveProvider } from '@renderer/features/sessions/use-effective-provider';
 import { openComposerImage } from '@/lib/imageViewer';
 import { rememberedProviderOf, sessionpageLegFor } from '@shared/core/sessions/provider-selection';
@@ -630,13 +631,13 @@ function codexModelDefault(
   options: ReturnType<typeof harnessCatalogToOptions>,
   lastStarted: Parameters<typeof resolveInitialModel>[2],
 ): string | null {
-  const remembered = lastStarted?.provider === 'codex' ? lastStarted.model : null;
+  const remembered = lastStarted?.provider === 'codex' ? lastStarted.model : undefined;
   if (remembered && options?.[remembered]) return remembered;
   const account = state.subscriptionGroups?.find(group => group.current);
   if (!account?.models.length) return null;
   const reported = state.kind === 'ready' ? state.selected : null;
   const model = account.models.find(model => model.id === reported) ?? account.models[0];
-  return subscriptionModelOptionId(account.connectionId, model.id);
+  return model.id;
 }
 
 function useInitialSessionCustomSelection({
@@ -683,7 +684,8 @@ function useInitialSessionHarnessLogin({
   // 的恢复路误改到平台。只对活目录 ready 的家问;其余家 modelId 为 null,hook 不发请求、恒 'unknown'。
   // ⚠️ 只取读数:登完之后的作废由抽屉那一行按 provider 前缀做(#6100),❌ 别在这里再留一把
   //    没人调的 refresh —— 上一版留着它,是因为登录终端曾经就在本文件里弹。
-  const scopedCodexModel = providerId === 'codex' && subscriptionModelRefFromOption(resolvedDefaultModel);
+  const scopedCodexModel = providerId === 'codex' && harnessCatalogState.subscriptionGroups?.some(group =>
+    group.current && group.models.some(model => model.id === resolvedDefaultModel));
   const nativeCredential = useHarnessModelCredential(
     providerId,
     harnessCatalogState.kind === 'ready' && !scopedCodexModel ? resolvedDefaultModel : null,
@@ -1141,7 +1143,10 @@ function useInitialSessionOrigin(
   const handed = draft?.handoff?.picked;
   const [localContextSelection, setLocalContextSelection] = useState<DraftContextSelection>();
   const contextSelection = draft ? draft.contextSelection : localContextSelection;
-  const [sessionViewOverride, setSessionViewOverride] = useState<SessionView | null>(() => handed?.sessionView ?? null);
+  // The box's draft holds the pick (it outlives the page); only a box without one (an automation form) keeps it here.
+  const [localSessionView, setLocalSessionView] = useState<SessionView | null>(null);
+  const sessionViewOverride = (draft ? draft.sessionView : localSessionView) ?? handed?.sessionView ?? null;
+  const setSessionViewOverride = draft ? draft.setSessionView : setLocalSessionView;
   const sessionViewPreference = sessionViewOverride ?? DEFAULT_SESSION_VIEW;
   // #6264 远端创建框:只经云端连着的机器只有聊天界面那条腿(终端画面走不了云端消息通道),
   // 所以钉在它上面 —— 显示「编程」却建出「通用」就是界面说假话。
@@ -1826,7 +1831,7 @@ export function useInitialSessionState(
     harnessNotice,
     remoteInstall,
     harnessNoticeDetail,
-    engineOutdated: engineOutdated && sessionpageSurface === 'acp',
+    engineOutdated: engineOutdated && sessionpageSurface === 'acp' && !canPrepareCodex(selectedAgent),
     connectionPanel: connections.panel,
     setPlatformModel,
     effortOptions,
@@ -1946,10 +1951,10 @@ function useInitialSessionAgentOptions(
           // 没装的 agent 不是 disabled —— 它有动作:点它去装。
           // 别的机器(#6264):分组照那台机器的读数(useAgents 已换成它报的),与本机同一套四态。
           // 那里没装的照样可选 —— 建会话时那台机器当场装(behavior gugu-server 第 6 条);
-          // ❌ 给本机的「去装」:那只会装到这台电脑上。装了起不来的(坏了)不让选。
-          disabled: remoteCreateForActions && a.reading === 'detected-but-broken',
+          // ❌ 给本机的「去装」:那只会装到这台电脑上。自动来源的 Codex 在创建预检时也能修复。
+          disabled: remoteCreateForActions && a.reading === 'detected-but-broken' && !canRepairCodex(a),
           groupLabel: agentGroupLabel(a.reading, translate),
-          action: isAgentSelectable(a.reading) || remoteCreateForActions
+          action: isAgentSelectable(a.reading) || remoteCreateForActions || canRepairCodex(a)
             ? undefined
             : agentRowAction(installingAgents.has(a.id), translate),
         })),

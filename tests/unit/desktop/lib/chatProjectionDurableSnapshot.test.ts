@@ -115,6 +115,20 @@ describe('warm start adopts the stored list', () => {
     expect(calls).toEqual([])
   })
 
+  it('adopts a sticker list row after reopening without refetching it', async () => {
+    const lines = rowsByKey.get('rpc:list_rows') as Array<{ chat: { id: string }; preview: Record<string, unknown> }>
+    rowsByKey.set('rpc:list_rows', lines.map(line => line.chat.id === 'g-1'
+      ? { ...line, preview: { ...line.preview, preview: 'sticker.webp', content_type: 'attachment', is_sticker: true } }
+      : line))
+    const stored = await storedList()
+    const projection = createChatProjection(VIEWER, { rows: () => [], identity: () => undefined,
+      durable: () => ({ ...stored, rows: JSON.parse(JSON.stringify(stored.rows)) as ChatItem[] }) })
+    expect((await projection.hydrate('5', signal())).find(row => row.id === 'g-1')).toMatchObject({
+      last_message_preview: 'sticker.webp', last_message_is_sticker: true,
+    })
+    expect(calls).toEqual([])
+  })
+
   it('an alias change re-assembles the stored DM from its own cells instead of dropping it', async () => {
     const stored = await storedList()
     const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
@@ -401,4 +415,29 @@ describe('projection lifecycle and scheduler', () => {
     expect(await reread()).not.toBeNull()
     expect(projection.ledger().at(-1)).toMatchObject({ ok: true, revisions: ['6', '6'] })
   })
+})
+
+it('uses the marker from a realtime head and latest call, then removes it on a canonical reread', async () => {
+  const projection = createChatProjection(VIEWER)
+  await projection.hydrate('5', signal())
+  const chatId = 'g-1'
+  const message = { chat_id: chatId, id: 'g-1-m2', seq: 2, created_at: '2026-11-04T00:00:00Z',
+    preview: 'sticker.webp', content_type: 'attachment', sender_user_id: PEER, is_sticker: true }
+  const rows = await projection.applyChannel([
+    { kind: 'head_gap', group_id: chatId, head_seq: 2 },
+    { kind: 'news', chat_id: chatId, order: 2, seq: 2, message_id: message.id, mine: false, calls_me: true, preview: message },
+  ], '6', signal())
+  const row = rows?.find(chat => chat.id === chatId)
+  expect(row).toMatchObject({ last_message_is_sticker: true, latest_call: { is_sticker: true } })
+
+  const read = (rowsByKey.get('rpc:list_rows') as Array<{ chat: { id: string } }>).find(item => item.chat.id === chatId)
+  rowsByKey.set('rpc:list_rows', [{ ...read, latest_seq: 2, head_seq: 2, calls: 1,
+    preview: { ...message, preview: '撤回了一条消息', is_sticker: false },
+    latest_call: { ...message, message_id: message.id, preview: '撤回了一条消息', is_sticker: false } }])
+  const reread = await projection.applyChannel([{ kind: 'reread', chat_ids: [chatId] }], '7', signal())
+  expect(reread?.find(chat => chat.id === chatId)).toMatchObject({
+    last_message_preview: '撤回了一条消息', latest_call: { preview: '撤回了一条消息' },
+  })
+  expect(reread?.find(chat => chat.id === chatId)?.last_message_is_sticker).toBeUndefined()
+  expect(reread?.find(chat => chat.id === chatId)?.latest_call?.is_sticker).toBeUndefined()
 })

@@ -16,6 +16,7 @@ import {
   byLastActiveDesc,
   projectSessionRows,
   resolveSessionRow,
+  selfExecutionFields,
   sessionMetadata,
   sessionModel,
   sessionPreview,
@@ -99,6 +100,7 @@ export async function runTargetAction(
   action: Extract<SessionAction, { action: 'children' | 'get' | 'stop' | 'archive' | 'set_parent' }>,
   rows: SessionRow[],
   signal?: AbortSignal,
+  executionSelf = false,
 ): Promise<unknown> {
   const local = 'projectId' in caller ? caller : null;
   const callerSessionId = 'projectId' in caller ? caller.id : caller.sessionId;
@@ -120,7 +122,9 @@ export async function runTargetAction(
     case 'get': {
       const summaries = await readAcpSessionSummaries();
       signal?.throwIfAborted();
-      return { ...snapshot(target, summaries, await sessionModel(target)), ...await chatSeatOf(target), preview: await sessionPreview(target.id) };
+      const model = await sessionModel(target);
+      return { ...snapshot(target, summaries, model), ...await chatSeatOf(target), preview: await sessionPreview(target.id),
+        ...selfExecutionFields(local, target, model, executionSelf) };
     }
     case 'stop':
       return stopTargetSession(target, signal);

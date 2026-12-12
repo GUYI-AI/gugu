@@ -44,8 +44,7 @@ const QODER_SETTINGS_FILE = 'gugu-session-settings.json';
  * 那份 settings 文档要靠 argv 上的 `--settings <path>` 才被读到，而 ACP 腿的注入信封
  * （`apps/desktop/electron/session/main/core/acp/emdash-mcp-injector.ts` 的
  * `EmdashSessionCapabilityInjection`）只有 `mcpServers / spawnEnv / sessionMeta /
- * sessionPrompt / platformConfigured` —— **没有任何 argv 字段**。文档会被写到盘上
- * （artifacts 两条腿都落），但没有任何一句话能让 ACP 腿的 qoder 去读它。
+ * sessionPrompt / platformConfigured` —— **没有任何 argv 字段**，所以 ACP 腿不生成文档。
  *
  * ⇒ 这里如实记 `unsupported-channel` 而不是 `unverified`：不是「还没验」，是这条腿上
  *   **没有载体**。❌ 别只发 `QODER_MODEL` 就算接通 —— 那样 key 指向一个不存在的自定义模型，
@@ -127,7 +126,13 @@ export const qoderSessionBundleDescriptor = {
      *    ⇒ 反过来说：用户自己在 extraArgs 里写了 `-m`，他的旗标赢，咕咕这一格静默让位。
      *      这是厂商定的优先级，如实记在这里。
      */
-    model: { kind: 'native', channel: 'process-config' },
+    model: {
+      kind: 'per-surface',
+      surfaces: {
+        acp: { kind: 'none', degraded: acpModelHasNoCarrier },
+        tui: { kind: 'native', channel: 'config-file' },
+      },
+    },
     /**
      * 自治级别 —— `QODER_PERMISSION_MODE`（等价于 `--permission-mode`）。
      *

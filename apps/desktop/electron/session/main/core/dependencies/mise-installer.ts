@@ -4,7 +4,7 @@ import { access, chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path';
 import { app } from 'electron';
 import { log } from '@main/lib/logger';
-import lockfile from '../../lib/proper-lockfile';
+import { lockLocalFile } from '../../lib/proper-lockfile';
 import { replaceManagedLauncher, withManagedLauncherPublication } from './managed-launcher-publication';
 import { INSTALL_PHASES, type InstallProgressReport } from '@gugu/session-core/deps';
 import { DOWNLOAD_STAGE, isDownloadStageFailure } from '@gugu/session-core/deps/runtime';
@@ -515,7 +515,7 @@ class MiseInstallOperation {
       this.signal.throwIfAborted();
       try { await access(this.mise); } catch { throw new Error('Bundled installation engine is missing. Reinstall Gugu.'); }
       await mkdir(this.work, { recursive: true });
-      this.releaseLock = await lockfile.lock(this.work, { realpath: false, stale: 30_000, update: 10_000, retries: 0, onCompromised: (error: Error) => this.abort.abort(error) });
+      this.releaseLock = await lockLocalFile(this.work, 'immediate', error => this.abort.abort(error));
       try { await access(this.config); } catch { await writeFile(this.config, ''); }
       if (this.operation === 'uninstall') {
         const selected = this.request.selectedPath;

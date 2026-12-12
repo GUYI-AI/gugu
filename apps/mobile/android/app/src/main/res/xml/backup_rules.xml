@@ -2,4 +2,5 @@
 <full-backup-content>
     <!-- Tool consent belongs to this installation; its identity lives in no_backup. -->
     <exclude domain="sharedpref" path="phone-agent-grants.xml" />
+    <exclude domain="sharedpref" path="gugu-recording-sync.xml" />
 </full-backup-content>

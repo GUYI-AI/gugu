@@ -7,8 +7,6 @@ import {
   EXTENSION_BRIDGE_CHANNEL,
   EXTENSION_BRIDGE_EVENT_CHANNEL,
   EXTENSION_THEME_CHANNEL,
-  CHECK_PAGE_ARG,
-  type PageCounts,
   type ExtensionBridgeRequest,
   type ExtensionBridgeResponse,
   type ExtensionHostEvent,
@@ -109,8 +107,6 @@ const host = caller === 'background'
       apiVersion: EXTENSION_API_VERSION,
       ...members,
       ...readPageTheme(),
-      /** Only on the page `app_check` runs (摩擦单 F69): the runtime reports its counts here. */
-      ...(process.argv.includes(CHECK_PAGE_ARG) ? { checkPage: { report: (counts: PageCounts): Promise<void> => call('checkCounts', counts) as Promise<void> } } : {}),
     };
 
 /*
