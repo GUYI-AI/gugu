@@ -1,8 +1,9 @@
-import { replica, valueOf } from '@/lib/replica'
+import { replica } from '@/lib/replica'
 import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-topup'
 import { TeamApiError } from '../../session/shared/team/errors'
 import { teamApi } from './runtime'
-import type { CurrentTeamContext, TeamMemberState, TeamProfile } from '../../session/shared/team/types'
+import type { CurrentTeamContext, TeamMemberState, TeamProfile, TeamRole } from '../../session/shared/team/types'
+import type { BirthGroup, RosterFilter, RosterQuery } from '../../session/shared/team/organization'
 
 /** Every team read: a change the team makes (a member, a cap, a top-up) reads them all again (`refreshTag(TEAM)`). */
 export const TEAM = 'team'
@@ -27,30 +28,77 @@ export const teamSession = replica({
   refreshEvery: 30_000,
 })
 
-/** One page of the team directory with its usage (the settings page), for a search; page by cursor (null = the first). */
+function sameTeam<T extends { team_id: string }>(value: T, teamId: string): T {
+  if (value.team_id !== teamId) throw new TeamApiError('team_identity_required')
+  return value
+}
+
+/** The account menu's read of the team's pool. */
 export const teamDirectoryPage = replica({
-  name: 'teamDirectoryPage',
-  scope: 'account',
-  tags: [TEAM],
-  read: async (_owner, teamId: string, _revision: number, _role: string, search: string, cursor: string | null) => {
-    const page = await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 50 })
-    if (page.team_id !== teamId) throw new TeamApiError('team_identity_required')
-    return page
-  },
+  name: 'teamDirectoryPage', scope: 'account', tags: [TEAM],
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, _role: TeamRole) =>
+    sameTeam(await teamApi.directorySummary({ limit: 1 }, signal), teamId),
   refreshEvery: 30_000,
 })
 
-/**
- * One page of the team's members in one state; page by cursor (null = the first). It has no timer of its own: the team
- * page reads it again when its tab is chosen, after a change made here (`refreshTag(TEAM)`), and whenever the directory's
- * own periodic read brings a changed roster (`followDirectory`).
- */
+/** Seat directory for the existing disable/handoff workflow. */
 export const teamMembersPage = replica({
-  name: 'teamMembersPage',
-  scope: 'account',
-  tags: [TEAM],
+  name: 'teamMembersPage', scope: 'account', tags: [TEAM],
   read: (_owner, _teamId: string, state: Exclude<TeamMemberState, 'provisioning'>, cursor: string | null) =>
     teamApi.members({ state, cursor: cursor ?? undefined, limit: 50 }),
+})
+
+export const teamUsageRanking = replica({
+  name: 'teamUsageRanking', scope: 'account', tags: [TEAM],
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, _role: TeamRole, filter: RosterFilter, page: number) =>
+    sameTeam(await teamApi.usageMemberPage(filter, page, signal), teamId),
+  keep: 60_000, refreshEvery: 30_000,
+})
+
+export const teamRosterPage = replica({
+  name: 'teamRosterPage', scope: 'account', tags: [TEAM],
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, input: RosterQuery) =>
+    sameTeam(await teamApi.roster(input, signal), teamId),
+  keep: 60_000, refreshEvery: 30_000,
+})
+export const teamDepartments = replica({
+  name: 'teamDepartments', scope: 'account', tags: [TEAM],
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number) => sameTeam(await teamApi.departments(signal), teamId),
+})
+export const teamSeatUsage = replica({
+  name: 'teamSeatUsage', scope: 'account', tags: [TEAM],
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, _role: TeamRole, seatIds: string[]) =>
+    sameTeam(await teamApi.memberUsageBatch(seatIds, signal), teamId),
+  keep: 60_000, refreshEvery: 30_000,
+})
+/** Each explicit cap edit reads fresh permissions and cap revisions for just that selection. */
+export const teamCapSelectionUsage = replica({
+  name: 'teamCapSelectionUsage', scope: 'account', keep: 0, networkMode: 'always',
+  networkRead: async ({ signal }, _owner, teamId: string, _membershipRevision: number, _opening: string, seatIds: string[]) => {
+    try {
+      return sameTeam(await teamApi.memberUsageBatch(seatIds, signal), teamId)
+    } catch (cause) {
+      throw cause instanceof Error ? cause : new TeamApiError('dependency_unavailable')
+    }
+  },
+})
+export const teamAgentSearch = replica({
+  name: 'teamAgentSearch', scope: 'account', tags: [TEAM],
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, query: string, limit: number) =>
+    sameTeam(await teamApi.searchAgents(query, limit, signal), teamId),
+  keep: 60_000,
+})
+export const teamBirthGroups = replica({
+  name: 'teamBirthGroups', scope: 'account', tags: [TEAM],
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, memberId: string, page: number, archived: boolean, list?: { query: string; size: number }) =>
+    sameTeam(await teamApi.memberBirthGroups(memberId, page, archived, signal, list), teamId),
+  keep: 60_000,
+})
+export const teamMemberAgents = replica({
+  name: 'teamMemberAgents', scope: 'account', tags: [TEAM],
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, memberId: string, group: BirthGroup | null, page: number, size: number, query?: string) =>
+    sameTeam(await teamApi.memberAgents(memberId, group, page, size, signal, query), teamId),
+  keep: 60_000,
 })
 
 /** One page of the member's own usage this period; page by cursor (null = the first). */
@@ -91,17 +139,3 @@ export const teamTopupOrder = replica({
   },
   refreshEvery: (value) => (value?.status && value.status !== 'pending' ? false : 3000),
 })
-
-/**
- * The member-state pages follow the directory's periodic read instead of keeping a timer: when a directory read brings a
- * different roster (a seat accepted, disabled or restored elsewhere), they are read again. Returns its stop.
- */
-export function followDirectory(teamId: string): () => void {
-  const seen = new Map(teamDirectoryPage.entries(teamId).map(entry => [JSON.stringify(entry.args), valueOf(entry.reading)]))
-  return teamDirectoryPage.subscribe([teamId], entry => {
-    const key = JSON.stringify(entry.args), value = valueOf(entry.reading)
-    if (value === undefined || seen.get(key) === value) return
-    const known = seen.has(key); seen.set(key, value)
-    if (known) void teamMembersPage.refresh(teamId)
-  })
-}

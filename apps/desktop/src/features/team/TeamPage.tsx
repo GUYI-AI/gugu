@@ -1,149 +1,127 @@
-import { TeamTopupDialog } from './TeamTopupDialog'
-import { useDeferredValue, useEffect, useState } from 'react'
+import { useCallback, useDeferredValue, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/store/auth'
 import { Avatar } from '@/components/Avatar'
 import { Button } from '@/components/ui/Button'
-import { IconButton } from '@/components/ui/IconButton'
+import { Unknown } from '@/components/ui/Unknown'
 import { SearchField } from '@/components/ui/SearchField'
-import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
-import { DropdownMenu, MenuItem } from '@/components/ui/Menu'
-import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from '@/components/settings/SettingsPrimitives'
-import { MoreHorizontal } from '@/lib/icons'
-import { formatCredits } from '@/lib/billing/spendingPowerCopy'
-import { creditUnits } from '@gugu/core/billing/creditAmount'
-import { useTeamSession } from './context'
-import { refreshTag, useReplica } from '@/lib/replica'
-import { useReplicaPages } from '@/lib/replicaPages'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
-import { TEAM, followDirectory, teamDirectoryPage, teamMembersPage, teamTopupOrdersPage } from './replicas'
-import { teamFailureCopy, teamMoney, teamRoleLabel } from './copy'
-import { TeamCheckbox, TeamDialog, TeamReadingState } from './TeamPrimitives'
-import { CapDialog, type CapTarget } from './TeamCredits'
-import { TeamMemberCommandDialog, TeamMemberMenu, type TeamMemberCommand } from './TeamMembers'
-import { TeamInviteDialog } from './TeamMemberCommands'
-import type { TeamDirectoryUsageMember, TeamMember, TeamTopupRecord } from '../../session/shared/team/types'
+import { formatCredits } from '@/lib/billing/spendingPowerCopy'
+import { refreshTag, useReplica, valueOf } from '@/lib/replica'
+import { useTeamSession } from './context'
+import { TEAM, teamDepartments, teamDirectoryPage, teamTopupOrdersPage, teamUsageRanking } from './replicas'
+import { teamRoleLabel } from './copy'
+import { TeamReadingState, TeamReadFailed } from './TeamPrimitives'
+import { InlineCap } from './TeamCredits'
+import { ModalClose } from '@/components/ui/ModalClose'
+import type { ActiveSeat, RosterFilter } from '../../session/shared/team/organization'
+import type { RankedTeamMember } from '../../session/shared/team/types'
+import { TeamRoster, type DrawerChange } from './TeamRoster'
+import { MemberUsage, RosterPager } from './TeamRosterParts'
+import { MemberDepartmentSummary } from './TeamDepartmentMembership'
+import { RosterFilterControl } from './TeamRosterFilters'
+import { useSeat } from './seatLookup'
+import { TeamTopupDialog } from './TeamTopupDialog'
+import { TopupRows, TopupHistoryDialog } from './TeamTopupHistory'
 import './team.css'
 
-type ListState = 'active' | 'invited' | 'disabled'
-
-/** Top-ups as lines: when, how much, what it cost; the state only when the money did not simply arrive. */
-function TopupRows({ orders }: { orders: TeamTopupRecord[] }) {
-  const { t, i18n } = useTranslation('team')
-  const date = new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Shanghai' })
-  return <>{orders.map(order => <div className="gg-team-line" key={order.out_trade_no}>
-    <span>{date.format(new Date(order.created_at))}{order.status !== 'paid' && ` ${t(order.status === 'refunded' ? 'orderRefunded' : 'orderPartiallyRefunded')}`}</span>
-    <span>{t('topupCredits', { count: Number(order.credits) })}</span><span>{teamMoney(order.amount_cny, i18n.language)}</span>
-  </div>)}</>
-}
-
-function TopupHistoryDialog({ teamId, onClose }: { teamId: string; onClose: () => void }) {
-  const { t } = useTranslation('team')
-  const list = useReplicaPages(teamTopupOrdersPage, [teamId, 50], page => page.next_cursor)
-  return <TeamDialog title={t('topupHistory')} onClose={onClose}>
-    {list.first.state !== 'value' ? <TeamReadingState reading={list.first} />
-      : <div className="gg-team-lines"><TopupRows orders={list.pages.flatMap(page => page.orders)} /></div>}
-    {list.moreFailed && <RefreshFailed reading={list.moreFailed} />}
-    {(list.more || list.loadingMore) && <Button disabled={list.loadingMore} onClick={() => list.more?.()}>{t('more')}</Button>}
-  </TeamDialog>
-}
-
-export function TeamPage() {
-  const { t } = useTranslation('team'), { user } = useAuth(), session = useTeamSession()
-  const context = session.context, admin = session.status === 'ready' && context?.role !== 'member'
-  const [topup, setTopup] = useState(false), [history, setHistory] = useState(false), [invite, setInvite] = useState(false)
-  const [query, setQuery] = useState(''), [state, setState] = useState<ListState>('active'), [error, setError] = useState('')
-  const [bulk, setBulk] = useState(false), [selected, setSelected] = useState<Set<string>>(() => new Set())
-  const [command, setCommand] = useState<{ member: TeamMember; action: TeamMemberCommand } | null>(null), [editing, setEditing] = useState<CapTarget[] | null>(null)
-  const search = useDeferredValue(query.trim())
-  const directory = useReplicaPages(teamDirectoryPage,
-    session.status === 'ready' && context ? [context.team_id, context.membership_revision, context.role, search] : null,
-    page => page.next_cursor)
-  const followed = admin ? context?.team_id : undefined
-  const invited = useReplicaPages(teamMembersPage, followed !== undefined ? [followed, 'invited' as const] : null, page => page.next_cursor)
-  const disabled = useReplicaPages(teamMembersPage, followed !== undefined ? [followed, 'disabled' as const] : null, page => page.next_cursor)
-  const orders = useReplica(teamTopupOrdersPage, followed !== undefined ? [followed, 3, null] : null)
-  useEffect(() => followed ? followDirectory(followed) : undefined, [followed])
+export function TeamPage({ section = 'members', onDrawerChange, phone, member, filter }: { section?: 'members' | 'credits'; onDrawerChange?: DrawerChange; phone?: boolean; member?: ActiveSeat; filter?: RosterFilter }) {
+  const { user } = useAuth(), session = useTeamSession(), context = session.context
   if (session.status !== 'ready' || !context) return null
-  const summary = directory.pages[0], rows = directory.pages.flatMap(page => page.members)
-  const others = { invited, disabled }
-  const count = (value: ListState) => value === 'active' ? summary?.total_count ?? 0 : others[value].pages.flatMap(page => page.members).length
-  const tabs = (['active', 'invited', 'disabled'] as const).filter(value => value === 'active' || value === state || count(value) > 0)
-  const list = state === 'active' ? directory : others[state]
-  const targets = (members: TeamDirectoryUsageMember[]): CapTarget[] => members.map(member => ({
-    member_id: member.id, name: member.name, used_credits: member.used_credits, cap_credits: member.cap_credits,
-    cap_revision: member.cap_revision, scope: summary!.scope,
-  }))
-  const refresh = async () => { setSelected(new Set()); await refreshTag(TEAM) }
-  const leaveBulk = () => { setBulk(false); setSelected(new Set()) }
-  const selectedRows = rows.filter(member => selected.has(member.id))
-  const own = rows.find(member => member.identity_id === user?.id)
-  const stop = summary && creditUnits(summary.team_balance_credits) <= 0n ? 'team_credits_exhausted' : own?.stop_reason
-  const recent = orders.state === 'value' ? orders.value : undefined
-  const menu = (member: TeamMember, onCap?: () => void) => <TeamMemberMenu member={member} onCap={onCap} onChanged={refresh} onError={setError}
-    onCommand={action => setCommand({ member, action })} />
-  return <SettingsPage className="gg-team-settings" data-testid="team-page">
-    <SettingsGroup presentation="summary" title={t('teamCredits')}
-      actions={recent?.next_cursor && <Button variant="ghost" size="sm" onClick={() => setHistory(true)}>{t('topupHistory')}</Button>}>
-      <div className="gg-team-balance">
-        <div><strong>{summary && formatCredits(summary.team_balance_credits)}</strong>
-          <SettingsNote tone={stop ? 'danger' : undefined} role={stop ? 'status' : undefined}>{stop ? teamFailureCopy(stop, t) : t('poolRule')}</SettingsNote></div>
-        {admin && <Button variant="primary" onClick={() => setTopup(true)}>{t('recharge')}</Button>}
-      </div>
-      {recent && recent.orders.length > 0 && <div className="gg-team-lines"><TopupRows orders={recent.orders} /></div>}
-    </SettingsGroup>
-    {/* The member card scrolls independently and reads the next page near its end. */}
-    <SettingsGroup className="gg-team-members" onScrollCapture={event => {
-      const card = event.target as HTMLElement
-      if (card.scrollHeight - card.scrollTop - card.clientHeight < 80 && list.more) list.more()
-    }}
-      title={tabs.length > 1 ? <SegmentedTabs value={state} onChange={value => { setState(value); leaveBulk(); if (value !== 'active') void teamMembersPage.refresh(context.team_id, value) }} ariaLabel={t('memberList')}
-        items={tabs.map(value => ({ value, label: `${t(value)} ${count(value)}` }))} />
-        : <>{t('memberList')}{summary && <span className="gg-team-count"> {summary.total_count}</span>}</>}
-      actions={bulk ? <>
-        <TeamCheckbox checked={rows.length > 0 && selectedRows.length === rows.length} disabled={rows.length > 100} label={t('selectLoaded')}
-          onChange={checked => setSelected(checked ? new Set(rows.map(row => row.id)) : new Set())} />
-        <span>{t('selectedCount', { count: selectedRows.length })}</span>
-        <Button size="sm" disabled={!selectedRows.length} onClick={() => setEditing(targets(selectedRows))}>{t('setCap')}</Button>
-        <Button size="sm" variant="ghost" onClick={leaveBulk}>{t('cancel')}</Button>
-      </> : admin && <>
-        <Button size="sm" variant="ghost" onClick={() => setInvite(true)}>{t('addMember')}</Button>
-        {state === 'active' && <DropdownMenu.Root>
-          <DropdownMenu.Trigger render={<IconButton size="sm" aria-label={t('memberActions')}><MoreHorizontal /></IconButton>} />
-          <DropdownMenu.Content><MenuItem onClick={() => setBulk(true)}>{t('bulkCap')}</MenuItem></DropdownMenu.Content>
-        </DropdownMenu.Root>}
-      </>}
-      footer={error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}>
-      {state === 'active' && (summary?.total_count ?? 0) > 8 && <div className="gg-team-search">
-        <SearchField placeholder={t(admin ? 'searchNameNumberOrEmail' : 'searchNameOrNumber')} value={query}
-          onChange={event => { setQuery(event.target.value); setSelected(new Set()) }} /></div>}
-      <RefreshFailed reading={list.first} />
-      {list.first.state !== 'value' ? <TeamReadingState reading={list.first} />
-        : state === 'active' ? rows.length === 0 ? <SettingsRow description={t(search ? 'noResults' : 'noMembers')} />
-          : rows.map(member => <SettingsRow key={member.id} className="gg-team-member"
-            leading={<>{bulk && <TeamCheckbox checked={selected.has(member.id)} disabled={!selected.has(member.id) && selected.size >= 100}
-              label={t('selectMember', { name: member.name })} onChange={checked => setSelected(previous => {
-                const next = new Set(previous); if (checked) next.add(member.id); else next.delete(member.id); return next
-              })} />}<Avatar name={member.name} avatarUrl={member.avatar} seed={member.identity_id} isAgent={false} size="sm" /></>}
-            title={member.name}
-            description={admin ? member.email : member.gugu_number === null ? t('guguNumberUnassigned') : t('guguNumberValue', { number: member.gugu_number })}
-            control={<>
-              {member.role !== 'member' && <span className="gg-team-role">{teamRoleLabel(member.role, t)}</span>}
-              <span className="gg-team-member-usage">{member.cap_credits === null ? t('monthUsage', { used: formatCredits(member.used_credits) })
-                : t('monthRowUsage', { used: formatCredits(member.used_credits), cap: formatCredits(member.cap_credits) })}
-                {member.cap_credits !== null && <progress aria-label={t('memberUsage', { name: member.name })}
-                  value={creditUnits(member.cap_credits) === 0n ? 1 : Math.min(1, Number(member.used_credits) / Number(member.cap_credits))} max={1} />}</span>
-              {admin && member.email && !bulk && menu({ ...member, state: 'active', email: member.email }, () => setEditing(targets([member])))}
-            </>} />)
-        : others[state].pages.flatMap(page => page.members).map(member => <SettingsRow key={member.id} className="gg-team-member"
-          leading={<Avatar name={member.name} seed={member.identity_id ?? member.id} isAgent={false} size="sm" />}
-          title={member.name} description={member.email} control={menu(member)} />)}
-      {list.moreFailed && <RefreshFailed reading={list.moreFailed} />}
-    </SettingsGroup>
-    {admin && topup && <TeamTopupDialog key={context.team_id} onClose={() => setTopup(false)} onSettled={refresh} />}
-    {admin && history && <TopupHistoryDialog teamId={context.team_id} onClose={() => setHistory(false)} />}
-    {admin && invite && <TeamInviteDialog onClose={() => setInvite(false)} onSaved={refresh} />}
-    {admin && command && <TeamMemberCommandDialog member={command.member} action={command.action} onClose={() => setCommand(null)} onChanged={refresh} />}
-    {admin && editing && <CapDialog targets={editing} onClose={() => setEditing(null)} onSaved={refresh} />}
-  </SettingsPage>
+  if (section !== 'credits' || context.role === 'member') return <TeamRoster phone={phone} onDrawerChange={onDrawerChange} initialMember={member} initialFilter={filter} />
+  return <TeamCreditsPage key={`${user?.id}:${context.team_id}:${context.role}`} onDrawerChange={onDrawerChange} phone={Boolean(phone)} />
+}
+
+function TeamCreditsPage({ phone, onDrawerChange }: { phone: boolean; onDrawerChange?: DrawerChange }) {
+  const { t, i18n } = useTranslation('team'), context = useTeamSession().context!
+  const [query, setQuery] = useState(''), search = useDeferredValue(query.trim().normalize())
+  const [filter, setFilter] = useState<RosterFilter>({}), [page, setPage] = useState(1)
+  const [drawer, setDrawer] = useState<string | null>(null)
+  const [topup, setTopup] = useState(false), [history, setHistory] = useState(false)
+  const directoryScope = [context.team_id, context.membership_revision, context.role] as const
+  const poolReading = useReplica(teamDirectoryPage, [...directoryScope])
+  const departments = useReplica(teamDepartments, [context.team_id, context.membership_revision])
+  const ranking = useReplica(teamUsageRanking, [...directoryScope, { ...filter, ...(search ? { query: search } : {}) }, page])
+  const orders = useReplica(teamTopupOrdersPage, [context.team_id, 3, null])
+  const summary = valueOf(poolReading), data = valueOf(ranking), rows = data?.rows ?? [], tree = valueOf(departments)
+  const member = rows.find(value => value.member_id === drawer)
+  const focusedRow = useRef<HTMLTableRowElement | null>(null)
+  const closeDrawer = useCallback(() => { setDrawer(null); focusedRow.current?.focus() }, [])
+  const drawerOpen = Boolean(member)
+  useLayoutEffect(() => {
+    if (!drawerOpen) return
+    onDrawerChange?.(closeDrawer)
+    return () => onDrawerChange?.(null)
+  }, [drawerOpen, closeDrawer, onDrawerChange])
+  const refresh = () => refreshTag(TEAM)
+  const changePage = (next: number) => { setPage(next); setDrawer(null) }
+  return <div className="gg-team-page" data-testid="team-page" data-section="credits">
+    <section className="gg-team-credit-summary">
+      <div className="gg-team-balance"><div><span>{t('teamCredits')}</span>
+        {summary ? <Button variant="ghost" aria-label={t('recharge')} onClick={() => setTopup(true)}><strong>{formatCredits(summary.team_balance_credits)}</strong></Button>
+          : <TeamReadingState reading={poolReading} />}
+      </div></div>
+      <section className="gg-team-recent-topups"><header><h3>{t('recentTopups')}</h3><Button variant="ghost" size="sm" onClick={() => setHistory(true)}>{t('topupHistory')}</Button></header>
+        {orders.state !== 'value' ? <TeamReadingState reading={orders} /> : <><RefreshFailed reading={orders} />
+          <div className="gg-team-lines"><TopupRows orders={orders.value.orders} />{!orders.value.orders.length && <span>{t('noTopups')}</span>}</div></>}
+      </section>
+    </section>
+    <div className="gg-team-toolbar gg-team-rank-filter">
+      <h3>{t('memberMonthlyUsage')}</h3>
+      <SearchField placeholder={t('searchName')} value={query} maxLength={254}
+        onChange={event => { setQuery(event.target.value); changePage(1) }} />
+      <RosterFilterControl kind="department" filter={filter} nodes={tree?.nodes} phone={phone} disabled={!tree}
+        onChange={value => { setFilter(value); changePage(1) }} />
+      <span>{t('usageOrder')}</span>
+    </div>
+    <TeamReadFailed reading={departments} />
+    {data && <RefreshFailed reading={ranking} />}
+    <div className="gg-team-table-scroll">
+      <table className="gg-team-table gg-team-ranking"><thead><tr>
+        <th>{t('usageRank')}</th><th>{t('memberList')}</th><th>{t('department')}</th>
+        <th className="gg-team-usage-column">{t('usageAndCap')}</th><th>{t('agents')}</th>
+      </tr></thead><tbody aria-busy={!data && ranking.state !== 'error'}>
+        {ranking.state === 'unknown' && Array.from({ length: 6 }, (_, n) => <tr key={n} aria-hidden="true">
+          <td colSpan={5}><Unknown className="h-4 w-28" /></td>
+        </tr>)}
+        {rows.map(value => <tr key={value.member_id} className="gg-team-member" tabIndex={0}
+          onClick={event => { focusedRow.current = event.currentTarget; setDrawer(value.member_id) }}
+          onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault(); event.currentTarget.click()
+          } }}>
+          <td>{value.rank}</td>
+          <td><div className="gg-team-person"><Avatar name={value.name} avatarUrl={value.avatar} seed={value.member_id} isAgent={false} size="sm" />
+            <div><strong title={value.name}>{value.name}</strong>
+              {phone && tree && <MemberDepartmentSummary member={value} nodes={tree.nodes} />}</div></div></td>
+          <td>{!phone && tree && <MemberDepartmentSummary member={value} nodes={tree.nodes} />}</td>
+          <td>{phone && value.cap_credits === null ? <span className="gg-team-member-usage">{t('monthUsage', { used: formatCredits(value.used_credits) })}</span>
+            : <MemberUsage member={value} panel />}</td>
+          <td>{typeof value.agents === 'number' ? value.agents.toLocaleString(i18n.resolvedLanguage) : t(`agentBucket_${value.agents}`)}</td>
+        </tr>)}
+      </tbody></table>
+      {ranking.state === 'error' ? <TeamReadingState reading={ranking} /> : data && !rows.length &&
+        <div className="gg-team-state">{t(search || filter.unit_ids?.length || filter.include_unassigned ? 'noResults' : 'noMembers')}</div>}
+    </div>
+    <RosterPager page={page} size={10} total={data?.total_count} onPage={changePage} compact={phone} unit="people" />
+    {member && <CreditDrawer member={member} onClose={closeDrawer} onSaved={refresh} />}
+    {topup && <TeamTopupDialog onClose={() => setTopup(false)} onSettled={refresh} />}
+    {history && <TopupHistoryDialog teamId={context.team_id} onClose={() => setHistory(false)} />}
+  </div>
+}
+
+function CreditDrawer({ member, onClose, onSaved }: {
+  member: RankedTeamMember; onClose: () => void; onSaved: () => Promise<void>
+}) {
+  const { t } = useTranslation('team')
+  const context = useTeamSession().context!
+  const { seat, reading } = useSeat(context, { id: member.member_id, query: member.name })
+  return <aside className="gg-team-drawer" aria-label={member.name}>
+    <header><h3>{member.name}</h3><ModalClose label={t('close')} onClose={onClose} /></header>
+    <div className="gg-team-person"><Avatar name={member.name} avatarUrl={member.avatar} seed={seat?.identity_id ?? member.member_id} isAgent={false} size="lg" />
+      <div><strong>{member.name}</strong>{seat && <span>{teamRoleLabel(seat.role, t)}</span>}</div></div>
+    <TeamReadFailed reading={reading} />
+    {seat?.email && <div className="gg-team-value-row">{seat.email}</div>}
+    <div className="gg-team-value-row"><span>{t('monthUsed')}</span><strong>{formatCredits(member.used_credits)}</strong></div>
+    <InlineCap key={member.member_id} target={member} onSaved={onSaved} />
+  </aside>
 }

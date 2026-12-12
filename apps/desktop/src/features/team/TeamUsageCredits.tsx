@@ -18,7 +18,7 @@ import './team.css'
  * The usage page's credits block for a team account, in the page's own parts: this month used against my cap,
  * then what used it. The month is the team's, so the page's time range does not apply here.
  */
-export function TeamUsageCredits() {
+export function TeamUsageCredits({ panel = false }: { panel?: boolean }) {
   const { t, i18n } = useTranslation('team'), { t: ts } = useTranslation('settings')
   const session = useTeamSession(), context = session.context
   const list = useReplicaPages(teamUsagePage, session.status === 'ready' && context ? [context.team_id, context.scope.label] : null,
@@ -31,7 +31,7 @@ export function TeamUsageCredits() {
     <RefreshFailed reading={list.first} />
     {usage.stop_reason && <div className="gg-team-usage-stop">
       <span className="gg-usage-muted" role="status">{teamFailureCopy(usage.stop_reason, t)}</span>
-      <Button size="sm" onClick={() => openTeamPage('directory')}>{t('contactAdmin')}</Button>
+      <Button size="sm" onClick={() => openTeamPage('members')}>{t('contactAdmin')}</Button>
     </div>}
     <StatStrip testId="team-usage-month" items={[
       { key: 'used', title: t('monthUsed'), value: formatCredits(usage.used_credits), icon: <WalletCards />, tone: 'success' },
@@ -53,6 +53,6 @@ export function TeamUsageCredits() {
     </div>
     {list.moreFailed && <RefreshFailed reading={list.moreFailed} />}
     {(list.more || list.loadingMore) && <Button variant="secondary" size="sm" disabled={list.loadingMore} onClick={() => list.more?.()}>{t('more')}</Button>}
-    <span className="gg-usage-caption">{t('usageFootnote')}</span>
+    {!panel && <span className="gg-usage-caption">{t('usageFootnote')}</span>}
   </section>
 }

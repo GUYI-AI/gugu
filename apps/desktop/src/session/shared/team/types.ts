@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js'
+import type { AgentBucket, RosterFilter, TeamOrgApi } from './organization'
 import type { CreditDecimal } from '@gugu/core/billing/creditAmount'
 
 /** Wire names follow team-edition-v1.md. Team money never uses a personal wallet. */
@@ -93,6 +94,14 @@ export interface TeamMemberUsage {
   cap_revision: number
   scope: TeamMonthScope
 }
+export interface RankedTeamMember extends TeamMemberUsage {
+  rank: number
+  name: string
+  avatar: string | null
+  unit_ids: string[]
+  agents: number | AgentBucket
+}
+export interface TeamUsageRanking { team_id: string; total_count: number; rows: RankedTeamMember[] }
 export interface TeamBillingSummary {
   team_balance_credits: CreditDecimal
   unit: { version: 2; currency: 'CNY'; face_value: 1 }
@@ -129,6 +138,7 @@ export interface TeamTopupRecord {
   status: 'paid' | 'refunded' | 'partially_refunded'
 }
 export interface TeamCapChange { member_id: string; cap_credits: CreditDecimal | null; expected_revision: number }
+export interface TeamFilteredCapChange { filter: RosterFilter; expected_count: number; cap_credits: CreditDecimal | null }
 export interface TeamCapResult {
   member_id: string
   cap_credits: CreditDecimal | null
@@ -149,7 +159,7 @@ export interface TeamDisableResult {
 }
 
 /** Injectable at feature boundaries for component tests; production uses the HTTP adapter. */
-export interface TeamApi {
+export interface TeamApi extends TeamOrgApi {
   topupQuote(input: { teamId: string; credits: number; couponCode?: string }, signal?: AbortSignal): Promise<import('../../../../shared/team-topup').TeamTopupQuote>
   topupOrder(teamId: string, id: string, signal?: AbortSignal): Promise<import('../../../../shared/team-topup').TeamTopupOrder>
   context(signal?: AbortSignal): Promise<CurrentAccountContext>
@@ -177,7 +187,10 @@ export interface TeamApi {
   myUsage(input?: { cursor?: string; limit?: number }, signal?: AbortSignal): Promise<MyTeamUsage>
   summary(signal?: AbortSignal): Promise<TeamBillingSummary>
   directorySummary(input?: { query?: string; cursor?: string; limit?: number }, signal?: AbortSignal): Promise<TeamDirectorySummary>
+  usageMemberPage(filter: RosterFilter, page: number, signal?: AbortSignal): Promise<TeamUsageRanking>
+  setCapsFiltered(change: TeamFilteredCapChange, idempotency_key: string): Promise<{ team_id: string; selected_count: number }>
   setCaps(members: TeamCapChange[], idempotency_key: string): Promise<{ members: TeamCapResult[] }>
   /** Administrators' top-up history: orders whose money arrived, newest first. */
+  memberUsageBatch(memberIds: string[], signal?: AbortSignal): Promise<{ team_id: string; members: TeamMemberUsage[] }>
   topupOrders(input?: { cursor?: string; limit?: number }, signal?: AbortSignal): Promise<{ orders: TeamTopupRecord[]; next_cursor: string | null }>
 }

@@ -32,6 +32,7 @@ beforeEach(async () => {
 })
 afterEach(() => { harness?.cleanup(); queryClient.clear() })
 const click = (name: string) => userEvent.click(page.getByRole('button', { name, exact: true }))
+const rightClickMember = (name: string) => userEvent.click(page.getByRole('row').filter({ hasText: name }), { button: 'right' })
 const clickItem = (name: string) => userEvent.click(page.getByRole('menuitem', { name, exact: true }))
 async function capture(name: string) {
   if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: `__screenshots__/team-desktop-${name}.png` })
@@ -44,21 +45,19 @@ async function mountTeam(role: TeamRole, api: TeamApi, node = <TeamPage />) {
 }
 
 it('shows Gugu IDs and searches names or exact IDs while omitting emails and management for ordinary members', async () => {
-  // Nine people: the search field appears above eight.
-  const base = mockTeamApi('member'), directorySummary = vi.fn(async (input: Parameters<TeamApi['directorySummary']>[0]) => ({ ...await base.directorySummary(input), total_count: 9 }))
+  const base = mockTeamApi('member'), roster = vi.fn(base.roster)
   const summary = vi.fn(), setCaps = vi.fn(), topupOrders = vi.fn()
-  await mountTeam('member', { ...base, directorySummary, summary, setCaps, topupOrders })
+  await mountTeam('member', { ...base, roster, summary, setCaps, topupOrders })
   await until('the permitted member rows load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
   expect(harness.container.querySelector('.gg-team-nav')).toBeNull()
   expect(harness.container.textContent).not.toContain('成员账户管理')
   expect(harness.container.textContent).not.toContain('添加成员')
   expect(harness.container.textContent).not.toContain('充值')
   expect(harness.container.textContent).not.toContain('xu@example.test')
-  expect(harness.container.textContent).toContain('1,236')
   await capture('member-identities')
   await userEvent.fill(page.getByRole('searchbox', { name: '搜索名字或咕咕号' }), '许澄')
   await until('name search reaches the complete permitted directory', () => harness.container.querySelectorAll('.gg-team-member').length === 1)
-  expect(directorySummary.mock.calls.at(-1)?.[0]?.query).toBe('许澄')
+  expect(roster.mock.calls.at(-1)?.[0].filter.query).toBe('许澄')
   expect(harness.container.textContent).toContain('许澄')
   expect(harness.container.textContent).toContain('咕咕号 635814')
   await userEvent.fill(page.getByRole('searchbox', { name: '搜索名字或咕咕号' }), '635813')
@@ -73,38 +72,52 @@ it('shows Gugu IDs and searches names or exact IDs while omitting emails and man
   await capture('member-settings')
 })
 
-it('places team members inside Settings and redirects the old subscription destination', async () => {
-  await mountTeam('member', mockTeamApi('member'), <SettingsPanel inline initialSection="subscriptions" />)
-  await until('settings resolves the team destination', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
+it('preserves the mobile Settings team page and redirects its old subscription destination', async () => {
+  await mountTeam('member', mockTeamApi('member'), <SettingsPanel mobile inline initialSection="subscriptions" pane="detail" />)
+  await until('settings resolves the team destination', () => harness.container.querySelector('[data-section=organization]') !== null)
+  await userEvent.click(page.getByRole('button', { name: '其他页', exact: true })); await userEvent.click(page.getByRole('button', { name: '成员', exact: true }))
+  await until('the members load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
   expect(harness.container.querySelector('[data-settings-section="team"]')).not.toBeNull()
-  expect(page.getByRole('button', { name: '团队', exact: true }).elements()).toHaveLength(1)
+  expect(harness.container.querySelector('[data-settings-section=team]')).not.toBeNull()
   expect(page.getByRole('button', { name: '订阅', exact: true }).elements()).toHaveLength(0)
-  expect(harness.container.textContent).toContain('咕咕号 635813')
+  expect(harness.container.textContent).toContain('移动小队，3 个智能体')
   expect(harness.container.textContent).not.toContain('zhou@example.test')
+  expect(harness.container.querySelector('.gg-team-member-usage')).toBeNull()
   await capture('settings-member')
 })
 
-it('loads and searches a 128-person team while keeping the summary above the member scroll area', async () => {
+it('loads and searches a 128-person team through exact roster pages while keeping tabs and pagination fixed', async () => {
   const base = mockTeamApi('admin'), first = await base.directorySummary()
-  const people: TeamDirectoryUsageMember[] = Array.from({ length: 128 }, (_, index) => ({ ...first.members[0],
+  const people: TeamDirectoryUsageMember[] = Array.from({ length: 128 }, (_, index) => ({ ...(first.members[0] as TeamDirectoryUsageMember),
     id: `membership-${index}`, identity_id: `person-${index}`, name: `成员 ${index}`, email: `member-${index}@example.test` }))
-  const directorySummary = vi.fn(async (input: Parameters<TeamApi['directorySummary']>[0]) => {
-    const query = input?.query?.toLowerCase(), matched = people.filter(person => !query || person.name.includes(query) || person.email?.includes(query))
-    const start = input?.cursor ? matched.findIndex(person => person.id === input.cursor) + 1 : 0
-    const members = matched.slice(start, start + (input?.limit ?? 50))
-    return { ...first, total_count: 128, matching_count: matched.length, members,
-      next_cursor: start + members.length < matched.length ? members.at(-1)!.id : null }
+  const roster = vi.fn<TeamApi['roster']>(async input => {
+    const query = input.filter.query?.toLowerCase(), matched = people.filter(person => !query || person.name.includes(query) || person.email?.includes(query))
+    const start = (input.page - 1) * input.pageSize, original = await base.roster(input)
+    const rows = matched.slice(start, start + input.pageSize).map(person => ({ ...person, state: 'active' as const, unit_ids: [],
+      agents: { agent_count: 1, working: 0, waiting: 0, idle: 1 } }))
+    return { ...original, tab_counts: { ...original.tab_counts, active: 128 }, total_count: matched.length, rows,
+      has_next: start + rows.length < matched.length }
   })
-  await mountTeam('admin', { ...base, directorySummary })
-  await until('the first bounded page loads', () => harness.container.querySelectorAll('.gg-team-member').length === 50)
-  const list = harness.container.querySelector<HTMLDivElement>('.gg-team-members > .gg-settings-card')!
-  const heading = harness.container.querySelector('.gg-team-balance')!
+  const memberUsageBatch: TeamApi['memberUsageBatch'] = async ids => ({
+    team_id: first.team_id, members: ids.map(member_id => {
+      const member = people.find(person => person.id === member_id)!
+      return { member_id, used_credits: member.used_credits, cap_credits: member.cap_credits, cap_revision: member.cap_revision, scope: first.scope }
+    }),
+  })
+  await mountTeam('admin', { ...base, roster, memberUsageBatch })
+  await until('the first bounded page loads', () => harness.container.querySelectorAll('.gg-team-member').length === 10)
+  const list = harness.container.querySelector<HTMLDivElement>('.gg-team-table-scroll')!
+  const heading = harness.container.querySelector('.gg-team-toolbar')!
   const before = heading.getBoundingClientRect().top
   list.scrollTop = list.scrollHeight
   list.dispatchEvent(new Event('scroll'))
-  await until('the next page is appended', () => harness.container.querySelectorAll('.gg-team-member').length === 100)
+  expect(harness.container.querySelectorAll('.gg-team-member')).toHaveLength(10)
+  await click('下一页')
+  await until('the next roster page replaces the first', () => harness.container.querySelector('.gg-team-member')?.textContent?.includes('成员 10') === true)
+  expect(harness.container.querySelectorAll('.gg-team-member')).toHaveLength(10)
+  expect(harness.container.querySelector('.gg-team-pagination')?.textContent).toContain('11–20，共 128 人')
   expect(heading.getBoundingClientRect().top).toBe(before)
-  expect(directorySummary.mock.calls.some(([input]) => input?.cursor === 'membership-49')).toBe(true)
+  expect(roster.mock.calls.some(([input]) => input.page === 2 && input.pageSize === 10)).toBe(true)
   await userEvent.fill(page.getByRole('searchbox', { name: '搜索名字、咕咕号或邮箱' }), 'member-127@')
   await until('search reaches the member beyond loaded pages', () => harness.container.querySelectorAll('.gg-team-member').length === 1)
   expect(harness.container.textContent).toContain('成员 127')
@@ -158,7 +171,7 @@ it('edits an exact decimal monthly cap using cap_revision rather than membership
   const api = mockTeamApi('admin'), setCaps = vi.fn(api.setCaps)
   await mountTeam('admin', { ...api, setCaps })
   await until('the current member credit rows load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
-  await click('管理林晓')
+  await rightClickMember('林晓')
   await clickItem('设置成员上限')
   await capture('admin-credits')
   await userEvent.fill(page.getByRole('textbox', { name: '上限积分' }), '150.25')
@@ -171,8 +184,8 @@ it('edits an exact decimal monthly cap using cap_revision rather than membership
 })
 
 it('shows the team pool with its latest three top-ups and the rest one click away', async () => {
-  await mountTeam('superadmin', mockTeamApi('superadmin'))
-  await until('the latest top-ups load', () => harness.container.querySelectorAll('.gg-team-balance ~ .gg-team-lines .gg-team-line').length === 3)
+  await mountTeam('superadmin', mockTeamApi('superadmin'), <TeamPage section="credits" />)
+  await until('the latest top-ups load', () => harness.container.querySelectorAll('.gg-team-recent-topups .gg-team-line').length === 3)
   const card = harness.container.querySelector('.gg-team-lines')!.textContent
   expect(card).toContain('500 积分'); expect(card).toMatch(/[¥￥]475/); expect(card).toContain('已退款')
   await capture('admin-page')
@@ -195,9 +208,8 @@ it('sets an optional cap for a selected batch with one command', async () => {
   const api = mockTeamApi('superadmin'), setCaps = vi.fn(api.setCaps)
   await mountTeam('superadmin', { ...api, setCaps })
   await until('the member selection loads', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
-  await click('成员操作'); await clickItem('批量设置上限')
-  await userEvent.click(page.getByRole('checkbox', { name: '选择已加载成员' }))
-  await click('设置成员上限'); await click('保存')
+  await userEvent.click(page.getByRole('checkbox', { name: '选择本页成员' }))
+  await click('设置成员上限'); await userEvent.click(page.getByRole('checkbox', { name: '不设个人上限' })); await click('保存')
   await until('the atomic batch is submitted', () => setCaps.mock.calls.length === 1)
   expect(setCaps.mock.calls[0][0]).toHaveLength(3)
   expect(setCaps.mock.calls[0][0].every(row => row.cap_credits === null)).toBe(true)
@@ -208,7 +220,7 @@ it('keeps disablement pending until effective revocation is read back', async ()
     .mockResolvedValueOnce({ state: 'revoking', operation_id: 'revocation-fixture' })
   await mountTeam('superadmin', { ...api, revocationResult })
   await until('the member actions load', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
-  await click('管理许澄')
+  await rightClickMember('许澄')
   await clickItem('停用并交接'); await click('停用并交接')
   await until('the pending result is visible', () => document.body.textContent?.includes('正在确认停用结果') === true)
   expect(document.body.textContent).not.toContain('已停用，交接已完成。')
@@ -223,7 +235,7 @@ it('replays the original disable request after a lost response and a component r
     .mockImplementationOnce(async (...args) => { await api.disable(...args); throw new TypeError('Synthetic lost response') })
   await mountTeam('superadmin', { ...api, disable })
   await until('the active member loads', () => harness.container.querySelectorAll('.gg-team-member').length === 3)
-  await click('管理许澄')
+  await rightClickMember('许澄')
   await clickItem('停用并交接'); await click('停用并交接')
   await until('the lost response is reported', () => !!document.querySelector('[role="dialog"] [role="alert"]'))
   const original = disable.mock.calls[0]
@@ -231,7 +243,7 @@ it('replays the original disable request after a lost response and a component r
   await mountTeam('superadmin', { ...api, disable })
   await userEvent.click(page.getByRole('tab', { name: /^已停用/ }))
   await until('the changed member is loaded after restart', () => harness.container.textContent?.includes('许澄') === true)
-  await click('管理许澄')
+  await rightClickMember('许澄')
   expect(page.getByRole('menuitem', { name: '恢复' }).query()).toBeNull()
   await clickItem('查看停用进度')
   await capture('disable-recovery')

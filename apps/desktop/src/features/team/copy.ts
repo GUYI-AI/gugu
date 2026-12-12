@@ -1,10 +1,25 @@
 import { TeamCheckoutError, teamCnyCents } from '../../../shared/team-topup'
 import type { TFunction } from 'i18next'
 import { TeamApiError, TeamResponseError } from '../../session/shared/team/errors'
+import type { AgentBucket, BirthGroup } from '../../session/shared/team/organization'
 import type { TeamRole, TeamStopReason } from '../../session/shared/team/types'
 import './catalog'
 
-export function teamRoleLabel(role: TeamRole, t: TFunction<'team'>): string {
+export function agentSizeLabel(bucket: AgentBucket, t: TFunction<'team'>) {
+  const size = t(`agentBucket_${bucket}`)
+  return t(bucket === 'up_to_10' || bucket === 'about100' ? 'agentSize' : 'agentSizePlural', { size })
+}
+
+export function birthGroupLabel(group: BirthGroup, t: TFunction<'team'>) {
+  return group.kind === 'group' ? group.name : group.kind === 'private' ? t('privateAgents') : t('hiddenGroupCount', { count: group.group_count })
+}
+
+export function privateGroupList(error: unknown) {
+  return error instanceof TeamApiError && error.code === 'workspace_member_unavailable'
+}
+
+export function teamRoleLabel(role: TeamRole, t: TFunction<'team'>, compact = false): string {
+  if (compact && role !== 'member') return t(role === 'superadmin' ? 'phoneRoleSuper' : 'phoneRoleAdmin')
   return t(role === 'superadmin' ? 'roleSuper' : role === 'admin' ? 'roleAdmin' : 'roleMember')
 }
 
@@ -19,14 +34,17 @@ export function teamErrorCopy(error: unknown, t: TFunction<'team'>): string {
   if (error.reason_code) return teamFailureCopy(error.reason_code, t)
   const keys: Record<string, string> = {
     membership_disabled: 'memberDisabled', team_identity_required: 'signInRequired', unauthenticated: 'signInRequired',
-    region_mismatch: 'regionMismatch', forbidden: 'forbidden', invalid_code: 'invalidCode',
+    region_mismatch: 'regionMismatch', forbidden: 'forbidden', not_authorized: 'forbidden', invalid_code: 'invalidCode',
     verification_expired: 'expiredVerification', verification_required: 'expiredVerification', rate_limited: 'rateLimited',
     version_conflict: 'conflict', idempotency_conflict: 'duplicate', not_found: 'notFound', invalid_response: 'invalidResponse',
     dependency_unavailable: 'unavailable', billing_unavailable: 'unavailable', gateway_unavailable: 'unavailable',
     coupon_invalid: 'couponInvalid', coupon_unavailable: 'couponUnavailable', coupon_not_applicable: 'couponNotApplicable',
     invalid_amount: 'topupInvalid', quote_expired: 'quoteExpired', payment_open_failed: 'paymentOpenFailed', payment_unavailable: 'paymentOpenFailed',
     checkout_pending: 'checkoutPending', recovery_invalid: 'checkoutRecoveryInvalid', storage_unavailable: 'checkoutStorageUnavailable', context_changed: 'signInRequired',
-    revocation_pending: 'revokeCheckFailed',
+    revocation_pending: 'revokeCheckFailed', workspace_selection_changed: 'selectionChanged',
+    workspace_unit_unavailable: 'notFound', workspace_member_unavailable: 'notFound', workspace_no_change: 'departmentAlreadySet',
+    workspace_multiple_units_disabled: 'departmentMultipleRefused', workspace_root_unit_requires_superadmin: 'departmentTopLevelRefused',
+    workspace_duplicate_unit_name: 'departmentNameTaken', workspace_depth_limit: 'departmentTooDeep', workspace_leader_not_active_team_member: 'departmentLeaderGone',
     invitation_storage_unavailable: 'inviteStorageUnavailable', invitation_sending: 'inviteSending',
     invitation_invalid: 'invitationInvalid', invitation_used: 'invitationInvalid', google_failed: 'googleFailed', google_unavailable: 'googleFailed', google_cancelled: 'googleFailed',
   }

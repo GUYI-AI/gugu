@@ -3,7 +3,7 @@ import { TeamResponseError, teamStopReason } from './errors'
 import type {
   CurrentAccountContext, CurrentTeamContext, MyTeamUsage, TeamBillingSummary, TeamDirectoryMember,
   TeamMember, TeamMemberState, TeamMembership, TeamMonthScope, TeamPageResult, TeamProfile, TeamRole,
-  TeamDirectorySummary, TeamTopupRecord,
+  TeamDirectorySummary, TeamMemberUsage, TeamTopupRecord, TeamUsageRanking,
 } from './types'
 
 export function object(value: unknown, field: string): Record<string, unknown> {
@@ -14,7 +14,7 @@ export function text(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new TeamResponseError(field)
   return value
 }
-function nullableText(value: unknown, field: string): string | null {
+export function nullableText(value: unknown, field: string): string | null {
   if (value === null || typeof value === 'string') return value
   throw new TeamResponseError(field)
 }
@@ -40,7 +40,7 @@ export function memberState(value: unknown): TeamMemberState {
   if (value !== 'active' && value !== 'disabled' && value !== 'invited' && value !== 'provisioning') throw new TeamResponseError('state')
   return value
 }
-function monthScope(value: unknown): TeamMonthScope {
+export function monthScope(value: unknown): TeamMonthScope {
   const row = object(value, 'scope')
   const starts_at = text(row.starts_at, 'scope.starts_at'), ends_at = text(row.ends_at, 'scope.ends_at')
   const label = text(row.label, 'scope.label')
@@ -146,6 +146,55 @@ export function directorySummary(value: unknown): TeamDirectorySummary {
   return { team_id: text(row.team_id, 'team_id'), team_name: text(row.team_name, 'team_name'), total_count, matching_count,
     team_balance_credits: credits(row.team_balance_credits, 'team_balance_credits'), billing_revision: revision(row.billing_revision, 'billing_revision'),
     scope: monthScope(row.scope), unit: { version: 2, currency: 'CNY', face_value: 1 }, members, next_cursor }
+}
+const AGENT_BUCKETS = ['up_to_10', 'dozens', 'about100', 'hundreds', 'thousands'] as const
+export type AgentBucket = typeof AGENT_BUCKETS[number]
+export function agentBucket(input: unknown): AgentBucket {
+  const bucket = AGENT_BUCKETS.find(value => value === input)
+  if (!bucket) throw new TeamResponseError('agent_count_bucket')
+  return bucket
+}
+export function unitIds(value: unknown) {
+  const ids = list(value, 'unit_ids').map(id => text(id, 'unit_ids'))
+  if (new Set(ids).size !== ids.length) throw new TeamResponseError('unit_ids')
+  return ids
+}
+
+export function usageMemberPage(value: unknown, page: number): TeamUsageRanking {
+  const row = object(value, 'member ranking'), unit = object(row.unit, 'unit')
+  const scope = monthScope(row.scope), total_count = revision(row.total_count, 'total_count'), start = (page - 1) * 10
+  const values = list(row.rows, 'rows')
+  if (row.version !== 1 || unit.version !== 2 || unit.currency !== 'CNY' || unit.face_value !== 1 || row.page !== page || row.page_size !== 10
+    || values.length !== Math.min(10, Math.max(0, total_count - start))) throw new TeamResponseError('member ranking')
+  const seen = new Set<string>()
+  const rows = values.map((item, index) => {
+    const entry = object(item, 'ranked member'), member_id = text(entry.member_id, 'member_id')
+    const used_credits = credits(entry.used_credits, 'used_credits'), cap_credits = nullableCredits(entry.cap_credits, 'cap_credits')
+    const rank = start + index + 1
+    if (entry.rank !== rank || seen.has(member_id) || creditUnits(used_credits) < 0n || (cap_credits !== null && creditUnits(cap_credits) < 0n)
+      || (entry.active_agent_count !== undefined && entry.agent_count_bucket !== undefined)) throw new TeamResponseError('ranked member')
+    seen.add(member_id)
+    return { rank, member_id, scope, name: text(entry.name, 'name'), avatar: nullableText(entry.avatar, 'avatar'),
+      agents: entry.agent_count_bucket === undefined ? revision(entry.active_agent_count, 'active_agent_count') : agentBucket(entry.agent_count_bucket),
+      unit_ids: unitIds(entry.unit_ids), used_credits, cap_credits, cap_revision: revision(entry.cap_revision, 'cap_revision') }
+  })
+  return { team_id: text(row.team_id, 'team_id'), total_count, rows }
+}
+
+export function memberUsageBatch(value: unknown, memberIds: string[]): { team_id: string; members: TeamMemberUsage[] } {
+  const row = object(value, 'member usage batch'), unit = object(row.unit, 'unit')
+  if (row.version !== 1 || unit.version !== 2 || unit.currency !== 'CNY' || unit.face_value !== 1) throw new TeamResponseError('member usage batch')
+  const scope = monthScope(row.scope), expected = new Set(memberIds)
+  const members = list(row.members, 'members').map(value => {
+    const usage = object(value, 'member usage'), member_id = text(usage.member_id, 'member_id')
+    const used_credits = credits(usage.used_credits, 'used_credits'), cap_credits = nullableCredits(usage.cap_credits, 'cap_credits')
+    const cap_revision = revision(usage.cap_revision, 'cap_revision'), memberScope = monthScope(usage.scope)
+    if (!expected.delete(member_id) || memberScope.starts_at !== scope.starts_at || memberScope.ends_at !== scope.ends_at || memberScope.label !== scope.label
+      || creditUnits(used_credits) < 0n || (cap_credits !== null && creditUnits(cap_credits) < 0n)) throw new TeamResponseError('member usage batch')
+    return { member_id, used_credits, cap_credits, cap_revision, scope }
+  })
+  if (expected.size) throw new TeamResponseError('member usage batch')
+  return { team_id: text(row.team_id, 'team_id'), members }
 }
 export function topupOrders(value: unknown): { orders: TeamTopupRecord[]; next_cursor: string | null } {
   const row = object(value, 'orders')

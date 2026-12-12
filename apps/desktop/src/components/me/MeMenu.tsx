@@ -1,3 +1,4 @@
+import { openTeamPage } from '@/features/team/navigation'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -13,7 +14,7 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../../lib/automationDom'
-import { ChevronDown, ChevronRight, MessageSquare, Settings, UserRound } from '@/lib/icons'
+import { ChevronDown, ChevronRight, MessageSquare, Settings, UserRound, Users } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuSeparator } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
@@ -244,11 +245,12 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
             </div>
             {team?.note && <div className="gg-me-credits-label">{team.note}</div>}
             <Button variant="secondary" className="mt-2 w-full" data-testid="sidebar-usage"
-              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: team?.section ?? 'usage' } })) }}>
-              {team?.action ?? t('usagePopover.fullUsage')}
+              onClick={() => { close(); if (team) openTeamPage('usage'); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }}>
+              {team ? t('team:viewUsage') : t('usagePopover.fullUsage')}
             </Button>
           </div>
           <div className="gg-me-blk">
+            {team && <MeRow icon={<Users size={19} />} label={t('team:title')} onClick={() => { close(); openTeamPage() }} />}
             <MeRow icon={<UserRound size={19} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
               testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
             <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
