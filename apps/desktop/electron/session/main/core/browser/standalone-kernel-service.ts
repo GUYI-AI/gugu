@@ -1,6 +1,6 @@
 import { app } from 'electron';
 import { log } from '@main/lib/logger';
-import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { appSettingsService } from '../settings/settings-service';
 import type { BrowserKernelAction, BrowserKernelKind, BrowserKernelProvider, BrowserKernelStatus } from '@shared/browser-kernel';
@@ -9,14 +9,17 @@ import {
   type StandaloneKernelAsset, type StandaloneKernelInstallation,
 } from './standalone-kernel-installer';
 import { StandaloneKernelManager } from './standalone-kernel-manager';
-
-const RECORD = 'installation.json';
+import { publishInstallation, readInstallation, removeInstallation } from './standalone-kernel-files';
+import { StandaloneBrowserPool, type StandaloneBrowserDriver, type StandalonePoolPage, type StandaloneProfilePage } from './standalone-browser-pool';
 
 /** Device-local installation. Creating the service never downloads or starts Chrome. */
-class StandaloneKernelService {
-  private readonly root = path.join(app.getPath('userData'), 'BrowserKernels');
-  /** `info` per installer program (one per installed Browser Use version): the status is read twice a second. */
-  private readonly assets = new Map<string, Promise<StandaloneKernelAsset | null>>();
+export class StandaloneKernelService {
+  private readonly pools = new Set<{ readonly inUse: boolean }>();
+  private removing = false;
+  private probe?: { digest: string; result: Promise<StandaloneKernelAsset | null> };
+
+  constructor(private readonly root = path.join(app.getPath('userData'), 'BrowserKernels')) {}
+
   private readonly manager = new StandaloneKernelManager({
     source: () => this.source(),
     selection: () => this.selection(),
@@ -26,15 +29,27 @@ class StandaloneKernelService {
     },
     installation: () => this.installation(),
     install: async ({ asset, signal, progress }) => {
-      const { program } = browserUseInstaller();
+      const { program, digest } = browserUseInstaller();
       if (!program) throw new Error('Install and turn on the Browser Use App to download the standalone browser');
+      const probe = this.probe;
+      if (!digest || digest !== probe?.digest || asset !== await probe.result) {
+        throw new Error('The Browser Use installer changed. Review the new download first.');
+      }
       await mkdir(this.root, { recursive: true });
-      const installation = await installStandaloneKernel({ program, root: this.root, asset, signal, progress });
-      await writeFile(path.join(this.root, RECORD), JSON.stringify(installation));
+      const installation = await installStandaloneKernel({ program, root: this.root, asset, signal, progress,
+        beforeSpawn: () => {
+          if (browserUseInstaller().digest !== digest) throw new Error('Browser Use changed before installation');
+        },
+      });
+      await publishInstallation(this.root, installation);
       return installation;
     },
-    // The folder holds only installed browsers: profiles live elsewhere. Nothing runs Chrome from it yet.
-    remove: () => rm(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }),
+    remove: async selectBuiltin => {
+      if ([...this.pools].some(pool => pool.inUse)) throw new Error('The standalone browser is still in use');
+      this.removing = true;
+      try { await removeInstallation(this.root, selectBuiltin); }
+      finally { this.removing = false; }
+    },
     failure: (error) => {
       log.warn('Standalone browser install failed', { error: String(error) });
       if (!(error instanceof StandaloneInstallerError)) return 'failed';
@@ -42,16 +57,51 @@ class StandaloneKernelService {
     },
   });
 
+  /** Every pool using this device installation shares the removal barrier, including hidden reservations. */
+  createPool<Page extends StandalonePoolPage, Screen extends StandaloneProfilePage>(options: {
+    profilesRoot: string;
+    create(input: { profile: string; version: string; executable: string }): StandaloneBrowserDriver<Page, Screen>;
+  }): StandaloneBrowserPool<Page, Screen> {
+    const assertAvailable = () => {
+      if (this.removing) throw new Error('The standalone browser is being removed');
+    };
+    const pools = this.pools;
+    const pool = new class extends StandaloneBrowserPool<Page, Screen> {
+      override reserveTab(id: string, partition: string): void {
+        assertAvailable();
+        super.reserveTab(id, partition);
+      }
+      override async dispose(): Promise<void> {
+        await super.dispose();
+        pools.delete(this);
+      }
+    }({
+      ...options,
+      installation: async () => {
+        assertAvailable();
+        const item = await this.installation();
+        return item && { version: item.version, executable: item.executablePath };
+      },
+    });
+    pools.add(pool);
+    return pool;
+  }
+
   private async source(): Promise<{ provider: BrowserKernelProvider; asset: StandaloneKernelAsset | null }> {
-    const { provider, program } = browserUseInstaller();
-    if (!program) return { provider, asset: null };
-    let asset = this.assets.get(program);
-    if (!asset) {
-      asset = readStandaloneKernelAsset(program);
-      this.assets.set(program, asset);
-      asset.catch(() => this.assets.delete(program));
+    const { provider, program, digest } = browserUseInstaller();
+    if (!program || !digest) {
+      this.probe = undefined;
+      return { provider, asset: null };
     }
-    return { provider, asset: await asset };
+    if (this.probe?.digest !== digest) {
+      const result = readStandaloneKernelAsset(program);
+      this.probe = { digest, result };
+      void result.catch(error => {
+        log.warn('Browser Use installer info unavailable', { error: String(error) });
+        setTimeout(() => { if (this.probe?.result === result) this.probe = undefined; }, 10_000).unref();
+      });
+    }
+    return { provider, asset: await this.probe.result };
   }
 
   async selection(): Promise<BrowserKernelKind> {
@@ -60,19 +110,18 @@ class StandaloneKernelService {
 
   /** The verified install the installer reported, while its completion marker is still there. */
   async installation(): Promise<StandaloneKernelInstallation | null> {
-    const record = await readFile(path.join(this.root, RECORD), 'utf8').catch(() => null);
-    if (!record) return null;
-    const installation = JSON.parse(record) as StandaloneKernelInstallation;
-    const complete = await access(path.join(installation.directory, 'INSTALLATION_COMPLETE')).then(() => true, () => false);
-    return complete ? installation : null;
+    return readInstallation(this.root);
   }
 
   status(): Promise<BrowserKernelStatus> { return this.manager.status(); }
 
   async action(action: BrowserKernelAction): Promise<BrowserKernelStatus> {
-    switch (action) {
+    if (typeof action === 'object') {
+      if (action.type === 'use-installed') await this.manager.useInstalled(action.version);
+      else if (action.type === 'download-and-switch') await this.manager.downloadAndSwitch(action.pin);
+      else throw new Error('Unknown browser kernel action');
+    } else switch (action) {
       case 'builtin': await this.manager.useBuiltin(); break;
-      case 'download-and-switch': await this.manager.downloadAndSwitch(); break;
       case 'cancel': await this.manager.cancel(); break;
       case 'remove': await this.manager.remove(); break;
       default: throw new Error('Unknown browser kernel action');

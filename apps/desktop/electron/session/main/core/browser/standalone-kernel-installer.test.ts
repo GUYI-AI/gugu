@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const apps = vi.hoisted(() => ({ installed: true, enabled: true, rootDir: '' }));
+const apps = vi.hoisted(() => ({ installed: true, enabled: true, rootDir: '', manifestDigest: 'v1' }));
 vi.mock('../apps/apps-root', () => ({
-  appsService: () => ({ isInstalled: () => apps.installed, isEnabled: () => apps.enabled, get: () => ({ rootDir: apps.rootDir }) }),
+  appsService: () => ({ isInstalled: () => apps.installed, isEnabled: () => apps.enabled, get: () => apps }),
 }));
 vi.mock('../../../../foundation/egress/installer', () => ({
   installerEnvironment: async (_origin: string, source: NodeJS.ProcessEnv) => ({ ...source, HTTPS_PROXY: 'http://proxy.test:3128' }),
@@ -37,7 +37,7 @@ describe('the Browser Use installer', () => {
   it('is found only in an installed, turned-on Browser Use that ships it', async () => {
     expect(browserUseInstaller()).toEqual({ provider: 'outdated', program: null });
     const program = await installer('');
-    expect(browserUseInstaller()).toEqual({ provider: 'ready', program });
+    expect(browserUseInstaller()).toEqual({ provider: 'ready', program, digest: 'v1' });
     apps.enabled = false;
     expect(browserUseInstaller()).toEqual({ provider: 'disabled', program: null });
     apps.installed = false;
@@ -74,6 +74,7 @@ describe('the Browser Use installer', () => {
     await expect(install(`print({ event: 'error', code: 'hash-mismatch', message: 'archive differs' }); process.exit(1);`))
       .rejects.toEqual(new StandaloneInstallerError('hash-mismatch', 'archive differs'));
     await expect(install(done(`, sha256: '${'b'.repeat(64)}'`))).rejects.toThrow('not the pinned 1247');
+    await expect(install(done(`, executablePath: '/elsewhere/chrome'`))).rejects.toThrow('outside');
     await expect(install(done(`, directory: '/elsewhere/chromium-1247'`))).rejects.toThrow('outside');
     await expect(install(`process.stderr.write('boom'); process.exit(2);`)).rejects.toThrow('exited with 2: boom');
   });
@@ -87,5 +88,22 @@ describe('the Browser Use installer', () => {
     await expect(installing).rejects.toThrow('cancelled');
     const pid = Number(await readFile(pidFile, 'utf8'));
     expect(() => process.kill(pid, 0)).toThrow();
+  });
+
+  it.each(['{"event":', 'not-json\n', '{"event":"done"}\n', 'null\n'])('rejects malformed or truncated output %s', async text => {
+    const program = await installer(`process.stdout.write(${JSON.stringify(text)});`);
+    await expect(readStandaloneKernelAsset(program)).rejects.toThrow('Invalid Browser Use installer output');
+  });
+  it('bounds info when a provider never replies', async () => {
+    const program = await installer('setInterval(() => {}, 1000);');
+    await expect(readStandaloneKernelAsset(program, 250)).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
+  it('checks the active App again immediately before launching the installer', async () => {
+    const program = await installer(done());
+    await expect(installStandaloneKernel({
+      program, root, asset, signal: new AbortController().signal, progress: () => {},
+      beforeSpawn: () => { throw new Error('App replaced'); },
+    })).rejects.toThrow('App replaced');
   });
 });

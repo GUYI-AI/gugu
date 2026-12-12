@@ -22,6 +22,7 @@ export function browserKernelSize(bytes: number): string {
 const PROVIDER_PROMPTS = {
   missing: 'browserSettings.kernelNeedsBrowserUse',
   disabled: 'browserSettings.kernelBrowserUseOff',
+  unavailable: 'browserSettings.kernelInstallFailed',
   outdated: 'browserSettings.kernelBrowserUseOutdated',
 } as const;
 
@@ -37,14 +38,14 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
   const [consent, setConsent] = useState(false);
   const [saving, setSaving] = useState(false);
   // A computer Chrome for Testing has no build for never shows the choice.
-  if (status.provider === 'ready' && !status.supported && !status.installation) return null;
+  if (status.provider === 'ready' && !status.supported && !status.installation && !status.needsRepair) return null;
   const pending = status.phase !== 'idle';
   const perform = (value: BrowserKernelAction) => {
     setConsent(false);
     setSaving(true);
     void action(value).catch(onError).finally(() => setSaving(false));
   };
-  const standalone = <ToggleGroupItem value="standalone" disabled={saving || pending}>
+  const standalone = <ToggleGroupItem value="standalone" disabled={saving || pending || status.needsRepair}>
     {translate('browserSettings.kernelStandalone')}
   </ToggleGroupItem>;
 
@@ -56,7 +57,7 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
           onValueChange={([value]) => {
             if (value === 'builtin') perform('builtin');
             else if (value === 'standalone') {
-              if (status.installation) perform('download-and-switch');
+              if (status.installation) perform({ type: 'use-installed', version: status.installation.version });
               else setConsent(true);
             }
           }}>
@@ -66,7 +67,7 @@ export function BrowserKernelSettings({ status, action, openBrowserUse, onError 
           {status.installation ? standalone : <PopoverTrigger render={standalone} />}
         </ToggleGroup>
         <KernelQuestion status={status} saving={saving} dismiss={() => setConsent(false)}
-          download={() => perform('download-and-switch')} openBrowserUse={() => { setConsent(false); openBrowserUse(); }} />
+          download={() => { if (status.asset) perform({ type: 'download-and-switch', pin: status.asset.pin }); }} openBrowserUse={() => { setConsent(false); openBrowserUse(); }} />
       </Popover>
     } />
     {(pending || status.installation || status.error) && <StandaloneRow status={status} saving={saving} perform={perform} />}
@@ -116,7 +117,7 @@ function StandaloneRow({ status, saving, perform }: { status: BrowserKernelStatu
         <Button variant="outline" size="sm" disabled={saving || status.phase === 'cancelling'} onClick={() => perform('cancel')}>
           {translate('browserSettings.kernelCancel')}
         </Button>
-      </> : status.installation
+      </> : status.installation || status.needsRepair
         ? <Button variant="outline" size="sm" disabled={saving} onClick={() => perform('remove')}>{translate('browserSettings.delete')}</Button>
         : null}
     </div>} />;

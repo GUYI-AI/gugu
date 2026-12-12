@@ -21,7 +21,7 @@ const button = (name: string) => {
 };
 const text = () => document.body.textContent ?? '';
 const initial: BrowserKernelStatus = { provider: 'ready', supported: true, selected: 'builtin', phase: 'idle',
-  asset: { version: '158.0.8127.36', downloadBytes: 200_339_070 }, installation: null,
+  asset: { version: '158.0.8127.36', downloadBytes: 200_339_070, pin: 'a'.repeat(64) }, installation: null,
   receivedBytes: 0, totalBytes: 200_339_070, error: null };
 
 describe('standalone browser consent', () => {
@@ -35,7 +35,7 @@ describe('standalone browser consent', () => {
     expect(action).not.toHaveBeenCalled();
     await clickElement(button('browserSettings.kernelStandalone'));
     await clickElement(button('browserSettings.kernelDownloadAndSwitch'));
-    await vi.waitFor(() => expect(action).toHaveBeenCalledExactlyOnceWith('download-and-switch'));
+    await vi.waitFor(() => expect(action).toHaveBeenCalledExactlyOnceWith({ type: 'download-and-switch', pin: 'a'.repeat(64) }));
   });
 
   it('shows actual bytes and cancellation during a transfer', async () => {
@@ -54,7 +54,7 @@ describe('standalone browser consent', () => {
     await harness.render(<BrowserKernelSettings status={{ ...initial, installation: { version: '158.0.8127.36', installedBytes: 712_000_000 } }} action={action} openBrowserUse={vi.fn()} onError={vi.fn()} />);
     expect(text()).toContain('browserSettings.kernelInstalled 158.0.8127.36 712 MB');
     await clickElement(button('browserSettings.kernelStandalone'));
-    await vi.waitFor(() => expect(action).toHaveBeenCalledWith('download-and-switch'));
+    await vi.waitFor(() => expect(action).toHaveBeenCalledExactlyOnceWith({ type: 'use-installed', version: '158.0.8127.36' }));
     expect(text()).not.toContain('browserSettings.kernelConfirmTitle');
   });
 
@@ -82,5 +82,13 @@ describe('standalone browser consent', () => {
   it('draws nothing on a computer Chrome for Testing has no build for', async () => {
     await harness.render(<BrowserKernelSettings status={{ ...initial, supported: false, asset: null }} action={vi.fn()} openBrowserUse={vi.fn()} onError={vi.fn()} />);
     expect(container.textContent).toBe('');
+  });
+
+  it('allows a damaged installation to be removed when there is no usable installer', async () => {
+    const action = vi.fn(async () => {});
+    const status: BrowserKernelStatus = { ...initial, provider: 'unavailable', supported: false, needsRepair: true, error: 'failed', asset: null };
+    await harness.render(<BrowserKernelSettings status={status} action={action} openBrowserUse={vi.fn()} onError={vi.fn()} />);
+    await clickElement(button('browserSettings.delete'));
+    expect(action).toHaveBeenCalledExactlyOnceWith('remove');
   });
 });
