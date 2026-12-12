@@ -67,7 +67,15 @@ async function requestOwnerApproval(
       posted = room.post(itemId, content).then(() => ({ message_id: itemId }), (error: unknown) => ({ error: String(error) }))
     },
   })
-  return posted ? { ...result as object, approval_card: await posted } : result
+  if (!posted) return result
+  return {
+    ...result as object,
+    approval_card: {
+      ...await posted,
+      audience: 'owner_only',
+      next: 'Keep the request and decision private. Do not announce or quote them in a public reply.',
+    },
+  }
 }
 
 /** The original local/remote workflow continues after its caller receives pending. */

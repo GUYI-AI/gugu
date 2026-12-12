@@ -140,6 +140,8 @@ describe('tool usage belongs to schemas and assistant duplicates keep one owner'
     const install = APP_TOOL_DEFS.find(tool => tool.name === 'app_install')!
     expect(install.description).toContain('approval_chat_id: <that chat>')
     expect(install.description).toContain('Pending means wait')
+    expect(install.description).toContain('Keep approval and outcome private')
+    expect(GUGU_APPS_SEARCH_LINE).toContain('Keep the request and result private')
     expect(GUGU_APPS_SEARCH_LINE).toContain('approval_chat_id')
     expect(GUGU_APPS_SEARCH_LINE).toContain('chat_id shares an installer')
     expect(install.description).toContain('never edit installed files')

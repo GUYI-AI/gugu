@@ -41,7 +41,7 @@ describe('host-side App actions', () => {
       return { installed: false, outcome: 'declined' }
     }
     await expect(runAppAction(approval, agent, run, devices)).resolves.toMatchObject({
-      outcome: 'declined', approval_card: { message_id: 'ask-1' },
+      outcome: 'declined', approval_card: { message_id: 'ask-1', audience: 'owner_only' },
     })
     expect(post).toHaveBeenCalledExactlyOnceWith('ask-1', expect.any(String))
     expect(JSON.parse(post.mock.calls[0]![1])).toEqual({

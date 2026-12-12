@@ -8,7 +8,7 @@ When you need a market App on the host running your session to help in a group o
 { "market": "day-calendar", "approval_chat_id": "3f1c2a9e-5b7d-4c1e-9a52-0d6f8b7e4a11" }
 ```
 
-The call asks your owner in that chat if consent is required. They can also answer the same request in your session. Only the owner can decide. A pending result means wait. Continue when installation succeeds. Stop on refusal or expiry.
+When consent is required, the call sends your owner a whisper in that chat. Keep the request and the decision private, even when the task is public. They can also answer the same request in your session. Only the owner can decide. A pending result means wait. Continue when installation succeeds. Stop on refusal or expiry.
 
 Use `approval_chat_id` with `market` alone. Omit it to keep the request in your session. To share an installer so people can choose their own devices, use `chat_id` instead.
 
