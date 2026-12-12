@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -104,6 +104,39 @@ it('marks a CLI the resolver proved absent as missing, and any other resolution 
   });
   io.resolveCli.mockRejectedValue(new Error('runtime too old'));
   expect((await resolveLocalAgentRunContext('antigravity', { role: 'acp' })).cli).toEqual({ kind: 'unresolved', message: 'runtime too old' });
+});
+
+it('keeps the missing CLI code through ACP instead of fabricating a filesystem error', async () => {
+  const { HarnessNotInstalledError } = await import('@main/core/sessions/impl/resolve-agent-executable');
+  const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
+  const { resolveHarnessModelCatalogSpawn } = await import('./harness-model-catalog-wiring');
+  const { probeHarnessModelCatalog, setAcpSpawnResolver } = await import('./harness-model-catalog');
+  io.resolveCli.mockRejectedValue(new HarnessNotInstalledError('opencode', 'opencode'));
+  await expect(resolveLocalAcpSpawnContext('opencode')).rejects.toMatchObject({ code: 'harness-not-installed' });
+  setAcpSpawnResolver(resolveHarnessModelCatalogSpawn);
+  try {
+    expect((await probeHarnessModelCatalog('opencode', 'acp')).kind).toBe('not-installed');
+  } finally {
+    setAcpSpawnResolver(async () => null);
+  }
+});
+
+it('offers retry rather than installation when a catalog input is missing before spawn', async () => {
+  const { resolveHarnessModelCatalogSpawn } = await import('./harness-model-catalog-wiring');
+  const { probeHarnessModelCatalog, setAcpSpawnResolver } = await import('./harness-model-catalog');
+  const { harnessCatalogNotice } = await import('@renderer/features/sessions/session-config/harness-model-field');
+  const directory = await mkdtemp(join(tmpdir(), 'catalog-input-'));
+  io.compatibility.mockImplementation(() => readFile(join(directory, 'missing.json')));
+  setAcpSpawnResolver(resolveHarnessModelCatalogSpawn);
+  try {
+    const state = await probeHarnessModelCatalog('opencode', 'acp');
+    const notice = harnessCatalogNotice(state, 'OpenCode', key => key);
+    expect([state.kind, notice?.key, notice?.action]).toEqual(['unavailable', 'harnessCatalog.unavailable', 'retry']);
+    expect(notice?.detail).toContain('missing.json');
+  } finally {
+    setAcpSpawnResolver(async () => null);
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 it('keeps an unavailable selected command distinct from an uninstalled harness in the real catalog probe', async () => {
