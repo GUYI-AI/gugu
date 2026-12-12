@@ -76,7 +76,8 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
         // 横向同理:定位器会把浮层往里挪(碰撞留白),整屏宽的格子要按屏幕的左右边收,❌ 按浮层的。
         viewport: { top: frame.top - 2 * host.top, left: frame.left - 2 * host.left, width: frame.width, height: frame.height },
         reactions: size(reactionsRef.current),
-        list: size(listRef.current),
+        // Its full height: a capped list (maxHeight, it scrolls) must not measure as the cap and stay capped.
+        list: { width: listRef.current?.offsetWidth ?? 0, height: listRef.current?.scrollHeight ?? 0 },
       })
       setLayout({ ...next, from: bubble.top + next.clipTop - next.preview.top })
     }
@@ -100,7 +101,7 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
     )}
     {!expanded && (
       <div ref={listRef} className="gg-phone-menu-list" data-testid="message-action-menu"
-        style={placePhoneMenuBox(layout?.list, { '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
+        style={placePhoneMenuBox(layout?.list, { maxHeight: layout?.list.maxHeight, '--origin': mine ? '100% 0' : '0 0' } as CSSProperties)}>
         {showMore ? <>
           <MenuBackRow label={t('message.actions.more')} onBack={() => setShowMore(false)} data-testid="message-action-more-back" />
           {renderPhoneMenuRows(grid.more, onClose)}

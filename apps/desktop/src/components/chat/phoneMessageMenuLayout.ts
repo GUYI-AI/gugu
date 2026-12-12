@@ -11,7 +11,8 @@ export type PhoneMenuLayout = {
   /** 气泡里从哪一行开始露出来(裁剪时 > 0)。 */
   clipTop: number
   reactions: { top: number; left: number }
-  list: { top: number; left: number }
+  /** maxHeight: the list is taller than the screen leaves it (a landscape phone, 更多 opened); it scrolls inside. */
+  list: { top: number; left: number; maxHeight?: number }
 }
 
 /** At most this many cells under the bubble: two rows of four (owner 12-12). */
@@ -41,22 +42,26 @@ export function phoneMenuLayout({ bubble, touchY, viewport, reactions, list, min
   /** 能用的那块屏幕(扣掉刘海 / 手势条的安全区)。 */
   viewport: { top: number; left: number; width: number; height: number }
   reactions: { width: number; height: number }
+  /** The list's full height (scrollHeight), not the capped one it is drawn at. */
   list: { width: number; height: number }
   mine: boolean
 }): PhoneMenuLayout {
   const grow = (LIFT_SCALE - 1) / 2
-  const room = (viewport.height - 2 * PAD - reactions.height - list.height - 2 * GAP) / (1 + 2 * grow)
+  // The list never pushes the bubble under MIN_PREVIEW or itself off screen: past that height it scrolls.
+  const listRoom = viewport.height - 2 * PAD - reactions.height - 2 * (GAP + MIN_PREVIEW * grow) - MIN_PREVIEW
+  const listHeight = Math.min(list.height, listRoom)
+  const room = (viewport.height - 2 * PAD - reactions.height - listHeight - 2 * GAP) / (1 + 2 * grow)
   const height = Math.max(MIN_PREVIEW, Math.min(bubble.height, room))
   const gap = GAP + height * grow
   const clipTop = height < bubble.height ? clamp(touchY - bubble.top - height / 2, 0, bubble.height - height) : 0
-  const top = clamp(bubble.top + clipTop, viewport.top + PAD + reactions.height + gap, viewport.top + viewport.height - PAD - list.height - gap - height)
+  const top = clamp(bubble.top + clipTop, viewport.top + PAD + reactions.height + gap, viewport.top + viewport.height - PAD - listHeight - gap - height)
   // 横向:贴着气泡那一侧(我发的靠右,别人发的靠左),碰到屏幕边就往里收。
   const along = (width: number) => clamp(mine ? bubble.left + bubble.width - width : bubble.left, viewport.left + PAD, viewport.left + viewport.width - PAD - width)
   return {
     preview: { top, left: bubble.left, width: bubble.width, height },
     clipTop,
     reactions: { top: top - gap - reactions.height, left: along(reactions.width) },
-    list: { top: top + height + gap, left: along(list.width) },
+    list: { top: top + height + gap, left: along(list.width), ...(listHeight < list.height ? { maxHeight: listHeight } : {}) },
   }
 }
 

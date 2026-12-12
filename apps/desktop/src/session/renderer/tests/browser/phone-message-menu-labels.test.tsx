@@ -63,6 +63,36 @@ it.each([[376, 1.25], [376, 1], [320, 1.25]])('at %ipx with the system font at %
     ['more-back', 'forward', 'openTopic', 'openFile', 'download', 'saveSticker', 'showInFolder', 'editMessage', 'forkTask', 'select', 'delete'].map(key => `message-action-${key}`))
 })
 
+// Review 12-12: a landscape phone (568×320) with 更多 opened put its last rows 47px below the screen. The list now stops
+// where the screen does and scrolls inside, and the bubble keeps its minimum preview.
+it('on a landscape phone the opened 更多 stays on screen and scrolls to its last row', async () => {
+  await page.viewport(568, 320)
+  setLocalePreference('en-US')
+  document.documentElement.setAttribute('data-phone-root', '')
+  harness = createReactHarness()
+  harness.container.className = 'gugu-skin emlight'
+  const bubble = createRef<HTMLDivElement>()
+  await renderWithAppProviders(harness, <>
+    <div ref={bubble} style={{ position: 'fixed', left: 8, top: 120, width: 200, height: 40 }}>Short.</div>
+    <EveryAction bubble={bubble} reactions />
+  </>)
+  await until('menu laid out', () => document.querySelector<HTMLElement>('[data-testid="message-action-menu"]')?.style.visibility === '')
+  const list = document.querySelector<HTMLElement>('[data-testid="message-action-menu"]')!
+  list.querySelector<HTMLElement>('[data-testid="message-action-more"]')!.click()
+  await until('more rows', () => !!list.querySelector('[data-testid="message-action-delete"]'))
+  await until('settled', () => list.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'))
+  await until('laid out again', () => list.getBoundingClientRect().bottom <= 320 - 8 + 0.5)
+  expect(list.scrollHeight, 'more rows than fit: it scrolls').toBeGreaterThan(list.clientHeight)
+  const last = list.querySelector<HTMLElement>('[data-testid="message-action-delete"]')!
+  last.scrollIntoView({ block: 'nearest' })
+  const row = last.getBoundingClientRect()
+  expect(row.bottom, 'last row reachable on screen').toBeLessThanOrEqual(320 - 8 + 0.5)
+  expect(row.top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top - 0.5)
+  const preview = document.querySelector<HTMLElement>('.gg-phone-menu-preview')!.getBoundingClientRect()
+  expect(preview.height, 'the bubble keeps its minimum preview').toBeGreaterThanOrEqual(40)
+  expect(preview.top).toBeGreaterThanOrEqual(0)
+})
+
 it.each([
   [['reply', 'forward', 'copy', 'download', 'saveSticker'], [], 'one row of five, no 更多'],
   [['reply', 'copy', 'forward', 'star', 'openTopic', 'download'], ['select', 'delete'], 'two rows, 更多 holds the folded two'],
@@ -89,7 +119,7 @@ it.each([
 
 const noop = () => {}
 /** Every action a message can offer, so the longest English labels are in the list. */
-function EveryAction({ bubble }: { bubble: RefObject<HTMLDivElement | null> }) {
+function EveryAction({ bubble, reactions = false }: { bubble: RefObject<HTMLDivElement | null>; reactions?: boolean }) {
   const { t } = useTranslation('messaging')
   const { top, more } = menuLayout(messageActionItems({
     isRetracted: false, content: 'See https://example.com', hasSelection: false,
@@ -97,5 +127,5 @@ function EveryAction({ bubble }: { bubble: RefObject<HTMLDivElement | null> }) {
     onForward: noop, onOpenTopic: noop, onOpenFile: noop, onDownload: noop, onSaveSticker: noop, onShowInFolder: noop, onEditMessage: noop,
     onForkSession: noop, onSelect: noop, onDelete: noop,
   }, t))
-  return <PhoneMessageMenu open bubble={bubble} touchY={80} mine={false} top={top} more={more} reactionsDisabled onReact={noop} onClose={noop} />
+  return <PhoneMessageMenu open bubble={bubble} touchY={80} mine={false} top={top} more={more} reactionsDisabled={!reactions} onReact={noop} onClose={noop} />
 }
