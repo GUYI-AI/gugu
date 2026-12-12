@@ -34,7 +34,7 @@ ExtensionsSettingsCard       会话级网络白名单 + CSP + attach 闸
 - **App 的样子随运行时走,不经注入**。`/_gugu/<ver>/ui.css`(整份在 `@layer gugu`)与 `ui.js`(`<gugu-icon|avatar|time|empty>`)
   由 gugu.js 写进每个 App 页面、排在 App 自己的样式之前(`app-runtime/ui/`)。`--em-*` 调色板与刻度在**构建时**由
   `ui/app-palette.mjs` 从 `tokens.css` 解出深浅两套写进 ui.css,页面按 `<html data-gugu-theme>` 选用,ui.js 跟着
-  `context.themeMode` 设它 —— 桌面会话页、群里、手机、`app_check` 同一份。从前读「框所在处」的计算值注进去
+  `context.themeMode` 设它 —— 桌面会话页、群里、手机、发卡片前的预览同一份。从前读「框所在处」的计算值注进去
   (`extension-theme-css.ts`,已删):桌面上是会话页的值;手机和网页上群 App 在 `GroupAppSlot` 的 iframe 里,只挂
   `.emlight/.emdark`、不在 `.gugu-skin` 下,拿到 session-ui 的原始色板(真 WebView 113 量到主色翡翠绿)。
 
@@ -58,8 +58,8 @@ ExtensionsSettingsCard       会话级网络白名单 + CSP + attach 闸
 - 沙箱边界:原 `e2e/electron/extension-sandbox-2374.spec.ts`(14 条恶意样张,真 Electron)已随 #6270 删除
 - 白名单正反两面:`app-session.test.ts` —— **这里才是白名单的真判据**;e2e 里那三条打的是
   `.test` 域名(RFC 2606 永不解析),DNS 失败与被拦截同形,删掉拦截也照样绿
-- 桥:动词、各要哪个能力、要不要手势只在 `bridge-protocol.ts` 的 `BRIDGE_VERBS`;给作者的说明是产品内 guide(`authoring-guide.ts`),
-  `tests/unit/desktop/mcp/guguGuide6614.test.ts` 核两者对得上
+- 桥:动词、各要哪个能力、要不要手势只在 `bridge-protocol.ts` 的 `BRIDGE_VERBS`;给作者的说明是产品内 guide([`docs/guides/apps/`](../guides/apps/)),
+  接口表从代码生成,`tests/unit/desktop/mcp/appGuide*.test.ts` 核对并跑每页的例子
 - 管理面:`apps-folder-install.test.ts`(原 `extension-permissions-2374.spec.ts` 已随 #6270 删除)
 - 样子 / 权限清单 / 升版:`app-runtime/ui/app-palette.test.ts`、浏览器里的 `app-ui-look.test.ts`、`app-consent.test.ts`、
   `app-install-consent.test.ts`、`consent-in-session.test.ts`、`shared/extensions/upgrade.test.ts`

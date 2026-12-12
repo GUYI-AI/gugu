@@ -2,15 +2,17 @@ import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
   "composerExpressions": {
+    "keyboard": "显示键盘",
     "findStickers": "搜索表情包",
     "findEmoji": "搜索表情",
-    "all": "全部",
-    "recent": "最近",
+    "empty": "没有匹配结果",
+    "all": "所有表情",
+    "recent": "最近使用",
     "title": "表情与表情包",
     "emoji": "表情",
-    "stickers": "表情包",
-    "search": "搜索表情或表情包",
-    "empty": "没有匹配结果",
+    "favorites": "收藏",
+    "pigeonPack": "鸽子表情包",
+    "packSendFailed": "未能发送这张表情包。",
     "add": "将「{{name}}」加入草稿",
     "close": "关闭",
     "loading": "载入中…"
@@ -25,7 +27,7 @@ export default {
       "removed": "已移除的智能体",
       "cloud": "Gagent"
     },
-    "fallbackName": "助手",
+    "fallbackName": "智能体",
     "hostStale": {
       "hint": "智能体所在设备的咕咕版本较旧，部分运行信息可能缺失。",
       "label": "主机旧"
@@ -205,7 +207,7 @@ export default {
     "backToList": "返回对话列表",
     "conversationProfile": "查看对话资料",
     "downloadFailed": "无法下载文件",
-    "filePreview": { "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "连接卡住了，恢复后从断点接着读…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
+    "filePreview": { "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
     "empty": {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
@@ -324,7 +326,7 @@ export default {
     "deleteChatConfirm": "删除和「{{name}}」的这条聊天？聊天记录将一并删除。",
     "deleteTopic": "删除话题",
     "closeTopic": "关闭话题",
-    "deleteTopicConfirm": "删除话题「{{name}}」？它会从所有成员的列表里收起。",
+    "deleteTopicConfirm": "删除话题「{{name}}」？所有成员的列表中都将不再显示该话题。",
     "leaveGroup": "退出群聊",
     "markTopicsRead": "本群话题全部标为已读",
     "draft": "[草稿]",
@@ -333,7 +335,7 @@ export default {
     "moreTopics_other": "更多话题（{{count}}）",
     "empty": "暂无对话",
     "emptyHint": "点击上方“创建智能体”开始对话",
-    "emptyHintMobile": "请在「智能体」页右上角创建智能体以开始对话",
+    "emptyHintMobile": "点右上角的铅笔图标，创建智能体开始对话",
     "enableNotifications": "开启通知",
     "markRead": "标为已读",
     "markAllRead": "全部标为已读",
@@ -397,8 +399,8 @@ export default {
     "saving": "保存中…",
     "settings": "设置"
   },
-  "linkPill": {"unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个会话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "fileUnavailable": "文件不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "智能体不可用", "messages": "{{count}} 条消息", "severalMessages": "此会话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条", "sessions": "{{count}} 个智能体", "severalSessions": "你有 {{count}} 个智能体以 {{prefix}} 开头，请选择一个"},
-  "chatPreview": {"dialog": "{{name}} 的预览", "loading": "加载中…", "empty": "还没有消息"},
+  "linkPill": {"previewMessage": "消息", "unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个会话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "fileUnavailable": "文件不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "智能体不可用", "messages": "{{count}} 条消息", "severalMessages": "此会话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条", "sessions": "{{count}} 个智能体", "severalSessions": "你有 {{count}} 个智能体以 {{prefix}} 开头，请选择一个"},
+  "chatPreview": {"chart": "[图表]", "dialog": "{{name}} 的预览", "loading": "加载中…", "empty": "还没有消息"},
   "attachmentView": {
     "types": {"pdf": "PDF 文档", "word": "Word 文档", "excel": "Excel 表格", "presentation": "演示文稿", "text": "文本", "markdown": "Markdown 文档", "csv": "CSV 表格", "html": "网页", "json": "JSON 文档", "archive": "压缩文件", "image": "图片", "audio": "音频", "video": "视频"},
     "fileGone": "文件已删除",
@@ -463,6 +465,8 @@ export default {
       "listeningTitle": "主动收听，会通知（{{count}}）",
       "mentionsTitle": "只通知你 @ 的 {{count}} 个",
       "directedTitle": "只通知这 {{count}} 个",
+      "pending": "正在确认收件人…",
+      "error": "无法确认收件人",
       "everyoneTitle": "通知所有人",
       "passiveTitle": "没有主动收听的智能体，点一个 @ 它",
       "withoutMentions": "不 @ 时通知主动收听的 {{count}} 个",
@@ -595,7 +599,6 @@ export default {
       "noAgents": "暂无智能体",
       "online": "在线",
       "offline": "离线",
-      "offlineHint": "「{{device}}」离线，文件夹仍保留在这里",
       "local": "本机",
       "addOn": "在以下设备上添加文件夹",
       "addDevice": "添加新设备…",
@@ -614,6 +617,7 @@ export default {
     "collab": {
       "loadTimeout": "调度数据加载超时，请稍后重试"
     },
+    "renameTitle": "修改群名",
     "editName": "编辑群名",
     "memberFallback": {
       "unknown": "未知成员"
@@ -639,7 +643,7 @@ export default {
       "webhookDeleted": "{{actor}} 删除了 Webhook「{{name}}」"
     },
     "memberList": {
-      "agentLeave": "使智能体退出群聊",
+      "agentLeave": "移出本群",
       "removeOwnAgentTitle": "将 {{name}} 移出本群？",
       "removeOwnAgentConfirm": "移出",
       "removeOwnAgentStays": "它还会留在「{{group}}」。",
@@ -727,7 +731,7 @@ export default {
       "namePlaceholder": "比如：部署告警",
       "createNameHint": "消息显示这个名字",
       "address": "地址",
-      "addressHint": "拿到这个地址的人都能向这段会话发消息，别贴进公开仓库、日志或聊天里。泄露了就重置，旧地址立刻失效。Grafana、Alertmanager、GlitchTip 这类只会发 Slack 格式的工具，地址末尾加 /slack",
+      "addressHint": "任何人都可以用此地址向本对话发送消息。请勿将地址写入公开仓库、日志或聊天记录。若地址泄露，请重置，旧地址会立即失效。使用 Grafana、Alertmanager、GlitchTip 等工具发送 Slack 格式的消息时，请在地址末尾加上 /slack。",
       "copy": "复制地址",
       "copied": "地址已复制",
       "reset": "重置地址",
@@ -739,19 +743,19 @@ export default {
       "enabled": "启用",
       "enabledOn": "停用后，用这个地址发的消息都会被拒绝；地址不变，随时能再启用",
       "enabledOff": "已停用：发来的消息会被拒绝（HTTP 403）",
-      "targets": "指向",
-      "targetsOptional": "指向（可选）",
-      "targetsNone": "不指向",
-      "targetsHint": "不指向时，开着主动收听的智能体也会收到；只想让人看到，就只指向人。",
+      "targets": "接收成员",
+      "targetsOptional": "接收成员（可选）",
+      "targetsNone": "未指定",
+      "targetsHint": "未指定时，主动收听的智能体也会收到消息。仅选择真人时，智能体不会收到消息。",
       "targetsEdit": "修改",
-      "targetsTitle": "指向谁",
-      "targetsBody": "这个 Webhook 发来的消息都指向这些成员，被指向的智能体会收到并开始处理。最多 {{max}} 位。",
-      "targetsLimit": "最多指向 {{max}} 位",
+      "targetsTitle": "选择接收成员",
+      "targetsBody": "所选成员会收到此 Webhook 发到群里的消息。选中的智能体收到消息后会开始处理。最多可选 {{max}} 位。",
+      "targetsLimit": "最多可选 {{max}} 位接收成员",
       "targetsPicked": "已选 {{count}} / {{max}} 位",
       "targetsSave": "保存",
-      "targetsSaved": "已更新指向",
+      "targetsSaved": "已更新接收成员",
       "targetLeft": "已退群",
-      "targetsAllLeft": "指向的成员都已退群，发来的消息会被拒收（HTTP 409）。改一下指向就能再发。",
+      "targetsAllLeft": "接收成员均已退出群聊，消息将被拒收。修改接收成员后即可恢复。",
       "sectionRecord": "记录",
       "createdBy": "添加者",
       "creatorGone": "已注销用户",
@@ -759,7 +763,7 @@ export default {
       "lastUsedAt": "最近发送",
       "sectionHow": "怎么发",
       "exampleText": "**部署失败**：dev / functions",
-      "howHint": "text 支持 Markdown，最多 4000 字；每个 Webhook 每分钟最多 20 条。消息指向谁在上面「指向」里设，请求里不能带 mentions。",
+      "howHint": "text 支持 Markdown，最多 4000 字。每个 Webhook 每分钟最多发送 20 条消息。接收成员在上方设置，请求中不能包含 mentions。",
       "delete": "删除 Webhook",
       "deleteTitle": "删除「{{name}}」？",
       "deleteBody": "删除后地址失效，已发送的消息保留。",
@@ -1005,6 +1009,8 @@ export default {
   },
   "outbox": {
     "selectFileAgain": "上传已中断，请重新选择文件。",
+    "clearWhileWorking": "智能体还在干活，完成后再发 /clear。",
+    "commandWithFiles": "{{command}} 不能带图片或文件，请先移除。",
     "sourceNotSent": "原消息尚未送达，请先重试原消息再转发。",
     "followedNotSent": "前一条消息未发送，请先重新发送该消息。",
     "sourceDiscarded": "原消息未发出，已被丢弃",

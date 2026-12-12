@@ -106,7 +106,7 @@ it.runIf(enabled).each(['sessions', 'archived_sessions', 'missing'])("native res
     const plan = await planAgentHomeHistory(selectedHome, Number.MAX_SAFE_INTEGER, { sessionIds: new Set([row.id]), includeShared: false });
     await appendAgentHomeHistory(selectedHome, plan.paths, { signal: new AbortController().signal, validate: root => verifyCodexTaskFiles(root, [row]) });
   } else {
-    expect(scan.rows).toHaveLength(0); expect(scan.blocked).toEqual([{ id: taskId, reason: 'missing-history' }]);
+    expect(scan.rows).toHaveLength(0); expect(scan.blocked).toEqual([{ id: taskId, title: 'Native lineage acceptance', reason: 'missing-history' }]);
     // Negative native control deliberately installs the incomplete synthetic fixture; product import refused it above.
     await mkdir(dirname(join(home.configRoot, primary)), { recursive: true });
     await writeFile(join(home.configRoot, primary), session);

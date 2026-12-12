@@ -1,7 +1,6 @@
 export default {
   "stepProgress": "{{current}} / {{total}}",
   "stepAria": "第 {{current}} 步，共 {{total}} 步",
-  "skip": "跳过",
   "previous": "上一步",
   "next": "下一步",
   "done": "完成",
@@ -19,48 +18,69 @@ export default {
     "body": "如果你喜欢咕咕，在 GitHub 上点个 Star，可以帮更多人发现它。",
     "star": "在 GitHub 上点 Star"
   },
-  "steps": {
-    "assistant": {
-      "title": "咕咕：你的个人助理",
-      "body": "可直接向它交代日程和待办事项。"
+  "interface": {
+    "chapter": "认识界面",
+    "interfaceChats": {
+      "title": "群和对话都在左边",
+      "body": "点一条就能打开。红色数字表示有事等你处理。"
     },
-    "tasks": {
-      "title": "创建智能体",
-      "body": "输入一句需求以创建智能体，新智能体显示在左侧列表中。"
+    "interfaceResize": {
+      "title": "拖这条边，调宽窄",
+      "body": "按住这条边左右拖，左边这一列就变宽或变窄。"
     },
-    "group": {
-      "title": "群：按项目建群",
-      "body": "把人、智能体、设备和文件夹放进同一个群里。"
-    },
-    "chats": {
-      "title": "对话",
-      "body": "智能体、群和联系人显示在同一列表中，按最近活动排序；需要你处理的项显示红色数字。"
-    },
-    "contacts": {
-      "title": "联系人：找到协作者",
-      "body": "搜索对方并添加为联系人，以便协作。"
-    },
-    "apps": {
-      "title": "市场：扩展智能体的能力",
-      "body": "安装应用可扩展智能体的能力，例如操作电脑。"
-    },
-    "settings": {
-      "title": "设置：额度与偏好",
-      "body": "查看额度，调整应用设置。"
+    "interfaceSplit": { "title": "拖着智能体，并排看", "body": "按住 {{name}}，拖到右边边缘再松开，它的对话就和群并排打开。" },
+    "interfaceAvatar": {
+      "title": "更多入口在头像里",
+      "body": "点左下角头像，联系人、市场、咕咕助理和设置都在里面。"
     }
+  },
+  "create": {
+    "installing": "{{name}} 还在安装，装好后发送键会自动亮起",
+    "sendingTitle": "正在建智能体",
+    "sendingBody": "建好后它会出现在左边并开始干活",
+    "failedTitle": "没建成",
+    "waitingForHost": "等 {{device}} 连上",
+    "retryWhenConnected": "连上后点重试",
+    "waitForConfirmation": "连上后会接着建，不用重发",
+    "failedReason": "没建成：{{noticeTitle}}",
+    "installingOnDevice": "正在 {{device}} 上装 {{name}}，装好就接着建"
+  },
+  "firstAgent": {
+    "offline": {"title": "等电脑上线", "body": "运行它的电脑离线了。电脑开机、打开咕咕后，它会自动接着做。"},
+    "task": {"title": "发出去，就建好一个智能体", "body": "任务已经替你写好。在上面选一个文件夹，再点发送。发出去就建好一个智能体，它会照这句话去做。"},
+    "working": {"title": "智能体建好了，正在干活", "body": "这是你刚建的智能体，正在照你那句话做。做完会在群里回你。"},
+    "result": {"title": "结果到了", "body": "结果就在这条回复里。还有事，在群里 @ {{name}}。", "fileBody": "{{file}} 就在这条回复里，点开就能看。还有事，在群里 @ {{name}}。"},
+    "failure": {"title": "还没做成", "body": "原因写在卡片下面。处理好后，在群里 @ {{name}} 就能接着做。"}
   },
   "group": {
     "endGuide": "结束引导",
     "build": {
-      "menu": { "title": "先建一个群", "body": "点 +，选「新建群聊」。" },
-      "name": { "title": "起个群名", "body": "按要做的事起名，之后随时能改。" },
-      "members": { "title": "拉人进群", "body": "拉智能体或联系人进来，可以先跳过。" }
+      "menu": {
+        "title": "先建一个群",
+        "body": "点 +，选「新建群聊」。"
+      },
+      "name": {
+        "title": "起个群名",
+        "body": "按要做的事起名，之后随时能改。起好后点「下一步」。"
+      },
+      "members": {
+        "title": "拉人进群",
+        "body": "选好智能体或联系人后，点「创建群聊」。不选人也能直接创建。"
+      }
     },
     "inside": {
-      "agent": { "title": "在群里建智能体", "body": "建好就是群成员，谁都能 @ 它派活。" },
-      "mention": { "title": "@ 智能体，把事交给它", "body": "输入 @ 选智能体，说清要做的事。" },
-      "topic": { "title": "一件事一个话题", "body": "让智能体开个话题，进度和讨论都收在里面。" },
-      "details": { "title": "点群名，进群详情", "body": "拉人进群、添加文件夹，都在详情里。" }
+      "agent": {
+        "title": "在群里建智能体",
+        "body": "点「创建智能体」。建好后它就是群成员，谁都能 @ 它派活。"
+      },
+      "details": {
+        "title": "点群名，进群详情",
+        "body": "点顶部的群名，再点「详情」。群名在标签页上时，右键点标签页打开名片。"
+      },
+      "task": {
+        "title": "选文件夹，发出任务",
+        "body": "把这个文件夹看一遍，写一份说明：里面有什么、各部分干什么用，存成 说明.md。"
+      }
     },
     "doneTitle": "群导览完成",
     "doneBody": "想再看：设置 → 帮助与导览。",

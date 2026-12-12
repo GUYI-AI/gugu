@@ -160,15 +160,12 @@ function SidebarCreateMenu({ collapsed, onCreateAgent }: { collapsed: boolean; o
 }
 
 const LIST_GUTTER_OPEN_PX = 14;
-export const LIST_GUTTER_RAIL_PX = (SIDEBAR_RAIL_PX - 52) / 2;
+export const ONE_LIST_ROW_SIZE_PX = 52;
+const LIST_GUTTER_RAIL_PX = (SIDEBAR_RAIL_PX - ONE_LIST_ROW_SIZE_PX) / 2;
 
-/** Horizontal motion of the rows and their text mask before the rail layout takes over. */
-export function listFoldShift(progress: number, railLayout: boolean): number {
-  return railLayout ? 0 : (LIST_GUTTER_RAIL_PX - LIST_GUTTER_OPEN_PX) * (1 - progress);
-}
-
+/** Horizontal motion of the rows before the rail layout takes over. */
 export function followListOffset(element: HTMLElement, progress: number, railLayout: boolean) {
-  const shift = listFoldShift(progress, railLayout);
+  const shift = railLayout ? 0 : (LIST_GUTTER_RAIL_PX - LIST_GUTTER_OPEN_PX) * (1 - progress);
   element.style.transform = shift ? `translateX(${shift}px)` : '';
 }
 

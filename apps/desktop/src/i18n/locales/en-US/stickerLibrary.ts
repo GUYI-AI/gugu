@@ -1,8 +1,10 @@
 export default {
+  batchSaved: 'Saved {{count}}', batchDuplicate: 'Already saved {{count}}', batchFailed: 'Failed to save {{count}}.', batchSeparator: ', ',
+  batchLimit: 'Choose up to 60 images at a time.',
   moveFirst: 'Move to front', addSticker: 'Add sticker', rename: 'Rename', delete: 'Delete', menu: 'Sticker options',
   saved: 'Saved to stickers', alreadySaved: 'Already in your stickers', deleted: 'Sticker deleted',
   undo: 'Undo', deleteUndone: 'Sticker restored', undone: 'Save undone', sendNow: 'Send {{name}}',
-  empty: 'No stickers yet', emptyResults: 'No matching stickers', retry: 'Refresh library',
+  emptyResults: 'No matching stickers', retry: 'Refresh library',
   statuses: {
     busy: 'Other images are being prepared. Try again shortly.',
     animated: 'This animation cannot be saved. Shorten or resize it, or export a still PNG.',

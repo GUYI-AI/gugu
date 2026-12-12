@@ -20,6 +20,7 @@
     "./opened-outputs": "./src/state/opened-outputs.ts",
     "./activity-preview": "./src/state/activity-preview.ts",
     "./agent-send": "./src/state/agent-send.ts",
+    "./message-citation": "./src/lib/message-citation.ts",
     "./source-preview": "./src/lib/source-preview.ts",
     "./source-preview-style": "./src/styles/source-preview.css.ts",
     "./layout-geometry": "./src/layout-geometry.ts",
@@ -34,7 +35,8 @@
     "./html-render": "./src/core/html-render/page.ts",
     "./composer-layout": "./src/chat-root.css.ts",
     "./styles/effects": "./src/styles/effects.css.ts",
-    "./password-card": "./src/password-card-mount.tsx"
+    "./password-card": "./src/password-card-mount.tsx",
+    "./fluent-emoji-assets": "./src/emoji/fluent-emoji-assets.ts"
   },
   "scripts": {
     "storybook": "storybook dev -p 6007",

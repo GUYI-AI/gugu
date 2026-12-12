@@ -25,7 +25,7 @@ async function back() { await act(async () => { window.dispatchEvent(new CustomE
 
 it('contacts group creation: the form survives dismissal and is fresh on reopening', async () => {
   await renderWithAppProviders(h, createNode(ContactsPanel, { mobile: true }), { ...providers(), shellTab: 'contacts' })
-  await clickElement([...h.container.querySelectorAll('button')].find((b) => /^(群组|Groups)/.test(b.textContent ?? ''))!)
+  await clickElement([...h.container.querySelectorAll('button')].find((b) => /^(群聊|Groups)/.test(b.textContent ?? ''))!)
   const open = () => clickElement(q(AUTOMATION_TEST_IDS.contactsGroupEmptyAction))
   await open(); await frame()
   const popup = q('create-group-modal')

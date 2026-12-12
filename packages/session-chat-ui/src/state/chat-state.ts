@@ -267,7 +267,7 @@ export function createChatState(ctx: ChatContext, opts?: ChatStateOptions): Chat
   createRoot((dispose) => {
     disposeRoot = dispose;
     transcript = createTranscript(ctx.folderFileSize);
-    parseCaches = createParseCaches(ctx.mentionProvider, ctx.commandProvider, opts?.uri,
+    parseCaches = createParseCaches(ctx.mentionProvider, opts?.uri,
       () => ({ readings: session.state.fileReadings, unreadable: ctx.translate('transcript.fileUnavailable') }));
     viewState = createViewState();
     [getExpandedUserId, setExpandedUserId] = createSignal<string | null>(null);

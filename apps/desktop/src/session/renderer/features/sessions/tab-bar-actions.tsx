@@ -59,7 +59,7 @@ export const TabBarAddMenu = observer(function TabBarAddMenu({ chatId }: { chatI
       >
         <Plus className="size-3.5" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-44">
+      <DropdownMenuContent align="start">
         {chatId ? <ChatAddItems chatId={chatId} /> : <SessionAddItems />}
       </DropdownMenuContent>
     </DropdownMenu>

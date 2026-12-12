@@ -16,7 +16,7 @@ import { observer } from 'mobx-react-lite';
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import { appState } from '@renderer/lib/stores/app-state';
 import { registeredViews } from '@renderer/lib/layout/registered-views';
-import type { ViewDefinition, ViewId } from './view-registry';
+import type { ViewDefinition } from './view-registry';
 import { useRecentSessions, type SessionParams } from './recent-session-pages';
 import { ScreenBlockContext } from './screen-block-context';
 import { ScreenFrame, screenDropHandlers } from './screen-frame';
@@ -42,7 +42,7 @@ import { isEmbedVisible, subscribeEmbedVisibility } from '@renderer/lib/portal-c
 
 export function Workspace() {
   useTheme();
-  const { modal, currentView, pageView } = useWorkspaceSlots();
+  const { pageView } = useWorkspaceSlots();
   // @@@page-modal — a modal view is drawn over the page you were on: that page stays the workspace's under it.
   const page = pageView ?? (screenLayout.layout ? 'screen' : 'home');
   // 看哪条会话 → 这屏怎么摆:要赶在下面任何一个会话页渲染之前(同上面两件的理由)。
@@ -76,7 +76,6 @@ export function Workspace() {
           <PageArea page={page} />
         }
       />
-      {modal ? <PageModal viewId={currentView} onClose={() => appState.navigation.navigate(page as ViewId)} /> : null}
       {/* #6264「下次免密」做完的回执(装好了 / 没做成)。 */}
       <SshKeyInstallToasts />
       {/* 提示条:嵌在主 app 里时主 app 画,这里什么也不画;会话页单独成文档时由它画(#137)。 */}
@@ -239,6 +238,14 @@ const PageArea = observer(function PageArea({ page }: { page: string }) {
 const DIALOG_LAYER: CSSProperties = { position: 'fixed', top: 0, left: 0, width: 0, height: 0, zIndex: 'var(--z-modal)' };
 
 /** A modal view (@@@page-modal), in the same modal frame as Settings (@@@page-modal-frame). */
+export function WorkspacePageModal() {
+  const { modal, currentView, pageView } = useWorkspaceSlots();
+  const embedVisible = useSyncExternalStore(subscribeEmbedVisibility, isEmbedVisible);
+  return modal ? <SurfaceShown shown={embedVisible}>
+    <PageModal viewId={currentView} onClose={() => appState.navigation.navigate(pageView ?? (screenLayout.layout ? 'screen' : 'home'))} />
+  </SurfaceShown> : null;
+}
+
 const PageModal = observer(function PageModal({ viewId, onClose }: { viewId: string; onClose: () => void }) {
   useLayoutEffect(() => {
     runInAction(() => pageModalOpen.set(true));
@@ -259,13 +266,14 @@ const PageModal = observer(function PageModal({ viewId, onClose }: { viewId: str
   const Wrap = (def.WrapView ?? Fragment) as ComponentType<{ children: ReactNode } & Record<string, unknown>>;
   const Titlebar = def.TitlebarSlot ?? NoTitlebar;
   const Main = def.MainPanel;
+  const close = () => { if (!def.onModalClose?.()) onClose(); };
   return (
     // In the session page's mount (its skin, and the layer an App's live page is drawn in); the frame rises above the
     // shell while it is open (MainLayout, pageModalOpen).
-    <Sheet onClose={onClose} onEscape={def.onModalEscape} {...PAGE_MODAL_FRAME} zIndex={dialogOpen ? 'var(--z-settings-modal)' : PAGE_MODAL_FRAME.zIndex}
+    <Sheet onClose={close} {...PAGE_MODAL_FRAME} zIndex={dialogOpen ? 'var(--z-settings-modal)' : PAGE_MODAL_FRAME.zIndex}
       testId="page-modal" ariaLabel={viewId}>
       <div className="flex min-h-0 flex-1 flex-col" data-page-modal={viewId}>
-        <PageModalClose.Provider value={onClose}>
+        <PageModalClose.Provider value={close}>
           <Wrap {...paramsOf(viewId)}>
             <WorkspaceContentLayout titlebarSlot={<Titlebar />} mainPanel={<Main />} />
           </Wrap>

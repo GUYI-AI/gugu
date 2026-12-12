@@ -162,3 +162,15 @@ runs:
       with:
         path: ${{ steps.cache-paths.outputs.electron }}
         key: ${{ steps.electron-cache.outputs.cache-primary-key }}
+    # @@@render-verify-store - That test file replays conversations through the real session store for minutes and only
+    # reports. A pull request runs a sample of it, and only when it changes how a conversation is kept or drawn. Both unit
+    # jobs (hosted shards and mac1) are named `unit` and install through this action. Unknown changes ⇒ the sample runs.
+    - name: Choose how much of the store render check this pull request runs
+      if: github.event_name == 'pull_request' && github.job == 'unit'
+      shell: bash
+      run: |
+        cap=50
+        if git fetch --no-tags --depth=2 origin "$GITHUB_SHA" && changed=$(git diff --name-only HEAD^1 HEAD); then
+          grep -Eq '^(\.github/actions/setup-community/|packages/(session-chat-ui|session-core|session-shared)/|packages/core/src/local/session-life/|apps/desktop/src/session/renderer/(features/sessions/|lib/(acp|chat|stores)/)|apps/desktop/src/session/shared/core/sessions/|apps/desktop/src/lib/(agents|outbox|session)/)' <<< "$changed" || cap=0
+        fi
+        echo "RV_STORE_CAP=$cap" | tee -a "$GITHUB_ENV"

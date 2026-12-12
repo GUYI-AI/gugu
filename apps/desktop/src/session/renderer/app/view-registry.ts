@@ -59,8 +59,8 @@ export type ViewDefinition<TParams extends object = Record<never, never>> = {
    * and the screen stay as they were under it, and closing it returns there.
    */
   modal?: true;
-  /** Handle Escape inside a nested page before its modal closes. */
-  onModalEscape?: () => boolean;
+  /** Let a nested place close before its containing modal, regardless of the gesture. */
+  onModalClose?: () => boolean;
 };
 
 type Views = typeof views;

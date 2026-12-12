@@ -1,6 +1,7 @@
 import { platform } from '@/platform';
 import { rendererCommandEventName } from '../../../../../shared/renderer-command-protocol';
 import { handleRendererRpcEvent } from '@/rpc-renderer/rendererRpc';
+import { reportPickedDevices } from './app-device-picker';
 import { appHostActionHandlers } from './host-action-handlers';
 
 /**
@@ -23,4 +24,5 @@ export function wireAppHostActions(): void {
     });
   });
   platform.sendRendererCommandReady(DOMAIN);
+  reportPickedDevices();
 }

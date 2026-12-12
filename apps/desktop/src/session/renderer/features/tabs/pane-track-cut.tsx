@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { setDragShield } from '@renderer/lib/drag-shield';
-import { KEYBOARD_STEP_PX } from '@renderer/lib/layout/panel-resize-handle';
+import { KEYBOARD_STEP_PX, PanelResizeSurface } from '@renderer/lib/layout/panel-resize-handle';
 import { PanelSlot } from '@renderer/lib/layout/panel-slot';
 import { PanelTrack } from '@renderer/lib/layout/panel-track';
 import { cn } from '@renderer/utils/utils';
@@ -197,8 +197,9 @@ export function TrackCut({
     userShares(sharesAt(at, edgeOf(at) + (event.key === forth ? KEYBOARD_STEP_PX : -KEYBOARD_STEP_PX)));
   };
 
-  const dividerAt = (at: number, inert: boolean | undefined, own: TrackCutProps['divider']) => (
-    <div
+  const dividerAt = (at: number, inert: boolean | undefined, own: TrackCutProps['divider']) => {
+    const Handle = own && horizontal ? PanelResizeSurface : 'div';
+    return <Handle
       ref={own ? (element) => { own.ref.current = element; } : undefined}
       role="separator"
       tabIndex={inert ? -1 : 0}
@@ -223,8 +224,8 @@ export function TrackCut({
       onKeyDown={inert ? undefined : step(at)}
       onDoubleClick={own || inert ? undefined : onEqualize}
       {...own?.props}
-    />
-  );
+    />;
+  };
 
   return (
     // Clipped along the track only, ❌ hidden (a hidden box is scrolled when a page still off the edge takes focus).

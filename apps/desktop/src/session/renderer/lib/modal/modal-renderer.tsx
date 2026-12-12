@@ -6,6 +6,7 @@ import { modalRegistry, type ModalRegistryEntry } from '@renderer/app/modal-regi
 import { UiPortalContainerProvider, useUiPortalContainer } from '@gugu/session-ui/react/primitives';
 import { Dialog, DialogOverlay, DialogPortal } from '@renderer/lib/ui/dialog';
 import { DialogSurface } from '@/components/ui/Dialog';
+import { useBackLayer } from '@/components/ui/sheetStack';
 import { cn } from '@renderer/utils/utils';
 import { modalStore } from './modal-store';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
@@ -67,6 +68,9 @@ export const ModalRenderer = observer(function ModalRenderer() {
     return () => window.removeEventListener('blur', handleWindowBlur);
   }, []);
 
+  const dismiss = () => modalStore.activeModalArgs?.onClose();
+  useBackLayer(() => { if (!modalStore.closeGuardActive) dismiss(); }, modalStore.isOpen);
+
   const handleOpenChange = (
     open: boolean,
     eventDetails: DialogPrimitive.Root.ChangeEventDetails
@@ -86,7 +90,7 @@ export const ModalRenderer = observer(function ModalRenderer() {
       if (modalStore.closeGuardActive && isPassiveDismiss) { noteOverlayRequest(eventDetails, 'session-modal', false, 'blocked-close-guard'); return; }
       ignoreNextOutsidePressRef.current = false;
       // Esc / 点外面也是关掉,走这个弹窗自己的 onClose(每个 setModal 都带):等它结果的调用方才听得到。
-      noteOverlayRequest(eventDetails, 'session-modal', false, 'close-requested'); modalStore.activeModalArgs?.onClose();
+      noteOverlayRequest(eventDetails, 'session-modal', false, 'close-requested'); dismiss();
     }
   };
 

@@ -1,6 +1,6 @@
 import { type FileRowItem, fileRowsHeight } from '@gugu/session-shared/file-row';
 import { type ChatLayout, isDoubleColumnLayout } from '@session-chat/core/layout/preset';
-import { CONVERSATION_BLOCK_GAP } from '@session-chat/core/spacing';
+import { conversationGaps } from '@session-chat/core/spacing';
 import type { ChatAttachment } from '@session-chat/model';
 import type { Block, HtmlBlock } from '@session-chat/core/markdown/document';
 
@@ -26,7 +26,7 @@ export const USER_MESSAGE_ACTION_GAP = 4;
 
 /** Reserve the action row even while its hover controls are hidden. */
 export function actionGap(layout?: ChatLayout): number {
-  return layout?.agentConversation ? CONVERSATION_BLOCK_GAP : USER_MESSAGE_ACTION_GAP;
+  return layout?.agentConversation ? conversationGaps(layout.phone).block : USER_MESSAGE_ACTION_GAP;
 }
 
 export function userMessageActionsHeight(vars: Pick<MessageVars, 'footerH'>, gap = USER_MESSAGE_ACTION_GAP): number {
@@ -51,7 +51,8 @@ export function conversationColumnWidth(width: number): number {
  */
 export function effectiveMessageVars(vars: MessageVars, layout: ChatLayout | undefined): MessageVars {
   if (!isDoubleColumnLayout(layout)) return vars;
-  return { ...vars, cardBorder: 0, userCardPadX: 16, userCardPadY: 12 };
+  const padding = 4 * (layout?.messageDensity ?? 0);
+  return { ...vars, cardBorder: 0, userCardPadX: (layout?.phone ? 12 : 16) + padding, userCardPadY: (layout?.phone ? 4 : 12) + padding };
 }
 
 /**
@@ -101,9 +102,9 @@ export function attachStripHeight(attachments: readonly ChatAttachment[] | undef
   return fileRowsHeight(attachments.map(attachmentRowItem), available) + vars.attachGap;
 }
 
-/** 缺席 = 图片(历史生产者只送图,见 `ChatAttachment.kind`);评论画成一条文件行。 */
+/** 缺席 = 图片(历史生产者只送图,见 `ChatAttachment.kind`)。 */
 function attachmentRowItem(attachment: ChatAttachment): FileRowItem {
-  return attachment.kind === 'file' || attachment.kind === 'annotation' ? { kind: 'file' } : { kind: 'image', size: attachment.imageDimensions };
+  return attachment.kind === 'file' ? { kind: 'file' } : { kind: 'image', size: attachment.imageDimensions };
 }
 
 /** The room a bubble keeps for its reply mark (an 18px mark and its gap), at the end of its last line or as a line. */

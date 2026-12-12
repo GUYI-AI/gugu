@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { isBinaryForDiff } from '@renderer/lib/editor/fileKind';
 import { modelRegistry } from '@renderer/lib/text-model/model-registry';
 import { buildModelUri } from '@renderer/lib/text-model/model-uri';
-import { getLanguageFromPath } from '@renderer/utils/languageUtils';
+import { fileLanguage } from '@gugu/session-shared/file-language';
 import { HEAD_REF, STAGED_REF, type GitRef } from '@shared/core/git/types';
 
 interface PrefetchEntry {
@@ -40,7 +40,7 @@ export function usePrefetchDiffModels(
     (filePath: string) => {
       if (prefetchedRef.current.has(filePath)) return;
       if (isBinaryForDiff(filePath)) return;
-      const language = getLanguageFromPath(filePath);
+      const language = fileLanguage(filePath) ?? 'text';
       const root = `workspace:${workspaceId}`;
       const uri = buildModelUri(root, filePath);
       const entry: PrefetchEntry = { gitUris: [] };

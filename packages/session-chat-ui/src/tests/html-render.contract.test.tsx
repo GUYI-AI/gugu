@@ -15,39 +15,38 @@ import { until } from '../../../../tests/support/awaitCondition';
 
 let dispose: (() => void) | undefined;
 let root: HTMLDivElement | undefined;
-let popupLayer: HTMLDivElement | undefined;
-afterEach(() => { dispose?.(); root?.remove(); popupLayer?.remove(); });
+afterEach(() => { dispose?.(); root?.remove(); });
 
 describe('html-render page expand', () => {
-  it('opens the page in the host popup layer outside the chat root, and closes on Escape and on the close button', async () => {
+  it('promotes the existing frame to the top layer inside the chat root, and closes on Escape and the close button', async () => {
     const block = parseMarkdownToBlocks('t', '```html-render\n<div>bars</div>\n```')[0] as HtmlBlock;
     const ctx = makeContractCtx({ width: 480 });
     const measured = htmlBlockDef.measure(block, ctx);
     root = document.createElement('div');
     root.setAttribute('data-chat-root', '');
     root.style.position = 'relative';
-    popupLayer = document.createElement('div');
-    document.body.append(root, popupLayer);
+    document.body.append(root);
     const Render = htmlBlockDef.Render;
     dispose = render(() => (
       <ThemeContext.Provider value={() => ctx.theme}>
         <CachesContext.Provider value={ctx.caches}>
-          <CommandsContext.Provider value={() => ({ popupContainer: () => popupLayer })}>
-            <Render node={measured} />
-          </CommandsContext.Provider>
+          <Render node={measured} />
         </CachesContext.Provider>
       </ThemeContext.Provider>
     ), root);
 
-    const dialog = () => popupLayer!.querySelector('[role="dialog"]');
+    const dialog = () => root!.querySelector('[role="dialog"]');
     await until('the page mounts in view', () => root!.querySelectorAll('iframe').length === 1);
     expect(dialog()).toBeNull();
+    const frame = root.querySelector('iframe')!;
 
     root.querySelector<HTMLButtonElement>('button[aria-label="Expand"]')!.click();
     expect(dialog()).not.toBeNull();
-    expect(getComputedStyle(dialog()!.parentElement!).position).toBe('fixed');
-    // Both frames are the same opaque sandbox, never one with more rights.
-    expect([...root.querySelectorAll('iframe'), ...popupLayer.querySelectorAll('iframe')].map(frame => frame.getAttribute('sandbox'))).toEqual(['allow-scripts', 'allow-scripts']);
+    expect(dialog()!.matches(':popover-open')).toBe(true);
+    expect(getComputedStyle(dialog()!).position).toBe('fixed');
+    expect(dialog()!.querySelector('iframe')).toBe(frame);
+    expect(root.querySelectorAll('iframe')).toHaveLength(1);
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
 
     // Escape inside the open dialog (focus starts on its close button).
     await until('the close button has focus', () => document.activeElement === dialog()?.querySelector('button[aria-label="Close"]'));

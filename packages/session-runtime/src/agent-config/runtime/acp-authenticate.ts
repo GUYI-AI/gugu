@@ -48,7 +48,12 @@ export type AcpAuthenticateOptions = {
   onUrl?: (url: string) => void;
 };
 
-const ACP_AUTHENTICATE_TIMEOUT_MS = 10 * 60_000;
+export const AUTH_LOGIN_TIMEOUT_MS = 10 * 60_000;
+export const AUTH_LOGIN_TIMED_OUT = {
+  kind: 'failed',
+  reason: 'browser-timeout',
+  message: 'Browser authorization did not finish in time.',
+} as const satisfies AuthLoginOutcome;
 
 /** 协议版本与模型目录探针发的一致(ACP v1)。 */
 const PROTOCOL_VERSION = 1;
@@ -150,10 +155,10 @@ export async function runAcpAuthenticate(options: AcpAuthenticateOptions): Promi
 
     const ended = new Promise<AuthLoginOutcome>((resolve) => {
       proc.once('error', (error: NodeJS.ErrnoException) => {
-        resolve({ kind: 'failed', message: `无法启动登录进程:${error.message}` });
+        resolve({ kind: 'failed', reason: 'spawn-failed', message: `Could not start the sign-in process (${error.code ?? 'unknown error'}).` });
       });
       proc.once('exit', (code, sig) => {
-        resolve({ kind: 'failed', message: `登录进程在完成前退出(code=${code} signal=${sig})` });
+        resolve({ kind: 'failed', reason: 'exited-before-completion', message: `The sign-in process ended before finishing (code=${code}, signal=${sig}).` });
       });
     });
     const cancelled = new Promise<AuthLoginOutcome>((resolve) => {
@@ -162,8 +167,8 @@ export async function runAcpAuthenticate(options: AcpAuthenticateOptions): Promi
     });
     const timedOut = new Promise<AuthLoginOutcome>((resolve) => {
       timer = setTimeout(
-        () => resolve({ kind: 'failed', message: '登录超时:浏览器那一侧一直没有完成授权。' }),
-        options.timeoutMs ?? ACP_AUTHENTICATE_TIMEOUT_MS
+        () => resolve(AUTH_LOGIN_TIMED_OUT),
+        options.timeoutMs ?? AUTH_LOGIN_TIMEOUT_MS
       );
     });
 

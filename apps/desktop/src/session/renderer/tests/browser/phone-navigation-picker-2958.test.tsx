@@ -11,6 +11,7 @@ import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
+import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
@@ -19,6 +20,8 @@ const topics: TopicSummary[] = Array.from({ length: 35 }, (_, n) => ({ chat_id: 
   source_message_id: `source-${n}`, creator_user_id: 'owner', last_message_at: null, message_count: 0, participant_count: 1, is_participant: true }))
 const agents: MemberProfileCardModel[] = ['agent-a', 'agent-b'].map(id => ({ id, displayName: '同名智能体', avatar: null, email: null,
   type: 'agent', ownerUserId: 'another-owner', role: 'member', membership: 'current', profileScope: 'group', agentStatus: 'offline' }))
+// The shared menu shows its search from 11 rows on.
+const many: MemberProfileCardModel[] = [...agents, ...Array.from({ length: 10 }, (_, n) => ({ ...agents[0]!, id: `other-${n}`, displayName: `其它智能体 ${n}` }))]
 let harness: ReturnType<typeof createReactHarness> | null = null
 const picked = vi.fn(), opened = vi.fn()
 function Fixture({ members }: { members: MemberProfileCardModel[] }) {
@@ -37,38 +40,42 @@ async function mount(members: MemberProfileCardModel[] = agents) {
 }
 afterEach(() => { harness?.cleanup(); harness = null; picked.mockClear(); opened.mockClear(); document.documentElement.removeAttribute('data-phone-shell') })
 
-it('keeps topic search first and pinned while preserving duplicate-name selection IDs', async () => {
+const menu = () => document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
+const search = () => menu().querySelector<HTMLInputElement>('.gg-menu-search input')
+
+it('keeps topic search first and in place while the rows scroll, preserving duplicate-name selection IDs', async () => {
   await mount(); await page.getByTestId('phone-room-topics').click()
-  const list = document.querySelector<HTMLElement>('.gg-phone-composer-sheet-list')!
-  const search = document.querySelector<HTMLElement>('.gg-phone-navigation-search')!
-  expect(list.firstElementChild?.firstElementChild).toBe(search)
-  expect(getComputedStyle(search).position).toBe('sticky')
-  list.scrollTop = 400; await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-  expect(list.scrollTop).toBeGreaterThan(0)
-  expect(search.getBoundingClientRect().top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top - 1)
-  const field = page.getByTestId('phone-topics-search')
-  await field.fill('没有这个话题')
-  await expect.element(page.getByText('没有匹配结果', { exact: true })).toBeVisible()
-  await expect.element(page.getByRole('heading', { name: '话题 35', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '清除搜索' }).click()
-  await expect.element(field).toHaveValue('')
-  await field.fill('同名')
-  expect(document.querySelectorAll('[data-testid="phone-room-topic"]')).toHaveLength(2)
+  await until('the menu with its search', () => !!document.querySelector('[data-testid="phone-room-controls-sheet"] .gg-menu-search'))
+  const field = menu().querySelector<HTMLElement>('.gg-menu-search')!
+  expect(menu().firstElementChild).toBe(field)
+  expect(getComputedStyle(field).position).toBe('sticky')
+  menu().scrollTop = 400; await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  expect(menu().scrollTop).toBeGreaterThan(0)
+  expect(field.getBoundingClientRect().top).toBeGreaterThanOrEqual(menu().getBoundingClientRect().top - 1)
+  await page.elementLocator(search()!).fill('没有这个话题')
+  await expect.element(page.getByText('无结果', { exact: true })).toBeVisible()
+  await page.elementLocator(search()!).fill('同名')
+  expect(document.querySelectorAll('[data-testid="group-menu-topic"]')).toHaveLength(2)
   await page.elementLocator(document.querySelector<HTMLElement>('[data-topic-id="topic-1"]')!).click()
   expect(picked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ chat_id: 'topic-1' }))
 })
 
 it('searches the actual Agent roster and opens the chosen profile without creating a conversation', async () => {
-  await mount(); await page.getByTestId('phone-room-agents').click(); await page.getByTestId('phone-agents-search').fill('同名')
+  await mount(many); await page.getByTestId('phone-room-agents').click()
+  await until('the menu with its search', () => !!document.querySelector('[data-testid="phone-room-controls-sheet"] .gg-menu-search'))
+  await page.elementLocator(search()!).fill('同名')
   expect(document.querySelectorAll('[data-testid="phone-room-agent"]')).toHaveLength(2)
   await page.elementLocator(document.querySelector<HTMLElement>('[data-agent-id="agent-b"]')!).click()
   await until('profile B opened by ID', () => !!document.querySelector('[data-profile-member-id="agent-b"]'))
   expect(opened).not.toHaveBeenCalled()
 })
 
-it('shows no agent search box in a room with no agents, only the empty state', async () => {
+it('shows no search box over a short list or in a room with no agents', async () => {
+  await mount(); await page.getByTestId('phone-room-agents').click()
+  await until('two agents', () => document.querySelectorAll('[data-testid="phone-room-agent"]').length === 2)
+  expect(search()).toBeNull()
+  harness?.cleanup(); harness = null
   await mount([]); await page.getByTestId('phone-room-agents').click()
   await expect.element(page.getByText('群里暂无智能体', { exact: true })).toBeVisible()
-  expect(document.querySelector('[data-testid="phone-agents-search"]')).toBeNull()
-  expect(document.querySelector('.gg-phone-navigation-search')).toBeNull()
+  expect(search()).toBeNull()
 })

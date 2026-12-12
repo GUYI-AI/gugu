@@ -1,0 +1,61 @@
+import { EventEmitter } from 'node:events'
+import { describe, expect, it, vi } from 'vitest'
+
+const { send, heard } = vi.hoisted(() => ({ send: vi.fn(), heard: { tell: (_method: string, _params: object) => {} } }))
+vi.mock('electron', () => ({ nativeImage: {} }))
+vi.mock('@main/core/browser/leased-page-protocol', () => ({ leasePageProtocol: () => ({ protocol: { send, close: vi.fn(), onMessage: (listener: typeof heard.tell) => { heard.tell = listener } }, cleanup: vi.fn() }) }))
+
+import { computerPageView } from '@main/core/browser/computer-page-view'
+
+const signal = new AbortController().signal
+const node = (id: number, role: string, name: string, parent?: number, children: number[] = []) => ({
+  nodeId: String(id), parentId: parent && String(parent), childIds: children.map(String), ignored: false, role: { value: role }, name: { value: name }, backendDOMNodeId: id,
+})
+function open(answers: Record<string, (params: Record<string, never>, session?: string) => unknown>) {
+  send.mockReset()
+  send.mockImplementation(async (method: string, params: Record<string, never>, session?: string) => answers[method]?.(params, session) ?? {})
+  const page = Object.assign(new EventEmitter(), { getTitle: () => 'Tea', getURL: () => 'https://tea.example/', isDestroyed: () => false, isLoadingMainFrame: () => false })
+  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}) })
+}
+const sent = (method: string) => send.mock.calls.filter(([name]) => name === method)
+
+describe('working a page', () => {
+  it('says why a field did not take a value, and types nothing anywhere else', async () => {
+    const view = open({
+      'Accessibility.getFullAXTree': () => ({ nodes: [node(1, 'RootWebArea', '', undefined, [2]), node(2, 'combobox', 'Tea', 1)] }),
+      'DOM.resolveNode': () => ({ object: { objectId: 'tea' } }),
+      'Runtime.callFunctionOn': () => ({ result: { description: 'Error: No such option: Green, Oolong\n    at HTMLSelectElement.<anonymous>' }, exceptionDetails: { text: 'Uncaught' } }),
+    })
+    expect(await view.act({ kind: 'ax', full: true }, signal)).toContain('1 combobox "Tea"')
+    await expect(view.act({ kind: 'value', index: 1, text: 'Black' }, signal)).rejects.toThrow(/^No such option: Green, Oolong$/)
+    expect(sent('Input.insertText')).toEqual([])
+  })
+
+  it('reads a frame from another site under its place, and clicks in it where it is on the page', async () => {
+    const box = (x: number, y: number) => ({ model: { content: [x, y, x + 100, y, x + 100, y + 20, x, y + 20], border: [x, y, x + 100, y, x + 100, y + 20, x, y + 20] } })
+    const view = open({
+      'Target.setAutoAttach': (_params, session) => { if (!session) heard.tell('Target.attachedToTarget', { sessionId: 'pay', targetInfo: { targetId: 'pay-frame', type: 'iframe' } }) },
+      // The two documents number their elements apart, so the numbers meet.
+      'Accessibility.getFullAXTree': (_params, session) => ({ nodes: session
+        ? [node(1, 'RootWebArea', '', undefined, [2]), node(2, 'button', 'Pay', 1)]
+        : [node(1, 'RootWebArea', '', undefined, [2]), node(2, 'Iframe', 'Payment', 1)] }),
+      'DOM.describeNode': () => ({ node: { frameId: 'pay-frame' } }),
+      'DOM.getBoxModel': (_params, session) => session ? box(10, 5) : box(200, 300),
+    })
+    expect(await view.act({ kind: 'ax', full: true }, signal)).toContain('1 Iframe "Payment"\n  2 button "Pay"')
+    await view.act({ kind: 'click', at: 2, button: 'left', count: 1 }, signal)
+    expect(sent('Input.dispatchMouseEvent').map(([, params, session]) => [params.type, params.x, params.y, session]))
+      .toEqual(['mouseMoved', 'mousePressed', 'mouseReleased'].map(type => [type, 260, 315, undefined]))
+  })
+
+  it('tells of a dialog the click brought up instead of waiting on it, and goes on once it is answered', async () => {
+    const view = open({
+      'Input.dispatchMouseEvent': params => params['type'] === 'mouseReleased' ? new Promise(() => heard.tell('Page.javascriptDialogOpening', { type: 'confirm', message: 'Sure?' })) : {},
+    })
+    await expect(view.act({ kind: 'click', at: [5, 5], button: 'left', count: 1 }, signal)).rejects.toThrow('confirm "Sure?"')
+    await expect(view.act({ kind: 'picture' }, signal)).rejects.toThrow('answerDialog')
+    await view.act({ kind: 'dialog', accept: false }, signal)
+    expect(sent('Page.handleJavaScriptDialog')[0]![1]).toEqual({ accept: false })
+    await expect(view.act({ kind: 'dialog', accept: true }, signal)).rejects.toThrow('shows no dialog')
+  })
+})

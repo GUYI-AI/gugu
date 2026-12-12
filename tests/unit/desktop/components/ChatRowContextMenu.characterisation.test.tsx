@@ -6,7 +6,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 
 const mocks = vi.hoisted(() => ({
   markRead: vi.fn(),
-  archive: vi.fn(async () => true),
+  archive: vi.fn<() => Promise<'toast.archivedAgentIdentity' | 'toast.deletedAgent' | null>>(),
   removeOwnedAgent: vi.fn(),
   updateAgentProfile: vi.fn(),
   showModal: vi.fn(),
@@ -64,6 +64,7 @@ const close = vi.fn()
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.archive.mockReset().mockResolvedValue('toast.archivedAgentIdentity')
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   mocks.chats = []
   mocks.identities = {}
@@ -119,7 +120,15 @@ it('offers rename and confirmed archive for its owned agent', async () => {
   expect(mocks.showModal).toHaveBeenCalledWith('renameSessionModal', expect.objectContaining({ currentTitle: 'Fixture Agent' }))
   await act(async () => button('archive')!.click())
   expect(mocks.archive).toHaveBeenCalledExactlyOnceWith('agent', 'Fixture Agent', mocks.removeOwnedAgent)
-  expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('toast.deletedAgent', 'success')
+  expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('toast.archivedAgentIdentity', 'success')
+})
+
+it.each(['toast.deletedAgent', null] as const)('forwards the retained-identity result, or stays quiet on cancellation (%s)', async (result) => {
+  mocks.archive.mockResolvedValueOnce(result)
+  mocks.identities.agent = { type: 'agent', id: 'agent', owner_user_id: 'owner', display_name: 'Fixture Agent' }
+  await render(chat({ kind: 'dm', peer_user_id: 'agent' }))
+  await act(async () => button('archive')!.click())
+  expect(mocks.toast.mock.calls).toEqual(result ? [[result, 'success']] : [])
 })
 
 // gugu-dev#2318: the retired assistant's chat stays an archive to open and read; only renaming and archiving the agent go.

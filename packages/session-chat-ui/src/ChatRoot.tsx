@@ -1,6 +1,5 @@
 /** @jsxImportSource solid-js */
 import type { CommittedGroups } from './state/committed-groups';
-import { isDoubleColumnLayout } from './core/layout/preset';
 import { retainedActivityRows, trailingActivity } from './state/agent-activity';
 import { activityLanes, joinedActivityLanes, type ActivityLane } from './state/activity-lanes';
 import { latestViewerInput, resetActivityOnInput } from './state/activity-boundary';
@@ -48,6 +47,7 @@ import {
   untrack,
   useContext,
 } from 'solid-js';
+import { HTML_RENDER_RETAIN_ROW } from '@session-chat/core/markdown/figures';
 import { useViewShown } from './view-visibility';
 import type { ChatContext } from './chat-context';
 import { conversationBackgroundOwner } from './state/conversation-background';
@@ -617,8 +617,8 @@ export function ChatRoot(props: ChatRootProps) {
   });
   const committedGroups = createMemo(() => displayTurnGroups(projectedCommitted(), {
     active: false, settled: true, latestTurnId: committedLatestTurnId(),
-    agentConversation: props.context.theme.layout?.agentConversation, foldTurnProcess: isDoubleColumnLayout(props.context.theme.layout),
-  }, undefined, planCache()));
+    agentConversation: props.context.theme.layout?.agentConversation,
+  }, planCache()));
 
   function indexCommittedUnits(units: CommittedBuild['units'], index: Map<string, number>, base = 0): void {
     units.forEach((unit, offset) => {
@@ -926,10 +926,27 @@ export function ChatRoot(props: ChatRootProps) {
     return -1;
   }
   let rowIdsWrite = -1;
+  const interactedRows = new Set<string>();
+  let retentionOwner: ChatState | undefined;
+  const retainPageRow = (event: Event) => {
+    const row = (event.target as Element).closest<HTMLElement>('[data-chat-rows] > [data-index]');
+    if (row?.closest('[data-chat-root]') !== outerEl) return;
+    const unit = units().at(Number(row?.dataset.index));
+    if (unit) interactedRows.add(unit.id);
+  };
   const visibleRowIds = createMemo<string[]>((previous) => {
     const write = visibleWrites();
     const us = units();
     const at = new Map<string, number>();
+    const owner = state();
+    const shown = viewShown();
+    if (retentionOwner !== owner || !shown) interactedRows.clear();
+    retentionOwner = owner;
+    for (const id of interactedRows) {
+      const i = unitIndexById(id);
+      if (i >= 0) at.set(id, i);
+      else interactedRows.delete(id);
+    }
     for (const i of visible()) {
       const id = us.at(i)?.id;
       if (id !== undefined) at.set(id, i);
@@ -997,6 +1014,19 @@ export function ChatRoot(props: ChatRootProps) {
   // The ids the active-tier slots were last sized for, and where that tier started (@@@sizes-follow-units).
   let sizedCommittedLength = 0;
   let sizedActiveIds: (string | undefined)[] = [];
+  // The row deltas already cover changes at each numeric slot. Compare the two
+  // slot boundaries without those deltas to account only for the reader moving.
+  const uncompensatedTop = (index: number) => frame.pendingSizeDeltas.reduce(
+    (top, [slot, delta]) => slot < index ? top - delta : top, virt.top(index));
+  const movingReader = (committed: number) => {
+    const m = anchor();
+    if (!virt.count || m.kind !== 'anchor') return;
+    const index = unitIndexOf(m.itemId, m.edge);
+    if (index < committed) return;
+    const prior = sizedActiveIds.indexOf(units().at(index)!.id);
+    if (prior < 0 || prior + sizedCommittedLength === index) return;
+    return { index, top: uncompensatedTop(prior + sizedCommittedLength) };
+  };
   createEffect(() => {
     const us = units();
     theme();
@@ -1032,11 +1062,13 @@ export function ChatRoot(props: ChatRootProps) {
       // itself. Committed-tier moves already reseed the whole virtualizer (committed-tier computation); only
       // the slots from the shorter committed prefix on can change hands without that, so only those are compared.
       const committedLength = committedUnits().length;
+      const reader = movingReader(committedLength);
       for (let i = Math.min(sizedCommittedLength, committedLength); i < Math.min(virt.count, us.length); i++) {
         const before = i >= sizedCommittedLength ? sizedActiveIds[i - sizedCommittedLength] : undefined;
-        if (us.at(i)?.id !== before) virt.setSize(i, seed(i));
+        if (us.at(i)?.id !== before) onHeightChanged(i, virt.setSize(i, seed(i)));
       }
       virt.setCount(us.length, seed);
+      if (reader) onHeightChanged(reader.index - 1, uncompensatedTop(reader.index) - reader.top);
       placeRows();
       sizedCommittedLength = committedLength;
       sizedActiveIds = [];
@@ -1569,7 +1601,8 @@ export function ChatRoot(props: ChatRootProps) {
     commit(next, nextVisible);
     emitViewportProtection(nextVisible);
 
-    emitAtBottom(anchor().kind === 'tail' && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
+    // With nothing below the fold there is no bottom to go to, wherever the reader's anchor sits.
+    emitAtBottom((anchor().kind === 'tail' || maxScrollTop() <= SCROLL_END_EPSILON_PX) && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
     frame.lastTopUnitIndex = virt.findIndex(Math.max(0, frame.shadowScrollTop - pt));
 
     // Emit active-user-message visibility change when the state flips.
@@ -2167,6 +2200,8 @@ export function ChatRoot(props: ChatRootProps) {
               <div
                 ref={(el) => {
                   outerEl = el;
+                  el.addEventListener(HTML_RENDER_RETAIN_ROW, retainPageRow);
+                  onCleanup(() => el.removeEventListener(HTML_RENDER_RETAIN_ROW, retainPageRow));
                 }}
                 data-chat-root
                 data-chat-layout={theme().layout.preset}

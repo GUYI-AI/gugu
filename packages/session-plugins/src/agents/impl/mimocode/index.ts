@@ -19,8 +19,9 @@ import {
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { mimocodeAuthStatus, mimocodeModelCredential, mimocodeVendorKeyAccount } from './auth';
 import { MIMOCODE_EFFORT_OPTIONS } from './efforts';
+import { OPENCODE_PERMISSION_MODES } from '../opencode/permission-modes';
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
-import { opencodeFamilyCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
+import { mimocodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { icon } from './icon';
 import { mimocodeSubscription } from './subscription';
 import { MIMOCODE_PLUGIN_CONTENT } from './plugin-file';
@@ -149,6 +150,7 @@ const plugin = definePlugin(
     },
     autoApprove: {
       kind: 'supported',
+      modes: OPENCODE_PERMISSION_MODES,
     },
     hooks: {
       kind: 'plugin',
@@ -240,7 +242,7 @@ export const provider = registerPluginBehavior(plugin, {
       args: ['acp', '--print-logs', '--log-level', 'ERROR'],
     })),
     sessionTitleFromList: opencodeFamilyListedTitle,
-    catalogProbeOverlay: opencodeFamilyCatalogProbeOverlay,
+    catalogProbeOverlay: mimocodeCatalogProbeOverlay,
     turnFailure: { fromStderrLine: mimocodeFailureFromStderrLine },
   },
   prompt: {

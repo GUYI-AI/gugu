@@ -4,7 +4,6 @@ import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, use
 import { readableTopic } from '@/lib/readableTopic';
 import { useReplica } from '@/lib/replica';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
-import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
 import type { ScreenBlockContent } from '@renderer/app/screen-layout';
 import { chatOfEntry, contentKey, screenLayout } from '@renderer/app/screen-layout';
 import { isScreenView } from '@renderer/app/screen-views';
@@ -90,9 +89,7 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
   // An unjoined topic finds its group through this read (chatViewOf): draw again when it lands.
   const chatId = content?.kind === 'chat' || content?.kind === 'chat-app' ? content.chatId : null;
   useReplica(readableTopic, chatId && !summaries.has(chatId) ? [chatId] : null);
-  const sample = useSampleProject();
-  const found = content?.kind === 'sample-project' ? 'sample' : homeRoomOfContent(content, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null);
-  const home = found === 'sample' && !sample.shown ? null : found;
+  const home = homeRoomOfContent(content, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null);
   const hostRef = useRef<HTMLDivElement>(null);
   const hostWidth = useWidth(hostRef);
   const width = innerSidebarShownWidth(chosenWidth(), hostWidth);
@@ -101,7 +98,7 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
   useEffect(() => { if (!crowded) setOpenedCrowded(false); }, [crowded]);
   const folded = screenColumnFolded();
   const shown = home !== null && !folded && (!crowded || openedCrowded);
-  const homeKey = home === 'sample' ? 'sample' : home?.chatId ?? null;
+  const homeKey = home?.chatId ?? null;
   const track = useInnerColumnTrack();
   const placed = useRef<boolean | null>(null);
   // Whether the column is on its way open or folded (a move under way on its track).
@@ -176,7 +173,7 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
   const edges = `--edge-${useId().replace(/[^\w-]/g, '')}`;
   // Search scope and list highlight stay with the screen's entry, including while its column is folded.
   const focused = isScreenView(appState.navigation.pageViewId);
-  const room = home === 'sample' ? null : home;
+  const room = home;
   useEffect(() => {
     if (focused) runInAction(() => innerSidebarChat.set(room));
   }, [focused, room?.kind, room?.chatId]);
@@ -206,7 +203,7 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
           />
         ) : null}>
           <FoldThisColumn.Provider value={fold}>
-            <HomeColumnBody home={home} place="screen" active={home !== 'sample' && focusedContent?.kind === 'chat' && focusedContent.chatId === home.chatId} />
+            <HomeColumnBody home={home} place="screen" active={focusedContent?.kind === 'chat' && focusedContent.chatId === home.chatId} />
           </FoldThisColumn.Provider>
         </PanelSlot>
       ) : null}

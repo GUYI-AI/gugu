@@ -564,8 +564,10 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
       return;
     }
     this._beforeNavigate(entry, () => {
-      const pages = history.pages.slice(0, history.index + 1);
-      pages[history.index] = { ...pages[history.index], kind: entry.kind, state: toJS(entry.state) };
+      // Leaving a start page (a new tab's blank page) keeps no way back to it: the page it opens takes its place.
+      const leavesStartPage = this.registry.has(entry.kind) && this.registry.get(entry.kind).startPage?.(entry.state as never) === true;
+      const pages = history.pages.slice(0, history.index + (leavesStartPage ? 0 : 1));
+      if (!leavesStartPage) pages[history.index] = { ...pages[history.index], kind: entry.kind, state: toJS(entry.state) };
       pages.push({ kind, state, ...(viewState ? { viewState } : {}) });
       this._showPage(entry, { pages, index: pages.length - 1 });
     });

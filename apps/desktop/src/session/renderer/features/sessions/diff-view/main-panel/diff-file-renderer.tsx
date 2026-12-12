@@ -17,7 +17,7 @@ import { modelRegistry } from '@renderer/lib/text-model/model-registry';
 import { buildModelUri } from '@renderer/lib/text-model/model-uri';
 import { useModelStatus } from '@renderer/lib/text-model/use-model';
 import { MarkdownRenderer } from '@renderer/lib/ui/markdown-renderer';
-import { getLanguageFromPath } from '@renderer/utils/languageUtils';
+import { fileLanguage } from '@gugu/session-shared/file-language';
 import { HEAD_REF, STAGED_REF } from '@shared/core/git/types';
 import type { ActiveFile } from '@shared/view-state';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -66,7 +66,7 @@ const TextDiffRenderer = observer(function TextDiffRenderer({ tab }: DiffFileRen
 
   const root = `workspace:${workspaceId}`;
   const uri = buildModelUri(root, tab.path);
-  const language = getLanguageFromPath(tab.path);
+  const language = fileLanguage(tab.path) ?? 'text';
 
   const originalUri = (() => {
     if (tab.diffGroup === 'disk') {

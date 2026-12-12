@@ -36,13 +36,15 @@ it('opens a visible large modal by a real pointer click, then closes by Escape',
   await page.viewport(1024, 768);
   const column = chart(600, '<div style="height:220px">Organization chart</div>');
   await until('the chart is drawn', () => !!column.querySelector('iframe'));
+  const inlineWidth = column.querySelector('iframe')!.clientWidth;
   const button = column.querySelector<HTMLButtonElement>('.gg-md-html-render__expand')!;
   await page.elementLocator(button).click();
   await until('the expanded chart is drawn', () => !!document.querySelector('[role="dialog"] iframe'));
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
   const rect = dialog.getBoundingClientRect();
-  expect(getComputedStyle(dialog.parentElement!).position).toBe('fixed');
-  expect(rect.width).toBeGreaterThan(column.querySelector('iframe')!.clientWidth);
+  expect(dialog.matches(':popover-open')).toBe(true);
+  expect(getComputedStyle(dialog).position).toBe('fixed');
+  expect(rect.width).toBeGreaterThan(inlineWidth);
   expect(rect.left).toBeGreaterThanOrEqual(0);
   expect(rect.right).toBeLessThanOrEqual(innerWidth);
   await userEvent.keyboard('{Escape}');

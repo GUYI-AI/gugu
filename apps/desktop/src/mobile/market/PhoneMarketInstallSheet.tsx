@@ -6,9 +6,10 @@ import { PhoneSheetHandle } from '../PhoneSheetHandle'
 import { Check } from '@/lib/icons'
 import { messageForUser } from '@/lib/userFacingError'
 import { rendererLogger } from '@/lib/log'
+import { PhoneAgentInstallUnconfirmed } from './phoneAgentInstall'
 
 const log = rendererLogger('phone-market/install')
-type InstallResult = { state: 'installed' } | { state: 'failed'; reason?: string }
+type InstallResult = { state: 'installed' | 'unconfirmed' } | { state: 'failed'; reason?: string }
 
 export type PhoneMarketInstallRow = {
   id: string
@@ -61,7 +62,7 @@ export function PhoneMarketInstallSheet({ rows, onClose }: {
         } catch (error) {
           const reason = messageForUser(error)
           log.warn({ deviceId: row.id, error: reason }, 'Device installation did not complete')
-          result = { state: 'failed', reason }
+          result = error instanceof PhoneAgentInstallUnconfirmed ? { state: 'unconfirmed' } : { state: 'failed', reason }
         }
         setResults(current => ({ ...current, [row.id]: result }))
         if (result.state === 'installed') setSelected(current => new Set([...current].filter(id => id !== row.id)))

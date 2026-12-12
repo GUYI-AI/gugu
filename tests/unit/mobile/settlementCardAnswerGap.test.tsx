@@ -62,6 +62,7 @@ describe('SettlementCard — 手机答不了的格子一开始就说去哪答', 
   })
 
   it('an unreadable App install answers decline and reports its error on the phone', async () => {
+    using warnings = vi.spyOn(console, 'warn')
     const onRespond = vi.fn()
     const toast = vi.fn()
     const settlement: Settlement = {
@@ -76,6 +77,7 @@ describe('SettlementCard — 手机答不了的格子一开始就说去哪答', 
     )
     await clickElement(harness.container.querySelector('[data-option-id="install"]') as HTMLElement)
     expect(onRespond).toHaveBeenCalledExactlyOnceWith({ itemId: 'item-1', optionId: 'decline', kind: 'permission' })
-    expect(toast).toHaveBeenCalledExactlyOnceWith('This install asks about a manifest this build cannot read', 'error')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('安装失败', 'error')
+    expect(warnings).toHaveBeenCalledWith('[agent-watch/app-install] operation failed', { name: 'Error' })
   })
 })

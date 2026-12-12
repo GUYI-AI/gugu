@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
+import enContacts from '@/i18n/locales/en-US/contacts'
+import zhContacts from '@/i18n/locales/zh-CN/contacts'
 
 const mocks = vi.hoisted(() => ({
   agent: { device_id: 'retired-host', removed_at: null, session_archived_at: null, session_lifecycle_revision: 3 } as { device_id: string | null; removed_at: string | null; session_archived_at: string | null; session_lifecycle_revision: number },
@@ -7,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   directoryError: null as { message: string } | null,
   binding: [] as unknown,
   bindingError: null as { message: string } | null,
-  device: { device_id: 'retired-host', is_current_device: false, capabilities: { host_kind: 'server' } },
+  device: { device_id: 'retired-host', is_current_device: false, is_online: false, capabilities: { host_kind: 'server' } },
   rpc: vi.fn(),
   rpcOn: vi.fn(),
   machineRpc: vi.fn(),
@@ -43,7 +46,7 @@ vi.mock('@/platform', () => ({ platform: mocks.platform }))
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({ confirmArchive: mocks.confirmArchive }))
 vi.mock('@/i18n', () => ({ i18n: { t: (key: string) => key } }))
 
-const { archiveOwnedAgent, confirmOwnedAgentArchive } = await import('@/lib/agents/archiveOwnedAgent')
+const { archiveOwnedAgent, archiveServerBoundAgent, confirmOwnedAgentArchive } = await import('@/lib/agents/archiveOwnedAgent')
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -53,7 +56,7 @@ beforeEach(() => {
   mocks.binding = []
   mocks.bindingError = null
   mocks.platform.kind = 'electron'
-  mocks.device = { device_id: 'retired-host', is_current_device: false, capabilities: { host_kind: 'server' } }
+  mocks.device = { device_id: 'retired-host', is_current_device: false, is_online: false, capabilities: { host_kind: 'server' } }
   mocks.listDevices.mockImplementation(async () => [mocks.device])
   const host = { sessionTimeline: { sessionOfAgent: mocks.sessionOfAgent }, sessions: { archiveSession: mocks.archiveSession } }
   mocks.rpcOn.mockReturnValue(host)
@@ -72,6 +75,84 @@ function retire(agentId = 'assistant') {
   mocks.binding = [{ agent_user_id: agentId, device_id: 'retired-host' }]
 }
 
+
+describe('owned agent cloud removal', () => {
+  it.each(['phone', 'server'])('confirms and removes a %s agent without asking its unreachable host', async (kind) => {
+    mocks.device.capabilities.host_kind = kind
+    mocks.phone.mockRejectedValue(new Error('no answer to taskhost.attach within 12000 ms'))
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
+
+    await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).resolves.toBe('toast.archivedAgentIdentity')
+
+    expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'choice' }))
+    expect(mocks.rpc).toHaveBeenCalledWith('archive_user', { p_user_id: 'ordinary', p_remove_social_identity: true })
+    expect(mocks.rpcOn).not.toHaveBeenCalled()
+    expect(mocks.phone).not.toHaveBeenCalled()
+  })
+
+  it('uses the same receipt path for an online host', async () => {
+    mocks.device.is_online = true
+    mocks.device.capabilities.host_kind = 'phone'
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
+
+    await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).resolves.toBe('toast.archivedAgentIdentity')
+
+    expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'choice' }))
+    expect([zhContacts.toast.archivedAgentIdentity, enContacts.toast.archivedAgentIdentity]).toEqual([
+      '已归档。设备离线时，会在上线后停止它。',
+      'Archived. If the device is offline, it will stop the agent when it reconnects.',
+    ])
+    expect(mocks.rpc).toHaveBeenCalledWith('archive_user', { p_user_id: 'ordinary', p_remove_social_identity: true })
+    expect(mocks.listDevices).not.toHaveBeenCalled()
+    expect(mocks.phone).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { user_id: 'other' },
+    { remove_social_identity: false },
+    { removed_at: 'invalid' },
+  ])('does not announce success for a mismatched removal receipt %o', async (change) => {
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
+    mocks.rpc.mockImplementation(async (name: string) => name === 'my_app_agent'
+      ? { data: [], error: null }
+      : { data: { user_id: 'ordinary', remove_social_identity: true, removed_at: '2026-12-02T12:00:00Z', ...change }, error: null })
+
+    await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).rejects.toMatchObject({
+      message: 'toast.archiveAgentUnconfirmed',
+      cause: expect.objectContaining({ message: expect.stringContaining('receipt does not match') }),
+    })
+    expect(mocks.phone).not.toHaveBeenCalled()
+    expect(mocks.rpcOn).not.toHaveBeenCalled()
+  })
+
+  it('keeps a cloud denial in the cause, not the user-facing error', async () => {
+    const denial = { message: 'private transport detail', code: '42501' }
+    mocks.rpc.mockImplementation(async (name: string) => name === 'my_app_agent'
+      ? { data: [], error: null } : { data: null, error: denial })
+
+    await expect(archiveOwnedAgent('ordinary')).rejects.toMatchObject({
+      message: 'toast.archiveAgentUnconfirmed',
+      cause: expect.objectContaining({ cause: denial }),
+    })
+    expect(mocks.rpcOn).not.toHaveBeenCalled()
+    expect(mocks.phone).not.toHaveBeenCalled()
+  })
+
+  it('can cancel without reaching the registered runtime or mutating the cloud', async () => {
+    mocks.device.capabilities.host_kind = 'phone'
+    mocks.phone.mockRejectedValue(new Error('no answer to taskhost.attach within 12000 ms'))
+    mocks.confirmArchive.mockImplementation(({ onCancel }) => onCancel())
+
+    await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).resolves.toBeNull()
+
+    expect(mocks.confirmArchive).toHaveBeenCalledOnce()
+    expect(mocks.rpc).toHaveBeenCalledOnce()
+    expect(mocks.rpc).toHaveBeenCalledWith('my_app_agent', expect.anything())
+    expect(mocks.phone).not.toHaveBeenCalled()
+    expect(mocks.rpcOn).not.toHaveBeenCalled()
+  })
+})
+
 describe('owned agent archive host authority', () => {
   it('archives the retired assistant in the cloud while its permanently stopped host remains registered', async () => {
     retire()
@@ -86,7 +167,7 @@ describe('owned agent archive host authority', () => {
   it('opens a retained-identity confirmation before any attempt to connect to a retired host', async () => {
     retire()
     mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, false))
-    expect(await confirmOwnedAgentArchive('assistant', 'Former assistant', archiveOwnedAgent)).toBe(true)
+    expect(await confirmOwnedAgentArchive('assistant', 'Former assistant', archiveOwnedAgent)).toBe('toast.deletedAgent')
     expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'keep', description: 'confirmations.archiveRetiredAssistant' }))
     expect(mocks.rpcOn).not.toHaveBeenCalled()
   })
@@ -94,7 +175,7 @@ describe('owned agent archive host authority', () => {
   it('leaves a retired identity intact when the confirmation is cancelled', async () => {
     retire()
     mocks.confirmArchive.mockImplementation(({ onCancel }) => onCancel())
-    expect(await confirmOwnedAgentArchive('assistant', 'Former assistant', archiveOwnedAgent)).toBe(false)
+    expect(await confirmOwnedAgentArchive('assistant', 'Former assistant', archiveOwnedAgent)).toBeNull()
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
@@ -105,50 +186,56 @@ describe('owned agent archive host authority', () => {
     expect(mocks.rpcOn).not.toHaveBeenCalled()
   })
 
-  it('keeps the cloud-only route for an agent with no device binding', async () => {
+  it('confirms and reports archive without device wording when there is no device binding', async () => {
     mocks.agent.device_id = null
-    await archiveOwnedAgent('orphan')
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
+
+    await expect(confirmOwnedAgentArchive('orphan', 'Test agent', archiveOwnedAgent)).resolves.toBe('toast.deletedAgent')
+
+    expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'only' }))
+    expect(mocks.rpc).toHaveBeenCalledWith('archive_user', { p_user_id: 'orphan', p_remove_social_identity: true })
+    expect(mocks.listDevices).not.toHaveBeenCalled()
     expect(mocks.rpcOn).not.toHaveBeenCalled()
   })
 
   it('does not mistake a temporarily offline registered device for a retired host', async () => {
-    await expect(archiveOwnedAgent('ordinary')).rejects.toThrow('temporarily unreachable')
+    await expect(archiveOwnedAgent('ordinary', { removeSocialIdentity: false })).rejects.toThrow('temporarily unreachable')
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
   it('does not exempt another agent merely because it shares the retired assistant device', async () => {
     retire()
-    await expect(archiveOwnedAgent('ordinary')).rejects.toThrow('temporarily unreachable')
+    await expect(archiveOwnedAgent('ordinary', { removeSocialIdentity: false })).rejects.toThrow('temporarily unreachable')
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
   it('preserves a failed authoritative device-directory reading', async () => {
     mocks.directoryError = { message: 'permission denied' }
-    await expect(archiveOwnedAgent('ordinary')).rejects.toMatchObject({ message: 'permission denied' })
+    await expect(archiveOwnedAgent('ordinary', { removeSocialIdentity: false })).rejects.toMatchObject({ message: 'permission denied' })
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
   it('does not treat a failed device-list request as a missing device', async () => {
     mocks.listDevices.mockRejectedValue(new Error('device list unavailable'))
-    await expect(archiveOwnedAgent('ordinary')).rejects.toThrow('device list unavailable')
+    await expect(archiveOwnedAgent('ordinary', { removeSocialIdentity: false })).rejects.toThrow('device list unavailable')
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
   it('does not treat an incomplete device list as authoritative removal', async () => {
     mocks.listDevices.mockResolvedValue([])
-    await expect(archiveOwnedAgent('ordinary')).rejects.toThrow('task host could not be resolved')
+    await expect(archiveOwnedAgent('ordinary', { removeSocialIdentity: false })).rejects.toThrow('task host could not be resolved')
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
   it('does not treat an unreadable retirement binding as absent', async () => {
     mocks.bindingError = { message: 'binding permission denied' }
-    await expect(archiveOwnedAgent('ordinary')).rejects.toMatchObject({ message: 'binding permission denied' })
+    await expect(archiveOwnedAgent('ordinary', { removeSocialIdentity: false })).rejects.toMatchObject({ message: 'binding permission denied' })
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
   it('rejects a malformed retirement reading without archiving', async () => {
     mocks.binding = [{ agent_user_id: 'assistant' }]
-    await expect(archiveOwnedAgent('ordinary')).rejects.toThrow('Could not verify')
+    await expect(archiveOwnedAgent('ordinary', { removeSocialIdentity: false })).rejects.toThrow('Could not verify')
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
@@ -226,10 +313,48 @@ describe('owned agent archive host authority', () => {
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
+  it.each([
+    new DeviceRpcTimeoutError('owner-specific request did not answer'),
+    new DeviceRpcChannelError('taskhost.attach did not answer', 'unreachable'),
+  ])('describes a known-offline timeout in the retained-identity path', async (cause) => {
+    mocks.device.capabilities.host_kind = 'phone'
+    mocks.phone.mockRejectedValue(cause)
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, false))
+
+    await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).rejects.toMatchObject({
+      message: 'toast.archiveAgentDeviceOffline', cause,
+    })
+    expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
+  })
+
+  it('does not call an online retained-identity host offline for a timeout', async () => {
+    mocks.device.is_online = true
+    const timeout = new DeviceRpcTimeoutError('request exceeded its deadline')
+    mocks.sessionOfAgent.mockRejectedValue(timeout)
+
+    await expect(archiveOwnedAgent('ordinary', { removeSocialIdentity: false })).rejects.toBe(timeout)
+    expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
+  })
+
+  it('preserves host-first archival for server uninstallation', async () => {
+    mocks.sessionOfAgent.mockResolvedValue({ projectId: 'project', sessionId: 'session' })
+    await archiveServerBoundAgent('ordinary')
+    expect(mocks.archiveSession).toHaveBeenCalledWith('project', 'session', { withChildren: false, removeSocialIdentity: true })
+    expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
+  })
+
+  it('does not remove the cloud identity when the uninstalling host cannot archive its session', async () => {
+    mocks.sessionOfAgent.mockResolvedValue({ projectId: 'project', sessionId: 'session' })
+    mocks.archiveSession.mockResolvedValue({ archived: [], unreached: [{ projectId: 'project', sessionId: 'session' }] })
+
+    await expect(archiveServerBoundAgent('ordinary')).rejects.toThrow('The task host could not be reached')
+    expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
+  })
+
   it('still routes an ordinary reachable phone host through the native phone transport', async () => {
     mocks.device.capabilities.host_kind = 'phone'
     mocks.phone.mockResolvedValueOnce({ projectId: 'project', sessionId: 'session' }).mockResolvedValueOnce({ archived: [], unreached: [] })
-    await archiveOwnedAgent('ordinary')
-    expect(mocks.phone).toHaveBeenLastCalledWith('retired-host', 'sessions.archiveSession', ['project', 'session', { withChildren: false, removeSocialIdentity: true }])
+    await archiveOwnedAgent('ordinary', { removeSocialIdentity: false })
+    expect(mocks.phone).toHaveBeenLastCalledWith('retired-host', 'sessions.archiveSession', ['project', 'session', { withChildren: false, removeSocialIdentity: false }])
   })
 })

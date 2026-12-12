@@ -114,7 +114,7 @@ export function AppMoreMenu({
       >
         <MoreHorizontal className="size-4" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44" onClick={(event) => event.stopPropagation()}>
+      <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
         {top}
         {share.length > 0 && top.length > 0 ? <DropdownMenuSeparator /> : null}
         {share}

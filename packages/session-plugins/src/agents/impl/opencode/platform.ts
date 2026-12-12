@@ -14,12 +14,10 @@ export const harnessPlatform = {
   dialect: 'opencode-config-content',
   injection: {
     tui: {
-      // 与 codex 同形:推理在咕咕持有的 `opencode serve` 里,配置文档(含中转与令牌)在它 spawn 时进环境;
-      // pty 里的 `opencode attach` 只渲染。可见进程重拉时 serve 被复用 ⇒ 令牌必须随 serve 复用,
-      // 重签会先撤销 serve 手里那一份,之后每一轮都是 `Not Found`(#6168 A 读数)。
-      credentialSinks: [{ process: 'detachedInference', carrier: 'spawnEnvConfigDocument' }],
-      tokenLifetime: 'detachedInference',
-      tokenReuseProbe: 'liveInferenceProcess',
+      // 推理就在用户看的这个进程(2.x 是它自己起的私有子进程)里,配置文档在它 spawn 时进环境 ⇒ 重起就重签。
+      credentialSinks: [{ process: 'visibleClient', carrier: 'spawnEnvConfigDocument' }],
+      tokenLifetime: 'visibleClient',
+      tokenReuseProbe: 'none',
       modelSlots: ['main'],
       wired: true,
     },

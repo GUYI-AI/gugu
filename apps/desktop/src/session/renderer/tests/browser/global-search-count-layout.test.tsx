@@ -9,7 +9,7 @@ import { resetSearchSession } from '@renderer/features/global-search/search-sess
 import type { SearchView } from '@renderer/features/global-search/use-global-search'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { PhoneMessageSearch } from '@/mobile/chat/PhoneMessageSearch'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -83,7 +83,7 @@ for (const [width, height] of [[390, 844], [1180, 820]] as const) {
     window.dispatchEvent(new Event('resize'))
     await until('the search follows the keyboard viewport', () =>
       document.querySelector('[data-testid=phone-message-search]')?.getBoundingClientRect().height === 360)
-    await Promise.all(document.querySelector('[data-testid=phone-message-search]')!.getAnimations().map(animation => animation.finished))
+    await waitForEntranceSettled(document.querySelector('[data-testid=phone-message-search]')!)
     const input = document.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
     const cancel = [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Cancel')!
     for (const control of [input, cancel]) {
@@ -94,7 +94,18 @@ for (const [width, height] of [[390, 844], [1180, 820]] as const) {
     }
     expect(getComputedStyle(document.querySelector('[data-search-keyboard-hints]')!).display).toBe('none')
     await page.screenshot({ path: `__screenshots__/ipad-search-2069/after-${width}-keyboard.png` })
+    // Closing a full-screen page must not reveal a dimming layer between two undimmed pages.
+    const backdrop = document.querySelector<HTMLElement>('.gg-sheet-backdrop')!
+    const closingFill = new Promise<string>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (!backdrop.hasAttribute('data-ending-style')) return
+        observer.disconnect()
+        resolve(getComputedStyle(backdrop).backgroundColor)
+      })
+      observer.observe(backdrop, { attributes: true, attributeFilter: ['data-ending-style'] })
+    })
     await userEvent.click(cancel)
+    expect(await closingFill).toBe('rgba(0, 0, 0, 0)')
     await until('touching Cancel leaves the search', () => !document.querySelector('[data-testid=global-search]'))
   })
 }
@@ -122,7 +133,7 @@ for (const language of ['en-US', 'zh-CN']) {
         expect(bounds(tabs), `counts=${value}`).toEqual(initial)
         for (const tab of tabs) {
           const slot = tab.lastElementChild as HTMLElement
-          expect(slot.scrollWidth).toBeLessThanOrEqual(slot.clientWidth + 1)
+          expect(slot.scrollWidth).toBeLessThanOrEqual(slot.clientWidth)
           if (value === null) expect(slot.querySelector('[data-unknown]')).not.toBeNull()
           else expect(slot.textContent).toBe(value === 0 ? '' : value === 100 ? '100+' : String(value))
         }

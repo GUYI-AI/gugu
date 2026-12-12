@@ -147,15 +147,12 @@ export function sessionViewLockOf({
   sessionViewOffered,
   remoteGeneralOnly,
   generalOnlyAgent,
-  terminalRefusedVersion,
   generalForcedHere,
   generalWired,
 }: {
   sessionViewOffered: boolean;
   remoteGeneralOnly: boolean;
   generalOnlyAgent: boolean;
-  /** The installed version, when the terminal leg does not support it (`versionRefusedLegs.tui`); else null. */
-  terminalRefusedVersion: string | null;
   generalForcedHere: boolean;
   generalWired: boolean;
 }): SessionViewLockState | null {
@@ -166,8 +163,6 @@ export function sessionViewLockOf({
       ? { view: 'general', reason: 'remote-needs-ssh' }
       : generalOnlyAgent
       ? { view: 'general', reason: 'general-only' }
-      : terminalRefusedVersion !== null && generalWired
-        ? { view: 'general', reason: 'terminal-unsupported-version', version: terminalRefusedVersion }
       : generalForcedHere
         ? { view: 'general', reason: 'general-required-here' }
         : !generalWired
