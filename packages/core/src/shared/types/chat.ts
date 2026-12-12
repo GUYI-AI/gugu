@@ -355,6 +355,8 @@ export interface DeviceSessionSummary {
   isPinnedToSidebar?: boolean
   unseen?: boolean
   parentConversationId?: string | null
+  /** The originating group, topic or DM. Null confirms no birth chat. Older hosts omit it. */
+  bornInChatId?: string | null
   /**
    * 这条会话的 agent(`identity.users.id`,不带 `user:` 前缀;没有身份 = null)。#7199 才加:机器离线时
    * 任务区也要认得出哪条是个人助理自己的(它不进任务区)。缺席 = 老宿主不报,❌ 当成「没有 agent」。

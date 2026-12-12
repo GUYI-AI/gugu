@@ -166,6 +166,8 @@ export type DeviceSessionDigestEntry = {
   isPinnedToSidebar?: boolean
   unseen?: boolean
   parentConversationId?: string | null
+  /** Birth chat metadata. Explicit null means no chat, omission means unknown. */
+  bornInChatId?: string | null
   /** 这条会话的 agent id(#7199,见 `DeviceSessionSummary.agentUserId`);宿主还没读到花名册时不带。 */
   agentUserId?: string | null
 }
