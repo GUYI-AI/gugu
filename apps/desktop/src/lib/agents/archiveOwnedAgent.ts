@@ -3,7 +3,7 @@ import { archiveIdentity } from '@gugu/core/cloud/agentIdentityRemoval'
 import { agentSessionArchivalRpcArgs } from '@gugu/core/cloud/sessionArchival'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
-import { ASSISTANT_APP_ID, isRetiredAssistantAgent, pickAssistant } from '@gugu/core/shared/retiredAssistant'
+import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, isRetiredAssistantAgent, pickAssistant } from '@gugu/core/shared/retiredAssistant'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { archiveTimestamp } from '@gugu/core/shared/sessionArchival'
 import type { ArchiveOutcome } from '@shared/core/sessions/sessions'
@@ -51,7 +51,7 @@ async function sessionOnDevice(device: Device, agentUserId: string): Promise<Ses
 
 async function ownsRetiredAssistant(agentUserId: string): Promise<boolean> {
   // Retirement leaves the device registration and App binding behind. Never infer retirement from a host timeout.
-  const { data, error } = await identityDb.rpc('my_app_agent', { p_app_id: ASSISTANT_APP_ID })
+  const { data, error } = await identityDb.rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS)
   if (error) throw error
   return isRetiredAssistantAgent(agentUserId, pickAssistant(data)?.agentId)
 }
