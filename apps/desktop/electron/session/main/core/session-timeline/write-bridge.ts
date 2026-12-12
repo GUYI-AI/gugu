@@ -78,7 +78,7 @@ export async function deliverSessionCancel(target: SessionWriteTarget): Promise<
   if (!sessionCancel) {
     throw new SessionWriteError('cancel_unavailable', '主进程还没接上「停止」这条通道');
   }
-  // The person's Stop from another device: what waits for the agent then waits for them, as on this one.
+  // Retire insert cancellation attempts just as a local Stop does.
   sessionLife().stopTurn(target.id);
   return { cancelled: await sessionCancel(target.id, true) };
 }

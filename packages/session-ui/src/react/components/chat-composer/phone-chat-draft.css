@@ -8,7 +8,7 @@
   align-content: end; /* usePhoneCardMotion moves the height; the keys stay on the bottom edge */
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-multiline] [data-slot='composer-bar'],
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'][data-draft-attachments] { border-radius: 20px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'][data-draft-attachments] { --phone-draft-radius: 20px; border-radius: var(--phone-draft-radius); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-chat-actions] [data-slot='composer-input'],
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-voice-recording] [data-slot='composer-input'] {
   /* One line of the system's text size; the 48px capsule gives up its inset before it grows. */
@@ -47,10 +47,10 @@
   align-items: center;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-attachment], [data-phone-expressions], [data-phone-send], [data-voice-microphone]) {
-  width: 36px;
-  min-width: 36px;
-  height: 40px;
-  min-height: 40px;
+  width: var(--phone-key-width, 36px);
+  min-width: var(--phone-key-width, 36px);
+  height: var(--phone-key-height, 40px);
+  min-height: var(--phone-key-height, 40px);
   margin: 0;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > button:is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) {
@@ -58,7 +58,7 @@
   padding: 0;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-voice-microphone] > svg { translate: none; }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] { border-width: 4px 2px; }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] { border-width: var(--phone-send-inset, 4px 2px); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] > :is([data-phone-attachment], [data-phone-expressions], [data-voice-microphone]) > svg,
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] [data-phone-glyphs] svg {
   width: 24px;
@@ -130,7 +130,7 @@
   bottom: calc(12px + env(safe-area-inset-bottom));
 }
 
-/* Paint a true circle independently of the unchanged 36×40 rectangular action target. */
+/* Paint a true circle independently of the action target. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send] {
   --phone-send-face: var(--live-light);
   background-color: transparent;
@@ -210,7 +210,7 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send] { animation: gg-phone-send-room 180ms cubic-bezier(.2, 0, 0, 1); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send]::before,
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-motion='enters'] > [data-phone-send] > svg { animation: gg-phone-send-face 180ms cubic-bezier(.2, 0, 0, 1), gg-phone-send-ink 120ms ease; }
-@keyframes gg-phone-send-room { from { margin-inline-end: -36px; clip-path: inset(0 36px 0 0); } to { clip-path: inset(0); } }
+@keyframes gg-phone-send-room { from { margin-inline-end: calc(-1 * var(--phone-key-width, 36px)); clip-path: inset(0 var(--phone-key-width, 36px) 0 0); } to { clip-path: inset(0); } }
 @keyframes gg-phone-send-face { from { transform: scale(.5); } }
 @keyframes gg-phone-send-ink { from { opacity: 0; } }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] {
@@ -218,16 +218,16 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 40px;
-  margin-inline-end: -36px;
-  clip-path: inset(0 36px 0 0);
+  width: var(--phone-key-width, 36px);
+  height: var(--phone-key-height, 40px);
+  margin-inline-end: calc(-1 * var(--phone-key-width, 36px));
+  clip-path: inset(0 var(--phone-key-width, 36px) 0 0);
   color: var(--color-white);
   opacity: 0;
   pointer-events: none;
   animation: gg-phone-send-room-out 180ms cubic-bezier(.2, 0, 0, 1), gg-phone-send-ink-out 120ms ease;
 }
-[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving]::before { content: ''; position: absolute; inset: 4px 2px; border-radius: 50%; background: var(--live-light); }
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving]::before { content: ''; position: absolute; inset: var(--phone-send-inset, 4px 2px); border-radius: 50%; background: var(--live-light); }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] > svg { position: relative; width: 18px; height: 18px; stroke-width: 2.5; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving]::before,
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-phone-send-leaving] > svg { transform: scale(.5); animation: gg-phone-send-face-out 180ms cubic-bezier(.2, 0, 0, 1); }

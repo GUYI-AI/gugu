@@ -7,7 +7,8 @@ import { requestComposerEntryFocus } from '@/lib/composerEntryFocus'
 import { publishSidebarChatView } from '@/lib/sidebarChatsBridge'
 import { installSessionViewRequestBridge, SESSION_VIEW_REQUEST_BRIDGE_KEY } from '@renderer/features/sessions/stores/session-view-requests'
 import { openChatOnScreen, returnToChatOnScreen } from '@renderer/features/chats/open-chat'
-import { showOnScreen, showBesideOnScreen } from '@renderer/app/screen-layout-actions'
+import { navigateToGroupRoot, showOnScreen, showBesideOnScreen } from '@renderer/app/screen-layout-actions'
+import { contentKey, screenLayout } from '@renderer/app/screen-layout'
 import { chat, message, createReactHarness, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
@@ -87,6 +88,17 @@ it('hands focus over for pointer and Enter activation, but never for refresh, ne
   await userEvent.keyboard('{Enter}')
   await until('Enter activation reaches the real composer', () => document.activeElement === editor())
   expect(screen.show).toHaveBeenCalledTimes(2)
+})
+
+it('going back to the group the screen is already on hands focus over too', async () => {
+  vi.mocked(navigateToGroupRoot).mockImplementation(() => {})
+  const current = vi.spyOn(screenLayout, 'currentEntry', 'get').mockReturnValue(contentKey({ kind: 'chat', chatId: group }))
+  try {
+    await render()
+    await page.getByRole('option').nth(0).click()
+    await until('the open group takes the keyboard', () => document.activeElement === editor())
+    expect(navigateToGroupRoot).toHaveBeenCalledOnce()
+  } finally { current.mockRestore() }
 })
 
 it('preserves an uncommitted Chinese search composition while messages arrive and rows reorder', async () => {

@@ -1,4 +1,5 @@
 export type PendingVerify = { from: string; to: string; attempts: number; request?: number }
+export function windowsLockOwner(pid: number, modified: number): boolean
 export function acquireHomeLock(home: string, alive?: (pid: number) => boolean): (() => void) | null
 export function claimHomeLock(home: string): (() => void) | null
 export function ownsHomeLock(home: string): boolean | undefined
@@ -7,7 +8,8 @@ export function readPendingVerify(home: string): PendingVerify | null
 export function writePendingVerify(home: string, pending: PendingVerify): void
 export function markServerReady(home: string, now?: number): void
 export function writeJson(file: string, value: unknown): void
-export function pointCurrent(home: string, directory: string): void
+export function currentDirectory(home: string, platform?: NodeJS.Platform): string
+export function pointCurrent(home: string, directory: string, platform?: NodeJS.Platform): void
 export function readBadVersions(home: string): Record<string, number>
 export function legacyGuardActive(home: string): boolean
 export function migrateAccountLayout(home: string): void

@@ -118,6 +118,7 @@ export function segmentItem(item: ChatMessage, segment: DeliverySegment, index: 
   );
   return {
     ...item, id: `${item.id}:batch-${index}`, text: split.text, attachments,
+    receivedMessages: item.receivedMessages?.filter(message => message.id === segment.facts?.messageId?.replace(/^msg:/, '')),
     guguDelivery: { body: segment.body, segments: [segment] },
   };
 }

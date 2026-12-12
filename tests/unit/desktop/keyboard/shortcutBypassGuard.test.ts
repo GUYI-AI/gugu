@@ -14,7 +14,6 @@ import { describe, expect, it } from 'vitest'
  */
 const ALLOWED: Record<string, string> = {
   'apps/desktop/src/session/renderer/lib/commands/keyboard-dispatcher.tsx': 'the dispatcher itself',
-  'apps/desktop/src/session/renderer/lib/aux-document.ts': 'transport: hands a popped-out window\'s keys to the dispatcher',
   'apps/desktop/src/components/ContentContextMenuHost.tsx': 'an open context menu\'s own item accelerators',
   'apps/desktop/src/components/ImagePreviewProvider.tsx': 'the open image viewer\'s own keys',
   'apps/desktop/src/components/imageAnnotate/useAnnotateCanvas.ts': 'the open annotation canvas\'s own keys',

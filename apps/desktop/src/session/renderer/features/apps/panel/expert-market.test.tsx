@@ -21,7 +21,7 @@ const row = (id: string, values: Record<string, unknown>) => ({
 const db = vi.hoisted(() => ({ experts: [] as unknown[], uses: [] as unknown[], refused: null as null | Record<string, unknown> }));
 vi.mock('@/lib/supabase', async (original) => {
   const reply = (data: unknown) => {
-    const chain = { order: () => chain, then: (done: (value: unknown) => unknown) => Promise.resolve(db.refused ? { data: null, error: db.refused } : { data, error: null }).then(done) };
+    const chain = { order: () => chain, abortSignal: () => chain, then: (done: (value: unknown) => unknown) => Promise.resolve(db.refused ? { data: null, error: db.refused } : { data, error: null }).then(done) };
     return chain;
   };
   return {

@@ -566,7 +566,7 @@ function getBrowserShortcuts(
 ): Map<CommandId, ParsedShortcut[]> {
   const shortcuts = new Map<CommandId, ParsedShortcut[]>();
   for (const commandId of Object.keys(COMMANDS) as CommandId[]) {
-    if (commandId === 'app.closeModal' || COMMANDS[commandId].ignoreWhenBrowserFocused) {
+    if (COMMANDS[commandId].ignoreWhenBrowserFocused) {
       continue;
     }
 

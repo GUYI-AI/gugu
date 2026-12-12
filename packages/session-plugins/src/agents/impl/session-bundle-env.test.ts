@@ -232,3 +232,39 @@ describe.each([
     }
   });
 });
+
+describe('approval tier boundaries after the plan migration', () => {
+  const build = (id: string, surface: HarnessSessionSurface, permissionMode: 'read-only' | 'edit' | 'full-access') =>
+    pluginRegistry.get(id)!.behavior.sessionBundle!
+      .materialize({ surface, lifecycle: 'fresh', cwd: CWD }, { ...bundle(), autonomy: { permissionMode } });
+
+  it('does not run a saved Kilo read-only session as the writable code agent', () => {
+    expect(build('kilocode', 'acp', 'read-only').sessionCreatePatch).toEqual({ agent: 'ask' });
+    expect(build('kilocode', 'acp', 'full-access').sessionCreatePatch).toEqual({ agent: 'full-access' });
+    for (const tier of ['read-only', 'full-access'] as const) {
+      const config = JSON.parse(build('kilocode', 'acp', tier).env.KILO_CONFIG_CONTENT!);
+      expect(config.agent.ask.permission).toMatchObject({ edit: 'deny', notebook_edit: 'deny' });
+      expect(config.agent['full-access'].permission).toMatchObject({ '*': 'allow' });
+    }
+  });
+
+  it('asks before OpenCode edits on both legs, including the return from Full', () => {
+    for (const surface of ['tui', 'acp'] as const) {
+      const config = JSON.parse(build('opencode', surface, 'read-only').env.OPENCODE_CONFIG_CONTENT!);
+      expect(config.permission).toMatchObject({ edit: 'ask', bash: 'ask' });
+    }
+    const full = JSON.parse(build('opencode', 'acp', 'full-access').env.OPENCODE_CONFIG_CONTENT!);
+    expect(full.permission).toBe('allow');
+    expect(full.agent.build.permission).toMatchObject({ edit: 'ask', task: 'deny' });
+  });
+
+  it('keeps the native MiMo modes and the current Full IDs of Kimi and CodeBuddy', () => {
+    const modes = (id: string) => {
+      const approval = pluginRegistry.get(id)!.capabilities.autoApprove;
+      return approval.kind === 'supported' ? approval.modes : undefined;
+    };
+    expect(modes('mimocode')).toEqual({ plan: { id: 'plan' }, edit: { id: 'build' }, 'full-access': { id: 'full-access' } });
+    expect(modes('kimi')?.['full-access']?.id).toBe('auto');
+    expect(modes('codebuddy')?.['full-access']?.id).toBe('fullAccess');
+  });
+});

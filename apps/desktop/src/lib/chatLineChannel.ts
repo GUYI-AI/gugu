@@ -2,6 +2,7 @@
 // 成员已读水位、成员进出 —— **只在这里**接一次:每条线交出同一个 ChatLine 端口,attachChatLine 订这条会话自己的频道
 // chat:<id>(conversationChannel)并落地。端口字段全部必填,哪条线少接一个 sink 就编译不过。
 import type { Dispatch, SetStateAction } from 'react'
+import { announceLiveCalls, liveCallsOf } from './messages/liveCalls'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { advanceMemberReadSeq } from '@gugu/core/shared/ui/messageState'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
@@ -52,14 +53,25 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
   const { chatId, userId } = line
   const readMembers = () => chatService.getOtherMembersReadSeqs(chatId, userId)
     .then(seqs => reconcileMemberReadSeqs(chatId, seqs, line))
+  // The newest seq this line has had since it first opened: a call landing above it is new while the conversation is open
+  // (@@@live-calls); an edit of an older message is not.
+  let openedAt: number | null = null
   const channel = attachConversationChannel(chatId, userId, topics, {
     open: async () => {
       const opened = await line.open()
+      openedAt ??= opened.latestSeq
       const others = Object.fromEntries(Object.entries(opened.reads).filter(([member]) => member !== userId))
       reconcileMemberReadSeqs(chatId, others, line)
       return opened
     },
-    land: span => land(line, span),
+    land: async span => {
+      await land(line, span)
+      if (openedAt === null) return
+      const rows = span.events.flatMap(e => e.kind === 'message' ? [e.message] : [])
+      const floor = openedAt
+      announceLiveCalls(liveCallsOf(rows.filter(row => row.seq > floor), userId))
+      openedAt = Math.max(floor, ...rows.map(row => row.seq))
+    },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
     read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq)),
     room: (kind: RoomKind) => {

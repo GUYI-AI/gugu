@@ -22,7 +22,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from '@renderer/lib/ui/dropdown-menu';
-import { BoundShortcut } from '@renderer/lib/ui/shortcut';
+import { BoundShortcut, useShortcutTitle } from '@renderer/lib/ui/shortcut';
 import {
   getSessionWorkspaceActionOrder,
   sessionWorkspaceActionBlocked,
@@ -44,6 +44,7 @@ import { useChatFolderName } from '@/components/chat/chatFolderName';
  */
 export const TabBarAddMenu = observer(function TabBarAddMenu({ chatId }: { chatId?: string }) {
   const { translate } = useSessionMessages();
+  const shortcutTitle = useShortcutTitle();
   const [open, setOpen] = useState(false);
   const menu = (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -53,6 +54,7 @@ export const TabBarAddMenu = observer(function TabBarAddMenu({ chatId }: { chatI
             size="icon-sm"
             variant="ghost"
             aria-label={translate('session.addPanel')}
+            title={shortcutTitle(translate('session.addPanel'), chatId ? undefined : 'session.openAddMenu')}
             data-testid={chatId ? 'block-panel-plus' : undefined}
           />
         }

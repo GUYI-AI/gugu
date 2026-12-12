@@ -71,6 +71,41 @@ describe('owner connection runtime', () => {
       [operationId,admissionId,null],[operationId,admissionId,null],
     ])
   })
+  it.each([
+    { at: 'authority', outcome: 'CONNECTION_ROUTE_CHECK_FAILED', calls: 0 },
+    { at: 'effect', outcome: 'CONNECTION_OUTCOME_UNKNOWN', calls: 1 },
+  ])('classifies an interruption at $at after admission without replay', async ({ at,outcome,calls }) => {
+    const { runtime,applyConnection } = setup(),worker = runtime()
+    let admitted = false,readsAfterAdmission = 0
+    authority.mockImplementation(async () => {
+      // First read is the routed admit's return check; the second is immediately before device work.
+      if (admitted && ++readsAfterAdmission === 2 && at === 'authority') throw new Error('AUTHORITY_READ_INTERRUPTED')
+      return answer({ version: 1,mode: 'owner',epoch: '1',phase: 'stable',acceptingNewOperations: true })
+    })
+    if (at === 'effect') applyConnection.mockRejectedValueOnce(new Error('DEVICE_OUTCOME_LOST'))
+    rpc.mockImplementation(async (name,args) => {
+      if (name === 'connection_snapshot') return answer({ version: 1,state: 'ready',revision: '5',items: [],application: [] })
+      if (name === 'connection_pending') return answer({ version: 1,revision: '5',changes: [{
+        ...change,operation: 'save',payload: { data: change.payload.before },
+      }] })
+      if (name === 'connection_admit' && args.p_operation_id) {
+        admitted = true
+        return answer({ admitted: true,revision: '5',operationId,operationRevision: '5',requestHash,admissionId })
+      }
+      if (name === 'connection_admit') return answer({ admitted: true,revision: '5' })
+      if (name === 'connection_ack') return answer({ operationId,admissionId,revision: '5',status: 'failed',errorCode: args.p_error_code,terminal: true })
+      throw new Error('Unexpected connection RPC: ' + name)
+    })
+    try {
+      const prepared = worker.prepare()
+      if (at === 'authority') await expect(prepared).resolves.toBeUndefined()
+      else await expect(prepared).rejects.toMatchObject({ code: outcome })
+      expect(applyConnection).toHaveBeenCalledTimes(calls)
+      expect(rpc.mock.calls.filter(([name]) => name === 'connection_ack').map(([,args]) => args)).toEqual([
+        expect.objectContaining({ p_operation_id: operationId,p_admission_id: admissionId,p_error_code: outcome,p_terminal: true }),
+      ])
+    } finally { worker.dispose() }
+  })
   it('reports a server-side started operation without replay when no completion exists locally', async () => {
     const { runtime,applyConnection } = setup()
     rpc.mockImplementation(async (name: string) => {
