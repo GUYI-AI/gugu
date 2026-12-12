@@ -143,7 +143,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
       // Something calling on you: the pill says how many and lands on the first of them; otherwise on the first unread.
       const calls = locator.first_call ? chat.calls : 0
       const saved = locator.first_call ? { ...locator, message_id: locator.first_call.message_id, message_seq: locator.first_call.seq } : locator
-      const entry = { chatId, epoch: getMessageSnapshotEpoch(chatId), locator: saved, calls, consume: () => consumeUnreadEntry(chatId, saved) }
+      const entry = { chatId, epoch: getMessageSnapshotEpoch(chatId), locator: saved, calls, through: chat.next_message_seq - 1, consume: () => consumeUnreadEntry(chatId, saved) }
       setUnreadEntries((previous) => ({ ...previous, [chatId]: entry }))
     } else dropUnreadEntry(chatId) // an opening with nothing new has no first unread: an earlier opening's pill goes
   }, [deps.chatsRef, getMessageSnapshotEpoch, consumeUnreadEntry, dropUnreadEntry])

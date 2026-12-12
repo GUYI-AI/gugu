@@ -196,7 +196,7 @@ function acknowledgeOnScreenChatRows(
     // count to the matching opening only; never put it back into the list or change the read position.
     const listed = context.serviceById.get(chat.id) ?? chat
     if (listed.first_call && listed.calls > row.calls) {
-      announceLiveCalls([], { accountId: context.accountId, chatId: chat.id, firstSeq: listed.first_call.seq, count: listed.calls })
+      announceLiveCalls([], { accountId: context.accountId, chatId: chat.id, firstSeq: listed.first_call.seq, count: listed.calls, through: listed.next_message_seq - 1 })
     }
     return row
   })

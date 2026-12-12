@@ -77,7 +77,7 @@ it.each([390, 1100])('an opening whose first unread is a mention already on scre
   await page.viewport(width, 700)
   harness = createReactHarness()
   const consume = vi.fn()
-  await open({ chatId: 'group', consume, calls: 1, locator: { message_id: 'm40', message_seq: 40, first_call: { message_id: 'm40', seq: 40 } } })
+  await open({ chatId: 'group', consume, calls: 1, through: 40, locator: { message_id: 'm40', message_seq: 40, first_call: { message_id: 'm40', seq: 40 } } })
   const scroller = harness.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
   const scrolls = vi.fn()
   scroller.addEventListener('scroll', scrolls)

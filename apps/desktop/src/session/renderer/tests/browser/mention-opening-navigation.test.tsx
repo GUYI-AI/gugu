@@ -159,6 +159,57 @@ it.each([1100,375])('a new mention read at the bottom leaves the opening\'s ment
   expect(pill()).toBeNull()
 })
 
+// The list's later count for this opening already includes the mention read at the bottom: it moves the count's bound with
+// it, so the pill never shows that mention, not even for a frame.
+it.each([1100,375])('a later count that includes the mention read at the bottom never shows it at %i', async width=>{
+  const {entry,show,chatsRef,list}=await open(width,2,21)
+  const withNew=[...list,message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who]})]
+  announceLiveCalls([{chatId:'group',seq:41}])
+  await show(entry,withNew)
+  await until('the new mention is read at the bottom',()=>{const row=rect(41),view=viewport().getBoundingClientRect();return !!row&&row.top>=view.top&&row.bottom<=view.bottom})
+  await settled()
+  const labels=new Set<string>()
+  const watch=new MutationObserver(()=>labels.add(pill()?.textContent ?? ''))
+  watch.observe(harness.container,{subtree:true,childList:true,characterData:true})
+  cleanups.push(()=>watch.disconnect())
+  chatsRef.current=[{...listed(3),next_message_seq:42}]
+  await show(entry,withNew)
+  await settled()
+  expect(pill()?.textContent).toContain('2 mentions')
+  expect([...labels].filter(label=>label.includes('3 mentions'))).toEqual([])
+  await clickTo(7)
+  await clickTo(21)
+  expect(pill()).toBeNull()
+})
+
+// The opening is known by its first mention as it opened. Seeing that mention in passing ends its stop, not the opening:
+// a later count anchored at it still belongs here and brings the pill back for the mention not yet seen.
+it.each([1100,375])('a later count still finds the opening after its first mention was seen in passing at %i', async width=>{
+  const {entry,show,chatsRef}=await open(width,1,21)
+  // Up past m21 without it ever being on screen: creep until it mounts above the view, jump it to below the view in one
+  // step, then on in jumps (rows mounting above keep what is on screen where it is).
+  await until('m21 mounted above the view',()=>{if(rect(21))return true;viewport().scrollTop-=40;return false})
+  expect(rect(21)!.bottom).toBeLessThanOrEqual(viewport().getBoundingClientRect().top)
+  viewport().scrollTop-=viewport().getBoundingClientRect().top-rect(21)!.top+viewport().clientHeight+50
+  await until('m7 mounted above',()=>{if(rect(7))return true;viewport().scrollTop-=viewport().clientHeight;return false})
+  await until('m7 seen in passing',()=>{
+    const row=rect(7),view=viewport().getBoundingClientRect()
+    if(row&&row.top>=view.top&&row.bottom<=view.bottom) return !pill()
+    if(row) viewport().scrollTop+=row.top-view.top-40
+    return false
+  })
+  await settled()
+  expect(sees(21)).toBe(false)
+  chatsRef.current=[listed(2)]
+  await show(entry)
+  await settled()
+  expect(pill()?.textContent).toContain('↓')
+  expect(pill()?.textContent).toContain('1 mention')
+  await clickTo(21)
+  expect(readNextCalls).toHaveBeenCalledWith('group',7)
+  expect(pill()).toBeNull()
+})
+
 // @@@row-placement: a mention that came into view on the way up was seen there, as its read was; no pill sends the reader back.
 it.each([1100,375])('scrolling past a known mention counts it seen at %i', async width=>{
   await open(width,1,0)
@@ -221,7 +272,7 @@ async function openPagedMentions() {
   }
   vi.mocked(readNextCalls).mockImplementation(async(_,after)=>pagedMentions.filter(n=>n>after).slice(0,20))
   const consume=vi.fn()
-  const unreadEntry:CapturedUnreadEntry={chatId:'group',calls:25,
+  const unreadEntry:CapturedUnreadEntry={chatId:'group',calls:25,through:69,
     locator:{message_id:'m20',message_seq:20,first_call:first},consume}
   await renderWithAppProviders(harness,<Content/>,{chat:{chats:[group],activeChat:group,activeChatId:'group',unreadEntry}})
   await until('the opening mention pill is present',()=>!!pill() && !!rect(40))

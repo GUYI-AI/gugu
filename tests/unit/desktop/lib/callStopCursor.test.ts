@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import {
-  arriveCalls, callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
+  callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, retainOpeningCount, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
 } from '../../../../apps/desktop/src/lib/messages/callStopCursor'
 import { liveCallsOf } from '../../../../apps/desktop/src/lib/messages/liveCalls'
 import type { ChannelMessage } from '../../../../apps/desktop/src/lib/channelMessageRow'
@@ -122,14 +122,27 @@ describe('a stop seen on screen is no longer a stop', () => {
     expect(callStopsAhead(withServerCalls(cursor, [], 20), loaded, 'me')).toEqual([5])
   })
 
-  it('a call that landed since the opening, read or passed, takes none of the opening\'s calls off the count', () => {
-    let read = seeCallStop(arriveCalls(startCallStops('c', 7, 2), [{ chatId: 'c', seq: 41 }]), 41)
+  it('a call past the count\'s snapshot, read or passed, takes none of the counted calls off it', () => {
+    let read = seeCallStop(startCallStops('c', 7, 2, 40), 41)
     expect(remainingCallStops(read)).toBe(2)
     read = passCallStop(read, 7)
     expect([remainingCallStops(read), needsServerCalls(read)]).toEqual([1, true])
-    let passed = passCallStop(withLiveCalls(startCallStops('c', 7, 2), [{ chatId: 'c', seq: 41 }]), 7)
+    let passed = passCallStop(withLiveCalls(startCallStops('c', 7, 2, 40), [{ chatId: 'c', seq: 41 }]), 7)
     passed = passCallStop(passed, 41)
     expect([remainingCallStops(passed), needsServerCalls(passed)]).toEqual([1, true])
+  })
+
+  it('a later snapshot that counts the call already read moves the bound with it: the count never shows it', () => {
+    const read = seeCallStop(startCallStops('c', 7, 2, 40), 41)
+    const refreshed = retainOpeningCount(read, 3, 41)
+    expect(remainingCallStops(refreshed)).toBe(2)
+    expect(retainOpeningCount(refreshed, 2, 45)).toBe(refreshed)
+  })
+
+  it('the opening keeps its first call once that stop was seen, so a later count still finds it', () => {
+    const seen = seeCallStop(startCallStops('c', 7, 1, 40), 7)
+    expect([seen.first, seen.seqs, remainingCallStops(seen)]).toEqual([7, [], 0])
+    expect(remainingCallStops(retainOpeningCount(seen, 2, 40))).toBe(1)
   })
 
   it('a provisional stop seen before the server answered for it stays out of its batch', () => {

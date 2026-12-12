@@ -22,13 +22,15 @@ export type CallStopCursor = {
   calls: number
   /** Stops seen on screen before the cursor reached them: out of `seqs`, and never a stop again. */
   seen: ReadonlySet<number>
-  /** Calls that landed while this opening is shown: never part of `calls`, so passing or seeing one takes none off it. */
-  arrived: ReadonlySet<number>
+  /** This opening's first call, as it opened: a later count belongs to it only if it starts here. */
+  first: number | null
+  /** `calls` counts the calls up to this seq, the tail of the snapshot it came from: only those passed or seen take one off. */
+  through: number
 }
 
-export function startCallStops(chatId: string, firstCall: number | null, calls = 0): CallStopCursor {
+export function startCallStops(chatId: string, firstCall: number | null, calls = 0, through = Number.POSITIVE_INFINITY): CallStopCursor {
   return { chatId, opening: {}, seqs: firstCall === null ? [] : [firstCall], albums: new Set(), next: 0,
-    asked: firstCall ?? 0, more: firstCall !== null, calls, seen: new Set(), arrived: new Set() }
+    asked: firstCall ?? 0, more: firstCall !== null, calls, seen: new Set(), first: firstCall, through }
 }
 
 /** The server's next batch after `cursor.asked`; fewer than `batch` means it holds no more. */
@@ -39,14 +41,12 @@ export function withServerCalls(cursor: CallStopCursor, seqs: readonly number[],
     asked: seqs.length ? seqs[seqs.length - 1]! : cursor.asked, more: seqs.length === batch }
 }
 
-/** Calls landing now, whether they become stops (withLiveCalls) or are read as they land. */
-export function arriveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]): CallStopCursor {
-  const landed = calls.filter(call => call.chatId === cursor.chatId && !cursor.arrived.has(call.seq))
-  return landed.length ? { ...cursor, arrived: new Set([...cursor.arrived, ...landed.map(call => call.seq)]) } : cursor
+/** A later count for the same opening (same first call), from a snapshot reaching `through`: it may only grow the count. */
+export function retainOpeningCount(cursor: CallStopCursor, count: number, through: number): CallStopCursor {
+  return cursor.more && count > cursor.calls ? { ...cursor, calls: count, through } : cursor
 }
 
-export function withLiveCalls(start: CallStopCursor, calls: readonly LiveCall[]): CallStopCursor {
-  const cursor = arriveCalls(start, calls)
+export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]): CallStopCursor {
   let seqs: number[] | null = null
   let albums: Set<string> | null = null
   for (const call of calls) {
@@ -61,14 +61,14 @@ export function withLiveCalls(start: CallStopCursor, calls: readonly LiveCall[])
 }
 
 /**
- * The stops still ahead: those known, or while the server may hold more, the list's count less the opening's calls already
- * passed or seen. A call that landed since is not one of them, and neither is a possible next page.
+ * The stops still ahead: those known, or while the server may hold more, the list's count less the calls it counted that
+ * were passed or seen. A call past the count's snapshot was never in it, and a possible next page is not a call.
  */
 export function remainingCallStops(cursor: CallStopCursor | null): number {
   if (!cursor) return 0
   const known = cursor.seqs.length - cursor.next
   if (!cursor.more) return known
-  const counted = (seq: number) => !cursor.arrived.has(seq)
+  const counted = (seq: number) => seq <= cursor.through
   const taken = cursor.seqs.slice(0, cursor.next).filter(counted).length + [...cursor.seen].filter(counted).length
   return Math.max(known, cursor.calls - taken)
 }

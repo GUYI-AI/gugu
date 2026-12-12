@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { requestUnreadMessageReveal, type CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
 import {
-  arriveCalls, callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
+  callStopsAhead, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, retainOpeningCount, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
   type CallStopCursor,
 } from '@/lib/messages/callStopCursor'
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
@@ -61,25 +61,28 @@ export function useMentionJump(input: Input) {
   useEffect(() => {
     if (!entry || entry.chatId !== chatId) return
     leftBottomRef.current = false
-    setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.calls))
+    setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.calls, entry.through))
   }, [entry, chatId])
   // A call covered by the open response isn't announced again. Only a refresh anchored at the same first
-  // call describes this opening: don't reset its position, or let a subsequent read erase its stops.
-  const listed = useChatStoreSelect(({ activeChat }) => activeChat && activeChat.id === cursor?.chatId
-    && activeChat.first_call && activeChat.first_call.seq === cursor.seqs[0] ? activeChat.calls : 0)
+  // call describes this opening: don't reset its position, or let a subsequent read erase its stops. The opening is
+  // known by its first call as it opened (`first`): a stop seen or passed since leaves `seqs`, not the opening.
+  const listedRow = (activeChat: ChatItem | null | undefined) => activeChat && activeChat.id === cursor?.chatId
+    && activeChat.first_call && activeChat.first_call.seq === cursor.first ? activeChat : null
+  const listed = useChatStoreSelect(({ activeChat }) => listedRow(activeChat)?.calls ?? 0)
+  const listedThrough = useChatStoreSelect(({ activeChat }) => (listedRow(activeChat)?.next_message_seq ?? 1) - 1)
   useEffect(() => {
-    if (listed) setCursor(now => retainOpeningCount(now, listed))
-  }, [listed, cursor?.opening])
+    if (listed) setCursor(now => now && retainOpeningCount(now, listed, listedThrough))
+  }, [listed, listedThrough, cursor?.opening])
   useEffect(() => watchLiveCalls((calls, opening) => {
     if (opening) {
       if (presentedRef.current && opening.accountId === accountId) setCursor(current =>
-        current?.chatId === opening.chatId && current.seqs[0] === opening.firstSeq
-          ? retainOpeningCount(current, opening.count) : current)
+        current?.chatId === opening.chatId && current.first === opening.firstSeq
+          ? retainOpeningCount(current, opening.count, opening.through) : current)
       return
     }
     // A call landing at the bottom I am reading is seen as it lands.
-    const read = presentedRef.current && isAtBottomRef.current && isAppActive()
-    setCursor(current => current && (read ? arriveCalls(current, calls) : withLiveCalls(current, calls)))
+    if (presentedRef.current && isAtBottomRef.current && isAppActive()) return
+    setCursor(current => current && withLiveCalls(current, calls))
   }), [accountId, isAtBottomRef])
 
   const dismiss = useCallback(() => {
@@ -154,10 +157,6 @@ export function useMentionJump(input: Input) {
   const count = remainingCallStops(cursor)
   const mentions: MentionPill | null = presented && count > 0 ? { count, below, busy, onJump: () => void jump(), onDismiss: dismiss } : null
   return { mentions, dismissUnread: dismiss, onAtBottomChange }
-}
-
-function retainOpeningCount(cursor: CallStopCursor | null, count: number): CallStopCursor | null {
-  return cursor?.more && count > cursor.calls ? { ...cursor, calls: count } : cursor
 }
 
 /** The message at a stop, from what is loaded or read from the server; null when it is gone or hidden from me. */
