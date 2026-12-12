@@ -26,7 +26,6 @@ import '@renderer/index.css';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', async (original) => ({ ...(await original<object>()), ShellSidebarToggle: () => null }));
-vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSampleProject: () => ({ shown: false, settled: true, owner: null }) }));
 // The column as InnerSidebarFrame draws it (its rows have their own tests): a head, then the modules.
 const modules = vi.hoisted(() => ({ open: null as string | null }));
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {

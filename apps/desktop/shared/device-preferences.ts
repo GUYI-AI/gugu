@@ -15,7 +15,14 @@ export type LocalePreference = 'system' | 'zh-CN' | 'en-US'
 export const VOICE_INPUT_LANGUAGES = ['follow', 'zh-CN', 'zh-TW', 'en', 'ja', 'auto'] as const
 export type VoiceInputLanguage = typeof VOICE_INPUT_LANGUAGES[number]
 
+export const CHAT_FONT_SIZES = ['small', 'standard', 'large', 'larger', 'largest'] as const
+export type ChatFontSize = typeof CHAT_FONT_SIZES[number]
+export const MESSAGE_DENSITIES = ['compact', 'standard', 'loose'] as const
+export type MessageDensity = typeof MESSAGE_DENSITIES[number]
+
 export type DevicePreferences = {
+  chatFontSize: ChatFontSize
+  messageDensity: MessageDensity
   theme: ThemePreference
   locale: LocalePreference
   voiceInputLanguage: VoiceInputLanguage
@@ -38,6 +45,8 @@ export type DevicePreferences = {
 
 /** @@@1424 the factory theme is light; language follows the system; the tint is off; badge, notifications and reminder on. */
 export const DEVICE_PREFERENCES_FACTORY: DevicePreferences = {
+  chatFontSize: 'standard',
+  messageDensity: 'standard',
   theme: 'light',
   locale: 'system',
   voiceInputLanguage: 'follow',
@@ -71,6 +80,16 @@ function readJsonObject(raw: string): Record<string, unknown> | undefined {
 
 /** The localStorage form of each preference (web / phone, and the desktop before the move). */
 export const STORED_PREFERENCES = {
+  chatFontSize: {
+    key: 'gugu.chat-font-size',
+    read: raw => (CHAT_FONT_SIZES as readonly string[]).includes(raw) ? { chatFontSize: raw as ChatFontSize } : undefined,
+    write: p => p.chatFontSize,
+  },
+  messageDensity: {
+    key: 'gugu.message-density',
+    read: raw => (MESSAGE_DENSITIES as readonly string[]).includes(raw) ? { messageDensity: raw as MessageDensity } : undefined,
+    write: p => p.messageDensity,
+  },
   theme: {
     key: 'app-theme',
     // The retired `plain-white` reads as light.

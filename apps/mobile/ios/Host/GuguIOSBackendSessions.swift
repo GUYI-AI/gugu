@@ -140,6 +140,8 @@ extension GuguIOSNativeBackend {
             guard prior["fingerprint"] as? String == fingerprint else { throw Self.failure("duplicate_conflict", "Original task input cannot change content") }
             result(["accepted": true, "messageId": id, "admission": "accepted"]); return
         }
+        // `CONTEXT_COMMAND` in commands.ts. Refused before custody, so the running turn is not stopped for it.
+        if ["/compact", "/clear"].contains(String(prompt.prefix { !$0.isWhitespace })) { throw Self.failure("unsupported", "手机智能体还不支持这个命令") }
         let row = try agent(session)
         verify(row, binding: call.binding) { verified in self.queue.async {
             do {

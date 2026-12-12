@@ -321,7 +321,11 @@ export async function sessionOptions(input: SessionpageSessionOptionsRequest): P
     // 权限档 / 推理档等它跑起来再报 —— 它们的 id 是各家运行时自己的。改一档是人点的,那一刻再起(`setSessionOptionValue`)。
     // 只读,❌ 为了问一句把它拉起来。
     const offline = await neverStarted(row) || (row.runtime === 'acp' && !(await acpSessionLive(row.id)));
-    const options = offline ? await recordedSessionOptions(row) : await readSessionOptions(input.conversationId);
+    if (input.includeAdvertisedCommands && !input.includeOwnModelCatalog) {
+      // Opening the slash menu is not a model-catalog read, and a recorded session has no live advertisement.
+      return { ok: true, value: offline ? { mode: null, model: null, effort: null } : await readSessionOptions(row.id, true) };
+    }
+    const options = offline ? await recordedSessionOptions(row) : await readSessionOptions(row.id, input.includeAdvertisedCommands);
     return { ok: true, value: await withModelMenu(row, options, input.includeOwnModelCatalog) };
   } catch (error) {
     return optionsFailure(error);

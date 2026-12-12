@@ -1,5 +1,9 @@
+import { devicesModel } from '@/store/devicesCache';
 import { metadataSeparator } from '@/i18n/format'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
+import { MachineConnectionEmpty, MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice';
+import { machineUnavailableReason, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
+import { remoteErrorCode } from '@renderer/features/remote-hosts/remote-failure-copy';
 import { messageForUser } from '@/lib/userFacingError';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -170,7 +174,9 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
     (id) => remoteHostsStore.connectionState(id) === 'reconnecting'
   );
   const labelOf = (machine: string) => choices.find((choice) => choice.id === machine)?.label ?? machine;
-  const machineSearch = useMenuSearch(choices, (choice) => choice.label);
+  const isOffline = (id: string) => remoteHostsStore.connectionState(id) === 'offline'
+    && remoteHostsStore.device(id)?.signInExpiredAt === undefined;
+  const machineSearch = useMenuSearch([...choices].sort((a, b) => Number(isOffline(a.id)) - Number(isOffline(b.id))), (choice) => choice.label);
   /** 机器筛选:null = 全部机器。选的那台不在名下了 = 回到全部。 */
   const [pickedMachine, setPickedMachine] = useState<string | null>(null);
   const filterChoice = choices.find((choice) => choice.id === pickedMachine) ?? null;
@@ -283,7 +289,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
   useEffect(() => clearSelection(), [source, status, sort, query, machineFilter, before, clearSelection]);
 
   // 滚动加载 = 同一个请求把 limit 放大(主进程排好序再截,前面那截与上一批逐条相同),❌ 渲染侧拼多页。
-  const { byMachine, refresh } = useSessionHistoryDirectories(
+  const { byMachine, refresh, retryMachines } = useSessionHistoryDirectories(
     { ...filters, limit, sessionsPerDirectory: SECTION_PAGE },
     reachable
   );
@@ -369,7 +375,33 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
     })
   );
   const { isLoading, isIndexing, loaded, hasMore } = directoryPageStatus(states);
-  const failed = reachable.filter((machine) => byMachine[machine]?.error);
+  const failed = reachable.filter(machine => byMachine[machine]?.error);
+  const cachedMachines = new Set(offlineEntries.map(entry => entry.machine));
+  const machineIssues = [...unreachable, ...failed].filter(id => id !== LOCAL_IMPORT_DEVICE).flatMap(id => {
+    const state = remoteHostsStore.connectionState(id);
+    if (state === 'waking' || state === 'asleep') return [];
+    const code = remoteErrorCode(byMachine[id]?.cause);
+    const device = remoteHostsStore.device(id);
+    const detail = code && (TOO_OLD_CODES.has(code) || code === 'import_unavailable')
+      ? describe(byMachine[id]?.cause, 'list', id)
+      : state && state !== 'offline' && state !== 'reconnecting' && state !== 'connected' && state !== 'connecting'
+        ? machineUnavailableReason(state, labelOf(id), translate, undefined, device?.signInExpiredAt)
+        : device?.signInExpiredAt && state === 'offline'
+          ? machineUnavailableReason(state, labelOf(id), translate, undefined, device.signInExpiredAt)
+          : undefined;
+    return [{ id, name: labelOf(id), offline: isOffline(id), cached: cachedMachines.has(id) || Boolean(byMachine[id]?.page), detail }];
+  });
+  const localFailed = failed.includes(LOCAL_IMPORT_DEVICE);
+  const allUnavailable = machineIssues.length > 0 && shownSections.length === 0 && !isLoading && !states.some(state => state?.page);
+  async function retryHistoryIssues(ids: readonly string[]) {
+    const reread = new Set(reachable);
+    if (ids.some(id => !reread.has(id))) {
+      const devices = await devicesModel.reread();
+      for (const device of devices) if (device.is_online) reread.add(device.device_id);
+    }
+    await retryMachines(ids.filter(id => reread.has(id)));
+    return ids.every(id => reread.has(id));
+  }
   // activeKey 只记「用户点过哪条」,真正生效的光标在渲染时算:列表一变(换筛选、翻页、索引补进来一批),
   // 原来那条可能已经不在列表里,直接回落到第一条。❌ 用 effect 纠正 —— 那多一帧,而那一帧里动作指着一条
   // 已经不在列表里的会话。
@@ -915,10 +947,9 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                   </DropdownMenuRadioItem>
                   {machineSearch.shown.map((choice) => (
                     <DropdownMenuRadioItem key={choice.id} value={choice.id} data-testid={`session-history-machine-${choice.id}`}>
-                      <span className="min-w-0 truncate">{choice.label}</span>
-                      {!choice.isLocal && !choice.isOnline ? (
-                        <small className="ml-auto pl-3 text-foreground-muted">{translate('machinePicker.offline')}</small>
-                      ) : null}
+                      {isOffline(choice.id) && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-foreground-passive" />}
+                      <span className={cn('min-w-0 truncate', isOffline(choice.id) && 'text-foreground-muted')}>{choice.label}</span>
+                      {isOffline(choice.id) && <small className="ml-auto pl-3 text-foreground-muted">{translate('machinePicker.offline')}</small>}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
@@ -935,19 +966,13 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
             </div>
           ) : null}
 
-          {/* 某台问不通 / 太旧:那一台说一句(整句由 describeImportFailure 给),别的机器照列。 */}
-          {failed.length > 0 ? (
-            <div className="mt-6 flex flex-col items-start gap-1" data-testid="session-history-errors">
-              {failed.map((machine) => (
-                <p key={machine} className="text-sm leading-relaxed text-foreground-destructive">
-                  {describe(byMachine[machine]?.cause, 'list', machine)}
-                </p>
-              ))}
-              <Button size="sm" variant="outline" className="mt-2" onClick={refreshAll}>
-                {translate('common.retry')}
-              </Button>
+          <MachineConnectionNotice hidden={allUnavailable} issues={machineIssues} content="sessions" className="mt-6" onRetry={retryHistoryIssues} />
+          {localFailed && !allUnavailable && (
+            <div className="mt-6 flex items-center gap-2" role="alert">
+              <p>{describe(byMachine[LOCAL_IMPORT_DEVICE]?.cause, 'list', LOCAL_IMPORT_DEVICE)}</p>
+              <Button size="sm" variant="outline" onClick={refreshAll}>{translate('common.retry')}</Button>
             </div>
-          ) : null}
+          )}
 
           {/* 正文:一个项目一节。节头一行在面板外;面板 = 密度底色 + 6px 圆角,无外框、行间无线(ui-visual-spec §6.6)。 */}
           <div
@@ -959,12 +984,13 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
             data-testid="session-history-list"
             className="mt-9 flex flex-col gap-2"
           >
-            {holdFirstDraw || (sections.length === 0 && isLoading) ? (
+            {allUnavailable ? <MachineConnectionEmpty reason={translate('sessionImport.remoteUnreachable', { device: machineIssues.map(issue => issue.name).slice(0, 2).join(locale.startsWith('zh') ? '、' : ', ') })}
+              onRetry={() => retryHistoryIssues(machineIssues.map(issue => issue.id))} /> : holdFirstDraw || (sections.length === 0 && isLoading) ? (
               <div className="flex items-center justify-center gap-2 p-8 text-sm text-foreground-muted">
                 <LoadingIndicator size="inline" />
                 {translate('sessionImport.loading')}
               </div>
-            ) : shownSections.length === 0 && failed.length === 0 ? (
+            ) : shownSections.length === 0 && failed.length === 0 && !machineIssues.some(issue => issue.offline) ? (
               <div className={filtered ? 'p-8 text-center' : 'px-8 pb-8 pt-16 text-center'} data-testid="session-history-empty">
                 {status === 'archived' && !query.trim() ? (
                   // 第 2 稿「已归档清空」:说清这里放的是什么、能做什么。
@@ -1102,7 +1128,9 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                                 previewSource={isExpanded ? importSourceOf(row.machine) : null}
                                 describePreviewError={describeRowPreviewError}
                                 machineLabel={spansMachines ? labelOf(row.machine) : null}
-                                offline={row.offline}
+                                machineStatus={row.offline ? isOffline(row.machine) ? translate('machinePicker.offline')
+                                  : machineUnavailableReason(remoteHostsStore.connectionState(row.machine), labelOf(row.machine), translate)
+                                  : undefined}
                                 actionDisabled={row.offline && !row.opens}
                                 selectable={selectableEntry(row)}
                                 picked={bulk.selection.rows.has(row.key)}
@@ -1133,14 +1161,6 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                         ) : null}
                       </>
                     ) : null}
-                    {/* 这一节里有离线机器的行(心跳摘要,只有最近那些):节尾写明哪台离线。 */}
-                    {open
-                      ? section.offlineMachines.map((machine) => (
-                          <p key={machine} className="mt-1 px-2 text-xs text-foreground-muted" data-testid="session-history-section-offline">
-                            {translate('sessionHistory.machineOffline', { device: labelOf(machine) })}
-                          </p>
-                        ))
-                      : null}
                   </section>
                 );
               })

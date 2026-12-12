@@ -13,7 +13,7 @@ import type {
 import type { Degradation, HarnessSessionSurface } from './session-bundle-delivery';
 import type { SessionTuiHostAdapter } from './session-bundle-sessionpage';
 import type { ExtensionSkill } from './session-bundle-extension';
-import type { SessionAutonomyCapability, SessionMcpServer, SessionModelCapability, SessionPromptBlocks } from './session-bundle-model';
+import type { ModelConfigDialect, SessionAutonomyCapability, SessionMcpServer, SessionModelCapability, SessionPromptBlocks } from './session-bundle-model';
 
 export interface SessionCapabilityBundle {
   /** Stable product conversation/session key for adapters that need per-session owned state. */
@@ -39,13 +39,6 @@ export interface SessionCapabilityBundle {
    * SessionStart hook to read it itself (`SESSION_CONTEXT_AT_OPEN`). Absent for every other harness: they run the hook.
    */
   sessionContext?: string;
-  /**
-   * #7199 The Browser Use App is installed, on and allowed to give agents tools on this machine: the session's browser is
-   * its `browser_*` tools. Set by the host when the session opens; absent = no Gugu browser in this session.
-   */
-  browserUse?: true;
-  /** The host disables harness-owned browser plugins even when its Browser Use App is unavailable. */
-  disableNativeBrowser?: true;
   env: Readonly<Record<string, string | undefined>>;
   model: SessionModelCapability | null;
   autonomy: SessionAutonomyCapability | null;
@@ -63,6 +56,11 @@ export interface ISessionBundleBehavior {
   sessionTuiHostAdapter?: Exclude<SessionTuiHostAdapter, 'provider-session-bundle'>;
   /** 平台模型的写法(见 `IPlatformModelBehavior`)。`platform` 声明为 supported 的家必须有,注册时核。 */
   platformModel?: IPlatformModelBehavior;
+  /**
+   * Set by a harness whose command line takes neither: a terminal start's permission mode and own-account model then
+   * reach `materialize`, which writes them into the session's config in this dialect.
+   */
+  tuiConfigDialect?: ModelConfigDialect;
   materialize(
     ctx: {
       surface: HarnessSessionSurface;

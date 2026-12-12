@@ -6,15 +6,8 @@ import { listPlugins, getPlugin } from './plugin-registry';
 // missing from either language would show up raw or throw at render: every declared key must be in both.
 describe('message keys plugins declare are in both catalogs', () => {
   const declared = listPlugins().flatMap((plugin) => {
-    const keys: string[] = [];
     const noticeKey = plugin.capabilities.acp.kind === 'supported' ? plugin.capabilities.acp.startup?.noticeKey : undefined;
-    if (noticeKey) keys.push(noticeKey);
-    for (const requirements of Object.values(plugin.capabilities.sessionBundle.runtimeCompatibility ?? {})) {
-      for (const requirement of [requirements].flat()) {
-        if (requirement.kind === 'semver-supported-floor' && requirement.unsupportedHintKey) keys.push(requirement.unsupportedHintKey);
-      }
-    }
-    return keys.map((key) => [plugin.metadata.id, key] as const);
+    return noticeKey ? [[plugin.metadata.id, noticeKey] as const] : [];
   });
 
   it.each(declared)('%s: %s', (_id, key) => {

@@ -1,3 +1,4 @@
+import { refreshFailure } from '@/lib/replica';
 import React from 'react';
 import { SettingsInfoTitle } from '@/components/settings/SettingsInfoTitle';
 import { Unknown } from '@/components/ui/Unknown';
@@ -241,7 +242,8 @@ export const EnableTmuxRow: React.FC = () => {
         control={<SettingSwitch api={project} field="tmuxByDefault" resetLabel={translate('reset.off')} />}
       />
       <DeviceSettingsNotice
-        error={project.settings.state === 'error' ? project.settings.error : null}
+        setting="project"
+        error={refreshFailure(project.settings)}
         hasData={project.settings.state === 'value'}
       />
     </>

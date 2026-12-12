@@ -7,8 +7,8 @@
 
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral';
 
-/** Discriminator for the three inline-chip syntax forms. */
-export type MentionSyntax = 'at-bare' | 'at-bracket' | 'slash';
+/** Discriminator for the two inline-chip syntax forms. */
+export type MentionSyntax = 'at-bare' | 'at-bracket';
 
 /** Semantic category for a mention, mirrors the composer's MentionKind. */
 export type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
@@ -24,18 +24,6 @@ export type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
  * Use as: `new RegExp(AT_BARE_PATTERN, 'g')`
  */
 export const AT_BARE_PATTERN = String.raw`@((?:[\w/\-:()]|\.(?=[\w/\-:()]))+)`;
-
-/**
- * Pattern source for /-command tokens.
- *
- * Matches only at line start or after whitespace to avoid matching path
- * separators and URLs (e.g. path/to/file, https://example.com/path).
- *
- * Examples matched: /web  /search-files  /explain
- *
- * Use as: `new RegExp(SLASH_PATTERN, 'g')`
- */
-export const SLASH_PATTERN = String.raw`(?:^|(?<=\s))\/([\w-]+)`;
 
 const WINDOWS_DRIVE_PATH = /^[A-Za-z]:[\\/]/;
 
@@ -215,4 +203,21 @@ export function stringifyMention(m: {
     return `@[${markdownLiteral(m.label)}](${dest})`;
   }
   return `@${m.target ?? m.label}`;
+}
+
+// CJK sentence punctuation ends a bare URL: GFM autolinks would otherwise swallow `。` / `，` into the link.
+export const CJK_URL_STOPS = new Set('。．，、？！：；（）【】「」『』〈〉《》');
+/**
+ * Any gugu scheme as written in text — gugu-file / gugu-chat / gugu-widget, and a build's own (`gugu://session/<id>`, …).
+ * Which of them is a link is parseGuguLink's call alone; no list of kinds is kept here.
+ */
+export const GUGU_SCHEME = String.raw`gugu(?:-[a-z0-9-]+)?:\/\/`;
+/** gugu's own links as an agent writes them bare. */
+export const GUGU_LINK_IN_TEXT = new RegExp(String.raw`${GUGU_SCHEME}[^\s()[\]<>"'\x60]+`, 'gi');
+
+/** The raw URL's end according to the sent-message grammar; the suffix stays prose. */
+export function trimBareGuguLink(text: string): string {
+  const chars = [...text];
+  const stop = chars.findIndex((ch) => CJK_URL_STOPS.has(ch));
+  return (stop < 0 ? text : chars.slice(0, stop).join('')).replace(/[.,:;!?]+$/, '');
 }

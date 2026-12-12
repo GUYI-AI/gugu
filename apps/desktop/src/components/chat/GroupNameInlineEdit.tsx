@@ -5,6 +5,8 @@ import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { Pencil } from '@/lib/icons'
 import { IconButton } from '../ui/IconButton'
 import { InlineNameInput } from '../ui/InlineNameInput'
+import { NameEditSheet } from '../contacts/AliasSheet'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 
 // @@@2070 群名就地编辑:默认显示为文字;canEdit(manager)点名字旁的编辑钮或双击 → 变输入框(回车/失焦确认、Esc 取消)。
@@ -33,6 +35,7 @@ export function GroupNameInlineEdit({
   card?: boolean
 }) {
   const { t } = useTranslation('messaging')
+  const mobile = useMobileShell()
   const [editing, setEditing] = useState(false)
 
   const request = useContext(GroupRenameContext)?.request
@@ -63,19 +66,21 @@ export function GroupNameInlineEdit({
     </div>
   )
 
-  const editor = canEdit && editing ? (
-    <InlineNameInput name={name} onCommit={onCommit} onClose={() => setEditing(false)}
+  const closeEditor = () => setEditing(false)
+  const sheet = canEdit && editing && mobile && !labels
+  const editor = canEdit && editing && !sheet ? (
+    <InlineNameInput name={name} onCommit={onCommit} onClose={closeEditor}
       placeholder={labels?.placeholder ?? t('group.namePlaceholder')}
-      className={hero || card ? `col-start-1 row-start-1 min-w-0 justify-self-stretch leading-[22px] ${card ? 'text-left' : 'text-center'}` : undefined} />
+      className={hero || card ? `col-start-1 row-start-1 min-w-0 justify-self-stretch leading-[var(--lh-heading)] ${card ? 'text-left' : 'text-center'}` : undefined} />
   ) : null
   const startEditing = () => setEditing(true)
-  const canStartEditing = canEdit && !editor
+  const canStartEditing = canEdit && !editing
   const renderHero = () => (
     <div className={`flex min-w-0 items-center ${card ? 'max-w-full' : 'justify-center'}`}>
       <div data-testid={editor ? undefined : 'group-name-display'} role={canStartEditing ? 'button' : undefined} tabIndex={canStartEditing ? 0 : undefined}
         onClick={canStartEditing ? startEditing : undefined}
         onKeyDown={canStartEditing ? (event) => { if (event.key === 'Enter') startEditing() } : undefined}
-        className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 ${card ? 'text-left' : 'text-center'} text-[length:var(--font-heading)] leading-[22px] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
+        className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 ${card ? 'text-left' : 'text-center'} text-[length:var(--font-heading)] leading-[var(--lh-heading)] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
         <div className={`grid min-w-0 ${card ? 'flex-1' : ''}`}>
           {/* Keep the wrapped name and pencil in the layout so the editor shares the same text center. */}
           <span className={`col-start-1 row-start-1 min-w-0 ${card ? 'truncate' : ''} ${editor ? 'invisible' : ''}`} title={card ? name : undefined}>{resolveOrLoud(name, 'group details title')}</span>
@@ -86,9 +91,7 @@ export function GroupNameInlineEdit({
       </div>
     </div>
   )
-  if (hero || card) return renderHero()
-  if (editor) return editor
-  return (
+  const nameLabel = () => (
     <div className="flex min-w-0 items-center gap-1">
       <div
         data-testid="group-name-display"
@@ -112,4 +115,10 @@ export function GroupNameInlineEdit({
       ) : null}
     </div>
   )
+  if (editor && !hero && !card) return editor
+  return <>
+    {hero || card ? renderHero() : nameLabel()}
+    {sheet ? <NameEditSheet title={t('group.renameTitle')} label={t('group.namePlaceholder')}
+      value={name} placeholder={t('group.namePlaceholder')} onSave={onCommit} onClose={closeEditor} /> : null}
+  </>
 }

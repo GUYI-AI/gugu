@@ -4,6 +4,7 @@ import type {
 import type { AcpStartStage } from '@gugu/session-core/acp';
 import type { SessionMessage, SessionMessageDelivery } from '@shared/core/sessions/sessions';
 import type { QueuedPromptEdit } from '@gugu/session-core/acp/client';
+import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import type { AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader';
 import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
 
@@ -57,16 +58,35 @@ export interface LegAdapter {
 
 export type LegStartStep = Readonly<{ at: AcpStartStage; since: number }>;
 
+/**
+ * A person's own words only. A delivery has a sender to answer to, and a chat-page first turn is the session's reason
+ * to exist: its landed message is what the run renders, so without it the session could not start again.
+ */
+export function discardable(row: PendingRow): boolean {
+  // The person's words whatever row kind their path writes: a side fork's `ordinary`, a session's `session-direct` send.
+  return (row.kind === 'ordinary' || row.message.delivery?.origin === 'manual') && row.turn.kind === 'prompt';
+}
+
+/** It goes ahead of what waits, into the running turn or after stopping it. */
+export const isInserted = ({ message: { delivery } }: Pick<PendingRow, 'message'>): boolean =>
+  delivery?.sentNow === true || (delivery?.steerIfBusy === true && !delivery.waits);
+
+/** A `/compact` never goes into a running turn and never stops one, even sent now: it waits for that turn to end. */
+export const isCompact = ({ message }: Pick<PendingRow, 'message'>): boolean => CONTEXT_COMMAND.exec(message.text)?.[1] === 'compact';
+
 /** What the life reducer reads of a session's rows: their states, and which waiting rows may go in mid-reply. A person's
  * message (queue) and a personal DM wait for the agent unless inserted; other deliveries go in where the harness takes them. */
 export function pendingView(rows: readonly PendingRow[]): PendingView {
-  const queued = rows.filter(row => row.state === 'queued')
+  const queued = rows.filter(row => row.state === 'queued'), dispatching = rows.filter(row => row.state === 'dispatching')
   return {
     queued: queued.map(row => row.seq),
-    dispatching: rows.filter(row => row.state === 'dispatching').map(row => row.seq),
-    inserted: queued.filter(row => row.message.delivery?.steerIfBusy).map(row => row.seq),
+    dispatching: dispatching.map(row => row.seq),
+    dispatchingInserts: dispatching.filter(row => discardable(row) && isInserted(row)).map(row => row.seq),
+    inserted: queued.filter(isInserted).map(row => row.seq),
+    betweenTurns: queued.filter(isCompact).map(row => row.seq),
     eager: queued.filter(row => !row.message.delivery?.queue && !isHumanDmDelivery(row.message.text)).map(row => row.seq),
     editing: queued.filter(row => row.message.delivery?.queueEdit).map(row => row.seq),
+    ownIds: Object.fromEntries(rows.filter(row => (row.state === 'queued' || row.state === 'dispatching') && discardable(row)).map(row => [row.seq, row.message.id])),
   }
 }
 
@@ -79,8 +99,14 @@ export type QueuedRevision =
 /** The delivery a revision leaves on a row (order changes none). */
 export function revisedDelivery(delivery: SessionMessageDelivery | undefined, revision: Exclude<QueuedRevision, { kind: 'order' }>): SessionMessageDelivery {
   const base: SessionMessageDelivery = delivery ?? { queue: true, origin: 'manual' };
-  if (revision.kind === 'insert') return { ...base, steerIfBusy: true };
+  if (revision.kind === 'insert') return { ...base, sentNow: true };
   if (revision.queueEdit === undefined) return base;
   const { queueEdit: _previous, ...rest } = base;
   return revision.queueEdit ? { ...rest, queueEdit: revision.queueEdit } : rest;
+}
+
+/** A stopped insert that took no bytes is a normal waiting row again. */
+export function stoppedDelivery(delivery: SessionMessageDelivery | undefined): SessionMessageDelivery {
+  const { sentNow: _beforeStop, ...rest } = delivery ?? { origin: 'manual' as const };
+  return { ...rest, queue: true, waits: true };
 }

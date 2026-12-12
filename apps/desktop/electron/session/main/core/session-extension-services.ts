@@ -106,7 +106,8 @@ export async function agentModel(id: string, fallback: string | null, provider: 
 export async function sessionIndexFacts() {
   const [{ db }, { projectRemotes, projects, sessions }] = await loadDatabase();
   return Promise.all([
-    db.select({ projectId: sessions.projectId, projectPath: projects.path, projectName: projects.name })
+    db.select({ projectId: sessions.projectId, projectPath: projects.path, projectName: projects.name,
+      id: sessions.id, providerSessionId: sessions.providerSessionId, provider: sessions.provider, config: sessions.config })
       .from(sessions).innerJoin(projects, eq(projects.id, sessions.projectId)),
     db.select({ path: projects.path, url: projectRemotes.remoteUrl }).from(projects)
       .leftJoin(projectRemotes, and(eq(projectRemotes.projectId, projects.id), eq(projectRemotes.remoteName, 'origin'))),
@@ -142,6 +143,7 @@ export async function sessionActions() {
     get revealAppTabInSession() { return actions.revealAppTabInSession; },
     get openSessionBrowserPane() { return actions.openSessionBrowserPane; },
     get closeSessionBrowserPane() { return actions.closeSessionBrowserPane; },
+    get desktopSessionTabs() { return actions.desktopSessionTabs; },
     get showSessionAppPageOnDesktop() { return actions.showSessionAppPageOnDesktop; },
   };
 }

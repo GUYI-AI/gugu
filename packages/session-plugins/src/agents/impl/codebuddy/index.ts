@@ -176,7 +176,7 @@ export const provider = registerPluginBehavior(plugin, {
     buildCommand: (ctx) =>
       buildStandardCommand(ctx, {
         // 每一档都显式给(理由同 Claude:不加 flag 时它自己挑启动档,可能比用户所选更松)。
-        autoApproveFlag: '--permission-mode bypassPermissions',
+        autoApproveFlag: '--permission-mode fullAccess',
         readOnlyFlag: '--permission-mode default',
         editFlag: '--permission-mode acceptEdits',
         planFlag: '--permission-mode plan',

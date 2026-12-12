@@ -139,7 +139,6 @@ export function mapSessionRowToSession(
     forkedFrom: config?.forkedFrom,
     forkFromProviderSessionId: acp?.forkFromProviderSessionId,
     forkOnStartProviderSessionId: config?.forkOnStartProviderSessionId,
-    providerSessionEndpoint: config?.providerSessionEndpoint,
     // Its one name: a bound task's pending-bind record is empty (session-name.ts).
     agentDisplayName: knownSessionName({ id: row.id, config }),
     // 重来靠的那句话:载荷里还留着的优先(它本来就是要投递的那句),否则用创建时记下的事实。
