@@ -29,6 +29,7 @@ export interface WindowOwner {
   /** Chrome holds `popup`, a window this page opened; `session` is the debugger session the hold belongs to. */
   windowPaused(popup: string, session: string, details: { url: string; opener: boolean }): void;
   windowGone?(popup: string, targetGone: boolean): void;
+  windowCreated?(): void;
   windowAddressChanged?(popup: string, url: string): void;
 }
 
@@ -204,7 +205,13 @@ export class WindowPauser {
     void this.recoverClose(id, hold).catch(error => this.report(error));
   }
 
+  private recordCreation(params: CdpEvent['params']): void {
+    const info = params?.targetInfo as { openerId?: string; type?: string } | undefined;
+    if (info?.type === 'page' && info.openerId) this.owners.get(info.openerId)?.windowCreated?.();
+  }
+
   private readonly onEvent = (message: CdpEvent) => {
+    if (message.method === 'Target.targetCreated') { this.recordCreation(message.params); return; }
     if (message.method === 'Target.targetDestroyed' && typeof message.params?.targetId === 'string') {
       this.release(message.params.targetId);
       return;

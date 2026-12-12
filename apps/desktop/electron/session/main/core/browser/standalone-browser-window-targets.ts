@@ -1,10 +1,12 @@
 import { decideWindowOpen, windowOpenDisposition } from './browser-window-open';
 import { windowPauser, WINDOW_DECISION_MS, type PauserConnection, type WindowPauser, type WindowClaim } from './session-window-pause';
 
-type OpenRequest = { url: string; features?: string[] };
+type OpenRequest = { url: string; features?: string[]; userGesture?: boolean };
 type PausedWindow = { id: string; url: string; opener: boolean; deadline: number };
 type WindowOpen = OpenRequest & { popup: string; opener: boolean };
 type PendingOpen = { timer: ReturnType<typeof setTimeout>; deadline: number };
+type Conflict = { requests: Set<OpenRequest>; targets: Set<string>; destroyed: Set<string> };
+type SnapshotTarget = { targetId?: string; openerId?: string };
 
 /** Identical ordinary tabs do not require distinguishing which request owns which target. */
 function interchangeableTabs(requests: OpenRequest[], windows: PausedWindow[]): boolean {
@@ -26,6 +28,8 @@ export class PageWindows {
   // features until a uniquely attributable target is gone, not just its address seen.
   private readonly expired = new Set<OpenRequest>();
   private readonly expiredTargets = new Map<string, OpenRequest>();
+  private readonly conflicts = new Map<string, Conflict>();
+  private windowVersion = 0;
 
   constructor(private readonly connection: PauserConnection, readonly targetId: string,
     private readonly announce: (event: WindowOpen) => void, private readonly report: (error: unknown) => void) {}
@@ -35,13 +39,43 @@ export class PageWindows {
     return this.pauser.register(this);
   }
 
-  request(request: OpenRequest): void {
+  request(request: OpenRequest, openerSession?: string): void {
     if (!this.pauser) return;
+    this.windowVersion++;
     const deadline = Date.now() + WINDOW_DECISION_MS;
     const timer = setTimeout(() => this.expire(request), WINDOW_DECISION_MS);
     timer.unref?.();
     this.requests.set(request, { timer, deadline });
     this.match();
+    if (request.userGesture === false && openerSession) {
+      void this.verifyNoTarget(request, openerSession, this.windowVersion).catch(() => {});
+    }
+  }
+
+  windowCreated(): void { this.windowVersion++; }
+
+  private forgetRequest(request: OpenRequest): void {
+    clearTimeout(this.requests.get(request)?.timer);
+    this.requests.delete(request);
+    this.expired.delete(request);
+  }
+
+  private async verifyNoTarget(request: OpenRequest, openerSession: string, version: number): Promise<void> {
+    const wait = { signal: AbortSignal.timeout(WINDOW_DECISION_MS), timeoutMs: WINDOW_DECISION_MS, onTimeout: () => {} };
+    // The gesture bit only selects a possible blocked request to probe. The opener
+    // must answer after window.open returns, then the browser must confirm no target.
+    const opener = await this.connection.send('Runtime.evaluate', { expression: 'void 0', silent: true }, openerSession, wait) as
+      { result?: { type?: string }; exceptionDetails?: unknown };
+    if (opener?.exceptionDetails || opener?.result?.type !== 'undefined' || this.windowVersion !== version) return;
+    const snapshot = await this.connection.send('Target.getTargets', {}, undefined, wait) as { targetInfos?: SnapshotTarget[] };
+    if (this.windowVersion !== version || !this.snapshotHasNoPopup(snapshot?.targetInfos)) return;
+    this.forgetRequest(request);
+    this.match();
+  }
+
+  private snapshotHasNoPopup(targets: SnapshotTarget[] | undefined): boolean {
+    return Array.isArray(targets) && targets.some(target => target.targetId === this.targetId)
+      && !targets.some(target => target.openerId === this.targetId);
   }
 
   private expire(request: OpenRequest): void {
@@ -50,17 +84,40 @@ export class PageWindows {
   }
 
   windowPaused(id: string, _session: string, details: Pick<PausedWindow, 'url' | 'opener'>): void {
+    this.windowCreated();
     this.paused.set(id, { id, ...details, deadline: Date.now() + WINDOW_DECISION_MS });
     this.match();
   }
 
   windowGone(id: string, targetGone: boolean): void {
     this.paused.delete(id);
+    if (!targetGone) return;
     const expired = this.expiredTargets.get(id);
-    if (!expired || !targetGone) return;
-    this.expiredTargets.delete(id);
-    this.expired.delete(expired);
-    this.match();
+    if (expired) {
+      this.expiredTargets.delete(id);
+      this.expired.delete(expired);
+    }
+    if (this.resolveConflicts(id) || expired) this.match();
+  }
+
+  private resolveConflicts(id: string): boolean {
+    let resolved = false;
+    for (const [address, conflict] of this.conflicts) {
+      if (!conflict.targets.has(id)) continue;
+      conflict.destroyed.add(id);
+      if (conflict.targets.size < conflict.requests.size || conflict.destroyed.size !== conflict.targets.size) continue;
+      for (const request of conflict.requests) this.forgetRequest(request);
+      this.conflicts.delete(address);
+      resolved = true;
+    }
+    return resolved;
+  }
+
+  private recordConflict(address: string, candidates: PausedWindow[], requests: OpenRequest[]): void {
+    const conflict = this.conflicts.get(address) ?? { requests: new Set<OpenRequest>(), targets: new Set<string>(), destroyed: new Set<string>() };
+    for (const request of requests) conflict.requests.add(request);
+    for (const window of candidates) conflict.targets.add(window.id);
+    this.conflicts.set(address, conflict);
   }
 
   private quarantineExpired(candidates: PausedWindow[], expired: OpenRequest[]): void {
@@ -96,23 +153,11 @@ export class PageWindows {
     for (const [request, pending] of this.requests) if (pending.deadline <= now) this.expire(request);
     const requests = [...this.requests.keys()];
 
-    // Exact addresses are stronger than ordering. Multiple equal targets can share
-    // the same address only if their ordinary-tab requests are interchangeable.
+    // An address is stronger than the order of events, but it isn't evidence
+    // about window kind when both an old and a new request chose that address.
     const addresses = new Set(windows.map(window => window.url));
     addresses.delete('about:blank');
-    for (const address of addresses) {
-      const candidates = windows.filter(window => window.url === address);
-      const matches = requests.filter(request => request.url === address);
-      const expired = [...this.expired].filter(request => request.url === address);
-      if (!matches.length) { this.quarantineExpired(candidates, expired); continue; }
-      // An expired ordinary tab and a new login can report the same URL. Only
-      // equivalent ordinary tabs can share an address without proving request identity.
-      if (expired.length && !interchangeableTabs([...expired, ...matches], candidates)) continue;
-      if (matches.length === 1 && candidates.length === 1) this.claim(candidates[0]!, matches[0]!);
-      else if (interchangeableTabs(matches, candidates)) {
-        candidates.forEach((window, index) => this.claim(window, matches[index]!));
-      }
-    }
+    for (const address of addresses) this.matchAddress(address, windows, requests);
 
     const remaining = requests.filter(request => this.requests.has(request));
     const unresolved = windows.filter(window => this.paused.has(window.id));
@@ -124,6 +169,22 @@ export class PageWindows {
     // For an ambiguous cohort, expire its targets no later than its oldest request.
     // A request disappearing cannot then turn an originally ambiguous target into a unique one.
     if (remaining.length > 1) this.limitUnresolved(unresolved, remaining);
+  }
+
+  private matchAddress(address: string, windows: PausedWindow[], requests: OpenRequest[]): void {
+    const candidates = windows.filter(window => window.url === address);
+    const matches = requests.filter(request => request.url === address);
+    const expired = [...this.expired].filter(request => request.url === address);
+    const all = [...expired, ...matches];
+    if (this.conflicts.has(address) || (matches.length && expired.length && !interchangeableTabs(all, candidates))) {
+      this.recordConflict(address, candidates, all);
+      return;
+    }
+    if (!matches.length) { this.quarantineExpired(candidates, expired); return; }
+    if (matches.length === 1 && candidates.length === 1) this.claim(candidates[0]!, matches[0]!);
+    else if (interchangeableTabs(matches, candidates)) {
+      candidates.forEach((window, index) => this.claim(window, matches[index]!));
+    }
   }
 
   private limitUnresolved(windows: PausedWindow[], requests: OpenRequest[]): void {
@@ -145,5 +206,7 @@ export class PageWindows {
     this.paused.clear();
     this.expired.clear();
     this.expiredTargets.clear();
+    this.conflicts.clear();
+    this.windowVersion++;
   }
 }

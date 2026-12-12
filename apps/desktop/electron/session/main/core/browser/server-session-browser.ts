@@ -513,7 +513,8 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     switch (method) {
       case 'Page.windowOpen':
         this.windows.request({ url: String(params.url || 'about:blank'),
-          features: Array.isArray(params.windowFeatures) ? params.windowFeatures.map(String) : undefined });
+          features: Array.isArray(params.windowFeatures) ? params.windowFeatures.map(String) : undefined,
+          userGesture: params.userGesture === true ? true : params.userGesture === false ? false : undefined }, this.watchSession ?? undefined);
         break;
       case 'Page.fileChooserOpened':
         if (!this.agentIntercept) this.emit('file-chooser', { multiple: params.mode === 'selectMultiple', backendNodeId: Number(params.backendNodeId) });
