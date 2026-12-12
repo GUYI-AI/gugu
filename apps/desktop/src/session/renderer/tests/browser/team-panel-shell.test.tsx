@@ -511,21 +511,21 @@ it.each(['member', 'admin'] as const)('lists departments once per person; only a
   expect(assignMembers).not.toHaveBeenCalled()
 })
 
-it('holds the confirmed balance while a directory search waits for its first response', async () => {
-  const base = mockTeamApi('superadmin'), deferredSearch = deferred<Awaited<ReturnType<TeamApi['directorySummary']>>>()
-  const directorySummary = vi.fn<TeamApi['directorySummary']>(async (input, ...rest) =>
-    input?.query ? deferredSearch.promise : base.directorySummary(input, ...rest))
-  await mount({ ...base, directorySummary }, <TeamPanel initialSection="credits" onClose={() => {}} />)
+it('holds the confirmed balance while a ranked member search waits for its first response', async () => {
+  const base = mockTeamApi('superadmin'), deferredSearch = deferred<Awaited<ReturnType<TeamApi['usageMemberPage']>>>()
+  const usageMemberPage = vi.fn<TeamApi['usageMemberPage']>(async (input, ...rest) =>
+    input?.query ? deferredSearch.promise : base.usageMemberPage(input, ...rest))
+  await mount({ ...base, usageMemberPage }, <TeamPanel initialSection="credits" onClose={() => {}} />)
   const input = page.getByRole('searchbox')
   const initialBalance = document.querySelector('.gg-team-balance strong')?.textContent
   expect(initialBalance).toContain('1,236')
   try {
     await userEvent.fill(input, '等待响应')
-    await until('filtered read is now pending', () => directorySummary.mock.calls.some(([item]) => item?.query === '等待响应'))
+    await until('filtered read is now pending', () => usageMemberPage.mock.calls.some(([item]) => item?.query === '等待响应'))
     expect(input.element()).toBe(document.activeElement)
     if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-stable-credits-pending.png' })
     expect(document.querySelector('.gg-team-balance strong')?.textContent).toBe(initialBalance)
-  } finally { deferredSearch.resolve(await base.directorySummary()) }
+  } finally { deferredSearch.resolve(await base.usageMemberPage({}, 1)) }
 })
 
 const inDrawer = (name: string) => page.getByRole('complementary', { name })

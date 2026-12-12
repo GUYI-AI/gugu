@@ -12,8 +12,7 @@ export type RosterQuery = { tab: RosterTab; filter: RosterFilter; page: number; 
 /** `from_unit_id`: move someone out of that department alone, keeping the others they are in. */
 export type Assignment = { action: 'join' | 'remove' | 'move'; unit_id: string | null; from_unit_id?: string } & ({ member_ids: string[] } | { filter: RosterFilter; expected_count: number })
 export type AgentCounts = { agent_count: number; working: number; waiting: number; idle: number }
-const AGENT_BUCKETS = ['up_to_10', 'dozens', 'about100', 'hundreds', 'thousands'] as const
-export type AgentBucket = typeof AGENT_BUCKETS[number]
+export type AgentBucket = read.AgentBucket
 /** Exact counts, or only a rough size when the person keeps their agents private. */
 export type DisclosedAgents = AgentCounts | AgentBucket
 type Seat = { id: string; name: string; role: TeamRole; revision: number }
@@ -101,14 +100,7 @@ function directAgents(value: unknown): AgentCounts {
 }
 function disclosedAgents(row: Record<string, unknown>): DisclosedAgents {
   if (row.agent_count_bucket === undefined) return agentCounts(row.agent_counts)
-  const bucket = AGENT_BUCKETS.find(value => value === row.agent_count_bucket)
-  if (!bucket) throw new TeamResponseError('agent_count_bucket')
-  return bucket
-}
-function unitIds(value: unknown) {
-  const ids = read.list(value, 'unit_ids').map(id => read.text(id, 'unit_ids'))
-  if (new Set(ids).size !== ids.length) throw new TeamResponseError('unit_ids')
-  return ids
+  return read.agentBucket(row.agent_count_bucket)
 }
 function departmentSettings(value: unknown): DepartmentSettings {
   const row = read.object(value, 'department_settings')
@@ -126,7 +118,7 @@ function rosterSeat(value: unknown, tab: RosterTab, viewer: TeamRole, direct = f
   const base = { id, name, role: read.role(row.role), revision: count(row.revision, 'seat.revision') }
   if (tab === 'active') {
     return { ...base, state: 'active', identity_id: read.text(row.identity_id, 'identity_id'),
-      avatar: read.nullableText(row.avatar, 'avatar'), unit_ids: unitIds(row.unit_ids),
+      avatar: read.nullableText(row.avatar, 'avatar'), unit_ids: read.unitIds(row.unit_ids),
       gugu_number: guguNumber(row.gugu_number), agents: disclosedAgents(row),
       ...(direct && row.department_agent_counts !== undefined ? { department_agents: directAgents(row.department_agent_counts) } : {}),
       ...(viewer === 'member' ? {} : { email: read.text(row.email, 'email') }) }

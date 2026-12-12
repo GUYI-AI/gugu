@@ -167,6 +167,11 @@ export function createTeamApi(transport: TeamTransport, rpc?: TeamOrgRpc): TeamA
       return read.memberUsageBatch(await billing('member_usage_batch', { member_ids }, 'POST', signal), member_ids)
     },
     async topupOrders(input, signal) { return read.topupOrders(await billing('orders', input, 'GET', signal)) },
+    async usageMemberPage(filter, page, signal) {
+      if (!Number.isSafeInteger(page) || page < 1 || page > 100_000_000) throw new TeamApiError('invalid_request')
+      const data = await billing('usage_member_page', { filter, page }, 'POST', signal)
+      return read.usageMemberPage(data, page)
+    },
     async setCapsFiltered(change, idempotency_key) {
       if (!Number.isSafeInteger(change.expected_count) || change.expected_count < 1) throw new TeamApiError('invalid_request')
       const row = read.object(await billing('set_caps_filtered', { ...change, idempotency_key }, 'POST'), 'set_caps_filtered')

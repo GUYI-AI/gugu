@@ -138,6 +138,11 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-table td { height: 56px; }
 .gg-team-table .gg-team-usage-column { width: 180px; text-align: right; }
 .gg-team-table .gg-team-role-column { width: 100px; }
+.gg-team-ranking { min-width: 620px; }
+.gg-team-ranking th:first-child { width: 60px; }
+.gg-team-ranking :is(th, td):last-child { text-align: end; width: 104px; }
+.gg-team-ranking :is(th, td):nth-child(4) { text-align: start; width: 210px; }
+.gg-team-ranking :is(td:first-child, td:last-child) { font-variant-numeric: tabular-nums; color: var(--team-secondary); }
 .gg-team-table .gg-team-select { width: 36px; padding-inline: 0; }
 .gg-team-table tr[tabindex] { cursor: pointer; }
 .gg-team-table tr[tabindex]:hover { background: var(--hover); }

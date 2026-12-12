@@ -13,7 +13,7 @@ import { DepartmentChoices, RosterPicker } from './TeamRosterFilters'
 type MembershipDisplay = { member: ActiveSeat; nodes: Department[] }
 export type DepartmentEditing = { context: CurrentTeamContext; revision: number; settings: DepartmentSettings; phone: boolean }
 
-export function MemberDepartmentSummary({ member, nodes }: MembershipDisplay) {
+export function MemberDepartmentSummary({ member, nodes }: { member: Pick<ActiveSeat, 'unit_ids'>; nodes: Department[] }) {
   const { t } = useTranslation('team')
   const departments = readDepartmentDisplay(member, nodes)
   if (!departments) return <span>—</span>

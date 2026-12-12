@@ -57,6 +57,28 @@ describe('team HTTP contract boundary', () => {
     await expect(api.setCapsFiltered(change, 'once')).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
+  it('reads a ranked page with its departments and rejects gaps, duplicates and conflicting visibility', async () => {
+    const { scope, unit } = await mockTeamApi('admin').directorySummary()
+    const member = { name: 'Person', avatar: null, unit_ids: ['a', 'b'], used_credits: '10', cap_credits: null, cap_revision: 2 }
+    const first = { ...member, rank: 11, member_id: 'one', active_agent_count: 3 }
+    const second = { ...member, rank: 12, member_id: 'two', agent_count_bucket: 'dozens' }
+    const data = { version: 1, team_id: 'team-ming', page: 2, page_size: 10, total_count: 12, scope, unit, rows: [first, second] }
+    const transport = vi.fn(async (_request: TeamRequest) => ({ ok: true, data }))
+    const api = createTeamApi(transport), filter = { unit_ids: ['a'] }, signal = new AbortController().signal
+    const result = await api.usageMemberPage(filter, 2, signal)
+    expect(transport).toHaveBeenCalledWith(expect.objectContaining({ endpoint: 'team-billing', method: 'POST',
+      action: 'usage_member_page', body: { filter, page: 2 }, signal }))
+    expect(result.rows).toMatchObject([{ rank: 11, agents: 3, unit_ids: ['a', 'b'] }, { rank: 12, agents: 'dozens' }])
+    for (const changed of [{ rank: 10 }, { member_id: 'one' }, { active_agent_count: 22 }, { unit_ids: ['a', 'a'] },
+      { agent_count_bucket: 'unknown' }, { used_credits: '-1' }]) {
+      data.rows = [first, { ...second, ...changed }]
+      await expect(api.usageMemberPage(filter, 2)).rejects.toMatchObject({ code: 'invalid_response' })
+    }
+    data.rows = [first]
+    await expect(api.usageMemberPage(filter, 2)).rejects.toMatchObject({ code: 'invalid_response' })
+    await expect(api.usageMemberPage(filter, 0)).rejects.toMatchObject({ code: 'invalid_request' })
+  })
+
   it('accepts unprovisioned pending rows but never treats their membership ID as an Auth principal', () => {
     const person = { id: 'pending-membership', identity_id: null, name: '待加入成员', email: 'pending@example.test', role: 'member', revision: 0 }
     expect(members({ members: [{ ...person, state: 'provisioning' }], next_cursor: null }).members[0].identity_id).toBeNull()

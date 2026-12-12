@@ -3,7 +3,7 @@ import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-top
 import { TeamApiError } from '../../session/shared/team/errors'
 import { teamApi } from './runtime'
 import type { CurrentTeamContext, TeamMemberState, TeamProfile, TeamRole } from '../../session/shared/team/types'
-import type { BirthGroup, RosterQuery } from '../../session/shared/team/organization'
+import type { BirthGroup, RosterFilter, RosterQuery } from '../../session/shared/team/organization'
 
 /** Every team read: a change the team makes (a member, a cap, a top-up) reads them all again (`refreshTag(TEAM)`). */
 export const TEAM = 'team'
@@ -48,11 +48,10 @@ export const teamMembersPage = replica({
     teamApi.members({ state, cursor: cursor ?? undefined, limit: 50 }),
 })
 
-/** The existing credits page keeps its billing-only directory; organization paging does not join it by position. */
-export const teamPanelDirectoryPage = replica({
-  name: 'teamPanelDirectoryPage', scope: 'account', tags: [TEAM],
-  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, _role: TeamRole, search: string, cursor: string | null) =>
-    sameTeam(await teamApi.directorySummary({ query: search || undefined, cursor: cursor ?? undefined, limit: 10 }, signal), teamId),
+export const teamUsageRanking = replica({
+  name: 'teamUsageRanking', scope: 'account', tags: [TEAM],
+  networkRead: async ({ signal }, _owner, teamId: string, _revision: number, _role: TeamRole, filter: RosterFilter, page: number) =>
+    sameTeam(await teamApi.usageMemberPage(filter, page, signal), teamId),
   keep: 60_000, refreshEvery: 30_000,
 })
 

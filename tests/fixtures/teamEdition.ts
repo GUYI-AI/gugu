@@ -187,6 +187,13 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
       records: [{ id: 'record-fixture', occurred_at: '2026-11-14T06:00:00Z', label: '模型调用', credits: cd('0.4') }], next_cursor: null }),
     summary: async () => ({ team_balance_credits: cd('1236'), unit: { version: 2, currency: 'CNY', face_value: 1 }, revision: 7,
       members: caps.map(cap => ({ ...cap })) }),
+    usageMemberPage: async (filter, page) => {
+      const members = filterActive(filter).map(person => ({ ...caps.find(cap => cap.member_id === person.id)!, name: person.name,
+        avatar: null, unit_ids: placement.get(person.id) ?? [], agents: agent_counts.agent_count }))
+        .sort((a, b) => Number(b.used_credits) - Number(a.used_credits) || a.member_id.localeCompare(b.member_id))
+      const start = (page - 1) * 10
+      return { team_id: 'team-ming', total_count: members.length, rows: members.slice(start, start + 10).map((member, i) => ({ ...member, rank: start + i + 1 })) }
+    },
     directorySummary: async input => {
       const active = people.filter(person => person.state === 'active')
       const query = input?.query?.trim().toLowerCase()

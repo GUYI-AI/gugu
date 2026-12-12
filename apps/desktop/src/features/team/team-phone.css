@@ -114,6 +114,21 @@
 .gg-team-phone-selection > strong { font-size: var(--phone-text); font-weight: var(--font-weight-regular); line-height: 22px; }
 .gg-team-phone-selection > button, .gg-team-phone-selection > button:hover { height: auto; min-height: 34px; padding: 0 12px; background: transparent; color: inherit; font-weight: var(--font-weight-regular); }
 
+/* Monthly member ranking */
+.gg-team-mobile .gg-team-rank-filter { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.gg-team-mobile .gg-team-rank-filter > h3, .gg-team-mobile .gg-team-ranking thead,
+.gg-team-mobile .gg-team-ranking td:is(:nth-child(3), :last-child) { display: none; }
+.gg-team-mobile .gg-team-rank-filter > [data-slot=search-field] { grid-column: 1 / -1; }
+.gg-team-mobile .gg-team-rank-filter > span { font-size: var(--phone-secondary); color: var(--team-secondary); }
+.gg-team-mobile .gg-team-ranking { min-width: 0; }
+.gg-team-mobile .gg-team-ranking td { padding: 6px 4px; }
+.gg-team-mobile .gg-team-ranking td:first-child { width: 34px; }
+.gg-team-mobile .gg-team-ranking td:nth-child(4) { width: 36%; }
+.gg-team-mobile .gg-team-ranking .gg-team-person { gap: 8px; }
+.gg-team-mobile .gg-team-ranking .gg-team-member-usage { flex-direction: column-reverse; align-items: flex-end; gap: 5px; font-size: var(--phone-secondary); }
+.gg-team-mobile .gg-team-ranking .gg-team-member-usage > span { max-width: 100%; white-space: nowrap; }
+.gg-team-mobile .gg-team-ranking .gg-team-member-usage > progress { width: 64px; height: 4px; }
+
 /* Sheets */
 .gg-sheet-content[data-sheet-mobile=true]:has(> .gg-team-phone-sheet) { border-radius: 20px 20px 0 0 !important; border-top: 0; }
 .gg-sheet-content[data-sheet-mobile=true]:has(> .gg-team-phone-sheet:not([data-kind=leader])) { background: var(--muted) !important; }
