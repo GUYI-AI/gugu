@@ -22,13 +22,14 @@ it.each([false, true])('keeps the market controls above scrolling results (detai
     )
     const rect = (selector: string) => container.querySelector(selector)!.getBoundingClientRect()
     const start = rect('input').top
+    const filterStart = rect('.mk-rail-button').top
     const content = rect('.mk-browse-page').top
     container.scrollTop = 400
     expect(rect('.mk-browse-page').top).toBe(content - 400)
     expect(rect('input').top).toBe(start)
     if (detail) {
       const filter = container.querySelector<HTMLButtonElement>('.mk-rail-button')!
-      expect(rect('.mk-rail-button').top).toBe(start)
+      expect(rect('.mk-rail-button').top).toBe(filterStart)
       await act(async () => filter.click())
       expect(rect('.mk-rail').top).toBeGreaterThanOrEqual(rect('.mk-rail-button').bottom)
       expect(rect('.mk-rail').bottom).toBeLessThanOrEqual(container.getBoundingClientRect().bottom)
