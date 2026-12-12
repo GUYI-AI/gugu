@@ -47,7 +47,8 @@ export const iosPlatform: AppPlatform = {
   },
   async openSystemPermissionSettings(permission) {
     if (permission !== 'notifications' && permission !== 'microphone') return false
-    return (await NativeSettings.openIOS({ option: IOSSettings.App })).status
+    const option = permission === 'notifications' ? IOSSettings.AppNotification : IOSSettings.App
+    return (await NativeSettings.openIOS({ option })).status
   },
   async showNotification(payload) {
     if ((await LocalNotifications.checkPermissions()).display !== 'granted') {
