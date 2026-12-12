@@ -1,12 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { anySignal } from '../../../packages/core/src/shared/anySignal.ts'
-import { ID3V1_BYTES, isId3v1Trailer, wholeFrames } from './recording-frames.mjs'
+import { ID3V1_BYTES, isId3v1Trailer, matchesId3v2Range, wholeFrames } from './recording-frames.mjs'
 
 const CHUNK_BYTES = 96 * 1024
 const INTERVAL_MS = 2_000
 const EDGE_BYTES = 64
 const VERIFY_READS_PER_SCAN = 8
 const INTERRUPTED = 'recording_interrupted'
+const DIRECTORY_STATUS = 'directory-status'
+const DIRECTORY_UNAVAILABLE = 'recording_directory_unavailable'
 const sameConsent = (left, right) => left?.epoch === right?.epoch && left?.target === right?.target && left?.ownerId === right?.ownerId
 const abortError = () => new DOMException('Recording sync stopped', 'AbortError')
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -56,7 +58,8 @@ function matchingBlocks(data, blocks, index, end, start) {
   return true
 }
 
-function stateForScope({ checkpoint, remote, proof, report, signal, authorize, now }) {
+function stateForScope({ checkpoint, remote, proof, report: emit, signal, authorize, now }) {
+  const report = event => emit?.({ ...event, epoch: proof.epoch })
   const files = new Map()
   const errors = new Map()
   const revisions = new Map()
@@ -64,6 +67,7 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
   const verifications = new Map()
   const audited = new Map()
   let hydrated = false
+  let directoryUnavailable = false
 
   const save = async row => {
     signal.throwIfAborted()
@@ -76,9 +80,21 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
     if (hydrated) return
     const rows = await checkpoint.list(proof)
     signal.throwIfAborted()
-    for (const row of rows) tracked(files, row, row)
+    for (const row of rows) {
+      if (row.sourceId === DIRECTORY_STATUS) directoryUnavailable = row.unavailable
+      else tracked(files, row, row)
+    }
     hydrated = true
   }
+  async function directoryStatus(unavailable) {
+    if (directoryUnavailable === unavailable) return
+    signal.throwIfAborted()
+    await checkpoint.save(proof, { sourceId: DIRECTORY_STATUS, unavailable })
+    signal.throwIfAborted()
+    directoryUnavailable = unavailable
+    report({ directory: true, ...(unavailable ? { failed: true, code: DIRECTORY_UNAVAILABLE } : {}) })
+  }
+
   const call = async (method, row, extra) => {
     if (!await authorize()) throw abortError()
     signal.throwIfAborted()
@@ -87,7 +103,7 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
 
   async function acknowledge(row) {
     const next = await save(moved(row))
-    report?.({ bytes: next.offset - row.offset, offset: next.offset, recordingId: row.id })
+    report({ bytes: next.offset - row.offset, offset: next.offset, recordingId: row.id })
     return next
   }
 
@@ -111,7 +127,7 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
   async function interrupt(row, code) {
     if (row.offset || row.pending) await call('interrupt', row)
     await save({ ...row, done: true })
-    report?.({ failed: true, code, recordingId: row.id, terminal: true })
+    report({ failed: true, code, recordingId: row.id, terminal: true })
   }
 
   async function readChunk(recording, row) {
@@ -127,6 +143,7 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
 
   async function readyToPublish(recording, row) {
     if (!recording.quiet || !row.offset || row.pending) return false
+    if (recording.metadataOnly && row.start && !matchesId3v2Range(await recording.read(0, 10, signal), row.start)) return false
     const audioEnd = row.start + row.offset
     const remaining = recording.captureSize - audioEnd
     if (!remaining) return true
@@ -140,10 +157,10 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
   }
 
   async function verifyHistory(recording, row) {
-    if (row.offset === 0 || (row.publishedOffset === row.offset && !needsRecovery(row))) return 'checked'
+    if (row.offset === 0 || (row.publishedOffset === row.offset && !needsRecovery(row) && !recording.metadataOnly)) return 'checked'
     if (!row.blocks?.length) return 'rewritten'
     const revision = await readyToPublish(recording, row) ? recording.contentRevision : null
-    if (revision === null && auditFresh(recording, row)) return 'checked'
+    if ((revision === null || (row.publishedOffset === row.offset && !needsRecovery(row))) && auditFresh(recording, row)) return 'checked'
     const previous = verifications.get(row.id)
     const prior = previous?.revision === revision ? previous
       : { revision, sample: recording.contentRevision, index: 0, limit: row.blocks.length }
@@ -174,7 +191,7 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
       if (reply.offset !== row.offset) throw conflict('recording_conflict')
     }
     await save({ ...row, publishedOffset: row.offset, tailWarned: false, recoveryNeeded: false })
-    if (needsRecovery(row)) report?.({ bytes: 0, offset: row.offset, recordingId: row.id, frameComplete: true })
+    if (needsRecovery(row)) report({ bytes: 0, offset: row.offset, recordingId: row.id, frameComplete: true })
   }
 
   async function resetRecording(recording, row) {
@@ -197,6 +214,8 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
       await publishVerified(recording, row)
       return true
     }
+    // An equal-length mutation may only publish bytes already durably acknowledged.
+    if (recording.metadataOnly) return history === 'pending' || auditOutstanding(recording, row)
     // Historical audit and receipt are separate. Pending fragments stay invisible to
     // playback and never wait for a whole-prefix sweep to be received.
     const chunk = await readChunk(recording, row)
@@ -240,7 +259,7 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
   async function noteTail(recording, row) {
     if (!recording.quiet || row.tailWarned) return
     await save({ ...row, tailWarned: true })
-    report?.({ failed: true, code: 'recording_pending_frame', recordingId: row.id })
+    report({ failed: true, code: 'recording_pending_frame', recordingId: row.id })
   }
 
   async function one(sourceId, task) {
@@ -254,18 +273,27 @@ function stateForScope({ checkpoint, remote, proof, report, signal, authorize, n
       const failures = (retry?.failures ?? 0) + 1
       errors.set(sourceId, { failures, until: now() + Math.min(30_000, INTERVAL_MS * 2 ** Math.min(failures - 1, 4)) })
       const terminal = Boolean(row && isConflict(error))
-      report?.({ failed: true, code: typeof error?.code === 'string' ? error.code : 'sync_failed', recordingId: row?.id, terminal })
+      report({ failed: true, code: typeof error?.code === 'string' ? error.code : 'sync_failed', recordingId: row?.id, terminal })
       if (terminal) await save({ ...row, done: true })
       else if (row && !row.recoveryNeeded) await save({ ...row, recoveryNeeded: true })
     }
   }
 
-  return async recordings => {
+  return async loadRecordings => {
     await hydrate()
+    let recordings
+    try { recordings = await loadRecordings() }
+    catch (error) {
+      if (error?.code !== DIRECTORY_UNAVAILABLE) throw error
+      await directoryStatus(true)
+      return
+    }
+    await directoryStatus(false)
     const active = new Set()
     for (const recording of recordings) {
       if (!sourcedBy(recording, proof)) continue
       active.add(recording.id)
+      if (recording.paused) continue
       await one(recording.id, async () => {
         if (files.get(recording.id)?.done) return
         const row = files.get(recording.id) ?? await save(freshRow(recording))
@@ -315,7 +343,7 @@ export function startRecordingStream({ ownerId, config, recordings, checkpoint, 
       select(next)
       if (!selected) return
       const signal = anySignal([host, consent.signal])
-      await scan(await recordings(selected, signal))
+      await scan(() => recordings(selected, signal))
     } catch (error) {
       if (!host.aborted && error?.name !== 'AbortError') report?.({ failed: true, code: typeof error?.code === 'string' ? error.code : 'sync_failed' })
     } finally { running = false }

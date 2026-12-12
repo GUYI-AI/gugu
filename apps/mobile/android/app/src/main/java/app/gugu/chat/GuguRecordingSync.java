@@ -97,7 +97,7 @@ final class GuguRecordingSync {
         synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
             if (!userMatches(context, owner) || !owned(values, owner) || !uri.equals(scopedUri(values))
                 || !values.edit().putString("epoch", UUID.randomUUID().toString()).putString("target", target)
-                    .putLong("enabledAt", System.currentTimeMillis()).putStringSet("baseline", baseline).remove("failure").remove("incompleteRecordings").commit())
+                    .putLong("enabledAt", System.currentTimeMillis()).putStringSet("baseline", baseline).remove("failure").remove("directoryUnavailable").remove("incompleteRecordings").commit())
                 throw new SecurityException("Recording consent changed while selecting files");
         }
     }
@@ -118,10 +118,16 @@ final class GuguRecordingSync {
         }
     }
 
-    static void report(Context context, String owner, String code, String recordingId, boolean frameComplete, boolean terminal) {
+    static void report(Context context, String owner, String epoch, String code, String recordingId, boolean frameComplete, boolean terminal, boolean directory) {
         var values = prefs(context);
         synchronized (GuguAuthStoragePlugin.STORAGE_LOCK) {
-            if (!owned(values, owner) || !values.contains("epoch")) return;
+            if (!userMatches(context, owner) || !GuguRecordingStatus.matchesScope(values.getString("owner", ""), values.getString("epoch", ""), owner, epoch)) return;
+            if (directory) {
+                boolean unavailable = "recording_directory_unavailable".equals(code);
+                if (unavailable != values.getBoolean("directoryUnavailable", false))
+                    values.edit().putBoolean("directoryUnavailable", unavailable).apply();
+                return;
+            }
             var pending = new HashSet<>(values.getStringSet("incompleteRecordings", java.util.Collections.emptySet()));
             if ("recording_pending_frame".equals(code) && !recordingId.isEmpty()) {
                 if (pending.add(recordingId)) values.edit().putStringSet("incompleteRecordings", pending).apply();
@@ -137,8 +143,8 @@ final class GuguRecordingSync {
     }
 
     private static String failure(SharedPreferences values) {
-        return values.getStringSet("incompleteRecordings", java.util.Collections.emptySet()).isEmpty()
-            ? values.getString("failure", "") : "recording_pending_frame";
+        return GuguRecordingStatus.visibleFailure(values.getBoolean("directoryUnavailable", false),
+            !values.getStringSet("incompleteRecordings", java.util.Collections.emptySet()).isEmpty(), values.getString("failure", ""));
     }
 
     static boolean enabled(Context context, String owner) {

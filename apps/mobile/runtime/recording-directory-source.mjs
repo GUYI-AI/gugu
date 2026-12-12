@@ -16,7 +16,7 @@ function handle(row, proof, persist, read, snapshot, now) {
   return {
     ownerId: proof.ownerId, epoch: proof.epoch, id: row.generation, startedAt: row.startedAt, consentedOffset: 0,
     revision: `${row.size}:${row.time}:${quiet}`, quiet,
-    captureSize: row.size,
+    captureSize: row.size, metadataOnly: row.metadataOnly,
     contentRevision: `${row.size}:${row.time}`,
     read: (offset, length, cancellation) => read(proof, row.sourceId, offset, Math.min(length, Math.max(0, row.size - offset)), cancellation, row.fileIdentity, row.size),
     stillCurrent: async (signal, exact = false) => {
@@ -38,21 +38,22 @@ async function takeSample({ proof, signal, snapshot }, id) {
 }
 
 async function observe(file, previous, context) {
-  const { timestamp, persist, proof, signal } = context
-  if (unchangedListing(file, previous)) return
+  const { timestamp, persist, proof, signal, retry } = context
+  if (!retry.has(file.id) && unchangedListing(file, previous)) return
   const sample = await takeSample(context, file.id)
   signal.throwIfAborted()
   if (!sample?.identity || !Number.isSafeInteger(sample.size) || sample.size < 0) {
-    if (previous?.present) await persist(missing(previous))
+    retry.add(file.id)
     return
   }
+  retry.delete(file.id)
   if (sample.time && sample.time < proof.enabledAt) {
     if (previous?.present) await persist(missing(previous))
     return
   }
   const same = canContinue(sample, previous)
   const current = { id: file.id, size: sample.size, time: sample.time }
-  const fresh = !same || (sample.size === previous.size && sample.time !== previous.time)
+  const fresh = !same
   const row = fresh ? baseline(current, timestamp)
     : { ...previous, ...changedMeasurement(current, previous, timestamp) }
   await persist({ ...row, fileIdentity: sample.identity, listedSize: file.size, listedTime: file.time })
@@ -60,7 +61,9 @@ async function observe(file, previous, context) {
 
 function changedMeasurement(current, previous, timestamp) {
   if (!changed(current, previous)) return {}
-  return { size: current.size, time: current.time, eligible: current.size > previous.size || previous.eligible, changedAt: timestamp }
+  const grew = current.size > previous.size
+  return { size: current.size, time: current.time, eligible: grew || previous.eligible,
+    metadataOnly: !grew && previous.eligible, changedAt: timestamp }
 }
 
 /** Discover only inside the granted tree, and admit each file generation only after fresh observed growth. */
@@ -69,12 +72,14 @@ export function recordingDirectorySource({ checkpoint, list, read, version, acti
   let scope
   let discoveryAt
   let lastVersion
+  let retry = new Set()
   return async (proof, signal) => {
     const identity = identityOf(proof)
     const timestamp = now()
     if (identity !== scope) {
       observed = new Map((await checkpoint.list(proof)).map(row => [row.sourceId, row]))
       scope = identity
+      retry = new Set()
       discoveryAt = undefined
     }
     const persist = async row => {
@@ -89,21 +94,25 @@ export function recordingDirectorySource({ checkpoint, list, read, version, acti
     const growing = rows.filter(row => row.present && row.eligible && timestamp - row.changedAt <= QUIET_MS)
     const recent = rows.filter(row => row.present && !row.eligible && timestamp - row.changedAt < 6_000)
       .sort((a, b) => b.startedAt - a.startedAt).slice(0, 8)
-    const monitored = [...growing, ...recent].map(row => row.sourceId)
+    const monitored = [...new Set([...growing, ...recent].map(row => row.sourceId).concat([...retry]))]
     const files = discover ? await list(proof, signal) : monitored.length ? await active(proof, monitored, signal) : []
     signal.throwIfAborted()
     const present = new Set()
     for (const file of files) {
       present.add(file.id)
-      await observe(file, observed.get(file.id), { proof, signal, timestamp, persist, snapshot })
+      await observe(file, observed.get(file.id), { proof, signal, timestamp, persist, snapshot, retry })
     }
-    const checked = discover ? [...observed.keys()] : monitored
+    const checked = discover ? [...new Set([...observed.keys(), ...retry])] : monitored
     for (const id of checked) {
       const row = observed.get(id)
-      if (row?.present && !present.has(id)) await persist(missing(row))
+      if (!present.has(id)) {
+        retry.delete(id)
+        if (row?.present) await persist(missing(row))
+      }
     }
     if (discover) { lastVersion = currentVersion; discoveryAt = timestamp }
     return [...observed.values()].filter(row => row.present && row.eligible)
-      .map(row => handle(row, proof, persist, read, snapshot, timestamp))
+      .map(row => retry.has(row.sourceId) ? { ownerId: proof.ownerId, epoch: proof.epoch, id: row.generation, paused: true }
+        : handle(row, proof, persist, read, snapshot, timestamp))
   }
 }

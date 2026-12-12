@@ -421,14 +421,16 @@ public class GuguAgentHostService extends Service {
                     pending.result.complete(result);
                 }
             } else if ("recording_sync_log".equals(type)) {
+                String epoch = event.optString("epoch");
+                boolean directory = event.optBoolean("directory");
                 if (event.optBoolean("failed")) {
                     String code = event.optString("code", "sync_failed");
                     if (!code.matches("[a-z_]{1,48}")) code = "sync_failed";
-                    GuguRecordingSync.report(GuguAgentHostService.this, owner, code, event.optString("recordingId"), false, event.optBoolean("terminal"));
+                    GuguRecordingSync.report(GuguAgentHostService.this, owner, epoch, code, event.optString("recordingId"), false, event.optBoolean("terminal"), directory);
                     android.util.Log.w("GuguRecordingSync", code);
                 } else {
-                    GuguRecordingSync.report(GuguAgentHostService.this, owner, "", event.optString("recordingId"), event.optBoolean("frameComplete"), false);
-                    android.util.Log.i("GuguRecordingSync", "sent bytes=" + event.optInt("bytes") + " offset=" + event.optLong("offset"));
+                    GuguRecordingSync.report(GuguAgentHostService.this, owner, epoch, "", event.optString("recordingId"), event.optBoolean("frameComplete"), false, directory);
+                    if (!directory) android.util.Log.i("GuguRecordingSync", "sent bytes=" + event.optInt("bytes") + " offset=" + event.optLong("offset"));
                 }
             } else if ("native_tool".equals(type)) {
                 if (event.optString("sessionId").isEmpty() || event.optString("id").isEmpty()) throw new SecurityException("手机工具缺少会话归属");

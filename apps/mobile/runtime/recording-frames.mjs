@@ -9,6 +9,17 @@ export function isId3v1Trailer(bytes) {
   return bytes.length === ID3V1_BYTES && bytes.subarray(0, 3).equals(Buffer.from('TAG'))
 }
 
+// A changed leading tag must still occupy exactly the original pre-audio range.
+export function matchesId3v2Range(header, bytes) {
+  if (header.length !== 10 || header.subarray(0, 3).toString('latin1') !== 'ID3') return false
+  const version = header[3]
+  const flags = header[5]
+  if (version < 2 || version > 4 || header[4] === 255 || (flags & (2 ** (8 - version) - 1))) return false
+  const size = header.subarray(6)
+  return size.every(byte => byte < 128)
+    && 10 + size.reduce((sum, byte) => sum * 128 + byte, 0) + (version === 4 && (flags & 16) ? 10 : 0) === bytes
+}
+
 function frameSize(input, index) {
   const version = (input[index + 1] >> 3) & 3
   const layer = (input[index + 1] >> 1) & 3

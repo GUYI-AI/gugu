@@ -1,6 +1,8 @@
 package app.gugu.chat;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
 
@@ -13,5 +15,18 @@ public final class GuguRecordingSyncTest {
 
     @Test public void android30StillChecksForPermission() {
         assertFalse(GuguRecordingSyncApi.ifSupported(30, () -> false));
+    }
+    @Test public void directoryEventsCannotClearAnotherOwnerOrConsentEpoch() {
+        assertTrue(GuguRecordingStatus.matchesScope("owner", "epoch", "owner", "epoch"));
+        assertFalse(GuguRecordingStatus.matchesScope("owner", "epoch", "other", "epoch"));
+        assertFalse(GuguRecordingStatus.matchesScope("owner", "epoch", "owner", "old"));
+        assertFalse(GuguRecordingStatus.matchesScope("owner", "", "owner", ""));
+    }
+
+    @Test public void directoryRecoveryRevealsRatherThanClearsIndependentFileWarnings() {
+        assertEquals("recording_directory_unavailable", GuguRecordingStatus.visibleFailure(true, true, "sync_failed"));
+        assertEquals("recording_pending_frame", GuguRecordingStatus.visibleFailure(false, true, "sync_failed"));
+        assertEquals("sync_failed", GuguRecordingStatus.visibleFailure(false, false, "sync_failed"));
+        assertEquals("", GuguRecordingStatus.visibleFailure(false, false, ""));
     }
 }
