@@ -14,19 +14,38 @@ import { safeDeliveredBody, type DeliveryMessagePresentation } from './delivery-
 import { readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
 import type { ChatAttachment, ChatMessage } from '@session-chat/model';
 
-type MessagePresentation =
-  | { kind: 'question-answer'; reading: NonNullable<ChatMessage['questionAnswer']> }
-  | { kind: 'body'; reading: undefined };
+type Receipt = NonNullable<ChatMessage['receipt']>;
 
-/** The row presenter's dispatch, for both raw records and normalized units. */
-function messagePresentation(item: ChatMessage): MessagePresentation {
-  const reading = item.questionAnswer ?? (item.role === 'user' ? readQuestionAnswerDelivery(item.text) : undefined);
-  if (reading) return { kind: 'question-answer', reading };
-  return { kind: 'body', reading: undefined };
+/** Match the whole host delivery, never a tag quoted in prose, an example, or an assistant response. */
+function toolReceipt(text: string): Receipt | undefined {
+  if (!text.startsWith('<gugu_human_tool_result>')) return undefined;
+  const match = /^<gugu_human_tool_result>\r?\n([^\r\n]+)\r?\n<\/gugu_human_tool_result>(?:\r?\nThis is the actual outcome of the original human request\. Pending was not approval\. Continue only the corresponding work\.(?:\r?\nRead the attached local pictures to inspect the result:\r?\n[\s\S]+)?)?\s*$/.exec(text);
+  if (!match) return undefined;
+  let payload: { tool?: unknown; request_id?: unknown; state?: unknown; result?: Record<string, unknown> | null };
+  try { payload = JSON.parse(match[1]!); } catch { return undefined; }
+  if (payload?.state !== 'finished' || typeof payload.request_id !== 'string' || !payload.request_id
+    || typeof payload.tool !== 'string' || !payload.tool.startsWith('app_')) return undefined;
+  const result = payload.result;
+  const kind = 'human-tool-result';
+  if (payload.tool !== 'app_install' || typeof result?.name !== 'string' || !result.name.trim()) {
+    return { kind, key: 'transcript.appResultReceived' };
+  }
+  const values = { name: result.name };
+  if (result.installed === true) return { kind, key: 'transcript.appInstalled', values };
+  if (result.outcome === 'declined') return { kind, key: 'transcript.appInstallDeclined', values };
+  if (result.outcome === 'timeout') return { kind, key: 'transcript.appInstallExpired', values };
+  return { kind, key: 'transcript.appNotInstalled', values };
 }
 
-export function messageQuestionAnswer(item: ChatMessage): ChatMessage['questionAnswer'] {
-  return messagePresentation(item).reading;
+/** Raw activity boundaries, measurement and rendering all use the same status decision. */
+export function messageReceipt(item: ChatMessage): Receipt | undefined {
+  if (item.receipt) return item.receipt;
+  if (item.role !== 'user') return undefined;
+  const reading = readQuestionAnswerDelivery(item.text);
+  if (!reading) return toolReceipt(item.text);
+  return reading.answer === null
+    ? { kind: 'question-answer', key: 'transcript.questionWithdrawn' }
+    : { kind: 'question-answer', key: 'transcript.questionAnswered', values: { answer: reading.answer } };
 }
 
 export function passwordRequest(item: ChatMessage): PasswordRequestView | null {
@@ -135,8 +154,8 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
   // 形状是他引用的原文，❌ 不能拿它当钩子说话。
   const hookNotice =
     item.hookNotice ?? (item.role === 'assistant' ? (parseHookNotice(item.text) ?? undefined) : undefined);
-  const questionAnswer = messageQuestionAnswer(item);
-  if (questionAnswer) return { ...item, questionAnswer };
+  const receipt = messageReceipt(item);
+  if (receipt) return { ...item, receipt };
   const normalized: ChatMessage = {
     ...item,
     ...(receivedMessages?.length ? { receivedMessages } : {}),
