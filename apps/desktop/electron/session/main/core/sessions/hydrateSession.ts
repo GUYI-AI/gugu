@@ -15,11 +15,12 @@ import { sessionLife } from './session-life';
  */
 export async function hydrateSession(
   projectId: string,
-  sessionId: string
+  sessionId: string,
+  origin?: 'retry'
 ): Promise<void> {
   const row = await sessionRowInProject(projectId, sessionId);
   if (row.runtime === 'acp') return;
-  return sessionLife().startAndAwait(sessionId);
+  return sessionLife().startAndAwait(sessionId, origin === 'retry' ? 'retry' : 'user-open');
 }
 
 /**

@@ -50,8 +50,8 @@ export const sessionController = createRPCController({
   permanentlyDeleteSessions: (targets: ArchivedSessionRef[], options?: { withChildren?: boolean }) =>
     permanentlyDeleteSessions(targets, options),
   // #7103 起任务失败到界面之前按层分:咕咕这一侧的只交原因码,harness 自己说的照原话(startupFailureForUser)。
-  hydrateSession: (projectId: string, sessionId: string) =>
-    hydrateSession(projectId, sessionId).catch((error: unknown) => {
+  hydrateSession: (projectId: string, sessionId: string, origin?: 'retry') =>
+    hydrateSession(projectId, sessionId, origin).catch((error: unknown) => {
       throw startupFailureForUser(error);
     }),
   renameSession,
@@ -79,7 +79,7 @@ export const sessionController = createRPCController({
     await sessionLife().reconcileUnknownRows(sessionId, nativePendingInputLookup(sessionId));
     return sessionLife().read(sessionId);
   },
-  lifeStart: async (sessionId: string) => { sessionLife().start(sessionId, 'user-open'); },
+  lifeStart: async (sessionId: string, origin?: 'retry') => { sessionLife().start(sessionId, origin === 'retry' ? 'retry' : 'user-open'); },
   lifeRetryUnknown: (sessionId: string, messageId: string, options?: import('@shared/core/sessions/session-life').NativeInputRetryOptions) => sessionLife().retryUnknownRow(sessionId, messageId, nativePendingInputLookup(sessionId), options),
   lifeStop: (sessionId: string) => stopSessionByPerson(sessionId),
   lifeDiscard: async (sessionId: string, messageId: string) => { await sessionLife().discardRow(sessionId, messageId); },
