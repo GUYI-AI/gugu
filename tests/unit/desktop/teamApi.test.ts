@@ -214,6 +214,22 @@ describe('team organization RPC adapters', () => {
     ])
   })
 
+  it('keeps the owner and birth group in a paged agent search, including private chats', async () => {
+    const rpc = vi.fn(async (_name: string, _args: Record<string, unknown>) => ({ version: 1, team_id: 'team-ming',
+      organization_revision: 4, page: 2, page_size: 7, total_count: 7, total_is_estimate: true, rows: [], has_more: false }))
+    const api = createTeamApi(async () => undefined, rpc)
+    const counts = { agent_count: 1, working: 1, waiting: 0, idle: 0 }
+    const group = { kind: 'group' as const, id: 'room', name: 'Design', counts }
+    await api.memberAgents('seat', group, 2, 7, undefined, 'test')
+    await api.memberAgents('seat', { kind: 'private', counts }, 2, 7, undefined, 'test')
+    await expect(api.memberAgents('seat', { kind: 'restricted', counts, group_count: 1 }, 2, 7, undefined, 'test')).rejects.toMatchObject({ code: 'not_authorized' })
+    const scope = { p_page: 2, p_limit: 7, p_owner_id: 'seat', p_query: 'test' }
+    expect(rpc.mock.calls.map(([name, args]) => [name, args])).toEqual([
+      ['team_agents_search_page', { ...scope, p_birth_group_ids: ['room'] }],
+      ['team_agents_search_page', { ...scope, p_include_private: true }],
+    ])
+  })
+
   it('reads agents by group: named groups page, private and hidden ones come beside them', async () => {
     const counts = { agent_count: 2, working: 1, waiting: 0, idle: 1 }, envelope = { version: 1, team_id: 'team-ming', organization_revision: 4 }
     const page = { page: 1, page_size: 6, total_count: 1, total_is_estimate: false, has_next: false }

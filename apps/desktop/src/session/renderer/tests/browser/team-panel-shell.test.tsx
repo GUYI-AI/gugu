@@ -511,6 +511,22 @@ it.each(['member', 'admin'] as const)('lists departments once per person; only a
   expect(assignMembers).not.toHaveBeenCalled()
 })
 
+it('ranks credits by member, preserving hidden agent counts and the selected department', async () => {
+  const base = mockTeamApi('superadmin')
+  const usageMemberPage = vi.fn<TeamApi['usageMemberPage']>(async (...args) => {
+    const data = await base.usageMemberPage(...args)
+    data.rows[0].agents = 'dozens'
+    return data
+  })
+  await mount({ ...base, usageMemberPage }, <TeamPanel initialSection="credits" onClose={() => {}} />)
+  expect(rows()[0].textContent).toContain('几十个')
+  expect(rows()[0].textContent).toContain('林晓')
+  await userEvent.click(page.getByRole('button', { name: '部门筛选' }))
+  await userEvent.click(page.getByRole('button', { name: '设计组', exact: true }))
+  await until('usage ranks only the chosen department', () => rows().length === 1 && rows()[0].textContent?.includes('许澄') === true)
+  expect(usageMemberPage.mock.calls.at(-1)?.[0].unit_ids).toEqual(['unit-design'])
+})
+
 it('holds the confirmed balance while a ranked member search waits for its first response', async () => {
   const base = mockTeamApi('superadmin'), deferredSearch = deferred<Awaited<ReturnType<TeamApi['usageMemberPage']>>>()
   const usageMemberPage = vi.fn<TeamApi['usageMemberPage']>(async (input, ...rest) =>

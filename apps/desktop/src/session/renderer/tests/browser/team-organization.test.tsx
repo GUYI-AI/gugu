@@ -76,6 +76,44 @@ it('opens a person from the sky, and takes a searched department into view', asy
   await userEvent.click(word('林晓'))
   await expect.element(page.getByRole('complementary', { name: '林晓' })).toBeVisible()
   expect(sky().dataset.focus).toBe('unit-mobile')
+  const person = page.getByRole('complementary', { name: '林晓' })
+  await expect.element(person.getByRole('button', { name: /测试群/ })).toBeVisible()
+  if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-sky-person.png' })
+  await userEvent.click(person.getByRole('button', { name: /测试群/ }))
+  const group = page.getByRole('complementary', { name: '测试群' })
+  await expect.element(group.getByPlaceholder('搜索智能体')).toBeVisible()
+  await expect.element(group.getByText('测试智能体').first()).toBeVisible()
+  if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-sky-group.png' })
+  await userEvent.click(page.getByRole('navigation', { name: '组织图' }).getByRole('button', { name: '林晓' }))
+  await expect.element(person).toBeVisible()
+  await userEvent.click(page.getByRole('navigation', { name: '组织图' }).getByRole('button', { name: '移动小队' }))
+  await expect.element(person).not.toBeInTheDocument()
+  await expect.element(word('林晓')).toBeVisible()
+})
+
+it('keeps the longer desktop department list on the map and pages and searches within the department', async () => {
+  const base = spied()
+  const roster = vi.fn<TeamApi['roster']>(async input => {
+    const data = await base.roster(input)
+    if (input.filter.unit_ids?.[0] !== 'unit-design' || input.filter.query) return data
+    const people = Array.from({ length: 14 }, (_, i) => ({ ...data.rows[0], id: `seat-${i}`, name: `设计师 ${i}` }))
+    return { ...data, rows: people.slice((input.page - 1) * input.pageSize, input.page * input.pageSize),
+      total_count: people.length, has_next: input.page * input.pageSize < people.length, direct_agent_count: 42 }
+  })
+  await mount({ ...base, roster })
+  await userEvent.click(word('设计组'))
+  await settled()
+  await userEvent.click(page.getByRole('button', { name: /还有 8 人/ }))
+  const list = page.getByRole('complementary', { name: '设计组' })
+  await expect.element(list.getByText('设计师 9', { exact: true })).toBeVisible()
+  if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-sky-department.png' })
+  await userEvent.click(list.getByRole('button', { name: '下一页' }))
+  await expect.element(list.getByText('设计师 13')).toBeVisible()
+  await userEvent.fill(list.getByPlaceholder('搜索名字'), '许澄')
+  await expect.element(list.getByText('许澄')).toBeVisible()
+  expect(roster.mock.calls.some(([input]) => input.page === 1 && input.filter.query === '许澄' && input.filter.unit_ids?.[0] === 'unit-design')).toBe(true)
+  await userEvent.click(list.getByRole('button', { name: '收起' }))
+  expect(sky().dataset.focus).toBe('unit-design')
 })
 
 it('draws the same sky on the phone under its own switch, without the path', async () => {
@@ -287,6 +325,7 @@ it('keeps the leader name and department visible side by side at the larger phon
     await userEvent.click(page.getByRole('button', { name: 'Set leader', exact: true }))
     const dialog = page.getByRole('dialog', { name: `Leader of ${name}` })
     await expect.element(dialog.getByRole('button', { name: /^许澄/ })).toBeVisible()
+    if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/5134-phone-leader.png' })
     const row = dialog.getByRole('button', { name: /^许澄/ }).element()
     const person = row.querySelector('span')!, unit = row.querySelector('small')!
     expect(person.clientWidth).toBeGreaterThan(unit.clientWidth)
