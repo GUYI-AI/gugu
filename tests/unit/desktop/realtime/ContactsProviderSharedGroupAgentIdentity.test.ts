@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 // #5661 通讯录里的外部 Agent 只来自共同 active group。群来自会话投影,成员 id 来自它的名册(@@@roster-cell),
 // 身份就是本地那份,❌ 另拉一张群表、另读一遍身份。
-import { act } from 'react'
+import { act, useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness, unread } from '../../../support/testHarness'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { AccountRevisionListener } from '../../../../apps/desktop/src/lib/account/accountLog'
+import { readEntries, setNotificationAccount, unreadCount } from '../../../../apps/desktop/src/lib/notification-center'
 
-const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImRepositoryMock, chatState } = vi.hoisted(() => {
+const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImRepositoryMock, chatState, revisionHooks, managedRequests } = vi.hoisted(() => {
   const identitiesById = {} as Record<string, ContactUser>
   const putIdentitiesMock = vi.fn(async (identities: ContactUser[]) => {
     for (const identity of identities) identitiesById[identity.id] = identity
@@ -30,6 +32,8 @@ const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImR
       updateOwnedAgentProfile: vi.fn(),
     },
     chatState: { chats: [] as unknown[] },
+    revisionHooks: new Map<string, AccountRevisionListener>(),
+    managedRequests: vi.fn(),
   }
 })
 
@@ -45,7 +49,11 @@ vi.mock('../../../../apps/desktop/src/store/chatContext', () => {
     profilesById: {},
     setAlias: setAliasMock,
     getImRepository: getImRepositoryMock,
-    subscribeAccountRevision: () => () => undefined,
+    subscribeAccountRevision: (events: string | readonly string[], listener: AccountRevisionListener) => {
+      const names = typeof events === 'string' ? [events] : events
+      for (const name of names) revisionHooks.set(name, listener)
+      return () => { for (const name of names) revisionHooks.delete(name) }
+    },
   })
   return { useChatStore: store, useChatStoreReader: () => store, useStoreValueBy: <T>(read: (value: ReturnType<typeof store>) => T) => read(store()) }
 })
@@ -53,6 +61,9 @@ vi.mock('../../../../apps/desktop/src/store/chatContext', () => {
 vi.mock('../../../../apps/desktop/src/lib/imRepository', async (original) => ({ ...(await original<object>()), openedImRepository: () => getImRepositoryMock() }))
 vi.mock('../../../../apps/desktop/src/lib/contacts', () => ({ contactsService: contactsServiceMock }))
 vi.mock('../../../../apps/desktop/src/lib/groupInvitations', async (original) => ({ ...(await original<object>()), listGroupInvitations: async () => [] }))
+vi.mock('../../../../apps/desktop/src/lib/groupJoinRequests', async (original) => ({
+  ...await original<object>(), listManagedGroupJoinRequests: managedRequests,
+}))
 
 const { setAliasMock } = vi.hoisted(() => ({ setAliasMock: vi.fn() }))
 const { renameOnHost, notify } = vi.hoisted(() => ({ renameOnHost: vi.fn(), notify: vi.fn() }))
@@ -117,6 +128,10 @@ beforeEach(() => {
   getImRepositoryMock.mockClear()
   for (const fn of Object.values(contactsServiceMock)) (fn as ReturnType<typeof vi.fn>).mockReset()
   chatState.chats.length = 0
+  revisionHooks.clear()
+  managedRequests.mockReset().mockResolvedValue([])
+  setNotificationAccount(null)
+  localStorage.clear()
   contactsServiceMock.getFriendIds.mockResolvedValue([])
   contactsServiceMock.getContactAliases.mockResolvedValue({})
   readOwnedMock.mockReset().mockResolvedValue([])
@@ -301,4 +316,61 @@ describe('ContactsProvider read and action boundaries', () => {
       expect(contactsServiceMock.getContactGroups).toHaveBeenCalledTimes(reads)
     } finally { harness.cleanup() }
   })
+})
+
+// #5160: a managed group's join requests reach the notifications without the contacts page; the bell is no reason to
+// read the contact lists (owner #1020).
+const pendingJoin = () => ({
+  id: 'join-controlled', chat_id: 'group-1', requester_user_id: 'sender-join', requester_type: 'human' as const,
+  requester_name: 'Requester', requester_avatar: null, requested_by_user_id: null, message: null, status: 'pending' as const,
+  created_at: new Date().toISOString(), group: { id: 'group-1', name: 'Project', avatar_url: null },
+})
+/** No contacts page: the shell's notification host, attached under ContactsProvider as the real NeedsYouHost is. */
+function ShellOnly() {
+  useEffect(() => { setNotificationAccount(authUser.id) }, [])
+  return null
+}
+async function renderShell() {
+  const harness = createReactHarness()
+  await harness.render(createNode(ContactsProvider, { active: true }, createNode(ShellOnly)))
+  await flushReact()
+  return harness
+}
+
+it('publishes the first reading of my managed groups\' join requests, and reads no contact list for it', async () => {
+  const join = pendingJoin()
+  chatState.chats.push({ ...sharedGroupRow, my_role: 'admin' })
+  managedRequests.mockResolvedValue([join])
+  const harness = await renderShell()
+  try {
+    await flushReact()
+    expect(readEntries()).toMatchObject([{ key: `group-join-request:${join.id}`, read: false }])
+    expect(unreadCount()).toBe(1)
+    expect(contactsServiceMock.getFriendIds).not.toHaveBeenCalled()
+    expect(contactsServiceMock.getContactAliases).not.toHaveBeenCalled()
+    expect(readOwnedMock).not.toHaveBeenCalled()
+  } finally { harness.cleanup() }
+})
+
+it('a request change read again publishes only the join requests I may see, without the contacts page', async () => {
+  const join = pendingJoin()
+  chatState.chats.push({ ...sharedGroupRow, my_role: 'admin' })
+  const harness = await renderShell()
+  try {
+    const relay = revisionHooks.get('friend_requests_changed')
+    expect(relay).toBeDefined()
+    expect(readEntries()).toHaveLength(0)
+    managedRequests.mockResolvedValue([join])
+    await act(async () => { await relay!([{ revision: '41', event: 'friend_requests_changed', payload: { join_request_id: join.id } }]) })
+    await flushReact()
+    expect(readEntries()).toMatchObject([{ key: `group-join-request:${join.id}`, read: false }])
+    expect(unreadCount()).toBe(1)
+    // The same topic also wakes the applicant or a former admin: the authorised read, not the event, adds an item, and a
+    // lost seat takes the earlier request away.
+    managedRequests.mockResolvedValue([])
+    await act(async () => { await relay!([{ revision: '42', event: 'friend_requests_changed', payload: { join_request_id: 'unrelated' } }]) })
+    await flushReact()
+    expect(readEntries()).toHaveLength(0)
+    expect(unreadCount()).toBe(0)
+  } finally { harness.cleanup() }
 })
