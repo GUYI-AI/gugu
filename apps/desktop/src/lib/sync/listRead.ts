@@ -274,6 +274,8 @@ export function createListRead(at: ListReadPorts) {
       else if (state === 'refused' && !refused.has(group)) {
         refused.add(group)
         table.write([{ kind: 'sought', ids: [group, ...topicsHeld(group)] }])
+        // Owed now: neither its first answer (had already) nor the connection settling (its retries keep it unsettled) pays.
+        later()
       }
       // After what it said is written: the read it may start is sent after this channel stood.
       firstAnswer(group)
