@@ -822,6 +822,8 @@ export function createServerSessionBrowser(options: {
   const standalone = desktop !== undefined;
   let starting: Promise<RunningSessionBrowser> | null = null;
   let stopping: Promise<void> | null = null;
+  let spawning: Promise<RunningSessionBrowser & { userAgent?: string }> | null = null;
+  let owner: { child: ChildProcess; exited: boolean } | null = null;
   const trace = (event: string, fields: object) => {
     if (desktop?.traceProfile) options.log.info('Standalone Chromium lifecycle', { profile: desktop.traceProfile, event, ...fields });
   };
@@ -858,11 +860,28 @@ export function createServerSessionBrowser(options: {
     return { process: child, connection, userAgent };
   }
 
+  function spawnOwnedChrome(): Promise<RunningSessionBrowser & { userAgent?: string }> {
+    return spawning ??= Promise.resolve().then(async () => {
+      const created = options.spawn ? options.spawn() : await spawnChrome();
+      const ownership = { child: created.process, exited: false };
+      owner = ownership;
+      // This listener outlives a failed stop attempt. Only this specific child's exit clears the block.
+      ownership.child.once('exit', () => {
+        ownership.exited = true;
+        const flight = stopping;
+        if (owner === ownership && flight) void flight.catch(() => releaseStop(flight));
+      });
+      return created;
+    });
+  }
+
   async function launch() {
-    const { process: child, connection, userAgent } = options.spawn ? { ...options.spawn(), userAgent: undefined } : await spawnChrome();
+    const { process: child, connection, userAgent } = standalone ? await spawnOwnedChrome()
+      : options.spawn ? { ...options.spawn(), userAgent: undefined } : await spawnChrome();
     const running = { process: child, connection };
     if (desktop?.onBrowserEvent) connection.on('event', desktop.onBrowserEvent);
     connection.once('closed', (error: Error) => {
+      if (standalone && owner?.child !== child) return;
       // A pipe can break before Chrome exits. The profile remains reserved until the owned child exits.
       if (standalone) void beginStop(running).catch(error => options.log.warn('Task browser shutdown failed', { error: String(error) }));
       else starting = null;
@@ -873,27 +892,52 @@ export function createServerSessionBrowser(options: {
     try {
       await connection.send('Target.setDiscoverTargets', { discover: true });
     } catch (error) {
-      if (standalone) void beginStop(running).catch(error => options.log.warn('Task browser shutdown failed', { error: String(error) }));
-      else starting = null;
+      if (standalone && owner?.child === child) {
+        void beginStop(running).catch(error => options.log.warn('Task browser shutdown failed', { error: String(error) }));
+      } else if (!standalone) starting = null;
       throw error;
     }
+    if (standalone && (owner?.child !== child || stopping)) throw new Error('The standalone browser is closing');
     options.log.info('Task browser started', { pid: child.pid, userAgent });
     return running;
   }
 
   async function browser() {
     if (stopping) await stopping;
-    starting ??= launch().catch((error: unknown) => { if (!stopping) starting = null; throw error; });
+    if (!starting) {
+      const flight = launch();
+      starting = flight;
+      void flight.catch(() => {
+        if (starting !== flight || stopping) return;
+        starting = null;
+        if (!owner) spawning = null;
+      });
+    }
     return starting;
   }
 
+  function releaseStop(flight: Promise<void>) {
+    if (stopping !== flight) return;
+    starting = null;
+    spawning = null;
+    owner = null;
+    stopping = null;
+  }
+
   function beginStop(running?: RunningSessionBrowser) {
-    return stopping ??= stop(running).then(() => { starting = null; stopping = null; });
+    if (stopping) return stopping;
+    const flight = stop(running);
+    stopping = flight;
+    void flight.then(() => releaseStop(flight), () => {
+      if (owner?.exited) releaseStop(flight);
+    });
+    return flight;
   }
 
   async function stop(running?: RunningSessionBrowser) {
-    // Await even when the transport supplies its child, so stopping is set before we send another command.
-    running = await (running ?? starting?.catch(() => undefined));
+    // A failed CDP discovery is not proof of exit. Wait for the separate spawn, not readiness.
+    const launchProcess = standalone ? spawning : starting;
+    running = await (running ?? launchProcess?.catch(() => undefined));
     if (!running) return;
     const child = running.process;
     if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;

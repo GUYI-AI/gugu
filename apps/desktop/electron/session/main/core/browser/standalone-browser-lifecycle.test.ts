@@ -235,6 +235,49 @@ describe('Standalone Chrome lifecycle over the real pipe adapter', () => {
     }
   });
 
+  it('owns the spawned process before discovery settles, even when discovery fails during disposal', async () => {
+    const f = fixture(call => call.method === 'Target.setDiscoverTargets');
+    const opening = observe(f.open('probing'));
+    await turn();
+    const chrome = f.chromes[0]!;
+    const closing = observe(f.browser.dispose());
+    await turn();
+    chrome.connection.fail(new Error('startup pipe closed'));
+    await opening.done;
+    await turn();
+    const settledBeforeExit = closing.settled();
+    chrome.exit();
+    await closing.done;
+    expect(opening.value()).toBeInstanceOf(Error);
+    expect(settledBeforeExit).toBe(false);
+    expect(closing.value()).toBeUndefined();
+  });
+
+  it.skipIf(process.platform === 'win32')('still observes a late child exit after an unsuccessful forced stop', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const failure = Object.assign(new Error('cannot force shutdown'), { code: 'EPERM' });
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw failure; });
+    try {
+      const f = fixture(() => false);
+      await f.open('last');
+      const first = f.chromes[0]!;
+      const closing = observe(f.browser.dispose());
+      await vi.advanceTimersByTimeAsync(5_000);
+      await closing.done;
+      expect(closing.value()).toBe(failure);
+      await expect(f.open('blocked')).rejects.toThrow('cannot force shutdown');
+      expect(f.chromes).toHaveLength(1);
+      first.exit();
+      await turn();
+      await expect(f.open('next')).resolves.toBeDefined();
+      expect(f.chromes).toHaveLength(2);
+      f.chromes[1]!.exit();
+    } finally {
+      kill.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('settles a detached session without closing the live target or disturbing its other session', async () => {
     const f = fixture(call => call.method === 'Runtime.evaluate');
     const page = await f.open('page');
