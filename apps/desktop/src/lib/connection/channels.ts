@@ -180,7 +180,6 @@ export function createChannels(at: {
     const out = probing
     probing = null
     out?.abort()
-    leaving.clear() // they go with the connection
     const gone = realtime.disconnect()
     closing = closing.then(() => gone)
     for (const topic of topics.values()) { drop(topic); joinClock.done(topic.name) }
@@ -208,7 +207,7 @@ export function createChannels(at: {
    * one still opening may be trying the dead network. */
   link.onBack(() => {
     // Back by this socket's own answer: it is alive, no question to ask it.
-    if (socket === 'open') { if (stood && !beatProves) ask(); unsaid(); joinNext(); return }
+    if (socket === 'open') { if (stood && !beatProves) ask(); return }
     if (socket === 'opening' || socket === 'probing') letGo()
     socketClock.done(SOCKET)
     tryingSince = null
@@ -249,10 +248,9 @@ export function createChannels(at: {
 
   // ── Channels ─────────────────────────────────────────────────────────────
 
-  /** An expired sign-in is refused, and holds up every join behind it: none goes out until it is renewed and given to the
-   * socket (`credentialChanged`). None goes out while the link is down either: they wait for it to be back. */
+  /** An expired sign-in is refused, and holds up every join behind it: none goes out until it is renewed. */
   function joinNext(): void {
-    if (socket !== 'open' || at.expired() || token !== at.token() || link.state() !== 'up') return
+    if (socket !== 'open' || at.expired()) return
     for (const topic of queue) {
       if (joining.size >= JOINS) return
       queue.delete(topic)
@@ -286,17 +284,13 @@ export function createChannels(at: {
     over(topic, state, why)
   }
 
-  /** Takes its channel away. Leaving is said and done at once, so a new one of the same name may follow; while the link is
-   * down it is said when the link is back, on the same connection, or never if that connection ends. */
+  /** Takes its channel away. Leaving is said and done at once, so a new one of the same name may follow. */
   function drop(topic: Topic): void {
     const { channel } = topic
     topic.channel = null
     topic.standing = false
-    if (channel && socket === 'open' && link.state() !== 'up') { leaving.add(channel); return }
     void channel?.unsubscribe()
   }
-  const leaving = new Set<RealtimeChannel>()
-  function unsaid(): void { for (const channel of leaving) void channel.unsubscribe(); leaving.clear() }
 
   /** Its answer is in, or it fell: told, then the next join goes, then the wave may be over. */
   function over(topic: Topic, state: ChannelState, why?: Error): void {
