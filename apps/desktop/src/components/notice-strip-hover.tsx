@@ -31,9 +31,15 @@ export function StripHover({ toasterId, children }: { toasterId: string | undefi
       state.current.pressed = false
       report()
     }
+    const touchId = event.pointerType === 'touch' ? event.pointerId : null
+    const clicked = (click: MouseEvent) => {
+      if (touchId !== null && click.detail > 0 && 'pointerId' in click && click.pointerId === touchId) released()
+    }
+    view.addEventListener('click', clicked, true)
     view.addEventListener('pointerup', released, true)
     view.addEventListener('pointercancel', released, true)
     endPress.current = () => {
+      view.removeEventListener('click', clicked, true)
       view.removeEventListener('pointerup', released, true)
       view.removeEventListener('pointercancel', released, true)
       endPress.current = null
