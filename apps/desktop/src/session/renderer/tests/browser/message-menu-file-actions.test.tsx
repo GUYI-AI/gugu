@@ -1,9 +1,9 @@
 /**
  * Download and Save as sticker belong to a file: a right-click on the words of a message that carries files offers neither,
- * and on one picture or file of a send they act on that one.
+ * and on one picture or file of a send they act on that one. The toolbar's menu of a send without words acts on all its files.
  */
 import { afterEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { act } from 'react';
 import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
@@ -71,4 +71,22 @@ it.each([
   await rightClick(rows, on);
   await act(async () => { item('download')!.click(); });
   expect(saved).toEqual([[id]]);
+});
+
+it('the toolbar menu of a send without words downloads all its files', async () => {
+  const rows = [picture('first'), picture('second')];
+  await page.viewport(900, 700);
+  harness = createReactHarness();
+  harness.container.className = 'gugu-skin emlight';
+  harness.container.style.cssText = 'position:fixed;left:0;top:40px;width:800px';
+  await renderWithAppProviders(harness, <MessageAlbumContext.Provider value={new Map([[rows[0]!.id, rows]])}>
+    <MessageBubble msg={rows[0]!} isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />
+  </MessageAlbumContext.Provider>);
+  await userEvent.hover(page.getByTestId('message-bubble-action-target'));
+  const more = () => document.querySelector<HTMLElement>('[data-testid="message-hover-actions"] [data-action="more"]');
+  await until('toolbar shows', () => !!more());
+  await act(async () => { more()!.click(); });
+  await until('menu opens', () => !!item('download'));
+  await act(async () => { item('download')!.click(); });
+  expect(saved).toEqual([['first', 'second']]);
 });

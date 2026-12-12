@@ -23,10 +23,11 @@ export function messagePressAt(target: EventTarget | null): MessagePress {
 
 /**
  * @@@message-menu-file - Download and Save as sticker belong to a file: a press on one picture or file acts on that one,
- * a press on the words offers neither, the toolbar's menu acts on the whole message.
+ * a press on the words offers neither. The toolbar's menu is the right-click menu of the message's words, or of its only file;
+ * a wordless album's is the one beside its pictures, which acts on all of them.
  */
-function pressedFiles(rows: readonly MessageItem[], press: MessagePress | undefined, hasWords: boolean): readonly MessageItem[] {
-  return press?.file ? rows.filter(row => row.id === press.file) : press && hasWords ? [] : rows
+function pressedFile(rows: readonly MessageItem[], press: MessagePress | undefined, hasWords: boolean): string | null {
+  return press ? press.file : !hasWords && rows.length === 1 ? rows[0]!.id : null
 }
 
 async function originalImage(source: AttachmentSource): Promise<Blob> {
@@ -64,14 +65,15 @@ export function messageFileActions(rows: readonly MessageItem[], { press, hasWor
   press?: MessagePress; hasWords: boolean; mobile: boolean; streaming: boolean;
   failed: (error: unknown) => void; close: () => void; copy: (read: () => Promise<Blob>) => void;
 }) {
-  const files = pressedFiles(rows, press, hasWords)
+  const file = pressedFile(rows, press, hasWords)
+  const files = file ? rows.filter(row => row.id === file) : hasWords ? [] : rows
   const first = files[0], media = first ? parseAttachmentContent(first.content, first) : null
   if (!first || !media) return {}
   const image = isRenderableImage(media.fileName, media.mimeType)
-  // Toolbar actions have no MessagePress. On phones, only an image with no words needs the extra message actions.
-  const attachmentMenu: AttachmentMenu | undefined = !press?.file ? undefined
-    : image ? mobile && !hasWords ? 'image-only' : 'image'
-    : mobile ? undefined : 'file'
+  // A file with no words is the whole message: its menu keeps the message actions (a picture's extra ones, a file's all).
+  const attachmentMenu: AttachmentMenu | undefined = !file ? undefined
+    : image ? hasWords ? 'image' : 'image-only'
+    : mobile || !hasWords ? undefined : 'file'
   return {
     attachmentMenu,
     copyAttachment: attachmentMenu && image && media.source.kind !== 'gone' ? () => copy(() => originalImage(media.source)) : undefined,
