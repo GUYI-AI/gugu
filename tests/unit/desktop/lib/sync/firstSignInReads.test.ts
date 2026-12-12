@@ -91,7 +91,7 @@ describe('Q867 first sign-in / account boundary via production account list + ch
    const c=await start();await wait(1);backend.heldFail=true;release();await wait(10);backend.heldFail=false
    await wait(60000);measure('5');expect(c.names()).toEqual(['only']);expect(lists()).toEqual([null,null])
  })
- it('6 full joined push before first answer still caps 40+ groups at two whole queries, zero by-id',async()=>{
+ it('6 full joined push before first answer still caps 40+ groups at two whole queries, none of the first groups read one by one',async()=>{
    many(40);backend.held=[];const c=await start();await wait(250)
    push(backend.server.add('instant','dm'));await wait(100);measure('6 before')
    release();await wait(60000);measure('6 after')
@@ -145,4 +145,55 @@ describe('Q867 first sign-in / account boundary via production account list + ch
    askForNew();await wait(60000);measure('13')
    expect(c.names()).toContain('new');expect(lists()).toEqual([null,['new'],null]) // was [null,null]: joined without its row, read at once
  })
+})
+
+// Q948: one of the first whole read's groups let go (left, removed, dissolved) before its channel first answered. Its
+// answer will never come; the reconciling read must not wait for it, and the ordinary reads after it must go on.
+describe('Q948 a first group let go before it answered', () => {
+  const lists = () => asked.filter(({ name }) => name === 'my_list').map(({ ids }) => ids)
+  const release = () => { const held = backend.held!; backend.held = null; held.splice(0).forEach(run => run()) }
+  const firstRead = async () => {
+    backend.held = []
+    const c = await start()
+    await wait(250)
+    backend.server.message('g2', 'ann', true) // after the first answer's moment, before g2's channel: the reconciling read's
+    return c
+  }
+  it.each([
+    ['left', () => backend.server.leave('g1', 'left')],
+    ['removed', () => backend.server.leave('g1', 'removed')],
+    ['dissolved', () => backend.server.archive('g1')],
+  ] as const)('%s: the list once more, and the call in g2 counted', async (_how, letGo) => {
+    const c = await firstRead()
+    release()
+    await wait(5) // the joins are out, not answered
+    push(letGo())
+    await wait(180_000)
+    expect(lists()).toEqual([null, null])
+    expect(c.row('g2')).toMatchObject({ calls: 1 })
+  })
+  it('the last one waited for is let go: the list once more', async () => {
+    const c = await firstRead()
+    sockets.mute = true
+    release()
+    await wait(5)
+    sockets.sockets.at(-1)!.fail('chat:g2:head') // g2 answers (it fell); g1 alone is waited for
+    await wait(5)
+    push(backend.server.leave('g1', 'left'))
+    await wait(1_000)
+    expect(lists()).toEqual([null, null])
+    expect(c.row('g2')).toMatchObject({ calls: 1 })
+    sockets.mute = false
+  })
+  it('let go and joined again at once: nothing is waited for forever, both counted', async () => {
+    const c = await firstRead()
+    release()
+    await wait(5)
+    push(backend.server.leave('g1', 'left'))
+    push(backend.server.join('g1', true))
+    await wait(180_000)
+    expect(lists().filter(ids => ids === null).length).toBeGreaterThanOrEqual(2)
+    expect(c.names()).toContain('g1')
+    expect(c.row('g2')).toMatchObject({ calls: 1 })
+  })
 })

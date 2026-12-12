@@ -276,7 +276,7 @@ export function createListRead(at: ListReadPorts) {
       firstAnswer(group)
     }))
   }
-  /** One of the first whole read's channels had its first answer: the last of them reads the list once more. */
+  /** One of the first whole read's channels had its first answer, or was let go: the last of them reads the list once more. */
   function firstAnswer(group: string): void {
     if (!firstHeads?.left.has(group)) return
     if (firstHeads.breaks !== at.link.breaks()) { firstHeads = null; return }
@@ -298,6 +298,8 @@ export function createListRead(at: ListReadPorts) {
     heads.get(id)!()
     heads.delete(id)
     refused.delete(id)
+    // Let go before it first answered: no answer will come, so it is waited for no more (@@@first-whole).
+    firstAnswer(id)
   }
 
   // ── What stays stored ────────────────────────────────────────────────────
