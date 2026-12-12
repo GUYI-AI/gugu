@@ -305,6 +305,7 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     patchChat: vi.fn(),
     setDraft: vi.fn(),
     keepDraft: vi.fn(),
+    holdDraft: vi.fn(() => () => {}),
     setDraftMentions: vi.fn(),
     setDraftAttachments: vi.fn(),
     ...overrides,
