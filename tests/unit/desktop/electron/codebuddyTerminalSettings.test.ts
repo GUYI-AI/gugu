@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -20,12 +20,18 @@ const sessionpagePlatformHooks = {
   ptyPlatform: async () => ({ platform: { env: {}, spawnEnv: {}, clientArgs: [], model: null, platformProvider: null } }),
   release: vi.fn(),
 } as never
-const ended = createEmdashPtySessionpageTeardown({ sessionpagePlatformHooks })
+const teardown = createEmdashPtySessionpageTeardown({ sessionpagePlatformHooks })
+const exits = new Map<string, () => Promise<void>>()
+async function ended(id: string) {
+  await exits.get(id)?.()
+  await teardown(id)
+}
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'codebuddy-terminal-'))
   vi.stubEnv('GUGU_HOME', home)
 })
 afterEach(async () => {
+  exits.clear()
   vi.unstubAllEnvs()
   await rm(home, { recursive: true, force: true })
 })
@@ -39,14 +45,15 @@ async function start(sessionId: string, start: 'fresh' | 'reattach' = 'fresh') {
     sessionId, start, providerId: 'codebuddy', cwd: home, projectId: 'project', workspaceId: 'workspace',
     baseCommand: 'codebuddy', baseArgs: [], tmuxSessionName: 'fixture-' + sessionId,
   })
+  if (result?.releaseTerminalFiles) exits.set(sessionId, result.releaseTerminalFiles)
   const args = result!.args
   expect(args.filter(arg => arg === '--settings')).toHaveLength(1)
   return args[args.indexOf('--settings') + 1]!
 }
 
-async function quit(live: string[]) {
+async function quit(live: string[], shutdown = runDesktopOwnedShutdown) {
   vi.mocked(liveTmuxSessionIds).mockResolvedValue(new Set(live))
-  await runDesktopOwnedShutdown({
+  await shutdown({
     projectionDeviceRuntime: { dispose: vi.fn() } as never, reportShutdownPhase: vi.fn(),
     setLocalSessionActionDispatcher: vi.fn(), deviceActionsRuntimeInstance: () => null, tunnelEndpoint: () => null,
     state: { primaryGuguMcpHost: null, sessionpageLocalSessionSource: null, emdashBridge: null, closeTunnelMachines: null },
@@ -103,4 +110,59 @@ it('cleans a failed fresh launch but keeps a surviving terminal on failed reatta
   expect((await readdir(home, { recursive: true })).filter(name => name.endsWith('gugu-session-settings.json'))).toHaveLength(1)
   expect((await stat(original)).isFile()).toBe(true)
   await ended('surviving')
+})
+
+it('after host loss reconciles dead settings without touching live, unknown or replaced files', async () => {
+  const dead = await start('crash-dead')
+  const live = await start('crash-live')
+  const replaced = await start('crash-replaced')
+  await rename(replaced, replaced + '.retired')
+  await writeFile(replaced, 'replacement')
+  vi.resetModules()
+  const { runDesktopOwnedShutdown: restarted } = await import('../../../../apps/desktop/electron/desktop-owned-shutdown')
+  const probe = vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error(), { code: 'EPERM' }) })
+  try {
+    await quit([], restarted)
+    expect((await stat(dead)).isFile()).toBe(true)
+    probe.mockImplementation(() => { throw Object.assign(new Error(), { code: 'ESRCH' }) })
+    vi.mocked(liveTmuxSessionIds).mockRejectedValueOnce(new Error('fixture-offline'))
+    await quit([], restarted)
+    expect((await stat(dead)).isFile()).toBe(true)
+    await quit(['crash-live'], restarted)
+  } finally {
+    probe.mockRestore()
+  }
+  expect((await stat(live)).isFile()).toBe(true)
+  expect((await stat(replaced)).isFile()).toBe(true)
+  await expect(stat(dead)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('never removes a different inode at the same name when the current engine exits', async () => {
+  const file = await start('replaced')
+  await rename(file, file + '.original')
+  await writeFile(file, 'not ours')
+  await ended('replaced')
+  expect((await stat(file)).isFile()).toBe(true)
+})
+
+it('does not adopt a new file after a delayed load-report failure', async () => {
+  const previous = await start('failed-fresh')
+  await ended('failed-fresh')
+  vi.mocked(writeCapabilityLoadReport).mockImplementationOnce(async () => {
+    await rename(previous, previous + '.original')
+    await writeFile(previous, 'replacement')
+    throw new Error('report failed after replacement')
+  })
+  await expect(start('failed-fresh')).rejects.toThrow('report failed after replacement')
+  expect(await readFile(previous, 'utf8')).toBe('replacement')
+})
+
+it('does not sweep a fresh replacement created while the host was waiting for the tmux listing', async () => {
+  const file = await start('late')
+  vi.mocked(liveTmuxSessionIds).mockImplementationOnce(async () => {
+    expect(await start('late')).toBe(file)
+    return new Set()
+  })
+  await quit([])
+  expect((await stat(file)).isFile()).toBe(true)
 })

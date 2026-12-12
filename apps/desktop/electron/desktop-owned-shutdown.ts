@@ -14,7 +14,7 @@ import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve
 import { disposeAllCodexAppServerSessions } from './sessionpage/codex-app-server-delivery'
 import { releasePlatformModelsAtExit } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
-import { releaseStoppedTerminalFiles } from './sessionpage/terminal-files'
+import { terminalFileSweep } from './sessionpage/terminal-files'
 import { runShutdownPhase, type ShutdownPhaseEvent } from './runtime-quit'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -79,6 +79,10 @@ export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): P
   // (被 terminate 的会话已经不在),否则会把正被杀掉的会话的票留下。没撤完的账本还在,下次启动结清。
   const platformAccess = await Promise.allSettled([
     phase('platform-access', async () => {
+      const sweep = await terminalFileSweep(true).catch((err: unknown) => {
+        createLogger('sessionpage').error({ err }, 'Failed to collect terminal file ownership')
+        return null
+      })
       const live = await liveTmuxSessionIds().catch((error: unknown) => {
         createLogger('sessionpage/platform-model').error({ err: error }, '退出时读不出 tmux 会话;候选票全部保留交给下次启动判定')
         return null
@@ -86,7 +90,7 @@ export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): P
       try {
         await releasePlatformModelsAtExit(live)
       } finally {
-        await releaseStoppedTerminalFiles(live)
+        await sweep?.(live)
       }
     }),
   ])

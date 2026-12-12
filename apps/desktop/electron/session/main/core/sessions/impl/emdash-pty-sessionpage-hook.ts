@@ -118,6 +118,8 @@ export interface EmdashPtyCommandOverride {
    * 写进 pty 的一切都先等着,见 `setPtyStartupGate`。
    */
   startupGate?: Promise<void>;
+  /** Only this exact engine owns the materialized files, not its PTY attachments. */
+  releaseTerminalFiles?: () => Promise<void>;
 }
 
 export type EmdashPtySessionpageHook = (

@@ -1,3 +1,12 @@
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { makeTmuxSessionName } from '@main/core/pty/tmux-session-name';
+import { applySessionMaterialization } from '../../../../../session-materialization';
+import { trackTerminalFiles } from '../../../../../sessionpage/terminal-files';
+import { teardownSessionpageSessionRuntimes } from '../../../../../sessionpage/sessionpage-session-runtime-registry';
 import { resolveSessionPermissionMode } from '@gugu/session-core/acp';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -149,7 +158,7 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
           : id === 'codex'
             ? ['acp', 'app-server']
             : ['tui'],
-        sessionpage: id === 'droid' || id === 'antigravity' || id === 'opencode'
+        sessionpage: id === 'codebuddy' || id === 'droid' || id === 'antigravity' || id === 'opencode'
           ? { 'tui': { identity: 'addressable', messageTransport: 'local-session' } }
           : { 'tui': { identity: 'addressable', messageTransport: 'router' } },
         units: {
@@ -442,6 +451,113 @@ describe('conversation provider respawn state', () => {
     vi.unstubAllEnvs();
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  describe('CodeBuddy terminal ownership', () => {
+    let home: string;
+    let files: string[];
+    let live: boolean;
+    let refuseStop: boolean;
+    const item = session({ id: 'cb-ownership', providerId: 'codebuddy' });
+    const name = makeTmuxSessionName(makePtySessionId(item.projectId, item.id, item.id));
+    const startHost = () => localProvider({ tmux: true, ctx: {
+      exec: async (_command: string, args: string[]) => {
+        if (args.includes('kill-session')) {
+          if (refuseStop) throw new Error('synthetic kill refused');
+          live = false;
+        }
+        return { stdout: args.includes('list-sessions') && live ? name : '', stderr: '' };
+      },
+    } as never });
+
+    beforeEach(async () => {
+      home = await mkdtemp(join(tmpdir(), 'codebuddy-owner-'));
+      vi.stubEnv('GUGU_HOME', home);
+      live = refuseStop = false;
+      const hash = createHash('sha256').update(item.id).digest('hex');
+      const dir = join(home, 'runtime-sessions', 'codebuddy-capability-runs', 'tui-' + hash);
+      files = ['gugu-session-settings.json', 'gugu-session-mcp.json'].map(file => join(dir, file));
+      localAgentForSessionMock.mockResolvedValue({ gugu_user_id: 'fixture-owner', cache: {} });
+      spawnLocalPty.mockImplementation(() => { live = true; return fakePty([]); });
+      setEmdashPtySessionpageHook(async info => {
+        const releaseTerminalFiles = await trackTerminalFiles(info, async terminal => {
+          await applySessionMaterialization({
+            cwd: home, guguHome: home, terminal,
+            materialization: { artifacts: files.map(path => ({ path, mode: 0o600, content: '{}', terminalOwned: true })) },
+          });
+        });
+        return { command: info.baseCommand, args: info.baseArgs, releaseTerminalFiles };
+      });
+      setEmdashPtySessionpageTeardown(teardownSessionpageSessionRuntimes);
+    });
+
+    afterEach(async () => {
+      refuseStop = false;
+      await rm(home, { recursive: true, force: true });
+    });
+
+    it('a failed attach is not the end of the running engine', async () => {
+      const host = startHost();
+      await host.startSession(item);
+      await host.detachSession(item.id);
+      spawnLocalPty.mockImplementationOnce(() => { throw new Error('fixture PTY failed'); });
+      await expect(host.startSession(item)).rejects.toThrow('fixture PTY failed');
+      expect(files.map(existsSync)).toEqual([true, true]);
+    });
+
+    it('a delayed roster result from the detached PTY cannot remove its replacement’s files', async () => {
+      const host = startHost();
+      const waiting = Promise.withResolvers<null>();
+      const asked = Promise.withResolvers<void>();
+      localAgentForSessionMock.mockImplementationOnce(() => { asked.resolve(); return waiting.promise; });
+      const stale = host.startSession(item);
+      await Promise.race([asked.promise, stale.then(() => { throw new Error('did not wait for roster'); })]);
+      await host.detachSession(item.id);
+      await host.startSession(item);
+      waiting.resolve(null);
+      await expect(stale).rejects.toThrow('became stale');
+      expect(files.map(existsSync)).toEqual([true, true]);
+      await host.stopSession(item.id);
+      expect(files.map(existsSync)).toEqual([false, false]);
+    });
+
+    it('a failed tmux stop leaves both files available to the surviving engine', async () => {
+      const host = startHost();
+      await host.startSession(item);
+      refuseStop = true;
+      await Promise.allSettled([host.stopSession(item.id)]);
+      expect(live).toBe(true);
+      expect(files.map(existsSync)).toEqual([true, true]);
+      refuseStop = false;
+      await host.stopSession(item.id);
+      expect(files.map(existsSync)).toEqual([false, false]);
+    });
+
+    it('a direct PTY is not gone until exit; a late exit cannot reap a fresh replacement', async () => {
+      const exits: Array<(info: PtyExitInfo) => void> = [];
+      spawnLocalPty.mockReturnValueOnce(fakePty(exits));
+      const host = localProvider();
+      await host.startSession(item);
+      await host.stopSession(item.id);
+      expect(files.map(existsSync)).toEqual([true, true]);
+      await host.startSession(item);
+      for (const exit of exits) exit({ exitCode: 0 });
+      await host.detachSession(item.id);
+      // Materialization serializes behind any pending release for this session.
+      await trackTerminalFiles({ sessionId: item.id, start: 'reattach' }, async () => {});
+      expect(files.map(existsSync)).toEqual([true, true]);
+    });
+
+    it('the POSIX attach command cannot boot an unprepared replacement when the engine goes away', async () => {
+      const host = startHost();
+      await host.startSession(item);
+      await host.detachSession(item.id);
+      await host.startSession(item);
+      const commands = spawnLocalPty.mock.calls.map(([spec]) => spec.args.join(' '));
+      expect(commands[0]).toContain('new-session');
+      expect(commands[1]).toContain('attach-session');
+      expect(commands[1]).not.toContain('new-session');
+    });
   });
 
   it.each(['claude', 'codex'] as const)('%s model restarts keep the bound account in the real PTY spawn environment', async (providerId) => {
