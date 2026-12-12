@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { requestUnreadMessageReveal, type CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
 import {
-  callStopsAhead, callsThrough, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, retainOpeningCount, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
+  callStopsAhead, callsThrough, countNeedsServer, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, retainOpeningCount, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
   type CallStopCursor,
 } from '@/lib/messages/callStopCursor'
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
@@ -118,6 +118,20 @@ export function useMentionJump(input: Input) {
     }))
     return () => { for (const unobserve of stopped) unobserve() }
   }, [scrollerRef, messages, stop, ahead, landed, presented, appActive])
+
+  // The list's count is a hint once it leans on a call past the opening's snapshot: the server's batch settles which calls
+  // remain, so a miscounted later call never removes an older stop.
+  const unsure = !!cursor && !!chatId && presented && !busy && countNeedsServer(cursor)
+  useEffect(() => {
+    if (!unsure || !cursor || !chatId) return
+    const { opening, asked } = cursor
+    let live = true
+    readNextCalls(chatId, asked).then(seqs => {
+      if (live) setCursor(now => now?.opening === opening && now.asked === asked ? withServerCalls(now, seqs, NEXT_CALLS_BATCH) : now)
+    }, (error: unknown) => { if (live && !(error instanceof DOMException && error.name === 'AbortError')) onError(error) })
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one ask per opening and position; the cursor's other changes do not re-ask
+  }, [unsure, cursor?.opening, cursor?.asked, chatId])
 
   const jump = async () => {
     const viewport = scrollerRef.current

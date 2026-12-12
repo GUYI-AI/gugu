@@ -212,6 +212,38 @@ it.each([1100,375])('a whisper naming me, read at the bottom, never adds to the 
   expect(pill()).toBeNull()
 })
 
+// The list's two channels can deliver a whisper naming me (42) before an earlier public mention (41); the list then drops
+// 41 from its count, so a count's highest call does not prove the calls before it were counted. Once the count leans on
+// calls past the opening, the server says which remain: the older 21 is never lost (Dot's review, reversed order).
+it.each([1100,375])('a later count from reordered list events never takes the older mention away at %i', async width=>{
+  const {entry,show,chatsRef,list}=await open(width,2,21)
+  vi.mocked(readNextCalls).mockImplementation(async(_,after)=>[21,41,42].filter(n=>n>after))
+  const at='2026-11-19T08:00:00Z'
+  const newer=[...list,
+    message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:at,content:'Message 41.',to_user_ids:[who]}),
+    message({id:'m42',seq:42,chat_id:'group',sender_user_id:'sender',created_at:at,content:'Message 42.',to_user_ids:[who],is_whisper:true})]
+  const latest_call={message_id:'m42',seq:42,chat_id:'group',created_at:at,preview:'Message 42.'}
+  announceLiveCalls([{chatId:'group',seq:42}])
+  announceLiveCalls([{chatId:'group',seq:41}])
+  await show(entry,newer)
+  const whole=(n:number)=>{const row=rect(n),view=viewport().getBoundingClientRect();return !!row&&row.top>=view.top&&row.bottom<=view.bottom}
+  await until('both new mentions are read at the bottom',()=>whole(41)&&whole(42))
+  await settled()
+  chatsRef.current=[{...listed(3),next_message_seq:41,latest_call}]
+  await show(entry,newer)
+  await settled()
+  chatsRef.current=[{...listed(3),next_message_seq:42,latest_call}]
+  await show(entry,newer)
+  await settled()
+  expect(sees(21)).toBe(false)
+  expect(pill()?.textContent).toContain('↑')
+  expect(pill()?.textContent).toContain('2 mentions')
+  await clickTo(7)
+  expect(pill()?.textContent).toContain('1 mention')
+  await clickTo(21)
+  expect(pill()).toBeNull()
+})
+
 // The opening is known by its first mention as it opened. Seeing that mention in passing ends its stop, not the opening:
 // a later count anchored at it still belongs here and brings the pill back for the mention not yet seen.
 it.each([1100,375])('a later count still finds the opening after its first mention was seen in passing at %i', async width=>{
@@ -244,7 +276,8 @@ it.each([1100,375])('a later count still finds the opening after its first menti
 it.each([1100,375])('scrolling past a known mention counts it seen at %i', async width=>{
   await open(width,1,0)
   expect(pill()?.textContent).toContain('↑')
-  await until('scroll above the target',()=>{if(sees(1))return true;viewport().scrollTop-=160;return false})
+  // One step per painted frame: a row is seen as it is painted, and steps faster than frames could skip it unpainted.
+  while(!sees(1)){viewport().scrollTop-=160;await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)}
   await settled()
   expect(rect(7)!.top).toBeGreaterThan(viewport().getBoundingClientRect().top)
   expect(pill()).toBeNull()

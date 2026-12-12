@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import {
-  callStopsAhead, callsThrough, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, retainOpeningCount, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
+  callStopsAhead, callsThrough, countNeedsServer, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, retainOpeningCount, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
 } from '../../../../apps/desktop/src/lib/messages/callStopCursor'
 import { liveCallsOf } from '../../../../apps/desktop/src/lib/messages/liveCalls'
 import type { ChannelMessage } from '../../../../apps/desktop/src/lib/channelMessageRow'
@@ -137,6 +137,15 @@ describe('a stop seen on screen is no longer a stop', () => {
     const refreshed = retainOpeningCount(read, 3, 41)
     expect(remainingCallStops(refreshed)).toBe(2)
     expect(retainOpeningCount(refreshed, 2, 45)).toBe(refreshed)
+  })
+
+  it('a count leaning on a call past the opening asks the server, until it has answered', () => {
+    const opened = startCallStops('c', 7, 2, 40)
+    expect(countNeedsServer(seeCallStop(opened, 40))).toBe(false)
+    const leaning = seeCallStop(seeCallStop(retainOpeningCount(opened, 3, 42), 41), 42)
+    expect([remainingCallStops(leaning), countNeedsServer(leaning)]).toEqual([1, true])
+    const answered = withServerCalls(leaning, [21, 41, 42], 20)
+    expect([answered.seqs, remainingCallStops(answered), countNeedsServer(answered)]).toEqual([[7, 21], 2, false])
   })
 
   it('a row\'s calls cover its public tail, or a later call that reached only me', () => {

@@ -24,13 +24,16 @@ export type CallStopCursor = {
   seen: ReadonlySet<number>
   /** This opening's first call, as it opened: a later count belongs to it only if it starts here. */
   first: number | null
+  /** The `through` of the opening's own count. A call past it is in a later count or not depending on the order the list's
+   * channels delivered it (listRowAttention drops the smaller of two out-of-order events). */
+  opened: number
   /** `calls` counts the calls up to this seq, the tail of the snapshot it came from: only those passed or seen take one off. */
   through: number
 }
 
 export function startCallStops(chatId: string, firstCall: number | null, calls = 0, through = Number.POSITIVE_INFINITY): CallStopCursor {
   return { chatId, opening: {}, seqs: firstCall === null ? [] : [firstCall], albums: new Set(), next: 0,
-    asked: firstCall ?? 0, more: firstCall !== null, calls, seen: new Set(), first: firstCall, through }
+    asked: firstCall ?? 0, more: firstCall !== null, calls, seen: new Set(), first: firstCall, through, opened: through }
 }
 
 /** The server's next batch after `cursor.asked`; fewer than `batch` means it holds no more. */
@@ -114,6 +117,14 @@ export function callStopsAhead(cursor: CallStopCursor | null, messages: readonly
     ahead.add(row.seq)
   }
   return [...ahead].sort((a, b) => a - b)
+}
+
+/**
+ * The count leans on a call past the opening's own snapshot (seen or passed): whether a later count held it is not known,
+ * so subtracting it may take off an older call still ahead. While the server may hold more, it says which remain.
+ */
+export function countNeedsServer(cursor: CallStopCursor): boolean {
+  return cursor.more && [...cursor.seen, ...cursor.seqs.slice(0, cursor.next)].some(seq => seq > cursor.opened)
 }
 
 /** The press has to ask the server first: nothing known is ahead, or what is ahead lies past what the server answered. */
