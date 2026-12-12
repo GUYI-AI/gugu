@@ -199,11 +199,15 @@ function windowsLockOwner(pid, modified) {
   // A reboot can recycle a PID while the previous process's lock is still on disk.
   const { execFileSync } = require('node:child_process')
   const shell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  const created = Number(execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command',
-    `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { ([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds() }`],
-    { windowsHide: true, encoding: 'utf8', timeout: 10000 }).trim())
-  if (!created) return live(pid)
-  return created <= modified
+  // A worker may exit between kill(pid, 0) and Get-Process. Windows PowerShell
+  // exits with status 1 even with SilentlyContinue unless the missing case is explicit.
+  const result = execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command',
+    `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if (!$p) { exit 0 }; `
+      + '$ErrorActionPreference = "Stop"; ([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds()'],
+    { windowsHide: true, encoding: 'utf8', timeout: 10000 }).trim()
+  if (!result) return live(pid)
+  if (!/^\d+$/.test(result)) throw new Error('Could not verify Windows process creation time')
+  return Number(result) <= modified
 }
 function homeLockHolder(home, alive = live) {
   try {

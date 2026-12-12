@@ -348,12 +348,18 @@ async function runServiceCommand(args: string[]): Promise<void> {
 async function stopServerCommand(): Promise<void> {
   // #6264 先告诉看门人「是有人要停」,再停守护进程;最后把漏网的账号进程(孤儿)一并收掉。
   const { liveKeeperPid, markStopped } = await import('./server/server-keeper')
+  if (process.platform === 'win32') {
+    const pid = lockHolder(supervisorDataDir())
+    if (pid) await stopServerProcess(pid, 45_000)
+    else markStopped(serverHome)
+    return printAndExit(pid ? 'Server stopped.' : 'Server is not running.')
+  }
   markStopped(serverHome)
-  const keeper = process.platform === 'win32' ? null : liveKeeperPid(serverHome)
+  const keeper = liveKeeperPid(serverHome)
   if (keeper !== null) signalIfPresent(keeper, 'SIGTERM')
   const pid = lockHolder(supervisorDataDir())
   if (pid) await stopServerProcess(pid, 45_000)
-  const strays = process.platform === 'win32' ? [] : await stopAccountProcesses()
+  const strays = await stopAccountProcesses()
   if (!pid && strays.length === 0) return printAndExit('server 没在运行。')
   out('已停止。')
   return printAndExit('再次启动请执行 gugu-server start;移除开机自启请执行 gugu-server service uninstall。')
