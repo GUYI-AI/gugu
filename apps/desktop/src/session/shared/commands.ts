@@ -395,7 +395,7 @@ export const COMMANDS = defineCommands({
     hideFromPalette: true,
     defaultHotkey: 'Escape',
     label: 'Leave Composer',
-    description: 'Return from the composer to sidebar navigation, keeping the draft',
+    description: 'Move from the composer to the newest message, keeping the draft',
     category: 'Navigation',
     conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,

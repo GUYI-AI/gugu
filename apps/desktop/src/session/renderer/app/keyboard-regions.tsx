@@ -25,7 +25,8 @@ const PANE = '[data-pane-content]';
 const SIDEBAR_ROW = '[data-topic-row], [role="treeitem"]';
 const MESSAGE_ROW = '[data-msg-id], [data-agent-conversation] [data-row-kind][data-item-id]';
 const ROW = `${SIDEBAR_ROW}, ${MESSAGE_ROW}, [data-region-row]`;
-const COMPOSER = '[data-testid="prompt-editor"], [data-testid="chat-composer"], [data-region="session-terminal"] .xterm-helper-textarea';
+const MESSAGE_BOX = '[data-testid="prompt-editor"], [data-testid="chat-composer"]';
+const COMPOSER = `${MESSAGE_BOX}, [data-region="session-terminal"] .xterm-helper-textarea`;
 /** What takes typing itself once focus is in it. */
 const SURFACE = `${COMPOSER}, .cm-content:not([contenteditable="false"]), .xterm-helper-textarea, textarea:not([readonly]), [data-browser-page], [contenteditable="true"]`;
 const OVERLAY = '[role="dialog"], [role="menu"], [role="listbox"], [cmdk-root]';
@@ -194,10 +195,23 @@ export function focusComposer(doc: Document = requestDocument()): boolean {
 
 /** Esc in the message box: on to the newest message of the same conversation. */
 export function leaveComposer(doc: Document): boolean {
-  const frame = focused(doc)?.closest<HTMLElement>(PANE);
-  const newest = frame && rowsIn(frame).filter((row) => row.matches(MESSAGE_ROW)).at(-1);
-  if (!newest) return false;
-  focusRow(frame, newest);
+  const editor = focused(doc);
+  const frame = editor?.closest<HTMLElement>(PANE);
+  if (!frame || !editor?.closest(MESSAGE_BOX) || taken(doc)) return false;
+  const focusNewest = () => {
+    const newest = rowsIn(frame).filter((row) => row.matches(MESSAGE_ROW)).at(-1);
+    if (!newest) return false;
+    focusRow(frame, newest);
+    return true;
+  };
+  // A long transcript only mounts its visible rows. Let its scroll handler and virtualizer draw the tail first.
+  const scroll = frame.querySelector<HTMLElement>('[data-agent-conversation] [data-chat-scroll]');
+  if (!scroll || scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 1) return focusNewest();
+  scroll.scrollTop = scroll.scrollHeight;
+  const view = doc.defaultView!;
+  view.requestAnimationFrame(() => view.requestAnimationFrame(() => {
+    if (editor.isConnected && focused(doc) === editor && !taken(doc)) focusNewest();
+  }));
   return true;
 }
 

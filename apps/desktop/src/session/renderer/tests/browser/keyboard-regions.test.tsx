@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppKeyboardShortcuts } from '@renderer/lib/components/app-keyboard-shortcuts';
 import { dispatchKey, KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { SessionKeyboardNavListener } from '@renderer/features/sidebar/session-keyboard-nav-listener';
+import { bridgeHotkeys } from '@renderer/lib/aux-document';
+import { createChatView, createChatContext, createChatState, type TranscriptTurn } from '@gugu/session-chat-ui';
+import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/styles/tokens.css';
 
 const saved = vi.hoisted(() => ({ keyboard: {} as Record<string, string | null> }));
@@ -245,6 +248,56 @@ describe('back to the message box', () => {
     expect(at()).toBe('m8');
     await press('k');
     expect(at()).toBe('m7');
+  });
+
+  it('leaves the pop-out composer in its own document, after dismissing suggestions', () => {
+    const frame = screen.appendChild(document.createElement('iframe'));
+    const doc = frame.contentDocument!;
+    doc.body.innerHTML = SCREEN;
+    const stop = bridgeHotkeys(doc);
+    try {
+      const box = doc.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!;
+      box.focus();
+      box.setAttribute('aria-expanded', 'true');
+      box.addEventListener('keydown', event => { box.removeAttribute('aria-expanded'); event.preventDefault(); });
+      const escape = () => box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      escape();
+      expect(doc.activeElement).toBe(box);
+      escape();
+      expect(doc.activeElement).toBe(doc.querySelector('[data-msg-id="m8"]'));
+      expect(document.activeElement).toBe(frame);
+    } finally {
+      stop();
+      frame.remove();
+    }
+  });
+
+  it('mounts the latest message before leaving a composer above a virtualized history', async () => {
+    const pane = $('[data-screen-block] [data-pane-content]');
+    const box = composer();
+    const host = document.createElement('div');
+    host.style.cssText = 'height:320px;width:400px;position:relative';
+    pane.replaceChildren(host, box);
+    const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 0, agentConversation: true } });
+    const state = createChatState(context);
+    const view = createChatView({ context, state, parent: host, stickToBottom: false });
+    try {
+      state.transcript.history.seed(Array.from({ length: 100 }, (_, seq): TranscriptTurn => ({
+        id: `turn-${seq}`, seq, initiator: 'user',
+        items: [{ kind: 'message', id: `user-${seq}`, seq: 0, role: 'user', text: `Prompt ${seq}` }],
+      })));
+      const latest = '[data-row-kind][data-item-id="user-99"]';
+      await until('the transcript mounts', () => !!host.querySelector('[data-row-kind]'));
+      view.scrollToTop();
+      await until('the newest message is outside the mounted range', () => !!host.querySelector('[data-item-id="user-0"]') && !host.querySelector(latest));
+      box.focus();
+      await press('{Escape}');
+      await until('Escape focuses the actual newest message', () => document.activeElement?.matches(latest) === true);
+    } finally {
+      view.dispose();
+      state.dispose();
+      context.dispose();
+    }
   });
 
   it("a chat's message box, floating over the end of its messages, works as an agent's does", async () => {

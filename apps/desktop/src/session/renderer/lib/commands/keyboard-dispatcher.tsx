@@ -142,29 +142,40 @@ function install(): () => void {
   const sync = () => commandRegistry.setSessionPageVisible(isEmbedVisible());
   sync();
   const stopVisibility = subscribeEmbedVisibility(sync);
-  const stopContext = trackCommandContext(document);
+  const stopKeys = bindDocumentKeys(document);
+  return () => { stopVisibility(); stopKeys(); };
+}
+
+/** Pop-outs own their document and its text fields. Only the main window owns the sidebar key layers. */
+export function bindDocumentKeys(doc: Document, auxiliary?: (event: KeyboardEvent, exit: Hotkey | null) => void): () => void {
+  const stopContext = trackCommandContext(doc);
   // Esc on an open @ or / list closes that list and no more. Read before the text box hears the key: by the time it
   // bubbles the list is already gone.
   let closesList = false;
   const capture = (event: KeyboardEvent) => {
     closesList = event.key === 'Escape' && !!origin(event)?.closest('[contenteditable="true"][aria-expanded="true"]');
-    dispatchKey(event, 'capture');
+    if (!auxiliary) dispatchKey(event, 'capture');
   };
   const bubble = (event: KeyboardEvent) => {
+    if (auxiliary) {
+      if (!event.defaultPrevented && dispatchKey(event, 'aux')) return;
+      if (!closesList && overrides && !commandRegistry.shortcutsPaused && !isImeComposing(event))
+        auxiliary(event, getEffectiveHotkey('session.leaveComposer', overrides));
+      return;
+    }
     dispatchKey(event, 'bubble');
     if (!closesList) for (const layer of layers) layer(event);
   };
-  document.addEventListener('keydown', capture, true);
-  document.addEventListener('keydown', bubble);
+  doc.addEventListener('keydown', capture, true);
+  doc.addEventListener('keydown', bubble);
   return () => {
-    stopVisibility();
     stopContext();
-    document.removeEventListener('keydown', capture, true);
-    document.removeEventListener('keydown', bubble);
+    doc.removeEventListener('keydown', capture, true);
+    doc.removeEventListener('keydown', bubble);
   };
 }
 
-export function trackCommandContext(doc: Document): () => void {
+function trackCommandContext(doc: Document): () => void {
   const context = (event: Event) => {
     const element = origin(event);
     if (element) commandRegistry.setContext(element);
