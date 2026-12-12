@@ -453,7 +453,6 @@ export default {
   },
   "composePick": {
     "title": "选择发送位置",
-    "chats": "对话",
     "action": "放入输入框"
   },
   "composer": {
@@ -569,13 +568,13 @@ export default {
     "forwarding": "转发中…",
     "noResults": "未找到对话",
     "noTargets": "暂无可转发的对话",
-    "people": "联系人",
     "note": "留言",
     "preview": {
       "attachment": "[附件]",
       "card": "[卡片]",
       "empty": "[空消息]"
     },
+    "searchSources": "搜索名字或设备",
     "searchChats": "搜索对话",
     "selected": "已选 {{count}} 个",
     "selected_one": "已选 {{count}} 个",

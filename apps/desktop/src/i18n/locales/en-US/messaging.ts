@@ -454,7 +454,6 @@ export default {
   },
   "composePick": {
     "title": "Choose where to send",
-    "chats": "Chats",
     "action": "Add to composer"
   },
   "composer": {
@@ -573,13 +572,13 @@ export default {
     "forwarding": "Forwarding…",
     "noResults": "No chats found",
     "noTargets": "No chats available for forwarding",
-    "people": "Contacts",
     "note": "Add a note",
     "preview": {
       "attachment": "[Attachment]",
       "card": "[Card]",
       "empty": "[Empty message]"
     },
+    "searchSources": "Search by name or device",
     "searchChats": "Search chats",
     "selected": "{{count}} selected",
     "selected_one": "{{count}} selected",
