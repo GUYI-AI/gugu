@@ -23,7 +23,8 @@ import { announceRoomChange, lineShown } from './roomChanges'
 type MemberReadSeqsStore = {
   /** 表现在属于哪条 chat(#1529:同会话单调 merge,换会话整体替换)。 */
   memberReadSeqsChatRef: { current: string | null }
-  setMemberReadSeqs: Dispatch<SetStateAction<Record<string, number>>>
+  /** Only an open (reader null) supplies the recipient set. A read names one member. */
+  setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, reader: string | null) => void
   /** 事件时刻读表的真值 —— 成员进出要问「这个人在不在分母里」,❌ 不能等下一次渲染。 */
   readMemberReadSeqs: () => Record<string, number>
 }
@@ -51,7 +52,7 @@ function takeReads(line: ChatLine, reads: Record<string, number>): void {
   const { [line.userId]: _mine, ...others } = reads
   const sameChat = line.memberReadSeqsChatRef.current === line.chatId
   line.memberReadSeqsChatRef.current = line.chatId
-  line.setMemberReadSeqs(prev => sameChat ? mergeMemberReadSeqs(prev, others) : others)
+  line.setMemberReadSeqs(prev => sameChat ? mergeMemberReadSeqs(prev, others) : others, null)
 }
 
 export function attachChatLine(line: ChatLine, at: ConversationConnection = connection): () => void {
@@ -78,7 +79,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
       openedAt = Math.max(floor, ...rows.map(row => row.seq))
     },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
-    read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq)),
+    read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq), member),
     room: (kind: RoomKind, v: number) => {
       // Who sits in it decides whose read rings count, and how far a new one has read only the open says.
       if (kind === 'roster') channel.reopen()

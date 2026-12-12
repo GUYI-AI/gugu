@@ -15,6 +15,7 @@ export type ConversationSnapshot = {
 /** `passive`: a viewport that only looks (a preview) starts the conversation's reads only when nothing is local yet. */
 export type ConversationViewport = { chatId?: string | null; passive?: boolean; owner?: ChatWindowCache; following?: boolean; window?: ChatHistoryWindow; snapshot?: ConversationSnapshot; shared?: ConversationSnapshot }
 type Listener = (rows: MessageItem[]) => void
+const NO_READS = Object.freeze({})
 
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
 export class ChatWindowCache extends Map<string, MessageItem[]> {
@@ -82,17 +83,23 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   view(chatId: string, viewport?: ConversationViewport): ConversationSnapshot {
     const window = this.history(chatId, viewport), shared = this.histories.get(chatId)!.view
     if (!viewport) return shared
-    const memberReadSeqs = this.readSeeds.get(chatId) ?? shared.memberReadSeqs
+    const memberReadSeqs = this.readSeeds.get(chatId) ?? NO_READS
     if (viewport.shared !== shared || viewport.snapshot?.messageWindow !== window.getSnapshot() || viewport.snapshot.memberReadSeqs !== memberReadSeqs) {
       viewport.shared = shared
       viewport.snapshot = { ...shared, memberReadSeqs, messageWindow: window.getSnapshot() }
     }
     return viewport.snapshot!
   }
-  patchView(chatId: string, patch: Partial<ConversationSnapshot>): void {
+  patchView(chatId: string, patch: Partial<ConversationSnapshot>, reader: string | null = null): void {
     const entry = this.histories.get(chatId)
     if (!entry || Object.entries(patch).every(([key, value]) => Object.is(entry.view[key as keyof ConversationSnapshot], value))) return
-    if (patch.memberReadSeqs && this.accountId) this.readSeeds.set(chatId, patch.memberReadSeqs)
+    if (patch.memberReadSeqs && this.accountId) {
+      // A delta can advance only a member of this opening's complete answer. A borrowed seed
+      // never shares its object with the new window, whose live reads start empty.
+      const prior = entry.view.memberReadSeqs
+      if (reader === null || (this.readSeeds.get(chatId) === prior && Object.hasOwn(prior, reader))) this.readSeeds.set(chatId, patch.memberReadSeqs)
+      else this.readSeeds.delete(chatId)
+    }
     entry.view = { ...entry.view, ...patch }
     this.publish(chatId)
   }

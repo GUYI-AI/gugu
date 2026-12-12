@@ -695,6 +695,58 @@ describe('打开会话的第一帧', () => {
     } finally { answer.resolve({}); harness.cleanup(); readSeqs.mockReset() }
   })
 
+  it.each([true, false])('never paints an early read as a complete group, even on the next opening (listed: %s)', async listed => {
+    const { deriveReadReceipt, deriveMessageSendState } = await import('@gugu/core/shared/ui/messageState')
+    const id = 'stable-roster'
+    list.rows = listed ? [{ ...chatA, id, kind: 'group' }] : []
+    messagesByChat = { [id]: [message({ id: 'mine2', chat_id: id, seq: 2, sender_user_id: 'user1', is_mine: true, content: 'two', to_user_ids: [] })] }
+    network.resolve()
+    const second = deferred<Record<string, number>>(), third = deferred<Record<string, number>>()
+    let n = 0
+    readSeqs.mockReset().mockImplementation(async chatId => {
+      if (chatId !== id) return {}
+      if (++n === 1) return { a: 3, b: 1, c: 1 }
+      return n === 2 ? second.promise : third.promise
+    })
+    const harness = await mount()
+    const state = (frame: Frame) => {
+      const mine = frame.messages.find(row => row.id === 'mine2')!
+      const facts = { agentIds: new Set<string>(), wakes: new Map() }
+      return { receipt: deriveReadReceipt(mine, frame.memberReadSeqs, facts), sent: deriveMessageSendState(mine, frame.memberReadSeqs, facts) }
+    }
+    const read = (member: string, seq: number) => act(async () => {
+      for (const receive of channelListeners.get('chat:' + id + '|*')!) receive({ user_id: member, last_read_seq: seq }, 'read')
+    })
+    try {
+      await act(async () => { select(id) })
+      await act(async () => { await conversationOpened('user1', id) })
+      expect(state(framesOf(id).at(-1)!).receipt).toMatchObject({ readCount: 1, totalRecipients: 3 })
+      await act(async () => { select(null) })
+      frames.length = 0
+      await act(async () => { select(id) })
+      await vi.waitFor(() => expect(n).toBe(2), WAIT)
+      expect(state(framesOf(id)[0]!).receipt).toMatchObject(listed ? { readCount: 1, totalRecipients: 3 } : { totalRecipients: 0 })
+      await read('b', 4)
+      expect(sharedAccess.read(id).memberReadSeqs).toEqual({ b: 4 })
+      const partial = state(framesOf(id).at(-1)!)
+      await act(async () => { select(null) })
+      await act(async () => { second.resolve({ a: 3, b: 2, c: 1 }); await second.promise })
+      frames.length = 0
+      await act(async () => { select(id) })
+      const first = state(framesOf(id)[0]!)
+      expect(sharedAccess.read(id).memberReadSeqs).toEqual({})
+      await act(async () => { third.resolve({ a: 3, b: 4, c: 1 }); await conversationOpened('user1', id) })
+      expect(n).toBe(3)
+      expect(state(framesOf(id).at(-1)!).receipt).toMatchObject({ readCount: 2, totalRecipients: 3 })
+      await read('c', 3)
+      expect(state(framesOf(id).at(-1)!)).toMatchObject({ receipt: { readCount: 3, totalRecipients: 3 }, sent: 'read' })
+      for (const frame of [first, partial]) {
+        expect(frame.sent).not.toBe('read')
+        expect(frame.receipt?.totalRecipients).toBe(0)
+      }
+    } finally { second.resolve({}); third.resolve({}); harness.cleanup(); readSeqs.mockReset() }
+  })
+
   it.each(['user2', null])('forgets warm group reads on a roster change, window removal and switching account to %s', async id => {
     const { useChatWindowCache } = await import('../../../../apps/desktop/src/store/chatWindowPublication')
     const { announceRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
