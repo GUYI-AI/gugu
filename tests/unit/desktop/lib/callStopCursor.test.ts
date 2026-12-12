@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import {
-  currentCallStop, needsServerCalls, passCallStop, remainingCallStops, startCallStops, withLiveCalls, withServerCalls,
+  currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
 } from '../../../../apps/desktop/src/lib/messages/callStopCursor'
 import { liveCallsOf } from '../../../../apps/desktop/src/lib/messages/liveCalls'
 import type { ChannelMessage } from '../../../../apps/desktop/src/lib/channelMessageRow'
@@ -91,6 +91,31 @@ describe('the pill steps through one opening\'s calls in order', () => {
     expect([currentCallStop(null), remainingCallStops(null)]).toEqual([undefined, 0])
     const none = startCallStops('c', null)
     expect([remainingCallStops(none), needsServerCalls(none)]).toEqual([0, false])
+  })
+})
+
+describe('a stop seen on screen is no longer a stop', () => {
+  it('the only call of an opening, seen, leaves none, though the server was never asked', () => {
+    const cursor = seeCallStop(startCallStops('c', 40, 1), 40)
+    expect([currentCallStop(cursor), remainingCallStops(cursor)]).toEqual([undefined, 0])
+  })
+
+  it('a stop seen ahead of the cursor leaves the count and never comes back, from the server or landing', () => {
+    let cursor = withServerCalls(startCallStops('c', 5, 3), [7, 9], 20)
+    cursor = seeCallStop(cursor, 7)
+    expect([cursor.seqs, remainingCallStops(cursor), currentCallStop(cursor)]).toEqual([[5, 9], 2, 5])
+    cursor = withLiveCalls(withServerCalls(cursor, [7], 20), [{ chatId: 'c', seq: 7 }])
+    expect(cursor.seqs).toEqual([5, 9])
+    const passed = passCallStop(cursor, 5)
+    expect(seeCallStop(passed, 5)).toBe(passed)
+  })
+
+  it('a provisional stop seen before the server answered for it stays out of its batch', () => {
+    let cursor = passCallStop(startCallStops('c', 5, 3), 5)
+    cursor = seeCallStop(cursor, 8)
+    expect(remainingCallStops(cursor)).toBe(1)
+    cursor = withServerCalls(cursor, [8, 9], 20)
+    expect([cursor.seqs, currentCallStop(cursor), remainingCallStops(cursor)]).toEqual([[5, 9], 9, 1])
   })
 })
 

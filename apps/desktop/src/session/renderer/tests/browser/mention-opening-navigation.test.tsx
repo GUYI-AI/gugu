@@ -140,17 +140,14 @@ it.each([1100,375])('off-tail live call during reveal with refreshed list at %i'
   expect(pill()?.textContent).toContain('1 mention')
 })
 
-it.each([1100,375])('scroll past a known mention then jump back down at %i', async width=>{
+// @@@row-placement: a mention that came into view on the way up was seen there, as its read was; no pill sends the reader back.
+it.each([1100,375])('scrolling past a known mention counts it seen at %i', async width=>{
   await open(width,1,0)
   expect(pill()?.textContent).toContain('↑')
   await until('scroll above the target',()=>{if(sees(1))return true;viewport().scrollTop-=160;return false})
   await settled()
-  const before=pill()?.textContent,top=viewport().scrollTop
   expect(rect(7)!.top).toBeGreaterThan(viewport().getBoundingClientRect().top)
-  await clickTo(7)
-  expect(sees(7)).toBe(true)
-  expect(before).toContain('↓')
-  expect(viewport().scrollTop).toBeGreaterThan(top)
+  expect(pill()).toBeNull()
   expect(readNextCalls).not.toHaveBeenCalled()
 })
 it.each([1100,375])('late refresh after the first press preserves the opening at %i', async width=>{

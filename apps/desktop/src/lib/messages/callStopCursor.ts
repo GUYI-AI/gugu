@@ -20,17 +20,19 @@ export type CallStopCursor = {
   more: boolean
   /** The list's count for this opening's first call, including any refresh before the opening read clears it. */
   calls: number
+  /** Stops seen on screen before the cursor reached them: out of `seqs`, and never a stop again. */
+  seen: ReadonlySet<number>
 }
 
 export function startCallStops(chatId: string, firstCall: number | null, calls = 0): CallStopCursor {
   return { chatId, opening: {}, seqs: firstCall === null ? [] : [firstCall], albums: new Set(), next: 0,
-    asked: firstCall ?? 0, more: firstCall !== null, calls }
+    asked: firstCall ?? 0, more: firstCall !== null, calls, seen: new Set() }
 }
 
 /** The server's next batch after `cursor.asked`; fewer than `batch` means it holds no more. */
 export function withServerCalls(cursor: CallStopCursor, seqs: readonly number[], batch: number): CallStopCursor {
   const known = new Set(cursor.seqs)
-  const added = seqs.filter(seq => !known.has(seq))
+  const added = seqs.filter(seq => !known.has(seq) && !cursor.seen.has(seq))
   return { ...cursor, seqs: added.length ? [...cursor.seqs, ...added].sort((a, b) => a - b) : cursor.seqs,
     asked: seqs.length ? seqs[seqs.length - 1]! : cursor.asked, more: seqs.length === batch }
 }
@@ -39,7 +41,7 @@ export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]
   let seqs: number[] | null = null
   let albums: Set<string> | null = null
   for (const call of calls) {
-    if (call.chatId !== cursor.chatId || (seqs ?? cursor.seqs).includes(call.seq)
+    if (call.chatId !== cursor.chatId || (seqs ?? cursor.seqs).includes(call.seq) || cursor.seen.has(call.seq)
       || (call.album && (albums ?? cursor.albums).has(call.album))) continue
     seqs ??= [...cursor.seqs]
     seqs.push(call.seq)
@@ -49,12 +51,15 @@ export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]
   return { ...cursor, seqs: seqs.sort((a, b) => a - b), albums: albums ?? cursor.albums }
 }
 
-/** The stops still ahead: those known, or while the server may hold more, the list's count less those passed. */
+/**
+ * The stops still ahead: those known, or while the server may hold more, the list's count less those passed and seen. At
+ * least one while more may be held only when the list gave no count: a counted call that was seen is not still ahead.
+ */
 export function remainingCallStops(cursor: CallStopCursor | null): number {
   if (!cursor) return 0
   const known = cursor.seqs.length - cursor.next
-  // A possible next page is not itself an unread call.
-  return cursor.more ? Math.max(known, cursor.calls - cursor.next) : known
+  // A possible next page is not itself an unread call; a counted call that was seen is not still ahead.
+  return cursor.more ? Math.max(known, cursor.calls - cursor.next - cursor.seen.size) : known
 }
 
 /** Between pages use the next actual call in the loaded window, not the ordinary message after the last stop.
@@ -66,7 +71,7 @@ export function currentCallStop(cursor: CallStopCursor | null, messages: readonl
   for (const row of messages) {
     if (row.chat_id !== cursor.chatId) continue
     if (row.seq === cursor.asked) passedAlbum = callAlbum(row)
-    if (row.seq > cursor.asked && (known === undefined || row.seq < known) && callsMe(row, viewer)
+    if (row.seq > cursor.asked && (known === undefined || row.seq < known) && callsMe(row, viewer) && !cursor.seen.has(row.seq)
       && (!passedAlbum || callAlbum(row) !== passedAlbum)) return row.seq
   }
   return known
@@ -83,4 +88,14 @@ export function needsServerCalls(cursor: CallStopCursor): boolean {
 export function passCallStop(cursor: CallStopCursor, seq: number): CallStopCursor {
   const at = cursor.seqs.indexOf(seq)
   return at < cursor.next ? cursor : { ...cursor, next: at + 1 }
+}
+
+/**
+ * The stop at `seq` was seen on screen (@@@row-placement) before a press reached it: it is no longer a stop. A provisional
+ * stop the server has not answered for yet is remembered too, so its batch does not bring it back.
+ */
+export function seeCallStop(cursor: CallStopCursor, seq: number): CallStopCursor {
+  const at = cursor.seqs.indexOf(seq)
+  if ((at >= 0 && at < cursor.next) || cursor.seen.has(seq)) return cursor
+  return { ...cursor, seqs: at < 0 ? cursor.seqs : cursor.seqs.filter(stop => stop !== seq), seen: new Set(cursor.seen).add(seq) }
 }

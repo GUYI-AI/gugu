@@ -2,14 +2,16 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { requestUnreadMessageReveal, type CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
 import {
-  currentCallStop, needsServerCalls, passCallStop, remainingCallStops, startCallStops, withLiveCalls, withServerCalls, type CallStopCursor,
+  currentCallStop, needsServerCalls, passCallStop, remainingCallStops, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
+  type CallStopCursor,
 } from '@/lib/messages/callStopCursor'
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
 import { NEXT_CALLS_BATCH, readNextCalls } from '@/lib/messages/nextCalls'
-import { isAppActive } from '@/lib/onScreenChat'
+import { isAppActive, useAppActive } from '@/lib/onScreenChat'
 import { useChatStoreSelect } from '@/store/chatContext'
 import { readMainMessageAt } from '@/store/chatWindowPublication'
 import { messageRowElement } from './messageAlbum'
+import { observeRowPlacement, type RowPlacement } from './messageSeen'
 
 export type MentionJumpScope = {
   accountId: string | null | undefined
@@ -24,6 +26,8 @@ type Input = MentionJumpScope & {
   isAtBottomRef: RefObject<boolean>
   /** At the conversation's real tail, not the bottom of a loaded window with newer still to load. */
   atTail: boolean
+  /** The list has landed where this opening puts it: rows passing by before that are not seen. */
+  landed: boolean
   scrollerRef: RefObject<HTMLElement | null>
   onError: (error: unknown) => void
 }
@@ -40,7 +44,7 @@ export type MentionPill = { count: number; below: boolean; busy: boolean; onJump
  * writes the read watermark.
  */
 export function useMentionJump(input: Input) {
-  const { accountId, chatId, entry, messages, presented, isAtBottomRef, atTail, scrollerRef, onError } = input
+  const { accountId, chatId, entry, messages, presented, isAtBottomRef, atTail, landed, scrollerRef, onError } = input
   const [cursor, setCursor] = useState<CallStopCursor | null>(null)
   const [busy, setBusy] = useState(false)
   const [below, setBelow] = useState(false)
@@ -93,16 +97,24 @@ export function useMentionJump(input: Input) {
       && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 80) dismiss()
   }, [atTail, dismiss, scrollerRef])
 
-  // Which way the next stop is from what is on screen, kept as the reader scrolls.
+  // Each stop ahead whose row is seen on screen stops being one, as a read is taken: on screen while the app is in front,
+  // however it got there (the opening landing on it, a scroll, rows around it changing). The next stop's placement also
+  // says which way the pill points.
+  const appActive = useAppActive()
   const stop = currentCallStop(cursor, messages, accountId)
+  const ahead = cursor ? cursor.seqs.slice(cursor.next).join(' ') : ''
   useEffect(() => {
     const scroller = scrollerRef.current
-    if (!scroller || stop === undefined) return
-    const place = () => setBelow(stopIsBelow(scroller, messages, stop))
-    place()
-    scroller.addEventListener('scroll', place, { passive: true })
-    return () => scroller.removeEventListener('scroll', place)
-  }, [scrollerRef, messages, stop])
+    if (!scroller || !landed) return
+    const watching = presented && appActive
+    const stops = new Set(ahead ? ahead.split(' ').map(Number) : [])
+    if (stop !== undefined) stops.add(stop)
+    const stopped = [...stops].map(seq => observeRowPlacement(scroller, () => stopRow(scroller, messages, seq), () => stopAbsent(scroller, messages, seq), (where) => {
+      if (seq === stop) setBelow(where !== 'above')
+      if (watching && where === 'seen') setCursor(current => current && seeCallStop(current, seq))
+    }))
+    return () => { for (const unobserve of stopped) unobserve() }
+  }, [scrollerRef, messages, stop, ahead, landed, presented, appActive])
 
   const jump = async () => {
     const viewport = scrollerRef.current
@@ -155,13 +167,14 @@ async function stopMessage(messages: readonly MessageItem[], accountId: string, 
   return message && !message.retracted_at && !message.unreadable ? message : null
 }
 
-/** The stop at `seq` is not above the viewport: its row is on screen or under it, or it follows the mounted range. */
-function stopIsBelow(scroller: HTMLElement, messages: readonly MessageItem[], seq: number): boolean {
+function stopRow(scroller: HTMLElement, messages: readonly MessageItem[], seq: number): HTMLElement | null {
   const message = messages.find(row => row.seq === seq && !row.thread_root_id)
-  const row = message && messageRowElement(scroller, message.id, seq)
-  if (row) return row.getBoundingClientRect().bottom > scroller.getBoundingClientRect().top
-  // The virtual list can start well after the loaded window. Compare seqs, not a row index (albums share a row).
-  const firstId = scroller.querySelector<HTMLElement>('[data-msg-id]')?.dataset.msgId
-  const first = messages.find(row => firstId ? row.id === firstId : !row.thread_root_id)
-  return first !== undefined && seq > first.seq
+  return message ? messageRowElement(scroller, message.id, seq) ?? null : null
+}
+
+/** A stop with no row mounted: before the first mounted row is above, anything else below. */
+function stopAbsent(scroller: HTMLElement, messages: readonly MessageItem[], seq: number): RowPlacement {
+  const first = scroller.querySelector<HTMLElement>('[data-msg-id]')?.dataset.msgId
+  const firstSeq = messages.find(row => row.id === first)?.seq ?? messages.find(row => !row.thread_root_id)?.seq
+  return firstSeq !== undefined && seq < firstSeq ? 'above' : 'below'
 }
