@@ -165,6 +165,21 @@ describe('local IM cache moves into an index-free database (#3967)', () => {
     expect(await migrationState(factory)).toEqual({ key: 'legacy', state: 'done' })
   })
 
+  // Merge review (Q871): opened as it is and then again at the version read, another window could raise it in between.
+  it('a previous database already at the version it needs is read through the one open that found it', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange)
+    const factory = new IDBFactory()
+    await seedLegacy(factory)
+    const opens: Array<number | undefined> = []
+    const open = factory.open.bind(factory)
+    vi.spyOn(factory, 'open').mockImplementation((name, version) => {
+      if (name === LEGACY) opens.push(version)
+      return open(name, version)
+    })
+    await expectCopied(factory)
+    expect(opens).toEqual([undefined])
+  })
+
   it('two windows racing to migrate the same cache both read the unsent message', async () => {
     vi.stubGlobal('IDBKeyRange', IDBKeyRange)
     const factory = new IDBFactory()

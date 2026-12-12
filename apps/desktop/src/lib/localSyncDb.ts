@@ -295,12 +295,16 @@ function applyMemoryOperations(stores: MemoryStores, operations: readonly LocalI
  * browsers do not have or refuse. Null: there is none; the probe that found so creates none.
  */
 async function openLegacyDatabase(indexedDb: IDBFactory, atLeast = LEGACY_SCHEMA_VERSION): Promise<IDBDatabase | null> {
-  const stored = await legacyVersion(indexedDb)
-  return stored === null ? null : openLegacyAt(indexedDb, Math.max(atLeast, stored))
+  const opened = await openLegacyAsItIs(indexedDb)
+  // As it is, it is what is read, in this one open: another window cannot raise it between two opens.
+  if (!opened || opened.version >= atLeast) return opened
+  opened.close()
+  return openLegacyAt(indexedDb, atLeast)
 }
 
-/** The previous database's version, or null when there is none (the open that would create it is aborted). */
-function legacyVersion(indexedDb: IDBFactory): Promise<number | null> {
+/** The previous database at the version it is stored at, or null when there is none (the open that would create it is
+ * aborted). */
+function openLegacyAsItIs(indexedDb: IDBFactory): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
     const request = indexedDb.open(LEGACY_DB_NAME)
     let absent = false
@@ -309,7 +313,7 @@ function legacyVersion(indexedDb: IDBFactory): Promise<number | null> {
       absent = true
       request.transaction?.abort()
     }
-    request.onsuccess = () => { const { version } = request.result; request.result.close(); resolve(version) }
+    request.onsuccess = () => resolve(request.result)
     request.onerror = (event) => {
       if (!absent) { reject(request.error ?? new Error('Failed to open local IM database')); return }
       event.preventDefault()
