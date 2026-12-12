@@ -1,3 +1,4 @@
+import { messageForUser } from '@/lib/userFacingError'
 import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
 import { type BaseModalProps } from '@renderer/lib/modal/modal-provider';
@@ -61,8 +62,8 @@ export const RenameSessionModal = observer(function RenameSessionModal({
       else await sessionRegistry.get(sessionId)?.renameSession(sessionId, normalized);
       onSuccess();
     } catch (e) {
-      // 底层错误原文是诊断数据,原样呈现;只有「连 message 都没有」时才落到本地化外壳。
-      setError(e instanceof Error ? e.message : translate('session.renameFailed'));
+      // 可识别的拒绝给对应提示；其他底层报错不原样展示。
+      setError(messageForUser(e, { fallback: translate('session.renameFailed'), scope: 'session/rename' }));
       setIsSubmitting(false);
     }
   };

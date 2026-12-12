@@ -9,6 +9,8 @@ import { installShellIdentityBridge, publishShellIdentity } from '@/lib/shellIde
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
 import { installIdentityDirectoryBridge, publishIdentityDirectory, readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { memberFace } from '@/lib/memberFaces'
+import { AutomationAgentAvatar } from '@renderer/features/automations/components/AutomationAgentAvatar'
+import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings'
 import { senderAvatarUrl } from '@renderer/lib/chat/sender-avatar'
 import { displayIdentity } from '../../../../../../../tests/support/testHarness'
 import '@/styles/tokens.css'
@@ -72,6 +74,18 @@ describe('an ordinary agent', () => {
     expect(senderAvatarUrl('session:s1', bridge, () => 'agent-plain')).toBe(face('agent-plain'))
   })
 
+  it('a schedule waits for its owner, uses the same face, and recovers from a broken picture', async () => {
+    expect(await drawn(<AutomationAgentAvatar sessionId="scheduled" />)).toBeNull()
+    await act(async () => sessionAgentBindings.note('scheduled', 'agent-plain'))
+    const img = host.querySelector('img')!
+    expect(img.getAttribute('src')).toBe(face('agent-plain'))
+    expect(img.alt).toBe('')
+    await act(async () => { img.dispatchEvent(new Event('error')) })
+    expect(host.querySelector('[data-avatar-error]')?.getBoundingClientRect().width).toBe(16)
+    await act(async () => sessionAgentBindings.note('scheduled', 'agent-assistant'))
+    expect(host.querySelector('img')?.getAttribute('src')).toBe(face('agent-assistant'))
+  })
+
   it('App page member, OS notification and phone tab (memberFace): the same string', async () => {
     expect(await memberFace('agent-plain', null)).toBe(face('agent-plain'))
   })
@@ -84,6 +98,19 @@ describe('the assistant', () => {
     expect(img?.dataset.face).toBe('agent')
     expect(img?.getAttribute('src')).toBe(face('agent-assistant'))
   })
+})
+
+it('draws the same group initials after a failed image and accepts a replacement URL', async () => {
+  const group = (avatarUrl?: string) => <Avatar name="设计工作室" seed="design" variant="group" avatarUrl={avatarUrl} size={32} />
+  await drawn(group())
+  const label = () => host.querySelector('[data-group-face] text')?.textContent
+  expect(label()).toBe('设计')
+  const image = await drawn(group('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>'))
+  await act(async () => { image!.dispatchEvent(new Event('error')) })
+  expect(label()).toBe('设计')
+  const replacement = await drawn(group('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="32"/>'))
+  expect(replacement?.dataset.face).toBe('picture')
+  expect(label()).toBeUndefined()
 })
 
 describe('a human', () => {

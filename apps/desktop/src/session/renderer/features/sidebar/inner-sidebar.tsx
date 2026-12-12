@@ -1,4 +1,3 @@
-import { columnAgents } from './inner-sidebar-column';
 import { ChevronLeft, Search } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, type ReactNode } from 'react';
@@ -23,6 +22,7 @@ import {
   chatAgentCounts,
   chatAgentNeedsYou,
   chatAgentSection,
+  myAgentsInChat,
   myAgentsJoinedChat,
   openSessionAncestors,
   type ChatAgentEntry,
@@ -92,7 +92,7 @@ export const HomeColumnBody = observer(function HomeColumnBody({ home, active, p
       summary={summaries.get(home.chatId) ?? null}
       headActive={active}
       place={place}
-      agents={columnAgents(home, families, summaries, null, chatScope)}
+      agents={myAgentsInChat(families.entries, chatScope(home, summaries))}
       joined={myAgentsJoinedChat(families.entries, chatScope(home, summaries), new Set(summaries.get(home.chatId)?.memberUserIds ?? []))}
     />
   );
@@ -208,7 +208,7 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place,
     [chatId, place]
   );
   return (
-    <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">
+    <SidebarGroup className="relative mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">
       <div className={sidebarGroupHeaderClass}>
         <span className="flex items-center gap-1">
           <SidebarGroupToggle
@@ -277,7 +277,7 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
     (child) => moveSessionUnder(child, null, sidebarStore.parentOf(child.sessionId))
   );
   return (
-    <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="agents">
+    <SidebarGroup className="relative mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="agents">
       <div className={sidebarGroupHeaderClass} {...unnestHere}>
         <span className="flex items-center gap-1">
           <SidebarGroupToggle

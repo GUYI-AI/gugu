@@ -41,6 +41,7 @@ const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: Search
 })
 
 const NAMED_LIMIT = 5
+const CAPPED_COUNT_LABEL = `${SEARCH_LIMIT}+`
 /** A hit is a two-line ResultRow (title + subtitle), measured once mounted. */
 const HIT_ROW_ESTIMATE = 58
 /** A chat's heading is a SectionLabel (.gg-section-label, 28px). */
@@ -155,9 +156,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     updateSearchSession({ selectedId: resultIds[Math.min(resultIds.length - 1, Math.max(0, at + direction))]! })
   }
   const setChips = (next: SearchChip[]) => updateSearchSession({ chips: next, selectedId: null })
-  const cycleFacet = (direction: 1 | -1) =>
-    updateSearchSession({ facet: facets[(facets.indexOf(facet) + direction + facets.length) % facets.length]!, selectedId: null })
-  const countLabel = (count: number) => (view.capped && count >= SEARCH_LIMIT ? `${SEARCH_LIMIT}+` : String(count))
+  const countLabel = (count: number) => (view.capped && count >= SEARCH_LIMIT ? CAPPED_COUNT_LABEL : String(count))
 
   const handleScopeKey = (event: Pick<KeyboardEvent, 'key' | 'preventDefault'>) => {
     if (!picking || !candidates.length || !['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return false
@@ -293,25 +292,36 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
               if (name) openName(name, beside)
               else if (hit) open(hit, beside)
             }
-            else if (event.key === 'Tab') { event.preventDefault(); cycleFacet(event.shiftKey ? -1 : 1) }
             else if (event.key === 'Backspace' && !event.currentTarget.value && chips.length) { event.preventDefault(); setChips(chips.slice(0, -1)) }
           }} />
       </SearchFieldRow>
 
       {hasQuery && (
-        <div className="relative flex h-9 shrink-0 items-end gap-5 overflow-x-auto border-b border-foreground/[0.08] px-4 [scrollbar-width:none]" role="tablist">
+        <div className="relative flex h-9 shrink-0 items-end gap-5 overflow-x-auto border-b border-foreground/[0.08] px-4 [scrollbar-width:none]" role="tablist" onKeyDown={(event) => {
+          if (isImeComposing(event)) return
+          const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+          const at = tabs.findIndex((tab) => tab === event.target)
+          if (at < 0) return
+          const next = event.key === 'ArrowRight' ? (at + 1) % tabs.length
+            : event.key === 'ArrowLeft' ? (at - 1 + tabs.length) % tabs.length
+            : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1
+          if (next < 0) return
+          event.preventDefault()
+          tabs[next]?.focus()
+          updateSearchSession({ facet: facets[next]!, selectedId: null })
+        }}>
           {facets.map((value) => {
             const on = facet === value
             const count = view.counts ? view.counts[value] + allNames.filter(row => inFacet(value, row.kind, false)).length : null
             return (
-              <button type="button" role="tab" aria-selected={on} key={value} tabIndex={-1}
+              <button type="button" role="tab" aria-selected={on} key={value} tabIndex={on ? 0 : -1}
                 onClick={() => updateSearchSession({ facet: value, selectedId: null })}
                 className={cn('relative flex h-full shrink-0 items-center gap-2 text-[length:var(--font-body)] transition-colors',
                   on ? 'text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:rounded-full after:bg-foreground' : 'text-foreground/50 hover:text-foreground/80')}>
                 {translate(`globalSearch.facet.${value}`)}
-                {/* Reserve the 100+ slot even if the count is unknown or zero. */}
-                <span className="inline-block w-[4ch] shrink-0 tabular-nums text-foreground/35">
-                  {count === null ? <Unknown className="w-full" /> : count ? countLabel(count) : null}
+                {/* Reserve the 100+ slot even if the count is unknown or zero: the hidden cap label sets its width. */}
+                <span data-count-cap={CAPPED_COUNT_LABEL} className="grid shrink-0 tabular-nums text-foreground/35 before:invisible before:col-start-1 before:row-start-1 before:content-[attr(data-count-cap)]">
+                  <span className="col-start-1 row-start-1">{count === null ? <Unknown className="w-full" /> : count ? countLabel(count) : null}</span>
                 </span>
               </button>
             )

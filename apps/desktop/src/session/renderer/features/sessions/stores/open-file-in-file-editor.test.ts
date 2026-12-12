@@ -691,7 +691,7 @@ describe('task file preview routing', () => {
       projectId: 'project-1', sessionId: 'session-1', url: 'about:blank', intent: 'newTab',
       acquire: { createIfMissing: false, deadline: Date.now() + 9_000 }, onResult,
     });
-    await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: false, error: expect.stringContaining('browser_navigate') }));
+    await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: false, error: 'This session has no browser tab. Open one with a URL first.' }));
     expect(mocks.showPage).not.toHaveBeenCalled();
     dispose();
   });

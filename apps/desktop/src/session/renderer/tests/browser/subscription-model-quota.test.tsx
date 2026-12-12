@@ -9,6 +9,7 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import { subscriptionUsage } from '@renderer/features/settings/subscriptions/subscription-queries'
 import { SubscriptionModelQuota } from '@/components/settings/SubscriptionModelQuota'
 import { SettingsRow } from '@/components/settings/SettingsPrimitives'
+import { Hint } from '@/components/ui/Tooltip'
 import { Sheet } from '@/components/ui/Sheet'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
@@ -50,6 +51,19 @@ function render(enabled = true, provider: 'claude' | 'codex' | 'antigravity' = '
       {asRow ? (quota => <div data-row>{quota}</div>) : undefined}</SubscriptionModelQuota></div>
   </SessionLocalizationProvider></QueryClientProvider>)
 }
+
+it.each(['light', 'dark'])('keeps the quota card padding separate from plain hints in %s mode', async theme => {
+  document.documentElement.dataset.theme = theme
+  root.render(<Hint label="Details"><button>Help</button></Hint>)
+  const popup = () => document.querySelector<HTMLElement>('[data-slot="tooltip-popup"][data-open]')
+  await userEvent.hover(page.getByRole('button', { name: 'Help' }))
+  await until('the plain hint opens', () => popup()?.textContent === 'Details')
+  expect(getComputedStyle(popup()!).padding).toBe('6px 8px')
+  render(true, 'codex')
+  await userEvent.hover(page.getByTestId('model-quota-saved-account'))
+  await until('the quota card opens', () => popup()?.classList.contains('gg-model-quota-popup') === true)
+  expect(getComputedStyle(popup()!).padding).toBe('16px')
+})
 
 it('shows real independent windows and their original update/reset times on hover', async () => {
   render()

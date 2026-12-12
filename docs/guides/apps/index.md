@@ -9,8 +9,8 @@ on your owner's computer; put into a chat, it is a card the others install from.
 1. `app_create { template: "group-json", id, name, files: { "app.js": … } }`: a page that opens the chat's `.<id>.json`
    file, shared live. You write `app.js`; the template writes the rest, offline and errors too.
 2. `app_install { source_dir, chat_id, data }`: installs it, makes the data file and posts the card (`apps/publish/share`).
-3. `app_check`: opens it, and answers its errors and pictures (`apps/publish/check`). Fix, install and check again until
-   it is `ok` and looks right. Only then tell the person it is done.
+3. Open it and use it with `js`: its errors, what it shows, a picture (`apps/publish/check`). Fix, install and open it again until
+   it works and looks right. Only then tell the person it is done.
 
 Asked to change an App that is there: `apps/publish/fork`.
 
@@ -69,7 +69,7 @@ what it needs. All are asynchronous. "Not on a phone", "a page only" and the lik
 
 <!-- table: calls apiVersion reportError -->
 - `gugu.apiVersion: number`: The API this gugu speaks.
-- `gugu.reportError(message: string, options?: { level?: 'error' | 'hint' })`: Shown on your tab and in `app_check`'s errors. `level: 'hint'`: a note for the author only.
+- `gugu.reportError(message: string, options?: { level?: 'error' | 'hint' })`: Shown on your tab, and to an agent that works it. `level: 'hint'`: a note for the author only.
 <!-- /table -->
 
 ## Every page

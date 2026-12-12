@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Folder, LayoutGrid, MoreHorizontal, Search, UserPlus } from '@/lib/icons'
+import { Folder, LayoutGrid, MoreHorizontal, PhoneChatEllipsis, Search, UserPlus } from '@/lib/icons'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { groupInviteAccess } from '@/lib/groupMemberPermissions'
 import { useReplica } from '@/lib/replica'
@@ -44,7 +44,7 @@ export function ChatHeaderMenu({
   return <DropdownMenu.Root open={open} modal={false} onOpenChange={onOpenChange}>
     <DropdownMenu.Trigger ref={buttonRef} data-testid={AUTOMATION_TEST_IDS.chatHeaderMoreButton}
       title={t('header.more')} aria-pressed={open}
-      render={<IconButton size={compactButton ? 'sm' : undefined} on={open || undefined} aria-label={t('header.more')}><MoreHorizontal /></IconButton>} />
+      render={<IconButton size={compactButton ? 'sm' : undefined} on={open || undefined} aria-label={t('header.more')}>{mobile ? <PhoneChatEllipsis /> : <MoreHorizontal />}</IconButton>} />
     {open && <DropdownMenu.Content data-testid={AUTOMATION_TEST_IDS.groupHeaderMenu} side="bottom" align="end" sideOffset={4}>
       {children}
       {onOpenApps && <MenuItem onClick={onOpenApps} icon={<LayoutGrid size={16} />}>{t('header.apps')}</MenuItem>}

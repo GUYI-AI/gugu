@@ -95,7 +95,7 @@ vi.mock('@renderer/lib/layout/layout-provider', async () => {
   },
 };
 });
-// The task page's own back (the back button, Mod+[, the window's ←).
+// The task page's own back (the back button, the window's ←).
 vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: state.back }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { history: { get canGoBack() { return state.canGoBack; } } } }));
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.

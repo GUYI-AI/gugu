@@ -11,6 +11,8 @@ export default {
     "title": "Emoji & stickers",
     "emoji": "Emoji",
     "favorites": "Favorites",
+    "pigeonPack": "Pigeon stickers",
+    "packSendFailed": "Could not send this sticker.",
     "add": "Add {{name}} to draft",
     "close": "Close",
     "loading": "Loading…"
@@ -25,7 +27,7 @@ export default {
       "removed": "Removed agent",
       "cloud": "Gagent"
     },
-    "fallbackName": "Assistant",
+    "fallbackName": "Agent",
     "hostStale": {
       "hint": "This Agent's device runs an older Gugu, so some activity may be missing.",
       "label": "Host outdated"
@@ -206,7 +208,7 @@ export default {
     "backToList": "Back to chats",
     "conversationProfile": "View chat details",
     "downloadFailed": "Could not download the file",
-    "filePreview": { "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "The connection is stuck; reading resumes where it stopped once it recovers…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
+    "filePreview": { "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "File transfer paused. Reading will resume where it stopped…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
     "empty": {
       "chats": "Select a chat to start chatting",
       "contacts": "Select a contact to view details"
@@ -231,6 +233,13 @@ export default {
     "newMessages_one": "{{count}} new message ↓",
     "newMessages_other": "{{count}} new messages ↓",
     "unreadAbove": "↑ New messages",
+    "unreadMentionsAbove": "↑ {{count}} mentions of you",
+    "unreadMentionsAbove_one": "↑ {{count}} mention of you",
+    "unreadMentionsAbove_other": "↑ {{count}} mentions of you",
+    "unreadMentionsBelow": "↓ {{count}} mentions of you",
+    "unreadMentionsBelow_one": "↓ {{count}} mention of you",
+    "unreadMentionsBelow_other": "↓ {{count}} mentions of you",
+    "dismissUnread": "Dismiss new messages",
     "noMessages": "No messages yet. Send one to start chatting.",
     "mobileEmpty": { "title": "No messages yet", "hint": "Messages will appear here after they are sent" },
     "notificationLevel": {
@@ -334,7 +343,7 @@ export default {
     "moreTopics_other": "More topics ({{count}})",
     "empty": "No chats yet",
     "emptyHint": "Use “Create agent” above to start your first conversation",
-    "emptyHintMobile": "Use “Create agent” in Agents to start your first conversation",
+    "emptyHintMobile": "Tap the pencil in the top right to create an agent and start chatting",
     "enableNotifications": "Enable notifications",
     "markRead": "Mark as read",
     "markAllRead": "Mark all as read",
@@ -398,8 +407,8 @@ export default {
     "saving": "Saving…",
     "settings": "Settings"
   },
-  "linkPill": {"unavailable": "Unavailable: removed, or you cannot see it", "message": "{{sender}}: {{words}}", "noSuchMessage": "No message in this chat starts with {{prefix}}", "messageUnavailable": "Message unavailable", "fileUnavailable": "File unavailable", "chatUnavailable": "Chat unavailable", "sessionUnavailable": "Agent unavailable", "messages": "{{count}} messages", "severalMessages": "{{count}} messages in this chat start with {{prefix}}. Pick one", "sessions": "{{count}} agents", "severalSessions": "{{count}} of your agents start with {{prefix}}. Pick one"},
-  "chatPreview": {"dialog": "Preview of {{name}}", "loading": "Loading…", "empty": "No messages yet"},
+  "linkPill": {"previewMessage": "Message", "unavailable": "Unavailable: removed, or you cannot see it", "message": "{{sender}}: {{words}}", "noSuchMessage": "No message in this chat starts with {{prefix}}", "messageUnavailable": "Message unavailable", "fileUnavailable": "File unavailable", "chatUnavailable": "Chat unavailable", "sessionUnavailable": "Agent unavailable", "messages": "{{count}} messages", "severalMessages": "{{count}} messages in this chat start with {{prefix}}. Pick one", "sessions": "{{count}} agents", "severalSessions": "{{count}} of your agents start with {{prefix}}. Pick one"},
+  "chatPreview": {"chart": "[Chart]", "dialog": "Preview of {{name}}", "loading": "Loading…", "empty": "No messages yet"},
   "attachmentView": {
     "types": {"pdf": "PDF document", "word": "Word document", "excel": "Excel spreadsheet", "presentation": "Presentation", "text": "Text", "markdown": "Markdown document", "csv": "CSV spreadsheet", "html": "Web page", "json": "JSON document", "archive": "Archive", "image": "Image", "audio": "Audio", "video": "Video"},
     "fileGone": "File deleted",
@@ -619,6 +628,7 @@ export default {
     "collab": {
       "loadTimeout": "Collaboration data took too long to load. Try again."
     },
+    "renameTitle": "Rename group",
     "editName": "Edit group name",
     "memberFallback": {
       "unknown": "Unknown member"
@@ -644,7 +654,7 @@ export default {
       "webhookDeleted": "{{actor}} deleted the webhook “{{name}}”"
     },
     "memberList": {
-      "agentLeave": "Remove the Agent from this group",
+      "agentLeave": "Remove from this group",
       "removeOwnAgentTitle": "Remove {{name}} from this group?",
       "removeOwnAgentConfirm": "Remove",
       "removeOwnAgentStays": "It stays in \"{{group}}\".",
@@ -744,19 +754,19 @@ export default {
       "enabled": "Enabled",
       "enabledOn": "When disabled, posts to this address are refused; the address stays and you can enable it again any time",
       "enabledOff": "Disabled: posts are refused (HTTP 403)",
-      "targets": "Points at",
-      "targetsOptional": "Points at (optional)",
-      "targetsNone": "Nobody",
-      "targetsHint": "Untargeted messages also reach agents in active listen mode. To keep agents out, point it only at people.",
+      "targets": "Recipients",
+      "targetsOptional": "Recipients (optional)",
+      "targetsNone": "Not specified",
+      "targetsHint": "If no recipients are selected, agents in active listening mode also receive messages. If only people are selected, agents do not receive messages.",
       "targetsEdit": "Change",
-      "targetsTitle": "Who it points at",
-      "targetsBody": "Every message from this webhook points at these members; a targeted agent receives it and starts working. Up to {{max}}.",
+      "targetsTitle": "Choose recipients",
+      "targetsBody": "Selected members receive messages this webhook posts to the group. Selected agents start working when they receive a message. Choose up to {{max}} members.",
       "targetsLimit": "Up to {{max}} members",
       "targetsPicked": "{{count}} of {{max}} selected",
       "targetsSave": "Save",
-      "targetsSaved": "Targets updated",
+      "targetsSaved": "Recipients updated",
       "targetLeft": "Left the group",
-      "targetsAllLeft": "Everyone it points at has left the group, so its posts are refused (HTTP 409). Change who it points at to post again.",
+      "targetsAllLeft": "All recipients have left the group. Messages from this webhook will be rejected until you update the recipients.",
       "sectionRecord": "Record",
       "createdBy": "Added by",
       "creatorGone": "Deleted user",
@@ -764,7 +774,7 @@ export default {
       "lastUsedAt": "Last post",
       "sectionHow": "How to post",
       "exampleText": "**Deploy failed**: dev / functions",
-      "howHint": "text takes Markdown, up to 4000 characters; each webhook posts at most 20 messages a minute. Who a message points at is set under “Points at” above; a request cannot carry mentions.",
+      "howHint": "The text field supports up to 4000 characters of Markdown. Each webhook can post up to 20 messages per minute. Set recipients above. Requests cannot include mentions.",
       "delete": "Delete webhook",
       "deleteTitle": "Delete “{{name}}”?",
       "deleteBody": "The address stops working; messages already posted stay.",
@@ -1011,6 +1021,7 @@ export default {
   "outbox": {
     "selectFileAgain": "Upload interrupted. Select the file again.",
     "clearWhileWorking": "The agent is still working. Send /clear when it has finished.",
+    "commandWithFiles": "{{command}} cannot take pictures or files. Remove them first.",
     "sourceNotSent": "The original message was not sent. Retry it before forwarding again.",
     "followedNotSent": "The preceding message was not sent. Resend it first.",
     "sourceDiscarded": "The original message was discarded before it was sent",

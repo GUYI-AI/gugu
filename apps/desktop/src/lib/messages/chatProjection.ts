@@ -1036,6 +1036,7 @@ async function previewValues(
       // Only a row that quotes has its source: the quote is replaced by its summary first, then cut.
       preview: line == null ? null : composerCardLine(line),
       send_group_size: typeof row.send_group_size === 'number' ? row.send_group_size : null,
+      ...(row.is_sticker === true ? { is_sticker: true } : {}),
       // A system row as the last message: the list says it in the viewer's language (systemNotice.ts).
       notice: parseSystemNotice(row as Parameters<typeof parseSystemNotice>[0]),
       seq: typeof row.seq === 'number' ? row.seq : null,

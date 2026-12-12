@@ -51,7 +51,7 @@ export function processWatchBackend(options: ProcessWatchBackendOptions): WatchB
               }
               break;
             case 'error': {
-              const error = new Error(event.message);
+              const error = Object.assign(new Error(event.message), event.code === undefined ? {} : { code: event.code });
               if (awaitingInitialReady) {
                 awaitingInitialReady = false;
                 ready.reject(error);

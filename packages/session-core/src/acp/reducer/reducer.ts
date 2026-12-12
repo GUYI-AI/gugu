@@ -189,7 +189,7 @@ function closeActive(
   if (!t.active) return t;
   const committed: TranscriptTurn = {
     ...t.active,
-    items: finalizeItems(t.active.items, at),
+    items: finalizeItems(t.active.items, at, outcome?.kind === 'cancelled'),
     ...(outcome !== undefined ? { outcome } : {}),
     ...(endedAt !== undefined ? { endedAt } : {}),
   };
@@ -1163,7 +1163,7 @@ function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): Parse
         name, description, source: 'provider-command',
         ...(input?.hint ? { inputHint: input.hint } : {}),
       }));
-      return { ...s, config: { ...s.config, availableCommands } };
+      return { ...s, config: { ...s.config, availableCommands, commandsAdvertised: true } };
     }
     default:
       return undefined;

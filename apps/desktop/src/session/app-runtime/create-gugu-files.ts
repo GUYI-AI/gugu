@@ -3,7 +3,6 @@ import { folderOf, placeKey, placeOf, type AppPlace } from '@shared/extensions/a
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { uploadInParts } from '@shared/extensions/working-copy-upload';
 import { guguError, refOf, type GuguHost } from './host';
-import { countsOf } from './check-counts';
 import type { selectionMenuApi } from './selection-menu';
 
 type FilesModule = typeof import('./files-entry');
@@ -75,17 +74,13 @@ export function filesApi(
   return Object.freeze({
     /** A page's selection in a file it opened, or null when it goes: the host's selection menu, drawn here (selection-menu.ts). */
     ...(host.appFiles.selectionAction ? { showSelection: (selection: unknown) => selectionMenu.show(selection) } : {}),
-    open: (file: unknown, options?: { readOnly?: boolean }) => {
-      const counts = countsOf(host);
-      counts?.opened();
-      return withRef(file, (ref) => {
-        const requested = host.appFiles.open({ ref, ...(!host.program ? { deferDetails: true } : {}), ...(options?.readOnly === true ? { readOnly: true } : {}) });
-        void requested.then((opened) => selectionMenu.remember(opened.entry, opened.selectionMenu), () => undefined);
-        const opening = loadFiles().then((m) => m.openFile(host, requested));
-        // Observe a fast refusal even while the runtime is still loading.
-        return Promise.all([opening, requested]).then(([opened]) => opened);
-      }).finally(() => counts?.openSettled());
-    },
+    open: (file: unknown, options?: { readOnly?: boolean }) => withRef(file, (ref) => {
+      const requested = host.appFiles.open({ ref, ...(!host.program ? { deferDetails: true } : {}), ...(options?.readOnly === true ? { readOnly: true } : {}) });
+      void requested.then((opened) => selectionMenu.remember(opened.entry, opened.selectionMenu), () => undefined);
+      const opening = loadFiles().then((m) => m.openFile(host, requested));
+      // Observe a fast refusal even while the runtime is still loading.
+      return Promise.all([opening, requested]).then(([opened]) => opened);
+    }),
     list: (place: unknown) => loadFiles().then((m) => m.listEntries(host, place)),
     /** Across every chat the reader is in, needing `files:read`: by a piece of the path, newest first; what this person opened last. */
     search: (options?: unknown) => loadFiles().then((m) => m.searchEntries(host, options)),

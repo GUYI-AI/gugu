@@ -156,7 +156,7 @@ describe('#6264 导入会话按机器切换', () => {
     expect(text).not.toContain('unknown_method');
   });
 
-  it('其余失败:没问到(无业务码)说连不上那台机器;那台机器的人话原样说;本机剥掉 IPC 的壳', () => {
+  it('其余失败:没问到(无业务码)说连不上那台机器;本机或远端未知原因用通用文案', () => {
     expect(describeImportFailure(new Error('Device RPC timed out after 12000ms'), { isLocal: false }, 'd22', 'list', translate)).toBe(
       'sessionImport.remoteUnreachable(device=d22)'
     );
@@ -165,7 +165,7 @@ describe('#6264 导入会话按机器切换', () => {
     ).toBe('sessionImport.remoteUnavailable(device=d22)');
     expect(
       describeImportFailure(Object.assign(new Error('目录已经不在了：/w'), { code: 'import_failed' }), { isLocal: false }, 'd22', 'import', translate)
-    ).toBe('目录已经不在了：/w');
+    ).toBe('sessionImport.unknownError');
     expect(
       describeImportFailure(
         new Error("Error invoking remote method 'sessionImport.listLocalSessions': Error: 读不到索引"),
@@ -174,10 +174,10 @@ describe('#6264 导入会话按机器切换', () => {
         'list',
         translate
       )
-    ).toBe('sessionImport.listFailed(error=读不到索引)');
+    ).toBe('sessionImport.listFailed(error=sessionImport.unknownError)');
   });
 
-  it('本机原因码按词条说(只带文件名),预览/导入各套各的前缀;认不出的整句仍原样', () => {
+  it('本机原因码按词条说(只带文件名),预览/导入各套各的前缀;未知诊断用已有文案', () => {
     // 真 Electron 45 实测:自定义错误的类名也会出现在 message 里(`TranscriptAccessError: <码>:<名字>`)。
     const wrapped = (message: string) => new Error(`Error invoking remote method 'sessionImport.previewLocalSession': ${message}`);
     expect(describeImportFailure(wrapped('TranscriptAccessError: transcript-unreadable:imp-8.jsonl'), { isLocal: true }, '本地', 'preview', translate)).toBe(

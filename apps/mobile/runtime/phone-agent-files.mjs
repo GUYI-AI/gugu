@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 import { receivePhoneDeviceFile } from '../../desktop/shared/phone-device-file.ts'
 import { placeAttachment, sendAttachments, withUploadedAttachment } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 import { groupFileLink, parseConversationLink, parseGroupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
+import { confirmedStickerReceipt } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 import { ATTACHMENTS_FOLDER, attachmentFolderLine } from '../../../packages/core/src/shared/attachmentFolderLine.ts'
 import { createNodeFileResolver, saveFileHandle } from '../../../packages/core/src/local/files/fileSnapshots.ts'
 import { resolveAttachmentMimeType } from '../../../packages/core/src/shared/imageMime.mjs'
@@ -118,18 +119,21 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
       // Placing is not delivery. Recheck and refresh the short owner token before the message names the file.
       await authorize(groups, file); await access.beforeWrite(id, recipients)
     }
-    return { entry, file, name, messageId, id }
+    return { entry, file, name, messageId, id, isSticker: !!saved }
   }
   /** Each placed file's message, written together (one send, one transaction), then its entry marked sent. */
   const deliver = async (placed) => {
     const due = placed.filter(({ entry }) => entry.status !== 'sent')
     if (due.length) {
-      const messages = await sendAttachments(await cloud.attachmentEndpoint(), 'share', due.map(({ entry, messageId, id }) => ({ item_id: entry.itemId, message_id: messageId, chat_id: id,
+      const messages = await sendAttachments(await cloud.attachmentEndpoint(), 'share', due.map(({ entry, messageId, id, isSticker }) => ({ item_id: entry.itemId, message_id: messageId, chat_id: id,
         sender_user_id: agent.agentUserId, to_user_ids: entry.recipients, reply_to_message_id: entry.replyToMessageId, thread_root_id: entry.threadRootId ?? null,
         ...(entry.caption.trim() ? { caption: entry.caption } : {}),
+        ...(isSticker ? { is_sticker: true } : {}),
         ...(entry.sendGroup ? { send_group_id: entry.sendGroup.id, send_group_size: entry.sendGroup.size } : {}) })))
-      due.forEach(({ messageId }, index) => {
+      due.forEach(({ messageId, entry }, index) => {
         if (messages[index]?.id !== messageId) throw new Error('The file send receipt does not match the request; check message history before retrying')
+        const sticker = confirmedStickerReceipt(messages[index])
+        if (sticker) entry.stickerReceipt = sticker
       })
       const sentAt = new Date().toISOString()
       for (const { entry } of due) { entry.status = 'sent'; entry.sentAt = sentAt }
@@ -137,7 +141,7 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
       await store.save()
       for (const { messageId, id } of due) emit({ type: 'file_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, messageId, chatId: id })
     }
-    return placed.map(({ entry, file, name, messageId, id }) => ({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file_name: name, size: file.size, file: groupFileLink(entry.itemId) }))
+    return placed.map(({ entry, file, name, messageId, id }) => ({ ok: true, message_id: `msg:${messageId}`, chat_id: id, file_name: name, size: file.size, file: groupFileLink(entry.itemId), ...entry.stickerReceipt }))
   }
   const send = async (args) => {
     const [sent] = await deliver([await place(args)])

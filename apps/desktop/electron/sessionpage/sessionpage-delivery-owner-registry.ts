@@ -1,6 +1,6 @@
 // spec session-injection「认领者是注册表,不是具名 import」:本文件拥有 live 认领者注册表与
 // owner 交接编排(prepare/promote/demote/restore)。编排对认领者只讲释放契约
-// (`unregisterAgent(id, onReleased?)` / `releaseAgentClaim(id)`),❌ 不按家分支、不具名 import
+// (`unregisterAgent(id, onReleased?)` / `releaseAgentClaim(id, preserveSessionId?)`),❌ 不按家分支、不具名 import
 // 任何一家 harness 的 adapter —— 加一家原生控制通道 = 它的 adapter 自己调 registerSessionpageDeliveryTarget,
 // 本文件零 diff。仅有的两个具名依赖是内核角色:`emdashAgentRegistry`(ACP 兼容 owner)与 local-session
 // (耐久离线 blocker,`sessionpage/local-session-delivery.ts` 的 ownership 事实)。
@@ -266,7 +266,7 @@ async function releaseSessionpageDeliveryClaimsExcept(claim: SessionpageDelivery
   for (const target of liveDeliveryClaimants()) {
     if (ownersOfThisClaim.has(target)) continue
     // 同步释放点先清完,异步处置(app-server 类)再一起等 —— 与释放契约同序,不留跨 await 的旧认领。
-    if (target.releaseAgentClaim) target.releaseAgentClaim(claim.guguAgentUserId)
+    if (target.releaseAgentClaim) target.releaseAgentClaim(claim.guguAgentUserId, claim.sessionId)
     else if (target.unregisterAgent) pending.push(target.unregisterAgent(claim.guguAgentUserId))
   }
   await Promise.all(pending)

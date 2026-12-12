@@ -60,7 +60,7 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
   process.on('SIGUSR2', restartWhileWaiting)
   const signedInAccount = () => { const current = readCurrent(); return current?.signedIn ? current : null }
   let account = signedInAccount()
-  if (!process.env.GUGU_SERVER_SUPERVISED && layout && liveKeeperPid(home) === null) {
+  if (process.platform !== 'win32' && !process.env.GUGU_SERVER_SUPERVISED && layout && liveKeeperPid(home) === null) {
     startKeeper({ home, logFile: path.join(supervisorDataDir(), 'logs/service.log'), adoptPid: process.pid })
   }
   if (!account) {
@@ -99,14 +99,22 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
     repairServiceDefinition(warn)
     try { repairLegacyServerLaunchers(home) } catch (error) { warn(`Could not repair the legacy command: ${String(error)}`) }
     clearStopped(home)
-    // Systemd uses journald; launchd and keeper need append-safe stdout rotation.
     // systemd uses journald; launchd and the keeper still need append-safe stdout rotation.
     if (process.env.GUGU_SERVER_SUPERVISED !== 'systemd') {
       const rotateLog = () => { rotateByCopyTruncate(path.join(home, 'data/logs/service.log')) }
       rotateLog()
       setInterval(rotateLog, SERVICE_LOG_CHECK_MS).unref()
     }
-    applyLoginShell(home)
+    if (process.platform === 'win32') {
+      // Node cannot send graceful signals on Windows. Reuse the keeper's stop flag
+      // and the same shutdown handlers as POSIX, including the pre-login wait.
+      const timer = setInterval(() => {
+        if (!fs.existsSync(path.join(home, 'data', 'stopped')) || !process.listenerCount('SIGTERM')) return
+        clearInterval(timer)
+        process.emit('SIGTERM')
+      }, 500)
+      timer.unref()
+    } else applyLoginShell(home)
     return layout
   }
 }

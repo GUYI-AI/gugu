@@ -158,8 +158,6 @@ async function provisionAcpConnection(
           data: {
             installedVersion: versionBlock.installedVersion!,
             supportedFloor: versionBlock.supportedFloor!,
-            ...(versionBlock.unsupportedFrom ? { unsupportedFrom: versionBlock.unsupportedFrom } : {}),
-            ...(versionBlock.unsupportedHintKey ? { unsupportedHintKey: versionBlock.unsupportedHintKey } : {}),
             ...(versionBlock.probe?.executable ? { executable: versionBlock.probe.executable } : {}),
           },
         }

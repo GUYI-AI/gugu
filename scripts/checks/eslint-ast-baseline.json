@@ -801,11 +801,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/session-watch/CreateSkills.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/components/session-watch/CreateTarget.tsx",
     "count": 1
   },
@@ -963,11 +958,6 @@
     "rule": "complexity",
     "file": "apps/desktop/src/mobile/agent-watch/ProjectsPage.tsx",
     "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/mobile/chat/PhoneSessionSidebarControls.tsx",
-    "count": 1
   },
   {
     "rule": "complexity",
@@ -1952,7 +1942,7 @@
   {
     "rule": "test-tmp-path",
     "file": "packages/session-runtime/src/acp-agents/runtime/session-manager.test.ts",
-    "count": 12
+    "count": 10
   },
   {
     "rule": "test-tmp-path",

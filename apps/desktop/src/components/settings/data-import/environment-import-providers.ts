@@ -131,7 +131,6 @@ export function withCodexTaskImport(transcripts: ImportProvider): ImportProvider
             reason: item.status === 'changed' ? 'source-changed' : item.status === 'missing' ? 'source-missing' : 'message' in item ? item.message : undefined })
         }
       }
-      result.failed += snapshot.blocked.length
       onProgress(snapshot.rows.length, snapshot.rows.length)
       return result
     } finally { finished = true; clearInterval(timer); signal.removeEventListener('abort', cancel) }

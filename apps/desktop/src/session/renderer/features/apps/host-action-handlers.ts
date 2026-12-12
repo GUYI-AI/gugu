@@ -14,6 +14,7 @@ import {
   performTaskMessage,
 } from './host-action-perform';
 import { followLink, openLinkTarget, OpenSuperseded } from '@/lib/guguLinks';
+import { commandRegistry } from '@renderer/lib/commands/registry';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { APP_FILE_SELECTION_METHOD, type FileSelectionAsk } from '@shared/extensions/file-selection';
@@ -31,7 +32,9 @@ import {
   APP_MEMBER_FACES_METHOD,
   APP_PICK_DISPATCH_TARGET_METHOD,
   APP_CHOOSE_CREDENTIAL_METHOD,
+  APP_APPROVE_SCRIPTS_METHOD,
   APP_CHOOSE_DEVICE_METHOD,
+  type AppApproveScriptsAsk,
   type AppChooseDeviceAsk,
   INSTALL_CONSENT_HUMAN_WINDOW_MS,
   type AppHostAction,
@@ -146,6 +149,9 @@ function perform(sessionId: string | null, tabId: string, action: AppHostAction,
       return performTaskMessage(sessionId, action);
     case 'navigateTab':
       return performNavigateTab(sessionId, tabId, action, appId);
+    case 'leavePage':
+      commandRegistry.dispatch(action.command);
+      return;
     case 'openAppModal':
       return performOpenAppModal(action, pageId);
     case 'closeAppModal':
@@ -288,6 +294,19 @@ export const appHostActionHandlers: RendererRpcHandlers = {
     if (!guest) return;
     const { chooseAppDevice } = await import('./app-device-picker');
     await chooseAppDevice(guest, auxWindows.layerOf(guest.ownerDocument), ask);
+  },
+  /** API 82 `gugu.approveScripts`: the shell's consent sheet, each script's text under its details; answers the person's yes. */
+  [APP_APPROVE_SCRIPTS_METHOD]: async (params: unknown) => {
+    const { extensionId, scripts } = params as AppApproveScriptsAsk;
+    const name = peekInstalledApps()?.manifestFor(extensionId)?.name ?? extensionId;
+    const answer = await askInShell({
+      title: translateSessionMessage('apps.scriptsApproveTitle', { name, count: scripts.length }),
+      description: translateSessionMessage('apps.scriptsApproveBody', { name }),
+      details: { label: translateSessionMessage('apps.consentDetails'), caption: translateSessionMessage('apps.scriptsApproveDetails'),
+        lines: scripts.flatMap(({ name: title, script }) => [`# ${title}`, ...script.split('\n')]) },
+      confirmLabel: translateSessionMessage('apps.scriptsApproveConfirm'), variant: 'default',
+    }, `scripts:${extensionId}:${Date.now()}`, INSTALL_CONSENT_HUMAN_WINDOW_MS);
+    return answer?.outcome === 'confirmed';
   },
   /** API 65 `gugu.credentials.choose`: the host's dialog in this window; answers once it closes (main reads the pick). */
   [APP_CHOOSE_CREDENTIAL_METHOD]: async (params: unknown) => {

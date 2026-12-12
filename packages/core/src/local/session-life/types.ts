@@ -92,10 +92,10 @@ export type LifeShape =
   /** told: rows through this seq were already told this session could not start (N4: a retry does not tell them again). */
   | Readonly<{ kind: 'starting'; gen: Gen; progress: Progress; told: Seq | null; /** The person's stop, kept through the start. */ held: UserStopHold | null }>
   /** agent: whether the agent is working (its transport's own busy/idle signal, and the rows handed to it); a waiting row
-   * goes only while it is idle. backlog: the last row queued before this run was ready (those wait, #4708).
+   * goes only while it is idle.
    * hold: the person stopped a running turn; the messages it held wait for them (sent now, or deleted), as after a
    * stopped start. It lets go once none of those rows is left. */
-  | Readonly<{ kind: 'ready'; gen: Gen; have: StageOut; admission: Admission; agent: 'idle' | 'busy'; backlog: Seq | null
+  | Readonly<{ kind: 'ready'; gen: Gen; have: StageOut; admission: Admission; agent: 'idle' | 'busy'
     hold: UserStopHold | null }>
   | Readonly<{ kind: 'stopping'; gen: Gen | null; destination: Destination; have: Partial<StageOut> }>
   // residue: what faulted runs may still hold; a later start, archive or delete tears it down first. Never persisted.
@@ -105,7 +105,7 @@ export type Life = Brand<LifeShape, 'Life'>
 
 export type Receipt =
   /** channelLost: the row went back to the queue once because its channel was gone before admission (#552). */
-  | Readonly<{ state: 'queued'; channelLost?: SerializedError }>
+  | Readonly<{ state: 'queued'; channelLost?: SerializedError; disarmInsert?: true }>
   | Readonly<{ state: 'dispatching'; attempt: Attempt }>
   | Readonly<{ state: 'accepted'; nativeReceiptId: string | null }>
   | Readonly<{ state: 'failed'; cause: SerializedError }>
@@ -151,7 +151,8 @@ export type Effect =
   | RunStageEffect
   /** steer: it goes in even while the agent works (an insert, or a delivery on a harness that takes one mid-reply). */
   | Readonly<{ e: 'dispatch'; gen: Gen; seq: Seq; steer: boolean }>
-  | Readonly<{ e: 'write-receipt'; seq: Seq; receipt: Receipt }>
+  /** resentAt (ISO): the person sent the row again, and its time runs from there. */
+  | Readonly<{ e: 'write-receipt'; seq: Seq; receipt: Receipt; resentAt?: string }>
   | Readonly<{ e: 'abort'; gen: Gen }>
   | Readonly<{ e: 'teardown'; gen: Gen | null; have: Partial<StageOut> }>
   | Readonly<{ e: 'write-hold'; hold: Hold | null }>
@@ -168,6 +169,10 @@ export interface PendingView {
   readonly dispatching: readonly Seq[]
   /** Queued rows the person inserted (send now): first when the agent is idle, and in mid-reply where the harness takes it. */
   readonly inserted?: readonly Seq[]
+  /** In-flight inserts need disarming on refusal; unlike queued inserts, Stop still holds them. */
+  readonly dispatchingInserts?: readonly Seq[]
+  /** Queued rows that never go in mid-reply, inserted or not. */
+  readonly betweenTurns?: readonly Seq[]
   /** Queued deliveries that go in mid-reply where the harness takes one; a person's own message waits unless inserted. */
   readonly eager?: readonly Seq[]
   /** Queued rows the person is editing: nothing goes until the edit ends, as a waiting head holds the rows behind it. */

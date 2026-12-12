@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,6 +24,14 @@ vi.mock('@gugu/core/cloud/config', () => ({
 import { listPlatformModels, resolveAgentModelLaunch, issuePlatformModelAccess, renewPlatformModelAccess, revokePlatformModelAccess, checkpointPlatformModelAccess, modelAccessFailureReason } from '../../../../apps/desktop/electron/model-access'
 import { createLogger } from '../../../../apps/desktop/electron/lib/logger'
 import { parsePlatformReasoningEfforts } from '../../../../apps/desktop/src/session/shared/core/agents/platform-model'
+
+// Issuance writes task funding and unsettled access records to the process home, not the launch env.
+beforeEach(() => {
+  const home = mkdtempSync(join(tmpdir(), 'gugu-model-access-'))
+  vi.stubEnv('GUGU_HOME', home)
+  coreMocks.findLocalAgentByUserId.mockResolvedValue({ user_id: 'agent-1' })
+  return () => rmSync(home, { recursive: true, force: true })
+})
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -52,9 +60,6 @@ describe('optional official model provider', () => {
 describe('resolveAgentModelLaunch', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    // 签发会往 GUGU_HOME 记一行结清账本(platform-access-ledger);别写进跑测试那个人的真家目录。
-    vi.stubEnv('GUGU_HOME', mkdtempSync(join(tmpdir(), 'gugu-model-access-')))
-    coreMocks.findLocalAgentByUserId.mockResolvedValue({ user_id: 'agent-1' })
     coreMocks.requireRuntimeAuth.mockResolvedValue({ accessToken: 'owner-jwt', userId: 'owner-1' })
   })
 
@@ -185,7 +190,6 @@ describe('resolveAgentModelLaunch', () => {
 describe('issued reviewer model filtering', () => {
   beforeEach(() => {
     vi.stubEnv('GUGU_PLATFORM_MODELS_ENABLED', 'true')
-    vi.stubEnv('GUGU_HOME', mkdtempSync(join(tmpdir(), 'gugu-reviewer-filter-')))
     coreMocks.requireRuntimeAuth.mockResolvedValue({ accessToken: 'fixture-jwt', userId: 'fixture-owner' })
   })
 
@@ -453,7 +457,6 @@ describe('fixed team model funding', () => {
   const teamAuth = { userId: 'principal-a', accessToken: `head.${Buffer.from(JSON.stringify({ sub: 'principal-a', session_id: 'auth-session-a', app_metadata: { gugu_account_kind: 'team_member' } })).toString('base64url')}.signature` }
   const request = { authProvider: {} as never, agentUserId: 'agent-team-a', engineId: 'codex', modelId: 'model-a', protocol: 'openai-responses' as const, sessionId: taskId }
   beforeEach(() => {
-    vi.stubEnv('GUGU_HOME', mkdtempSync(join(tmpdir(), 'gugu-team-access-')))
     vi.stubEnv('GUGU_PLATFORM_MODELS_ENABLED', 'true')
     coreMocks.requireRuntimeAuth.mockResolvedValue(teamAuth)
   })
