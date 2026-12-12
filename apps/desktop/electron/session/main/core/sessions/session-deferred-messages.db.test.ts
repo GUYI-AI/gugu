@@ -184,7 +184,7 @@ describe('deferred messages: kept on the session, sent when it starts working', 
     } });
   });
 
-  it.each(['edit', 'withdraw', 'stop and resend', 'restart'])('preserves deferred delivery while the host queues and people %s', async action => {
+  it.each(['edit', 'withdraw', 'wait for idle', 'restart'])('preserves deferred delivery while the host queues and people %s', async action => {
     const promptDetached = vi.fn(async () => ({ requestId: 'accepted-1', queued: false }));
     mocks.runtimeClient = { promptDetached, waitPromptDetached: async () => ({}) };
     const notice = 'Deferred fact';
@@ -236,12 +236,8 @@ describe('deferred messages: kept on the session, sent when it starts working', 
         expect(promptDetached).not.toHaveBeenCalled();
         expected = 'new message after withdrawal';
         await live.send(expected);
-      } else if (action === 'stop and resend') {
-        live.owner.stopTurn('a1');
+      } else if (action === 'wait for idle') {
         await live.idle();
-        expect(promptDetached).not.toHaveBeenCalled();
-        expect(live.owner.reviseQueued('a1', { kind: 'insert', messageId: pending })).toBe(true);
-        await live.owner.quiescent('a1');
       } else {
         await live.owner.signOut();
         live = makeHost();

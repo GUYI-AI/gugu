@@ -6,7 +6,10 @@ import { commandCategoryLabel, commandDescription, commandLabel } from '@rendere
 import { useAppSettingsKey, type AppSettingsKeyApi } from '@renderer/features/settings/use-app-settings-key';
 import type { AppSettings } from '@shared/core/app-settings';
 import { SHORTCUTS_BY_CATEGORY } from '@shared/commands';
-import { defaultShortcutOwner, shortcutConflict } from '@shared/effective-hotkey';
+import { defaultShortcutOwner, isVimCommand, shortcutConflict } from '@shared/effective-hotkey';
+import { SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { Switch } from '@/components/ui/Switch';
+import { vimNavigationHint } from './vim-navigation-hint';
 import { SettingValue } from './SettingControls';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import {
@@ -21,7 +24,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { terminalShown, useTerminalEnabled } from '../use-terminal-enabled';
 
 /** 只对终端起作用的快捷键:「终端」开关关着时不列(终端整个不出现,它们也就无事可做)。 */
-const TERMINAL_SHORTCUTS: ReadonlySet<CommandId> = new Set<CommandId>(['session.newTerminal', 'session.viewTerminals']);
+const TERMINAL_SHORTCUTS: ReadonlySet<CommandId> = new Set<CommandId>(['session.newTerminal']);
 
 const KeyboardSettingsCard: React.FC = () => {
   const api = useAppSettingsKey('keyboard');
@@ -103,8 +106,16 @@ const KeyboardSettingsForm: React.FC<{ keyboard: AppSettings['keyboard']; api: A
   return (
     <div className="gg-settings-surface p-4">
       <div className="space-y-6">
+        <SettingsRow
+          className="!px-0"
+          title={translate('keyboard.vimNavigation')}
+          description={translate('keyboard.vimDescription', vimNavigationHint(keyboard, translate))}
+          control={<Switch aria-label={translate('keyboard.vimNavigation')} checked={keyboard.vimNavigation === true}
+            disabled={saving || api.unavailable} onCheckedChange={(vimNavigation) => update({ vimNavigation })} />}
+        />
         {[...SHORTCUTS_BY_CATEGORY]
-          .map(([category, shortcuts]) => [category, shortcuts.filter(([key]) => terminalEnabled || !TERMINAL_SHORTCUTS.has(key))] as const)
+          .map(([category, shortcuts]) => [category, shortcuts.filter(([key]) =>
+            (terminalEnabled || !TERMINAL_SHORTCUTS.has(key)) && (keyboard.vimNavigation || !isVimCommand(key)))] as const)
           .filter(([, shortcuts]) => shortcuts.length > 0)
           .map(([category, shortcuts]) => (
           <div key={category}>

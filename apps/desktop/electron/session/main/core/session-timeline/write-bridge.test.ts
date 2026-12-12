@@ -340,7 +340,7 @@ describe('session text admission fencing', () => {
   });
 });
 
-it('Q540 marks a remote person Stop after holding the host queue', async () => {
+it('retires insert cancellation attempts before forwarding a remote person Stop', async () => {
   const cancel = vi.fn(async (id: string, personStop?: true) => {
     state.calls.push(`cancel:${id}:${personStop}`);
     return true;

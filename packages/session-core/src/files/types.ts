@@ -10,6 +10,8 @@ import type { IFileSystem } from './fs/types';
 import type { FileTreeError } from './tree/errors';
 import type { FileTreeLease } from './tree/types';
 
+export type DirectoryWatchSubscription = (() => void) & { ready(): Promise<void> };
+
 export interface IFilesRuntime {
   openTree(rootPath: string): Promise<Result<FileTreeLease, FileTreeError>>;
   watchChanges(
@@ -21,7 +23,7 @@ export interface IFilesRuntime {
    * 「我在看这个目录」(打开着的文件所在的目录)。一个目录一个 watch 的平台上,它的事件由此流进覆盖它的
    * 整棵树订阅;一个根就看得到整棵树的平台上,这只是一个没人收事件的单层订阅。返回的函数撤掉它。
    */
-  watchDirectory(dirPath: string): Result<() => void, FileError>;
+  watchDirectory(dirPath: string): Result<DirectoryWatchSubscription, FileError>;
   /** 「root 下面可能变过」:见 IWatchService.nudge(返回有没有兑现)。 */
   nudge(rootPath?: string): Promise<boolean>;
   fileSystem(): Result<IFileSystem, FileError>;

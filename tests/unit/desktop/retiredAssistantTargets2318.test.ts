@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { expect, it } from 'vitest'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -14,11 +15,11 @@ const mine = (id: string): ContactUser => ({ id, type: 'agent', display_name: id
 
 it('sending lists neither the retired assistant\'s chat nor the assistant itself', () => {
   const chats = [dm('assistant-dm', ASSISTANT), dm('agent-dm', AGENT)]
-  const q = { ownerId: ME, query: '', displayName: (c: ChatItem) => c.peer_user_id ?? '', identitiesById: {}, retiredAssistantId: ASSISTANT }
+  const q = { ownerId: ME, displayName: (c: ChatItem) => c.peer_user_id ?? '', identitiesById: {}, retiredAssistantId: ASSISTANT }
   const sendable = sendableConversations(chats, q)
-  expect(sendable.chats.map((c) => c.id)).toEqual(['agent-dm'])
+  expect(sendable.map((c) => c.id)).toEqual(['agent-dm'])
   // Left out of the chats, it must not come back as a person to write to.
-  expect(sendablePeople([mine(ASSISTANT), mine(AGENT), mine('agent-2')], sendable.chats, q).map((c) => c.id)).toEqual(['agent-2'])
+  expect(sendablePeople([mine(ASSISTANT), mine(AGENT), mine('agent-2')], q).map((c) => c.sameAs)).toEqual([AGENT, 'agent-2'])
 })
 
 it('a group\'s member candidates leave out the retired assistant', () => {
@@ -29,7 +30,7 @@ it('a group\'s member candidates leave out the retired assistant', () => {
 
 it.each(['removed_at', 'session_archived_at'] as const)('a cached DM and contact do not make an owned agent with %s sendable', field => {
   const archived = { ...mine(AGENT), [field]: '2026-01-03T00:00:00Z' }, live = mine('live')
-  const q = { ownerId: ME, query: '', displayName: (chat: ChatItem) => chat.id, identitiesById: { [AGENT]: archived, live } }
-  expect(sendableConversations([dm('old', AGENT), dm('active', live.id)], q).chats.map(chat => chat.id)).toEqual(['active'])
-  expect(sendablePeople([archived, live], [], q).map(contact => contact.id)).toEqual(['live'])
+  const q = { ownerId: ME, displayName: (chat: ChatItem) => chat.id, identitiesById: { [AGENT]: archived, live } }
+  expect(sendableConversations([dm('old', AGENT), dm('active', live.id)], q).map(chat => chat.id)).toEqual(['active'])
+  expect(sendablePeople([archived, live], q).map(contact => contact.sameAs)).toEqual(['live'])
 })

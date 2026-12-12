@@ -67,13 +67,6 @@ describe('the sidebar starts expanded', () => {
     expect(layout.track.drawn('list')).toBe(SIDEBAR_RAIL_PX);
   });
 
-  it('zen mode folds it for the moment only: the next start is expanded', async () => {
-    await mount();
-    await act(async () => layout.toggleZenMode());
-    expect(layout.isLeftOpen).toBe(false);
-    expect(sidebarFolds.has('left')).toBe(false);
-  });
-
   it('starts at the default width when nothing is stored', async () => {
     await mount();
     expect(layout.isLeftOpen).toBe(true);

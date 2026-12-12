@@ -198,6 +198,7 @@ export async function sessionRecordFile(sessionId: string) {
  * first turn is journaled only when it ends; a stand-in while it runs would hide it, since a stand-in takes no live turn.
  */
 export function journalOnly(row: SessionRow): boolean {
+  if (!row.providerSessionId && journalHasTurns(row.id)) return true;
   if (summaryRuntime(row.runtime) !== 'acp' || sessionRecordHarnessForProvider(row.provider) !== null) return false;
   const status = parseAgentStatus(row.agentStatus);
   return journalHasTurns(row.id) || isAgentActive(status === null ? null : { status });
@@ -214,7 +215,7 @@ export function indexSource(row: SessionRow, location: SessionRecordLocation): I
   const acp = summaryRuntime(row.runtime) === 'acp';
   return {
     locator,
-    journal: acp && journalHasTurns(row.id) ? journalLocator(row.id) : null,
+    journal: journalHasTurns(row.id) ? journalLocator(row.id) : null,
     ...(!acp && locator ? { hostEnds: ptyTurnEnds(row.id, locator.providerSessionId).read() } : {}),
   };
 }

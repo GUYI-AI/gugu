@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { runScript, scriptTarget, setScriptDeviceTarget } from '../../../../apps/desktop/electron/server/run-script'
 import { sshBatchArgs } from '../../../../apps/desktop/electron/server/ssh-batch'
@@ -44,7 +45,19 @@ describe('running one with bash -s on this computer', () => {
     const run = await runScript(null, 'sleep 31 & echo $!; sleep 30\n', 300)
     expect(run.ended).toBe('timeout')
     expect(Date.now() - started).toBeLessThan(5_000)
-    expect(() => process.kill(Number(run.stdout), 0)).toThrow(/ESRCH/)
+    const pid = Number(run.stdout)
+    expect(Number.isSafeInteger(pid) && pid > 1).toBe(true)
+    // The shell can close before its child exits. On Linux, kill(pid, 0) also succeeds for an unreaped zombie.
+    await expect.poll(() => {
+      try {
+        process.kill(pid, 0)
+        if (process.platform !== 'linux') return false
+        const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+        return stat[stat.lastIndexOf(')') + 2] === 'Z'
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'ESRCH'
+      }
+    }, { timeout: 2_000 }).toBe(true)
   })
 
   it('answers `timeout` when the script exited and left something holding its output, without throwing', async () => {

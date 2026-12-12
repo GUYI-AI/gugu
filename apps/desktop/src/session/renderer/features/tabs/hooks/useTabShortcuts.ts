@@ -8,12 +8,9 @@ import { useCommandDocument, useCommandProvider } from '@renderer/lib/commands/u
 interface TabNavigationProvider {
   setNextTabActive: () => void;
   setPreviousTabActive: () => void;
-  setTabActiveIndex: (index: number) => void;
   /** Returns false when there was no tab to close or the caller yields on an immediate veto. */
   closeActiveTab: (yieldOnVeto?: boolean) => boolean | void;
   reopenClosedTab?: () => void;
-  /** Triggers inline rename of the active tab. Returns true when handled. */
-  renameActiveTab?: () => boolean;
 }
 
 interface UseTabShortcutsOptions {
@@ -37,10 +34,6 @@ export function useTabShortcuts(store: TabNavigationProvider | undefined, option
       // A modal over the pane owns ⌘W (app.closeWindow closes it): the tab behind it stays.
       { id: 'session.tabClose', execute: () => !aModalIsOpen() && store.closeActiveTab(yieldOnVeto) !== false },
       { id: 'session.tabReopen', execute: () => { store.reopenClosedTab?.(); } },
-      { id: 'session.tabRename', enabled: !!store.renameActiveTab, execute: () => { store.renameActiveTab?.(); } },
-      ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) => ({
-        id: `session.tab${n}` as const, execute: () => store.setTabActiveIndex(n - 1),
-      })),
     ],
   });
 }
