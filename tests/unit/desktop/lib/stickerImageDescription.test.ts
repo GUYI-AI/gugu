@@ -62,16 +62,28 @@ it('a rejected issue still attempts cleanup once and never retries or loses save
   expect(items).toHaveLength(2); expect(mocks.invoke).toHaveBeenCalledTimes(2)
   expect(mocks.patch).not.toHaveBeenCalled()
 })
-it('an exhausted gateway stops the remaining images and revokes', async () => {
-  mocks.fetch.mockResolvedValue(new Response('{}', { status: 402 }))
+it.each([401, 402, 403])('terminal gateway status %i stops the remaining images and revokes', async status => {
+  mocks.fetch.mockResolvedValueOnce(new Response('{}', { status }))
   await describeStickerBatch('owner', rows(), signal().signal, vi.fn())
   expect(mocks.fetch).toHaveBeenCalledOnce(); expect(mocks.patch).not.toHaveBeenCalled()
   expect(mocks.invoke.mock.calls.at(-1)![0].action).toBe('revoke')
 })
-it('account switch during a model request cannot write metadata or refresh the new account', async () => {
+it.each([
+  () => Promise.reject(new DOMException('Request timed out', 'TimeoutError')),
+  () => Promise.resolve(new Response('{unreadable', { status: 200 })),
+  () => Promise.resolve(new Response('image unavailable', { status: 502 })),
+])('skips a failed image without retrying it and still describes the next image', async fail => {
+  mocks.fetch.mockImplementationOnce(fail)
+  await describeStickerBatch('owner', rows(), signal().signal, vi.fn())
+  expect(mocks.fetch).toHaveBeenCalledTimes(2)
+  expect(mocks.patch).toHaveBeenCalledExactlyOnceWith('owner', expect.objectContaining({ id: 'two' }), description, expect.any(AbortSignal))
+  expect(mocks.invoke.mock.calls.map(call => call[0].action)).toEqual(['issue', 'revoke'])
+})
+it('account switch during a failed request cannot start the next image', async () => {
   const controller = signal(), refresh = vi.fn()
-  mocks.fetch.mockImplementation(async () => { controller.abort(); return response() })
+  mocks.fetch.mockImplementation(async () => { controller.abort(); throw new DOMException('Aborted', 'AbortError') })
   await describeStickerBatch('owner', rows(), controller.signal, refresh)
+  expect(mocks.fetch).toHaveBeenCalledOnce()
   expect(mocks.patch).not.toHaveBeenCalled(); expect(refresh).not.toHaveBeenCalled()
   expect(mocks.invoke.mock.calls.at(-1)![1]).toBe('owner')
 })
@@ -134,6 +146,27 @@ it('the real batch save path returns and exposes images before the model, and un
   await vi.waitFor(() => expect(mocks.remove).toHaveBeenCalledOnce())
   expect(mocks.remove.mock.calls[0]![1].revision).toBe(2)
   expect(mocks.write.mock.calls[0]![1].name).toBe('my-name.png')
+})
+it('undo cancels all descriptions before waiting for an earlier patch and deletes at its resulting revision', async () => {
+  let finishPatch!: () => void, finishRemoval!: () => void
+  mocks.patch.mockImplementationOnce(() => new Promise(resolve => { finishPatch = () => resolve({ status: 'ok', revision: 2 }) }))
+  mocks.remove.mockImplementationOnce(() => new Promise(resolve => { finishRemoval = () => resolve('ok') }))
+  const files = ['first', 'second'].map(name => new File(['pixels'], name + '.png', { type: 'image/png' }))
+  expect(await savePickedStickers('owner', files)).toBe(2)
+  await vi.waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
+  mocks.notify.mock.calls[0]![0].action.onClick()
+  expect(mocks.remove).not.toHaveBeenCalled()
+
+  finishPatch()
+  await vi.waitFor(() => expect(mocks.remove).toHaveBeenCalledOnce())
+  await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledTimes(2))
+  expect(mocks.fetch).toHaveBeenCalledOnce()
+  expect(mocks.patch).toHaveBeenCalledOnce()
+  expect(mocks.remove.mock.calls[0]![1]).toMatchObject({ id: mocks.write.mock.calls[0]![1].id, revision: 2 })
+
+  finishRemoval()
+  await vi.waitFor(() => expect(mocks.remove).toHaveBeenCalledTimes(2))
+  expect(mocks.remove.mock.calls[1]![1]).toMatchObject({ id: mocks.write.mock.calls[1]![1].id, revision: 1 })
 })
 it('neither duplicates nor failed saves reach the model', async () => {
   mocks.write.mockResolvedValueOnce({ status: 'duplicate', id: 'dup' }).mockResolvedValueOnce({ status: 'full', id: 'full' })

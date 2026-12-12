@@ -61,12 +61,14 @@ export async function savePickedStickers(owner: string, files: readonly File[], 
     ...(saved.length ? { action: { label: text('undo'), onClick: () => {
       if (used || signal.aborted) return
       used = true
+      // Stop every pending description now, before an earlier item waits for a write or delete.
+      const cancelled = saved.map(item => ({ item, write: cancelStickerDescription(item) }))
       void (async () => {
         let issue: string | undefined
-        for (const item of saved) {
+        for (const { item, write } of cancelled) {
           if (signal.aborted) return
           try {
-            await cancelStickerDescription(item)
+            await write
             const result = await removeSticker(owner, item, signal)
             if (result === 'ok' && !signal.aborted) onSaved()
             else issue ??= 'mutations.' + result

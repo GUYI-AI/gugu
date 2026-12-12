@@ -44,9 +44,14 @@ async function annotate(owner: string, item: DescribedSticker, ticket: NonNullab
   // The images go through the gateway to the model provider, never a server-side description queue.
   const response = await fetch(ticket.url, { method: 'POST', cache: 'no-store', signal: anySignal([signal, AbortSignal.timeout(15000)]),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ticket.token}` },
-    body: JSON.stringify(stickerDescriptionRequest(ticket.model, images)) })
-  if (!response.ok) throw new Error('Image description unavailable')
-  const payload: unknown = await response.json()
+    body: JSON.stringify(stickerDescriptionRequest(ticket.model, images)) }).catch(() => null)
+  signal.throwIfAborted()
+  if (!response?.ok) {
+    // These responses reject the batch's shared auth or balance, not the individual image.
+    if (response && [401, 402, 403].includes(response.status)) throw new Error('Image description ticket rejected')
+    return
+  }
+  const payload: unknown = await response.json().catch(() => null)
   const content = (payload as { choices?: { message?: { content?: unknown } }[] } | null)?.choices?.[0]?.message?.content
   const metadata = parseStickerDescription(content)
   signal.throwIfAborted()
