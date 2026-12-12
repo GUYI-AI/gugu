@@ -15,8 +15,8 @@ import type { CloudAppMarket } from './market-catalog';
  * leaves an update needing consent (#L2269-L2312). The update is the one 「更新」 runs (`installExtensionFromMarket`), its
  * yes the press it would be (`return`, then `given` on these bytes): no second way to land an App.
  *
- * When: whenever the market's index comes in changed (opening the 「App」 page, an install), and once a start — no timer
- * (product spec: ❌ 轮询; gugu's own update restarts it often enough). An App with a page open is not changed under it
+ * When: whenever the market's index comes in changed (opening the 「App」 page, an install, a start, and the timer below).
+ * An App with a page open is not changed under it
  * (owner 11-30): it waits for its last page to close (`pageClosed`), so the next open is the new version.
  * What a pass did, and what waits for the person, goes to the window as one notice each (`appsAutoUpdatedChannel`).
  */
@@ -109,9 +109,17 @@ export function autoUpdateApps(): Promise<void> {
 }
 
 /**
+ * @@@market-bound - a version listed in the public index reaches this host within this long (plus the index's own
+ * `max-age=60`): every reader here (the App page, an agent's app_search, update checks) reads the index in hand, which only a
+ * fetch replaces. Before this the index was fetched at start and on opening the 「App」 page only, so a host nobody opened it
+ * on (咕咕 server, an agent's machine) kept its start-time index for days.
+ */
+export const MARKET_REFRESH_MS = 10 * 60_000
+
+/**
  * At boot, for the hosts that keep Apps — the desktop and 咕咕 server (`browserFeatures`, as first-run): the index is asked
- * for once, and every time it comes in changed a pass follows. 咕咕 server has no window to ask the index for: this is its
- * only way to get updates, and its Apps are agents' tools nobody presses 「更新」 for.
+ * for now and every `MARKET_REFRESH_MS`, and every time it comes in changed a pass follows. 咕咕 server has no window to ask
+ * the index for: this is its only way to get updates, and its Apps are agents' tools nobody presses 「更新」 for.
  */
 export function autoUpdateAtBoot(browserFeatures: boolean): void {
   if (!browserFeatures) return;
@@ -121,6 +129,7 @@ export function autoUpdateAtBoot(browserFeatures: boolean): void {
     market.onRefreshed((refreshed) => {
       if (refreshed.outcome === 'changed') void autoUpdateApps();
     });
+    setInterval(() => void market.refresh(), MARKET_REFRESH_MS).unref();
     await market.refresh();
     await autoUpdateApps();
   })().catch((error: unknown) => log.warn('auto-update: could not start', { error: String(error) }));
