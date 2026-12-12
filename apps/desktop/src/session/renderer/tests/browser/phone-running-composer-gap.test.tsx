@@ -26,8 +26,9 @@ vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicS
 vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: null, error: null, reload: vi.fn(), authorityRevision: 0 }) }))
 vi.mock('@/lib/groupRunningTokenModels', async original => ({ ...await original<object>(), groupRunningTokens: () => Array.from({ length: activity.count }, (_, i) => ({ id: `gap-agent-${i}`, name: `${activity.namePrefix} ${i}`, avatarUrl: null, avatarSeed: String(i), stateKey: 'running', toolCount: 0, lastActiveAt: null })) }))
 
+const initialTextScale = document.documentElement.style.getPropertyValue('--text-scale')
 let harness: ReturnType<typeof createReactHarness> | undefined
-afterEach(() => { activity.namePrefix = '检查图片的智能体'; harness?.cleanup(); document.documentElement.removeAttribute('data-phone-shell'); delete document.documentElement.dataset.theme })
+afterEach(() => { activity.namePrefix = '检查图片的智能体'; harness?.cleanup(); document.documentElement.style.setProperty('--text-scale', initialTextScale); document.documentElement.removeAttribute('data-phone-shell'); delete document.documentElement.dataset.theme })
 
 const phase = 'after'
 const rect = (element: Element) => {
@@ -166,6 +167,7 @@ it('updates the running marker while the signed room menu stays available during
 it.each(['light', 'dark'])('centers +5 in the %s group running pill at 375px and 125% text', async theme => {
   await page.viewport(375, 812)
   document.documentElement.dataset.theme = theme
+  document.documentElement.style.setProperty('--text-scale', '1.25')
   document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column' })
@@ -179,10 +181,10 @@ it.each(['light', 'dark'])('centers +5 in the %s group running pill at 375px and
   } })
   const root = harness.container
   const surface = root.querySelector<HTMLElement>('[data-signed-phone-group]')!
-  surface.style.setProperty('--text-scale', '1.25')
   const more = () => surface.querySelector<HTMLElement>('.rtb-more .rtb-pill')
   await until('exactly five tokens overflow', () => more()?.textContent === '+5')
   const capsule = more()!
+  expect(getComputedStyle(capsule).fontSize).toBe('15px')
   const token = surface.querySelector<HTMLElement>('.rtb-tok:not([data-folded]) .rtb-pill')!
   const range = document.createRange()
   range.selectNodeContents(capsule)
