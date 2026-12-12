@@ -4,11 +4,10 @@ import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { browserOpenInNewTabChannel } from '@shared/events/browserEvents';
 import { textContextMenuItems, type TextEditAction } from '@shared/text-context-menu';
-import { browserContextMenuItems, type BrowserMenuContext } from './browser-context-menu';
+import { browserContextMenuItems, openBrowserLinkInSystem, type BrowserMenuContext } from './browser-context-menu';
 
-type MenuPage = {
-  hostCommand?: (method: string, params: Record<string, unknown>) => Promise<unknown>;
-};
+import { menuHit, type MenuPage } from './standalone-context-menu-hit';
+
 type MenuScreen = {
   state(): { url: string };
   control(input: { action: 'navigate'; url: string } | { action: 'reload' }): unknown;
@@ -21,34 +20,17 @@ type CapturedContext = BrowserMenuContext & {
   enabled: { undo: boolean; redo: boolean; cut: boolean; copy: boolean; paste: boolean; selectAll: boolean };
 };
 
-function snapshotContext(x: number, y: number) {
-  function findHoveredDocument() {
-    let doc = document;
-    let px = x * innerWidth;
-    let py = y * innerHeight;
-    let hit = doc.elementFromPoint(px, py);
-    for (let depth = 0; hit?.localName === 'iframe' && depth < 8; depth++) {
-      const frame = hit as HTMLIFrameElement;
-      const nested = frame.contentDocument;
-      if (!nested) break;
-      const rect = frame.getBoundingClientRect();
-      px -= rect.left + frame.clientLeft;
-      py -= rect.top + frame.clientTop;
-      doc = nested;
-      hit = doc.elementFromPoint(px, py);
-    }
-    for (let depth = 0; hit?.shadowRoot && depth < 8; depth++) {
-      const nested = hit.shadowRoot.elementFromPoint(px, py);
-      if (!nested || nested === hit) break;
-      hit = nested;
-    }
-    return { doc, hit };
+function snapshotContext(hit: Element | null) {
+  if (!hit) return null;
+  const doc = hit.ownerDocument;
+  function textInput(element: Element) {
+    const field = element.closest('input,textarea') as HTMLInputElement | HTMLTextAreaElement | null;
+    if (!field) return null;
+    return typeof field.selectionStart === 'number' || ['email', 'number', 'password'].includes(field.type) ? field : null;
   }
-  const { doc, hit } = findHoveredDocument();
 
-  const field = hit?.closest('input,textarea') as HTMLInputElement | HTMLTextAreaElement | null;
-  const password = field?.localName === 'input' && (field as HTMLInputElement).type === 'password';
-  const textField = field && (typeof field.selectionStart === 'number' || password) ? field : null;
+  const textField = textInput(hit);
+  const password = textField?.type === 'password';
   let editable = hit as HTMLElement | null;
   while (editable?.parentElement?.isContentEditable) editable = editable.parentElement;
   const editor = textField && !textField.disabled && !textField.readOnly ? textField
@@ -59,7 +41,24 @@ function snapshotContext(x: number, y: number) {
   const selection = doc.getSelection();
   const range = !textField && editor && selection?.rangeCount
     && editor.contains(selection.getRangeAt(0).commonAncestorContainer) ? selection.getRangeAt(0).cloneRange() : null;
-  const selectionText = takeSelection().slice(0, 64 * 1024);
+  const originalSelection = takeSelection();
+  const originalEditorValue = textField?.value ?? editor?.innerHTML;
+  const selectionText = originalSelection ? 'selected' : '';
+
+  function selectionUnchanged(): boolean {
+    if (textField) {
+      if (textField.disabled || textField.readOnly || textField.value !== originalEditorValue) return false;
+      if (typeof start !== 'number' || typeof end !== 'number') return doc.activeElement === textField;
+      return textField.selectionStart === start && textField.selectionEnd === end && textField.selectionDirection === direction;
+    }
+    if (!editor?.isContentEditable || editor.innerHTML !== originalEditorValue) return false;
+    const current = doc.getSelection();
+    if (!range) return !current?.rangeCount;
+    if (!current?.rangeCount) return false;
+    const now = current.getRangeAt(0);
+    return now.startContainer === range.startContainer && now.startOffset === range.startOffset
+      && now.endContainer === range.endContainer && now.endOffset === range.endOffset;
+  }
   function takeSelection(): string {
     if (password) return '';
     if (textField) return typeof start === 'number' && typeof end === 'number' ? textField.value.slice(start, end) : '';
@@ -68,16 +67,18 @@ function snapshotContext(x: number, y: number) {
   const link = hit?.closest('a[href],area[href]') as HTMLAnchorElement | null;
   const image = hit?.closest('img') as HTMLImageElement | null;
   const info: CapturedContext = {
-    selectionText, linkURL: (link?.href ?? '').slice(0, 8192),
-    srcURL: (image?.currentSrc || image?.src || '').slice(0, 8192), mediaType: image ? 'image' : '',
+    selectionText, linkURL: link?.href ?? '',
+    srcURL: image?.currentSrc || image?.src || '', mediaType: image ? 'image' : '',
     editable: !!editor,
     enabled: { undo: doc.queryCommandEnabled('undo'), redo: doc.queryCommandEnabled('redo'),
       cut: !!selectionText, copy: !!selectionText, paste: !!editor, selectAll: !!editor },
   };
   return {
     info,
+    selectedText: () => originalSelection,
     edit(action: 'undo' | 'redo' | 'delete' | 'selectAll' | 'insertText', text?: string) {
       if (!editor?.isConnected || editor.ownerDocument !== doc) return false;
+      if ((action === 'delete' || action === 'insertText') && !selectionUnchanged()) return false;
       editor.focus({ preventScroll: true });
       if (textField && typeof start === 'number' && typeof end === 'number') {
         textField.setSelectionRange(start, end, direction ?? undefined);
@@ -118,49 +119,45 @@ export async function showStandaloneBrowserContextMenu(
   if (!window) return false;
 
   const address = screen.state().url;
-  const send = page.hostCommand.bind(page);
-  const before = await send('Page.getFrameTree', {}) as { frameTree: { frame: { id: string; loaderId: string } } };
-  const frame = before.frameTree.frame;
-  if (!frame.loaderId) return false;
-  const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'gugu:browser-context-menu' }) as { executionContextId: number };
-  const captured = await send('Runtime.evaluate', {
-    expression: `(${snapshotContext.toString()})(${point.x},${point.y})`,
-    contextId: executionContextId,
-  }) as RemoteResult<never>;
-  const objectId = captured.result?.objectId;
-  if (captured.exceptionDetails || !objectId) return false;
-
+  const hit = await menuHit(page, point.x, point.y, snapshotContext.toString()).catch(() => null);
+  if (!hit) return false;
+  const { send, objectId } = hit;
   const call = async <T>(functionDeclaration: string, values: unknown[] = []) => {
     const reply = await send('Runtime.callFunctionOn', { objectId, functionDeclaration, returnByValue: true,
       arguments: values.map(value => ({ value })) }) as RemoteResult<T>;
     if (reply.exceptionDetails) throw new Error('The browser menu source changed');
     return reply.result?.value;
   };
-  const close = () => { void send('Runtime.releaseObject', { objectId }).catch(() => undefined); };
+  const close = () => { void hit.close().catch(() => {}); };
   const stillCurrent = () => current() && !window.isDestroyed() && screen.state().url === address;
   const onCurrentPage = async (run: () => unknown) => {
-    if (!stillCurrent()) return;
-    const tree = await send('Page.getFrameTree', {}) as typeof before;
-    if (stillCurrent() && tree.frameTree.frame.loaderId === frame.loaderId) await run();
+    if (stillCurrent() && await hit.stillCurrent() && stillCurrent()) await run();
   };
 
   let opened = false;
   try {
     const info = await call<CapturedContext>('function () { return this.info; }');
     if (!info || !stillCurrent()) return false;
-    const tree = await send('Page.getFrameTree', {}) as typeof before;
-    if (!stillCurrent() || tree.frameTree.frame.loaderId !== frame.loaderId) return false;
+    if (!await hit.stillCurrent() || !stillCurrent()) return false;
+    const selectedText = () => call<string>('function () { return this.selectedText(); }');
+    const copyFullSelection = () => onCurrentPage(async () => {
+      const text = await selectedText();
+      if (text && stillCurrent()) await clipboard.writeText(text);
+    });
     const edits: TextEditAction[] = ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'];
     const run = (action: TextEditAction) => onCurrentPage(async () => {
       const edit = (command: string, text?: string) => call<boolean>(
         'function (command, text) { return this.edit(command, text); }', [command, text ?? null]);
       if (action === 'copy') {
-        if (info.selectionText) await clipboard.writeText(info.selectionText);
+        await copyFullSelection();
       } else if (action === 'cut') {
-        if (info.selectionText && await edit('delete')) await clipboard.writeText(info.selectionText);
+        const text = await selectedText();
+        if (!text || !stillCurrent()) return;
+        await clipboard.writeText(text);
+        await onCurrentPage(() => edit('delete'));
       } else if (action === 'paste') {
         const text = await clipboard.readText();
-        if (text && stillCurrent()) await edit('insertText', text);
+        if (text) await onCurrentPage(() => edit('insertText', text));
       } else {
         await edit(action);
       }
@@ -169,8 +166,10 @@ export async function showStandaloneBrowserContextMenu(
     const items = info.editable
       ? textContextMenuItems({ selectionText: info.selectionText, enabled: info.enabled, actions })
       : browserContextMenuItems(info, {
+        copySelection: copyFullSelection,
         open: (url) => onCurrentPage(() => screen.control({ action: 'navigate', url })),
         openTab: (url) => onCurrentPage(() => events.emit(browserOpenInNewTabChannel, { sourceBrowserId: browserId, url })),
+        openSystem: (url) => onCurrentPage(() => openBrowserLinkInSystem(url)),
         reload: () => onCurrentPage(() => screen.control({ action: 'reload' })),
       });
     showContentContextMenu(items, { window, x: point.windowX, y: point.windowY }, close);

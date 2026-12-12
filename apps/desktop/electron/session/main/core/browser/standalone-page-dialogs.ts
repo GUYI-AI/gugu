@@ -32,7 +32,7 @@ type Pending = {
  *   in front of the person;
  * - prompt and beforeunload are cancelled at once, as in the built-in browser.
  */
-export function wireStandalonePageDialogs(page: DialogPage, ask: AskPerson): void {
+export function wireStandalonePageDialogs(page: DialogPage, ask: AskPerson): { hostChanged(): void } {
   let pending: Pending | null = null;
 
   const close = (current: Pending) => {
@@ -85,7 +85,7 @@ export function wireStandalonePageDialogs(page: DialogPage, ask: AskPerson): voi
 
   // Somebody else answered, or the page moved on: the dialog in front of the person goes away. Our own answers do not count.
   page.on('javascript-dialog-closed', () => {
-    if (!pending) return;
+    if (!pending?.open) return;
     pending.open = false;
     close(pending);
   });
@@ -97,11 +97,17 @@ export function wireStandalonePageDialogs(page: DialogPage, ask: AskPerson): voi
     if (pending.open && !page.isScreening()) answerInBackground(pending);
   });
 
-  page.on('screening', () => {
-    if (pending && page.isScreening()) show(pending);
-  });
+  const hostChanged = () => {
+    if (!pending) return;
+    pending.showing?.abort();
+    pending.showing = null;
+    if (page.isScreening()) show(pending);
+    else if (pending.open && !pending.agent) answerInBackground(pending);
+  };
+  page.on('screening', hostChanged);
 
   page.on('destroyed', () => {
     if (pending) close(pending);
   });
+  return { hostChanged };
 }

@@ -3,14 +3,11 @@ import { browserAnnotationSpaceChannel } from '@shared/events/browserEvents';
 import { annotationConversationKey, type AnnotationConversation } from '@shared/browser-annotation';
 import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
 import { showEditableContextMenu } from '@main/core/context-menu/editable-context-menu';
-import type { ContentMenuEntry } from '@shared/content-context-menu';
-import { linkMenuEntries } from '@shared/link-menu';
-import { sessionHostCopy } from '@main/core/host-copy';
+import { browserContextMenuItems, copyTextThenNotify, openBrowserLinkInSystem } from './browser-context-menu';
 import {
   clipboard,
   ClipboardItem,
   session,
-  shell,
   type BrowserWindow,
   type BrowserWindowConstructorOptions,
   type ClearDataOptions,
@@ -389,34 +386,15 @@ export class BrowserWebContentsRegistry {
       clearWebviewSelection(webContents);
     }
 
-    const target = getBrowserContextTarget(params);
-    const openInNewTab = (url: string) => {
-      const sourceBrowserId = this.browserIdByWebContentsId.get(webContents.id);
-      if (sourceBrowserId) events.emit(browserOpenInNewTabChannel, { sourceBrowserId, url });
-    };
-    const copyTarget = (kind: 'link' | 'image', url: string) =>
-      copyTextThenNotify(url, () => events.emit(browserLinkCopiedChannel, { kind, url }));
-    // A link offers the one link menu (@@@link-menu); an image keeps its own rows.
-    const targetItems: ContentMenuEntry[] = target?.kind === 'link'
-      ? linkMenuEntries(sessionHostCopy().linkMenu, (action) => {
-        if (action === 'copy-link') copyTarget('link', target.url);
-        else if (action === 'open-link-system') void shell.openExternal(target.url);
-        else openInNewTab(target.url);
-      })
-      : target?.kind === 'image'
-        ? [
-          { id: 'copy-link', label: 'Copy Image URL', click: () => copyTarget('image', target.url) },
-          { id: 'open-link', label: 'Open Image', click: () => { void webContents.loadURL(target.url); } },
-          { id: 'open-tab', label: 'Open Image in New Tab', click: () => openInNewTab(target.url) },
-        ]
-        : [];
-    const template: ContentMenuEntry[] = [
-      ...(selectionText ? [{ id: 'copy', label: 'Copy', click: () => copyTextThenNotify(selectionText) }] : []),
-      ...(selectionText && targetItems.length ? [{ type: 'separator' as const }] : []),
-      ...targetItems,
-      ...(selectionText || targetItems.length ? [{ type: 'separator' as const }] : []),
-      { id: 'reload', label: 'Reload', click: () => webContents.reload() },
-    ];
+    const template = browserContextMenuItems({ ...params, selectionText }, {
+      open: url => { void webContents.loadURL(url); },
+      openTab: url => {
+        const sourceBrowserId = this.browserIdByWebContentsId.get(webContents.id);
+        if (sourceBrowserId) events.emit(browserOpenInNewTabChannel, { sourceBrowserId, url });
+      },
+      openSystem: openBrowserLinkInSystem,
+      reload: () => webContents.reload(),
+    });
 
     // 右键的坐标是网页自己的;菜单弹在网页所在的窗口上,换成窗口内容区的坐标。
     showContentContextMenu(template, position);
@@ -447,22 +425,6 @@ async function clearPartitionBrowsingData(
       await partitionSession.clearData({ dataTypes: ['cache'] });
       return;
   }
-}
-
-/**
- * @@@electron44-clipboard (#4394) — electron 44 起 clipboard.writeText 返回 Promise。
- * 下面这些调用点都在**同步**的事件/菜单回调里,整条链改 async 代价过大;但两件事不能将就:
- *   · 顺序 —— 「已复制」的广播必须等写入真的落地再发,先 emit 会让 UI 报了成功而剪贴板还是旧内容;
- *   · rejection —— 裸调用的失败会变成 unhandled rejection,一声不响。
- * 所以统一走这里:成功才跑 onCopied,失败记 error。
- */
-function copyTextThenNotify(text: string, onCopied?: () => void): void {
-  void clipboard.writeText(text).then(
-    () => onCopied?.(),
-    (error: unknown) => {
-      log.error('clipboard.writeText failed', { error: String(error) });
-    },
-  );
 }
 
 function hardenBrowserPopupWindow(window: BrowserWindow): void {
@@ -543,15 +505,7 @@ function isAllowedAuthPopupUrl(url: string): boolean {
   }
 }
 
-function getBrowserContextTarget(
-  params: Electron.ContextMenuParams
-): { kind: 'link' | 'image'; url: string } | null {
-  if (params.mediaType === 'image' && isExternalHttpUrl(params.srcURL)) {
-    return { kind: 'image', url: params.srcURL };
-  }
-  if (isExternalHttpUrl(params.linkURL)) return { kind: 'link', url: params.linkURL };
-  return null;
-}
+
 
 type ParsedShortcut = {
   key: string;
