@@ -498,9 +498,7 @@ export default {
         "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" },
         "own": { "name": "Use the harness's own settings", "desc": "Follows the harness's own permission settings" }
       },
-      "permissionDefaultHint": "Not set: uses Full access",
       "effort": "Reasoning effort",
-      "effortDefaultHint": "Not set: uses the engine default",
       "permissionLabel": "Permission mode",
       "lastUsedDropped": "The last used {{items}} is not available on this machine. The default is used.",
       "lastUsedJoiner": ", ",
@@ -550,15 +548,6 @@ export default {
     },
     "notify": {
       "status": "{{name}}: {{status}}"
-    },
-    "options": {
-      "pick": "Select {{name}}",
-      "back": "Back",
-      "unknownValue": "Unknown",
-      "close": "Close",
-      "title": "Agent options",
-      "mode": "Permission mode",
-      "effort": "Reasoning effort"
     }
   },
   "auth": {

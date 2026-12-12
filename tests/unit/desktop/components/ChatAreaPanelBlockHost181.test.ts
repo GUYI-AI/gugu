@@ -75,10 +75,9 @@ afterEach(() => { unbindRooms();
   title.remove()
 })
 
-async function renderPanel(blockHost?: { actions: HTMLElement | null; icon?: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, inSlot = false, hideRunningStatus = false) {
+async function renderPanel(blockHost?: { actions: HTMLElement | null; icon?: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, inSlot = false) {
   shell.mobile = mobile
-  const chrome = hideRunningStatus ? { placeholder: 'Chat', attachGlyph: null, hideRunningStatus: true } : undefined
-  const panel = createNode(ChatAreaPanel, { openNonce: 0, blockHost, mobile, ...(chrome ? { chrome } : {}) })
+  const panel = createNode(ChatAreaPanel, { openNonce: 0, blockHost, mobile })
   await renderWithAppProviders(harness, inSlot ? createNode(InChatSlot.Provider, { value: true }, panel) : panel, {
     chat: {
       getImRepository: getImRepositoryMock,
@@ -288,13 +287,6 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
     const row = dock.querySelector('[data-running-bar-slot]')
     expect(row !== null).toBe(reserved)
     if (row) expect(dock.firstElementChild!.contains(row)).toBe(true)
-  })
-
-  // owner 10-26「这些空白空间」:助理和面板里的任务聊天不显示运行条(assistant-app 10-19),那一行就不该留着 ——
-  // 留着就是输入框上面一条 42px 的空带。
-  it('reserves no running bar row when the chat hides running status (assistant)', async () => {
-    await renderPanel(undefined, 'agent', false, false, true)
-    expect(harness.container.querySelector('[data-running-bar-slot]')).toBeNull()
   })
 
   it('keeps the agent avatar and title in the block strip; the folder is in 详情 (第 16 版)', async () => {
