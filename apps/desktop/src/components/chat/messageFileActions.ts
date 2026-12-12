@@ -21,14 +21,6 @@ export function messagePressAt(target: EventTarget | null): MessagePress {
   return { link: target.closest<HTMLAnchorElement>('a[href]'), file: target.closest<HTMLElement>('[data-message-file], [data-message-words]')?.dataset.messageFile ?? null }
 }
 
-/**
- * @@@message-menu-file - Download and Save as sticker belong to a file: a press on one picture or file acts on that one,
- * a press on the words offers neither, the toolbar's menu acts on the whole message.
- */
-function pressedFiles(rows: readonly MessageItem[], press: MessagePress | undefined, hasWords: boolean): readonly MessageItem[] {
-  return press?.file ? rows.filter(row => row.id === press.file) : press && hasWords ? [] : rows
-}
-
 async function originalImage(source: AttachmentSource): Promise<Blob> {
   if (source.kind === 'url') {
     const local = sentFileCopy(source)
@@ -64,18 +56,18 @@ export function messageFileActions(rows: readonly MessageItem[], { press, hasWor
   press?: MessagePress; hasWords: boolean; mobile: boolean; streaming: boolean;
   failed: (error: unknown) => void; close: () => void; copy: (read: () => Promise<Blob>) => void;
 }) {
-  const files = pressedFiles(rows, press, hasWords)
-  const first = files[0], media = first ? parseAttachmentContent(first.content, first) : null
+  // @@@message-menu-file - Download and Save as sticker belong to a file: only a press on one picture or file offers them,
+  // for that one. A press anywhere else, and the toolbar's menu, is the message's menu.
+  const first = rows.find(row => row.id === press?.file)
+  const media = first ? parseAttachmentContent(first.content, first) : null
   if (!first || !media) return {}
   const image = isRenderableImage(media.fileName, media.mimeType)
-  // Toolbar actions have no MessagePress. On phones, only an image with no words needs the extra message actions.
-  const attachmentMenu: AttachmentMenu | undefined = !press?.file ? undefined
-    : image ? mobile && !hasWords ? 'image-only' : 'image'
-    : mobile ? undefined : 'file'
+  // On phones, only an image with no words needs the extra message actions.
+  const attachmentMenu: AttachmentMenu | undefined = image ? mobile && !hasWords ? 'image-only' : 'image' : mobile ? undefined : 'file'
   return {
     attachmentMenu,
     copyAttachment: attachmentMenu && image && media.source.kind !== 'gone' ? () => copy(() => originalImage(media.source)) : undefined,
     stickerSource: { message: first, media, streaming },
-    onDownload: media.source.kind === 'gone' ? undefined : () => { void downloadSendFiles(files).catch(failed); close() },
+    onDownload: media.source.kind === 'gone' ? undefined : () => { void downloadSendFiles([first]).catch(failed); close() },
   }
 }

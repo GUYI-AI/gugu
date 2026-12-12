@@ -302,10 +302,12 @@ describe('MessageBubble touch menu', () => {
   it.each([true, false])('offers no keep or make-temporary on one\'s own file: the file\'s details set how long it is kept (mobile=%s)', async compactMobile => {
     // Control (the parent commit 8ae201b8a): 「设为临时」「持续保存」 sat between 「多选」 and 「删除」 (owner: users cannot tell what they mean).
     await renderMessage(undefined, compactMobile, vi.fn(), { content: '[附件] notes.txt (text/plain)\n[Size] 12\n[Kind] file', file: { id: '12345678-1234-1234-1234-123456789abc' }, isMine: true, onEnterSelectMode: vi.fn() })
-    if (compactMobile) await longPress()
+    // Download is offered only on a press on the file itself.
+    const file = messageBubble().querySelector<HTMLElement>('[data-message-file]')!
+    if (compactMobile) await longPress(file)
     else {
+      await act(async () => { file.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 2 })) })
       await contextMenu()
-      await clickElement(document.querySelector('[data-testid="message-action-more"]')!)
     }
     expect(actionKeys()).toContain('download')
     expect(actionKeys().filter((key) => key.startsWith('keep'))).toEqual([])
