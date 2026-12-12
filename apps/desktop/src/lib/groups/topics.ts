@@ -116,12 +116,12 @@ export const topicService = {
   },
 
   /** 一条群里目前那条「自动转 passive」系统消息对应的台账(没有就是 null)。 */
-  async getAgentFloodAdjustment(messageId: string): Promise<AgentFloodAdjustment | null> {
+  async getAgentFloodAdjustment(messageId: string, signal: AbortSignal): Promise<AgentFloodAdjustment | null> {
     const { data, error } = await chatDb
       .from('agent_flood_adjustments')
       .select('id, chat_id, message_id, agent_count, changed, undone_at')
       .eq('message_id', messageId)
-      .limit(1)
+      .limit(1).abortSignal(signal)
       .maybeSingle()
     if (error) throw new Error(error.message)
     if (!data) return null
