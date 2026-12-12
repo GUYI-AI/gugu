@@ -3451,6 +3451,7 @@ function showSourceState(current) {
   }
   if (state.current !== current) return
   document.body.classList.toggle('json-dirty', source.dirty)
+  if (touchPane?.matches && state.picks.length) requestAnimationFrame(placeSelection)
   showSyncWord()
   const note = source.deleted ? state.t.deletedHere : source.tooLarge !== null ? fmt(state.t.grewTooLarge, { size: sizeOf(source.tooLarge) }) : null
   // A failed save's words stay until a save goes through.
@@ -3597,6 +3598,10 @@ function placeSelection() {
   const bar = $('sel-bar')
   bar.hidden = !shown || picksInPreview || !state.current?.view || state.current.view.state.readOnly
   if (bar.hidden) return
+  if (touchPane?.matches) {
+    bar.style.top = bar.style.left = ''
+    return
+  }
   // Above the selection: the host's menu opens under it.
   const gap = 6
   const above = at.top - gap - bar.offsetHeight >= gap
@@ -3610,7 +3615,10 @@ function showToHost(shown) {
   if (!gugu.files.showSelection) return
   const current = state.current
   const picked = shown && current ? state.picks.filter((pick) => pick.lines && pick.text) : []
-  gugu.files.showSelection(picked.length ? {
+  const header = $('doc-selection')
+  header.toggleAttribute('data-file-selection-header', !!touchPane?.matches)
+  header.toggleAttribute('data-copy-only', !!current?.source?.dirty || !!current?.view?.composing)
+  gugu.files.showSelection(picked.length && (!touchPane?.matches || (picked.length <= 8 && picked.length === state.picks.length)) ? {
     file: current.entry,
     text: picked.map((pick) => pick.text).join('\n'),
     // Each range its place, as a pill's link writes lines; the host names them (「第 3–4 行」).
@@ -3640,7 +3648,7 @@ function selectionWatch(cm) {
 // its words a formula's TeX once (`previewSelectionText`).
 document.addEventListener('selectionchange', () => {
   const picked = document.getSelection()
-  if (picked && !picked.isCollapsed && $('preview').contains(picked.anchorNode)) {
+  if (picked && !picked.isCollapsed && $('preview').contains(picked.anchorNode) && $('preview').contains(picked.focusNode)) {
     const range = picked.getRangeAt(picked.rangeCount - 1)
     const pick = { text: previewSelectionText(range), lines: previewSelectionLines(range) }
     showSelection([pick], () => (range.endContainer.isConnected ? ([...range.getClientRects()].at(-1) ?? range.getBoundingClientRect()) : null), true, () => range.startContainer.isConnected ? range.getClientRects()[0] ?? range.getBoundingClientRect() : null)

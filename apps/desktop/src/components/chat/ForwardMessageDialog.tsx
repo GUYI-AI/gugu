@@ -152,7 +152,8 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
 }
 
 /** The second step: to whom, what, the note; 取消 goes back to the pick, 发送 forwards. */
-function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }: {
+export function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, showAll = false }: {
+  showAll?: boolean
   targets: ChatItem[]
   name: (chat: ChatItem) => string
   line: string
@@ -165,7 +166,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
   const mobile = useMobileShell()
   const { identitiesById } = useChatStore('identitiesById')
   const [note, setNote] = useState<ForwardNote>({ text: '', toUserIds: [] })
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(showAll)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const send = async () => {

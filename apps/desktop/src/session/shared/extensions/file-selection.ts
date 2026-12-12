@@ -73,10 +73,10 @@ export interface SelectionMenuItem { id: FileSelectionAction; label: string }
 /**
  * Copy is drawn for picked words. Comment requires a named file and a conversation that accepts draft comments.
  */
-export function selectionMenu(conversation: AnnotationConversation | null, named: boolean, canSend: boolean, locale: string): SelectionMenuItem[] {
+export function selectionMenu(conversation: AnnotationConversation | null, named: boolean, canSend: boolean, locale: string, withCite = false): SelectionMenuItem[] {
   const words = selectionWords(locale);
   const there = Boolean(conversation && named);
-  return (['copy', ...(there && canSend ? ['send' as const] : [])] as FileSelectionAction[])
+  return (['copy', ...(there && withCite ? ['cite' as const] : []), ...(there && canSend ? ['send' as const] : [])] as FileSelectionAction[])
     .map((id) => ({ id, label: words[id] }));
 }
 

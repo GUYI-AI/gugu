@@ -116,15 +116,15 @@ function renderFileSelectionMenu({ selection, root, close }: ReturnType<typeof u
     }} />
 }
 
-export function FileTextContent({ content, kind, style, selectable }: {
+export function FileTextContent({ content, kind, style, selectable, titleSelection }: {
   content: string; kind: FileTextKind
-  style?: CSSProperties; selectable?: FileTextSelection
+  style?: CSSProperties; selectable?: FileTextSelection; titleSelection?: boolean
 }) {
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
   const openWebLink = useOpenWebLink('newTab')
   const container = useUiPortalContainer()
-  const gesture = useFileSelection(content, kind, selectable)
+  const gesture = useFileSelection(content, kind, titleSelection ? undefined : selectable)
   const items = useMemo(() => selectable ? selectionMenu(selectable.conversation, Boolean(selectable.file), selectable.sends, resolvedLocale) : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps -- by value: callers hand a new object each render
     [JSON.stringify(selectable?.conversation ?? null), Boolean(selectable?.file), selectable?.sends, resolvedLocale])
@@ -140,6 +140,6 @@ export function FileTextContent({ content, kind, style, selectable }: {
           </div>)}
         </div> : <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit', fontSize: 'var(--font-body)', lineHeight: 1.65 }}>{content}</pre>}
     </div>
-    {selectable && renderFileSelectionMenu(gesture, selectable, items, container, kind)}
+    {selectable && !titleSelection && renderFileSelectionMenu(gesture, selectable, items, container, kind)}
   </>
 }

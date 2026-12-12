@@ -13,12 +13,13 @@ import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { htmlSelectionRect } from '../preview/html-preview-selection'
 import { fileTextRange } from '../preview/file-text-range'
 import { linesPlace } from '../preview/quote-preview-file'
+import { usePhoneFileSelection } from '../preview/usePhoneFileSelection'
 import { MobileFileContextMenu } from '../preview/MobileFileContextMenu'
 import { FileTextContent, type FileTextSelection } from '../preview/FileTextContent'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { DocumentPreviewKind } from './documentPreview'
 import type { MessageActionItem } from './messageActionItems'
-import { lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { PaneContext } from '@renderer/features/tabs/pane-context'
 import { FileToolbar } from '@renderer/features/tabs/file-toolbar'
 import { Button as ToolbarButton } from '@renderer/lib/ui/button'
@@ -89,6 +90,9 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const fullWidth = mobile || fill
   const textRef = useRef<HTMLDivElement>(null), selectionRoot = useRef<HTMLDivElement>(null)
   useFilePreviewCommentSelection(selectionRoot, selectable, kind, content)
+  const readPick = useCallback((body: HTMLElement, text: string) => localSelection(kind, text, body, content), [kind, content])
+  const dismiss = onBack ?? onClose
+  const selection = usePhoneFileSelection(selectionRoot, mobile ? selectable : undefined, readPick, dismiss)
   const { zoom, setZoom } = useFileZoom(kind === 'markdown' ? 'markdown' : 'text-code', textRef, undefined, zoomView)
   usePinchZoom(textRef, delta => setZoom(value => pinchZoom(value, delta, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM)))
   const fileToolbar = (() => tabbed && !mobile && pane && tabId
@@ -113,13 +117,13 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       // Mobile title metadata uses an extension and a known size. An unread size must not look like an empty file.
       const extension = /\.([A-Za-z0-9]{1,8})$/.exec(file.fileName)?.[1]?.toUpperCase()
       const meta = [extension, file.sizeBytes > 0 ? formatAttachmentSize(file.sizeBytes) : undefined].filter(Boolean).join(metadataSeparator())
-      return <PaneHeader mobile divider title={<span className="gg-pane-title-stack">
+      return <PaneHeader mobile divider title={selection.buttons || <span className="gg-pane-title-stack">
         <h2 className="gg-pane-title">{file.fileName}</h2>
         {(meta || connection) ? <span data-testid="message-file-preview-meta" className="gg-pane-meta">
           {meta && <span>{meta}</span>}{meta && connection ? ' ' : null}{connection}</span> : null}
       </span>}
-        leading={<IconButton size="lg" aria-label={t(onBack ? 'common.back' : 'common.close')} onClick={onBack ?? onClose}>{onBack ? <ChevronLeft /> : <X />}</IconButton>}
-        actions={<>{actions.map(item => <IconButton key={item.key} size="lg" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)}
+        leading={<IconButton size="lg" aria-label={t(onBack ? 'common.back' : 'common.close')} onClick={dismiss}>{onBack ? <ChevronLeft /> : <X />}</IconButton>}
+        actions={<>{!selection.buttons && actions.map(item => <IconButton key={item.key} size="lg" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon /></IconButton>)}
           {viewerRef && <MobileFileContextMenu label={translate('tabs.more')} />}</>} />
     }
     return <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '16px 18px 12px', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0 }}>
@@ -157,11 +161,12 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     // A picture an agent opened in a tab (open_in_tab): drawn whole, the viewer one click away for zoom.
     if (kind === 'image') return <div className="flex h-full w-full items-center justify-center p-4"><img data-testid="message-file-preview-image" src={content} alt={file.fileName} onError={() => setUndrawable(content)} onClick={onOpenImage} className={`max-h-full max-w-full object-contain${onOpenImage ? ' cursor-zoom-in' : ''}`} /></div>
     if (!isTextKind(kind)) return null
-    return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
+    return kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : <FileTextContent titleSelection={mobile} key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} />
   }
   return <FileZoomViewContext.Provider value={zoomView}>
     <aside ref={viewerRef} data-testid="message-file-preview-panel" data-preview-kind={kind} style={{ width: fullWidth ? '100%' : 'clamp(380px, 38vw, 520px)', height: '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderLeft: fullWidth ? undefined : '1px solid var(--border-subtle)', background: 'var(--bg)' }}>
       {renderHeader()}
+      {selection.dialog}
       {renderActions()}
       <div ref={element => { selectionRoot.current = element; textRef.current = isTextKind(kind) ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--fg)' }}>
         {renderContent()}
@@ -212,13 +217,17 @@ function useFilePreviewCommentSelection(selectionRoot: RefObject<HTMLDivElement 
 function commentTarget(kind: DocumentPreviewKind, request: FileViewerMenuRequest, body: HTMLElement, content: string | ArrayBuffer | null): { at: Range | DOMRect; text: string; places: ReturnType<typeof linesPlace>[] } | null {
   const { text } = request.selection
   if (kind === 'html') return request.htmlSelectionPoint && text.trim() ? htmlCommentTarget(request.htmlSelectionPoint, text, body) : null
+  return localSelection(kind, text, body, content)
+}
+
+function localSelection(kind: DocumentPreviewKind, text: string, body: HTMLElement, content: string | ArrayBuffer | null) {
   const selected = body.ownerDocument.getSelection()
   const range = selected?.rangeCount ? selected.getRangeAt(0) : null
-  if (!range || !body.contains(range.commonAncestorContainer)) return null
+  if (!range || range.collapsed || !body.contains(range.commonAncestorContainer)) return null
   if (isTextKind(kind) && typeof content === 'string') {
     const cite = body.querySelector<HTMLElement>('[data-file-cite]')
     const pick = cite && fileTextRange(cite, range, content, kind)
-    return pick?.text.trim() ? { at: range.cloneRange(), text: pick.text, places: [linesPlace(pick.startLine, pick.endLine)] } : null
+    return pick?.text.trim() ? { at: range.cloneRange(), text: pick.text, code: kind === 'text', places: [linesPlace(pick.startLine, pick.endLine)] } : null
   }
   // A document drawn in this page (docx, pdf, pptx, xlsx) has no lines to name: its words are the place, as in html.
   return lazyKinds.has(kind) && text.trim() ? { at: range.cloneRange(), text, places: [] } : null

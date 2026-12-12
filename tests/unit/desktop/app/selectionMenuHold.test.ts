@@ -13,6 +13,22 @@ describe('the selection menu while the file menu is open', () => {
     return api
   }
 
+  it('uses the phone Files header for the same menu and drops it on collapse', () => {
+    const bar = document.body.appendChild(document.createElement('div'))
+    bar.dataset.fileSelectionHeader = ''
+    const api = opened()
+    try {
+      api.show({ file, places: [{ at: { lines: '3' } }], text: 'First', rect })
+      expect(bar.querySelector('[data-file-selection-action="copy"]')).not.toBeNull()
+      expect(bar.querySelector('[data-file-selection-action="cite"]')).not.toBeNull()
+      api.show(null)
+      expect(bar.childElementCount).toBe(0)
+    } finally {
+      api.show(null)
+      bar.remove()
+    }
+  })
+
   it('goes while it is open, is not drawn for a selection told meanwhile, and comes back when the page tells one after', () => {
     const api = opened()
     const words = { file, places: [{ at: { lines: '3' } }], text: 'First', rect }
