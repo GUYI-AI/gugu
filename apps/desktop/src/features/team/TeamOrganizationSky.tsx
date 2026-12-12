@@ -163,9 +163,10 @@ function useSkyNavigation({ context, target, phone, setFocus, closePerson }: Sky
     else if (list) setListKey(null)
     else if (branch) navigate(branch.parent)
   }
-  const crumbs = [{ key: ROOT_KEY, name: t('organizationWhole') }, ...path].map(({ key, name }) => ({ key, name, go: () => navigate(key) }))
+  const crumbs: { key: string; name: string; go?: () => void }[] = [{ key: ROOT_KEY, name: t('organizationWhole') }, ...path]
+    .map(({ key, name }) => ({ key, name, go: () => navigate(key) }))
   if (target) crumbs.push({ key: 'person:' + target.id, name: seat?.name ?? target.query, go: () => setSelected(null) })
-  if (group) crumbs.push({ key: 'group', name: group.kind === 'group' ? group.name : t('privateAgents'), go: () => setSelected(null) })
+  if (group) crumbs.push({ key: 'group', name: group.kind === 'group' ? group.name : t('privateAgents') })
   return { group, list, seat, reading, crumbs, navigate, back, setListKey, setSelected }
 }
 
