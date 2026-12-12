@@ -27,7 +27,7 @@ export function queuedPrompts(store: QueueHost): ComposerQueuedPrompt[] {
     if (!prompt.origin) throw new Error(`Stored queued prompt ${index} has no explicit origin`);
     return prompt.origin === 'communication' ? [] : [{ id: `stored:${index}`, text: prompt.text, origin: prompt.origin, locked: true }];
   });
-  return [...stored, ...queuedPromptModels(store).filter((prompt): boolean => isVisibleQueuedPrompt(prompt)).map(prompt => ({
+  return [...stored, ...queuedPromptModels(store).filter((prompt): prompt is DisplayQueuedPrompt & { origin: 'manual' | 'typed' } => isVisibleQueuedPrompt(prompt)).map(prompt => ({
     id: prompt.id, text: conversationQueueText(prompt.text), origin: prompt.origin,
     ...(prompt.insertCancellationRetry ? { insertCancellationRetry: true, locked: true } : {}),
     ...(prompt.awaitingReceipt ? { awaitingReceipt: true, locked: true } : {}),
