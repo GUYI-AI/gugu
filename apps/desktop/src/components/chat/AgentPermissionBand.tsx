@@ -21,7 +21,7 @@ const permissionLog = rendererLogger('chat/agent-permission-band')
 
 /** 会话页那条 `PermissionBand` 原样用在聊天页;数据与作答都走时间线结算,三端谁先答谁生效。 */
 export function AgentPermissionBand({ sessionId, pending, respond, installCard }: {
-  installCard?: { machine: string; busy: boolean }
+  installCard?: { machine: string; agent: string; busy: boolean }
   /** The session asking: its computer is named when it is not this one (another desktop's session followed here). */
   sessionId: string | null
   pending: { itemId: string; title: string; options: { optionId: string; name: string; kind: string }[]; queueCount: number; origin?: Settlement['origin'] }
@@ -40,7 +40,11 @@ export function AgentPermissionBand({ sessionId, pending, respond, installCard }
     toast(t('agent.taskpage.permission.failed'), 'error', messageForUser(error))
   }
   // D-31 An App install the host asks for this agent: this window's own sheet first, then the session (with its places).
-  const install = appInstallAskOf(pending.origin)
+  const original = appInstallAskOf(pending.origin)
+  // Show a rename on both the card and the sheet. Identity and authorization still come from the Ask.
+  const requester = original?.request.requester
+  const install = original && requester && installCard
+    ? { ...original, request: { ...original.request, requester: { ...requester, name: installCard.agent } } } : original
   const machineId = sessionId ? machineRegistry.machineOf(sessionId) : null
   const machine = installCard?.machine ?? (machineId ? remoteHostsStore.device(machineId)?.label ?? machineId : undefined)
   const capability = deviceCapabilityAskOf(pending.origin)

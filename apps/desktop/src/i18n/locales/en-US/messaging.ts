@@ -998,6 +998,7 @@ export default {
       "question": "Your input",
       "appInstall": "App installation request",
       "appInstallLine": "Install request · {{text}}",
+      "appInstallRenamed": "{{current}} (requested as {{original}})",
       "appInstallDetail": "{{agent}} requested {{app}} on {{machine}}",
       "appInstallClosed": "Request closed",
       "appInstallChecking": "Checking request…",

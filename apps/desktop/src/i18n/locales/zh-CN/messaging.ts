@@ -994,6 +994,7 @@ export default {
       "question": "需要你确认",
       "appInstall": "申请安装 App",
       "appInstallLine": "申请安装 {{text}}",
+      "appInstallRenamed": "{{current}}（申请时名为 {{original}}）",
       "appInstallDetail": "{{agent}} 申请在 {{machine}} 上安装 {{app}}",
       "appInstallClosed": "申请已结束",
       "appInstallChecking": "正在核对申请…",

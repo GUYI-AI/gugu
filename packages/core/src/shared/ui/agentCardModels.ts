@@ -107,18 +107,21 @@ export function parseComposerCard(content: string | null | undefined): ComposerC
   let card: unknown
   try { card = JSON.parse(content) } catch { return null }
   if (!isObject(card) || card.v !== 1 || !isText(card.text) || !isText(card.deviceId) || typeof card.machineLabel !== 'string') return null
-  if (card.type === 'task' && isText(card.agentUserId) && isText(card.agentName) && isText(card.sessionId) && isText(card.projectId)) {
-    // @@@legacy-shim - a card posted before files were linked in its words kept them in `files` ({itemId, name, …}): read
-    // as the same lines. Expires with those cards (owner call; posted by 0.3.16 and older).
-    const { files, ...rest } = card
-    const legacy = Array.isArray(files) ? files.filter((file): file is { itemId: string; name: string } => isObject(file) && isText(file.itemId) && isText(file.name)) : []
-    return (legacy.length ? { ...rest, text: withFileLinkLines(card.text as string, legacy) } : rest) as unknown as AgentCard
-  }
+  if (card.type === 'task') return parseTaskCard(card)
   if (card.type === 'schedule' && isText(card.automationId) && isText(card.scheduleLabel)) {
     return card as unknown as ScheduleCard
   }
   if (card.type === 'app-install' && isText(card.agentName) && isText(card.sessionId)) return card as unknown as AppInstallCard
   return card.type === 'question' ? parseQuestionCard(card) : null
+}
+
+function parseTaskCard(card: Record<string, unknown>): AgentCard | null {
+  if (!isText(card.agentUserId) || !isText(card.agentName) || !isText(card.sessionId) || !isText(card.projectId)) return null
+  // @@@legacy-shim - a card posted before files were linked in its words kept them in `files` ({itemId, name, …}): read
+  // as the same lines. Expires with those cards (owner call; posted by 0.3.16 and older).
+  const { files, ...rest } = card
+  const legacy = Array.isArray(files) ? files.filter((file): file is { itemId: string; name: string } => isObject(file) && isText(file.itemId) && isText(file.name)) : []
+  return (legacy.length ? { ...rest, text: withFileLinkLines(card.text as string, legacy) } : rest) as unknown as AgentCard
 }
 
 function parseQuestionCard(card: Record<string, unknown>): QuestionCard | null {

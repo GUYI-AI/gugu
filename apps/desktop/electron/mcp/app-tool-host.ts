@@ -73,7 +73,7 @@ async function requestOwnerApproval(
     approval_card: {
       ...await posted,
       audience: 'owner_only',
-      next: 'Keep the request and decision private. Do not announce or quote them in a public reply.',
+      next: 'Keep the request and decision private. If you must reply publicly, say only what you could or could not do. Do not infer group settings or data you did not read.',
     },
   }
 }

@@ -8,6 +8,10 @@ const card: AppInstallCard = { v: 1, type: 'app-install', agentName: 'Helper', t
 const request = { requestId: 'ask', requester: { name: 'Helper', agentUserId: 'agent' }, manifest: { name: 'Calendar' } }
 const origin = { source: 'app-install', payload: { approvalChatId: 'group', request } }
 const item = { kind: 'permission', itemId: 'ask', state: 'pending', origin, options: [] }
+let displayName = 'Helper'
+vi.mock('../../../../apps/desktop/src/lib/avatarIdentity', async original => ({
+  ...await original<object>(), useAvatarIdentity: (id: string) => id === 'agent' ? { display_name: displayName } : null,
+}))
 let viewer = 'owner'
 let link = 'ok'
 let current = item
@@ -26,7 +30,7 @@ vi.mock('../../../../apps/desktop/src/components/session-watch/use-timeline-sess
 
 const { AppInstallCardView } = await import('../../../../apps/desktop/src/components/chat/AppInstallCardView')
 let harness: ReturnType<typeof createReactHarness>
-beforeEach(() => { harness = createReactHarness(); viewer = 'owner'; current = item; link = 'ok'; read.mockClear() })
+beforeEach(() => { harness = createReactHarness(); viewer = 'owner'; displayName = 'Helper'; current = item; link = 'ok'; read.mockClear() })
 afterEach(() => { harness.cleanup() })
 
 async function render(overrides: Partial<MessageItem> = {}, readOnly = false) {
@@ -42,6 +46,18 @@ describe('private install card', () => {
     expect(read).toHaveBeenCalledWith('host', 'session', true)
     expect(harness.container.textContent).toContain('Calendar')
     expect(harness.container.textContent).toContain('Host')
+  })
+  it('identifies the same sender by the current name and the name at request time after a rename', async () => {
+    expect(await render()).toBe(2)
+    displayName = 'Renamed'
+    expect(await render()).toBe(2)
+    expect(harness.container.textContent).toContain('Renamed')
+    expect(harness.container.textContent).toContain('Helper')
+    current = { ...item, state: 'resolved' }
+    expect(await render()).toBe(0)
+    expect(harness.container.textContent).toContain('Renamed')
+    expect(harness.container.textContent).toContain('Helper')
+    expect(request.requester.name).toBe('Helper')
   })
   it.each(['peer', 'history', 'old', 'public'])('never reads a private stream for %s', async variant => {
     if (variant === 'peer') viewer = 'peer'
