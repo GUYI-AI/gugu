@@ -1,3 +1,4 @@
+import { vimNavigationHint } from './vim-navigation-hint';
 import { promptEditorShortcuts } from '@gugu/session-ui/react/components';
 import type { Hotkey } from '@tanstack/react-hotkeys';
 import React, { useState } from 'react';
@@ -16,7 +17,7 @@ type Group = [SessionMessageKey, Row[]];
 const fixed = (key: string) => ({ key: key as Hotkey });
 const LEFT: Group[] = [
   ['keyboard.help.noMouse', [
-    ['keyboard.help.regions', 'app.focusPreviousPane', 'app.focusNextPane'],
+    ['keyboard.help.regions'],
     ['keyboard.help.composer', 'session.focusComposer'],
     ['keyboard.help.row', fixed('J'), fixed('K')],
     ['keyboard.help.fiveRows', fixed('Shift+J'), fixed('Shift+K')],
@@ -61,7 +62,7 @@ const RIGHT: Group[] = [
 const LISTED = new Set<CommandId>([
   ...[...LEFT, ...RIGHT].flatMap(([, rows]) => rows.flatMap(([, ...keys]) => keys.filter((key) => typeof key === 'string'))),
   ...([2, 3, 4, 5, 6, 7, 8] as const).map((n) => `chat.select${n}` as const),
-  'app.closeWindow', 'app.confirm',
+  'app.closeWindow', 'app.confirm', 'app.focusNextPane', 'app.focusPreviousPane',
 ]);
 
 export const KeyboardShortcutsCheatSheet: React.FC<BaseModalProps> = ({ onClose }) => {
@@ -70,10 +71,10 @@ export const KeyboardShortcutsCheatSheet: React.FC<BaseModalProps> = ({ onClose 
   const { translate } = useSessionMessages();
   const needle = query.trim().toLowerCase();
 
-  const section = (title: string, rows: { label: string; keys: (Hotkey | null)[] }[]) => {
+  const section = (title: string, rows: { label: string; keys: (Hotkey | null)[]; inline?: boolean }[]) => {
     // A command with no key has no line: the palette finds it.
-    const shown = rows.map(({ label, keys }) => ({ label, keys: keys.filter((key) => key !== null) }))
-      .filter(({ label, keys }) => keys.length > 0 && label.toLowerCase().includes(needle));
+    const shown = rows.map(({ label, keys, inline }) => ({ label, inline, keys: keys.filter((key) => key !== null) }))
+      .filter(({ label, inline, keys }) => (inline || keys.length > 0) && label.toLowerCase().includes(needle));
     return shown.length === 0 ? null : (
       <section key={title}>
         <h3 className="mb-1.5 px-2 text-[length:var(--font-caption)] font-medium text-foreground-muted">{title}</h3>
@@ -87,7 +88,9 @@ export const KeyboardShortcutsCheatSheet: React.FC<BaseModalProps> = ({ onClose 
     );
   };
   const column = (groups: Group[]) => groups.map(([title, rows]) => section(translate(title), rows.map(([label, ...keys]) => ({
-    label: translate(label), keys: keys.map((key) => (typeof key === 'string' ? getEffectiveHotkey(key, keyboard) : key.key)),
+    label: label === 'keyboard.help.regions' && keyboard ? vimNavigationHint(keyboard, translate).directions : translate(label),
+    inline: label === 'keyboard.help.regions',
+    keys: keys.map((key) => (typeof key === 'string' ? getEffectiveHotkey(key, keyboard) : key.key)),
   }))));
   const own = (Object.keys(COMMANDS) as CommandId[]).filter((id) => !LISTED.has(id))
     .map((id) => ({ label: commandLabel(id), keys: [getEffectiveHotkey(id, keyboard)] }));

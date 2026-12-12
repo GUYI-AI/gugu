@@ -9,6 +9,7 @@ import { SHORTCUTS_BY_CATEGORY } from '@shared/commands';
 import { defaultShortcutOwner, isVimCommand, shortcutConflict } from '@shared/effective-hotkey';
 import { SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { Switch } from '@/components/ui/Switch';
+import { vimNavigationHint } from './vim-navigation-hint';
 import { SettingValue } from './SettingControls';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import {
@@ -108,7 +109,7 @@ const KeyboardSettingsForm: React.FC<{ keyboard: AppSettings['keyboard']; api: A
         <SettingsRow
           className="!px-0"
           title={translate('keyboard.vimNavigation')}
-          description={translate('keyboard.vimDescription')}
+          description={translate('keyboard.vimDescription', vimNavigationHint(keyboard, translate))}
           control={<Switch aria-label={translate('keyboard.vimNavigation')} checked={keyboard.vimNavigation === true}
             disabled={saving || api.unavailable} onCheckedChange={(vimNavigation) => update({ vimNavigation })} />}
         />
