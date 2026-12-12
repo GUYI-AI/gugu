@@ -20,3 +20,9 @@ export function readMarkdownLiteral(written: string): string {
   return written.replace(/\\([!-/:-@[-`{-~])|&#(91|93|36);/g, (_, escaped?: string, code?: string) =>
     escaped ?? String.fromCharCode(Number(code)));
 }
+
+/** The file and custom mention form. Bare CommonMark destinations cannot contain spaces or unmatched parentheses. */
+export function bracketedMention(label: string, target: string): string {
+  const dest = /[\s()]/.test(target) ? `<${target}>` : target;
+  return `@[${markdownLiteral(label)}](${dest})`;
+}

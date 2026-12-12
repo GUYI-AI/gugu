@@ -58,11 +58,54 @@ describe('message measurement dispatch', () => {
   it('uses a single answer row without measuring the input text', () => {
     const ctx = measureContext();
     const parseText = vi.spyOn(ctx.caches, 'parseBlocks');
-    const row = normalizeMessage({ ...sample, questionAnswer: { answer: 'Yes' } });
+    const row = normalizeMessage({ ...sample, text: '<gugu_question_answer>\n{"state":"answered","answers":[{"selected":["Yes"]}]}\n</gugu_question_answer>' });
 
-    expect(row.questionAnswer).toEqual({ answer: 'Yes' });
+    expect(row.receipt).toEqual({ kind: 'question-answer', key: 'transcript.questionAnswered', values: { answer: 'Yes' } });
     expect(measureMessage(row, ctx, messageUnitDef.vars!)).toBe(24);
     expect(parseText).not.toHaveBeenCalled();
+  });
+
+  const instructions = 'This is the actual outcome of the original human request. Pending was not approval. Continue only the corresponding work.';
+  const delivered = (result: unknown, tool = 'app_install') => '<gugu_human_tool_result>\n'
+    + JSON.stringify({ tool, request_id: 'request', state: 'finished', result }) + '\n</gugu_human_tool_result>\n' + instructions;
+  it.each([
+    [{ installed: true, outcome: 'confirmed' }, 'Installed Calendar'],
+    [{ installed: true, outcome: 'installed_from_card' }, 'Installed Calendar'],
+    [{ installed: false, outcome: 'declined' }, 'Declined installation of Calendar'],
+    [{ installed: false, outcome: 'timeout' }, 'Installation request for Calendar expired'],
+    [{ installed: false, outcome: 'dismissed' }, 'Did not install Calendar'],
+  ] as const)('projects the actual installation result %s', (result, label) => {
+    const row = normalizeMessage({ ...sample, text: delivered({ ...result, name: 'Calendar' }) });
+    expect(row.receipt?.kind).toBe('human-tool-result');
+    expect(defaultChatTranslator(row.receipt!.key, row.receipt!.values)).toBe(label);
+    expect(measureMessage(row, measureContext(), messageUnitDef.vars!)).toBe(24);
+  });
+  it('keeps other App results neutral and leaves quoted, malformed and assistant text alone', () => {
+    const text = delivered({ state: 'ended' }, 'app_manage');
+    expect(normalizeMessage({ ...sample, text }).receipt?.key).toBe('transcript.appResultReceived');
+    expect(normalizeMessage({ ...sample, role: 'assistant', text }).receipt).toBeUndefined();
+    for (const body of ['See ' + text, text + '\nMy words', text.replace('finished', 'pending'), text.replace('{', '!')]) {
+      expect(normalizeMessage({ ...sample, text: body }).receipt).toBeUndefined();
+    }
+  });
+
+  it('leaves a standalone pasted result example without host instructions in the owner bubble', () => {
+    const text = delivered({ installed: true, name: 'Calendar' }).split('\n').slice(0, 3).join('\n');
+    const row = normalizeMessage({ ...sample, text });
+    expect(row.receipt).toBeUndefined();
+    expect(row.text).toBe(text);
+  });
+
+  it('requires the exact picture trailer and keeps extra words in the owner bubble', () => {
+    const pictures = [{ label: 'Photo 1', mime_type: 'image/png', file_path: '/tmp/Photo 1.png' }];
+    const text = '<gugu_human_tool_result>\n'
+      + JSON.stringify({ tool: 'app_manage', request_id: 'request', state: 'finished', result: {}, pictures })
+      + '\n</gugu_human_tool_result>\n' + instructions
+      + '\nRead the attached local pictures to inspect the result:\n@[Photo 1](</tmp/Photo 1.png>)';
+    expect(normalizeMessage({ ...sample, text }).receipt?.key).toBe('transcript.appResultReceived');
+    for (const body of [text + '\nMy words', text.replace('](</tmp/Photo 1.png>)', '](wrong)'), text.split('\n').slice(0, 4).join('\n')]) {
+      expect(normalizeMessage({ ...sample, text: body }).receipt).toBeUndefined();
+    }
   });
 
   it('reserves the footer only for the final assistant reply', () => {

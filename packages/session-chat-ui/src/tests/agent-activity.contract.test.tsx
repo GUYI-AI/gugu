@@ -177,6 +177,32 @@ describe('approved A2A activity', () => {
     expect(t.host.querySelector('[data-user-card="incoming"]')).not.toBeNull();
     expect(t.host.textContent).not.toContain('<gugu_question_answer>');
   });
+  it('shows a declined install as one host receipt live and on replay without closing the open activity', async () => {
+    const records = [turn('own', [ordinary('Owner question', 'user')]), turn('report', [delivery('incoming')])];
+    const t = await mount(390, records);
+    t.button().click();
+    await until('report opened', () => t.head()?.dataset.expanded === 'true');
+    const text = '<gugu_human_tool_result>\n' + JSON.stringify({
+      tool: 'app_install', request_id: 'test-request', state: 'finished',
+      result: { installed: false, outcome: 'declined', name: 'Calendar', next: 'Do not send the card again.' },
+    }) + '\n</gugu_human_tool_result>\nThis is the actual outcome of the original human request. Pending was not approval. Continue only the corresponding work.';
+    const receipt = turn('receipt', [{ ...ordinary('receipt', 'user'), text }]);
+    const check = () => {
+      expect(t.host.textContent).not.toContain('gugu_human_tool_result');
+      expect(t.host.textContent).not.toContain('test-request');
+      expect(t.host.textContent).not.toContain('Do not send');
+      expect(t.host.querySelectorAll('[data-slot="human-tool-result"]')).toHaveLength(1);
+      expect(t.host.textContent).toContain('Declined installation of Calendar');
+      expect(t.head()?.dataset.expanded).toBe('true');
+    };
+    t.state.transcript.activeTurn.set(receipt, 'generating');
+    await untilStable('live receipt', () => t.scroll().scrollHeight);
+    check();
+    batch(() => { t.state.transcript.history.seed([...records, receipt]); t.state.transcript.activeTurn.set(null); });
+    await untilStable('committed receipt', () => t.scroll().scrollHeight);
+    check();
+    expect((receipt.items[0] as ChatMessage).text).toBe(text);
+  });
   it('preserves an opened activity when another report arrives', async () => {
     const records = [turn('own', [ordinary('Owner question', 'user')]), turn('report', [delivery('incoming')])];
     const t = await mount(800, records);

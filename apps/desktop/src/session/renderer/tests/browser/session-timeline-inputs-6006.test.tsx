@@ -136,6 +136,33 @@ describe('#6006 live minimap inputs', () => {
     await expectJump('topic follow-up', 'topic-input');
   });
 
+  it('keeps delayed App receipts out of jump labels and hover previews live and after replay', async () => {
+    const receipt = '<gugu_human_tool_result>\n' + JSON.stringify({
+      tool: 'app_install', request_id: 'test-request', state: 'finished',
+      result: { installed: false, outcome: 'declined', name: 'Calendar' },
+    }) + '\n</gugu_human_tool_result>\nThis is the actual outcome of the original human request. Pending was not approval. Continue only the corresponding work.';
+    const items = [
+      message('manual', 'user', 'start work'), message('receipt', 'user', receipt),
+      message('after', 'assistant', 'receipt follow-up'), message('next', 'user', 'next question'),
+    ];
+    const check = async (last: string, count: number) => {
+      await until('both real inputs have mounted', () => !!tickFor(last) && !!tickFor('start work'));
+      expect(ticks().map(tick => tick.getAttribute('aria-label')).join(' ')).not.toContain('gugu_human_tool_result');
+      expect(ticks()).toHaveLength(count);
+      await page.elementLocator(tickFor('start work')).hover();
+      const preview = () => document.querySelector('[data-slot="preview-card-content"]')?.textContent;
+      await until('human preview visible', () => !!preview()?.includes('start work'));
+      expect(preview()).not.toContain('receipt follow-up');
+      expect(preview()).not.toContain('gugu_human_tool_result');
+    };
+    state.transcript.activeTurn.set(turn('live', items));
+    await check('next question', 3);
+    state.transcript.activeTurn.set(null);
+    state.transcript.history.seed([parent, { ...turn('live', [...items, message('last', 'user', 'replayed')]), outcome: { kind: 'done' } }]);
+    await check('replayed', 4);
+    await expectJump('next question', 'next');
+  });
+
   it('keeps completed/replayed mid-turn inputs outside process folds and navigable', async () => {
     state.transcript.history.seed([parent, { ...turn('live', liveItems()), outcome: { kind: 'done' } }]);
     await until('4 minimap ticks', () => ticks().length === 4);
