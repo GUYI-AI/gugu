@@ -398,6 +398,47 @@ describe('Standalone Chrome lifecycle over the real pipe adapter', () => {
     chrome.exit();
   });
 
+  it('keeps a queued same-ID open across the old pipe closing, so the new process creates one target', async () => {
+    const f = fixture(() => false);
+    await f.open('old');
+    const old = f.chromes[0]!;
+    const stopping = f.browser.dispose();
+    await turn();
+    const nextUrl = 'https://fixture.test/reopen-once';
+    const first = f.open('next', nextUrl);
+    await turn();
+    old.connection.fail(new Error('old pipe disconnected before exit'));
+    const second = f.open('next', nextUrl);
+    old.exit();
+    await stopping;
+    const [one, two] = await Promise.all([first, second]);
+    const latest = f.chromes[1]!;
+    const targetCreates = latest.commands.filter(call => call.method === 'Target.createTarget' && call.params.url === nextUrl);
+    expect(targetCreates).toHaveLength(1);
+    expect(one).toBe(two);
+    expect(await f.browser.existingPage('next')).toBe(one);
+    latest.exit();
+  });
+
+  it('reattaches an independently detached watch session to the original live target on reopen', async () => {
+    let attachments = 0;
+    const chrome = fakeChrome(() => false, call => call.method === 'Target.attachToTarget'
+      ? { sessionId: 'watch-attachment-' + ++attachments } : undefined);
+    const browser = createServerSessionBrowser({
+      binary: () => null, profile: '/unused', standalone: standaloneFixture,
+      spawn: chrome.spawn, log: { info: vi.fn(), warn: vi.fn() },
+    });
+    const signal = new AbortController().signal;
+    const original = await browser.pageFor('page', 'https://fixture.test/watch', signal);
+    chrome.deliver({ method: 'Target.detachedFromTarget', params: { sessionId: 'watch-attachment-1' } });
+    const reopened = await browser.pageFor('page', 'https://fixture.test/watch', signal);
+    expect(reopened).toBe(original);
+    expect(chrome.commands.filter(call => call.method === 'Target.createTarget')).toHaveLength(1);
+    await expect(reopened.hostCommand?.('Page.getFrameTree', {})).resolves.toBeDefined();
+    expect(chrome.commands.at(-1)?.sessionId).toBe('watch-attachment-2');
+    chrome.exit();
+  });
+
   it('settles a detached session without closing the live target or disturbing its other session', async () => {
     const f = fixture(call => call.method === 'Runtime.evaluate');
     const page = await f.open('page');
