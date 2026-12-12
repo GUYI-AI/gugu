@@ -8,7 +8,7 @@ vi.mock('node:fs/promises', async importOriginal => {
     rename: (from: string, to: string) => (fsHooks.rename ?? fs.rename)(from, to),
     __actualRename: fs.rename }
 })
-import { chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -777,6 +777,30 @@ describe('what the window reads over the network is kept in this machine\'s file
     await again.dispose()
     expect(writes.a).toBe(2)
     expect(await cache.read('f'.repeat(64))).toBeNull()
+  })
+  it('keeps the last copy used when the filesystem coalesces file access stamps', async () => {
+    const directory = join(home, 'file-cache'), cache = createFileCache(directory, 2)
+    const sha = (name: string) => digest(Buffer.from(name))
+    const put = async (name: string) => {
+      const dir = join(directory, sha(name))
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, name), name)
+    }
+    // Seed two one-byte copies with b newer than a. Simulate a filesystem returning the first
+    // atime in the second even after a second successful access stamp, without sleeping.
+    const first = new Date(1_700_000_000_100), next = new Date(1_700_000_000_200)
+    for (const [name, time] of [['a', first], ['b', next]] as const) {
+      await put(name)
+      await utimes(join(directory, sha(name), name), time, time)
+      await utimes(join(directory, sha(name)), time, time)
+    }
+    const a = (await cache.read(sha('a')))!
+    await a.dispose()
+    await utimes(a.path, first, first)
+    const c = (await cache.read(sha('c'), () => put('c')))!
+    await c.dispose()
+    await cache.idle()
+    expect(await cached()).toEqual([sha('a'), sha('c')].sort())
   })
   it('reads a copy over the network once when two ask for it at the same time', async () => {
     const content = Buffer.alloc(200_000, 6), sha = digest(content), cache = createFileCache(join(home, 'file-cache'))
