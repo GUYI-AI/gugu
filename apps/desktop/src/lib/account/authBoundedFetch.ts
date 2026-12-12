@@ -167,6 +167,9 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
       (error: unknown) => { throw deadline?.aborted && !boundary.aborted && !callerSignal?.aborted ? restDeadlineError() : error })
   const sent = owner ? usableOrThrow(await waitFor(owner.usable(carried!))) : carried
   if (sent !== carried) init = withBearer(init, sent!)
+  // PostgREST wakes an aborted backoff and calls fetch once more; a caller may also give up while the pass is renewed.
+  // Stop here, after the wait and right before dispatch, not just inside egress.
+  callerSignal?.throwIfAborted()
   const response = await send(dispatch === 'once' ? { ...init, redirect: 'error' } : init, boundary)
 
   if (!owner || !sent || !(await isRejectedTokenResponse(input, response))) return response

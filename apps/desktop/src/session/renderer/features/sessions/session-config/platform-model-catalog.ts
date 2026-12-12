@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { replica, useReplica, refreshFailure } from '@/lib/replica';
 import { followCatalogChanges, platformModels } from '@/lib/agentModelReplicas';
 import type { PlatformCatalogModel } from '@/lib/agentModelSelection';
-import { useLibraryHost } from '@renderer/features/library/library-host';
+import { useHostMachine } from '@renderer/lib/stores/host-replica';
 import { harnessModelCatalog } from '@renderer/lib/stores/agent-replicas';
 import type { GuguModelsOffer } from '@main/core/agents/platform-model-catalog-hook';
 import { platformWireProtocol } from '@gugu/session-plugins/agents/platform-protocols';
@@ -229,10 +229,7 @@ function platformModelsFor(providerId: string, catalog: readonly PlatformCatalog
 
 function usePlatformCatalogReadings(providerId: string | null, surface: SessionpageSessionSurface, sessionId?: string | null) {
   // #6264 会话 / 新建框在别的机器上:给不给咕咕那一组由那台机器自己的门说。
-  const host = useLibraryHost().remote;
-  const hostMachine = host?.deviceId ?? null;
-  const machine = sessionId ? machineRegistry.machineOf(sessionId) : hostMachine;
-  const online = machine === null || machine !== hostMachine || host?.online !== false;
+  const { machine, online } = useHostMachine(sessionId);
   const catalog = useReplica(platformModels, providerId !== null ? [] : null);
   const harness = useReplica(harnessModelCatalog, providerId ? [machine, providerId, surface] : null, { read: online });
   const selection = useReplica(sessionPlatformSelection, providerId && sessionId ? [sessionId, providerId, surface, machine] : null, { read: online });

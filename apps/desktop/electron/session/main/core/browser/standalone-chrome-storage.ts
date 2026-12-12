@@ -2,10 +2,7 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-/**
- * The Chrome for Testing release whose on-disk layout below was checked (`standalone-chrome-storage.test.ts` holds that
- * release's table schemas). Moving the pinned Chrome to another release fails a test until the layout is checked again.
- */
+/** The verified SQLite layout, distinct from the installed Chromium 155 LevelDB layout. */
 export const STORAGE_LAYOUT_CHECKED_FOR = '158.0.8127.36';
 
 export type SqliteDatabase = { prepare(sql: string): { all(): unknown[] }; close(): void };
@@ -23,7 +20,13 @@ const SOURCES = [
  * local storage or quota-managed data (IndexedDB, Cache Storage, service workers, file systems) for. No CDP command lists
  * them. Throws when a source cannot be read or no longer has the expected shape: never a shorter list.
  */
-export function readChromeStorageKeys(profile: string, options: { open: OpenSqlite; scratch?: string }): string[] {
+export function readChromeStorageKeys(profile: string, options: { version: string; open: OpenSqlite; scratch?: string }): string[] {
+  if (existsSync(path.join(profile, 'Default', 'Local Storage', 'leveldb'))) {
+    throw new Error("Chrome's Local Storage uses LevelDB, which this SQLite reader does not support");
+  }
+  if (options.version !== STORAGE_LAYOUT_CHECKED_FOR) {
+    throw new Error("Chrome's storage layout is not verified for the installed version");
+  }
   const keys = new Set<string>();
   for (const source of SOURCES) {
     const original = path.join(profile, ...source.file);

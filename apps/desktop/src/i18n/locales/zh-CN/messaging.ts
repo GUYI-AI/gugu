@@ -335,7 +335,7 @@ export default {
     "moreTopics_other": "更多话题（{{count}}）",
     "empty": "暂无对话",
     "emptyHint": "点击上方“创建智能体”开始对话",
-    "emptyHintMobile": "请在「智能体」页右上角创建智能体以开始对话",
+    "emptyHintMobile": "点右上角的铅笔图标，创建智能体开始对话",
     "enableNotifications": "开启通知",
     "markRead": "标为已读",
     "markAllRead": "全部标为已读",
