@@ -230,6 +230,17 @@ describe('team organization RPC adapters', () => {
     ])
   })
 
+  it('validates group status counts against the unfiltered member page total', async () => {
+    const page = { version: 1, team_id: 'team-ming', organization_revision: 4, page: 1, page_size: 1,
+      total_count: 281, total_is_estimate: false, has_next: true, status_counts: { working: 35, waiting: 15, idle: 231 },
+      rows: [{ id: 'agent', name: 'Assistant', avatar: null, status: { bucket: 'working' } }] }
+    const api = createTeamApi(async () => undefined, async () => page)
+    const group = { kind: 'group' as const, id: 'room', name: 'Design', counts: { agent_count: 1, working: 1, waiting: 0, idle: 0 } }
+    expect((await api.memberAgents('seat', group, 1, 1)).counts).toEqual({ agent_count: 281, ...page.status_counts })
+    page.status_counts.waiting++
+    await expect(api.memberAgents('seat', group, 1, 1)).rejects.toBeInstanceOf(TeamResponseError)
+  })
+
   it('reads agents by group: named groups page, private and hidden ones come beside them', async () => {
     const counts = { agent_count: 2, working: 1, waiting: 0, idle: 1 }, envelope = { version: 1, team_id: 'team-ming', organization_revision: 4 }
     const page = { page: 1, page_size: 6, total_count: 1, total_is_estimate: false, has_next: false }

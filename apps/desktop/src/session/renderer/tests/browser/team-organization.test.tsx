@@ -390,6 +390,41 @@ it('lists the same organization on the phone with the same commands', async () =
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390)
 })
 
+it('keeps long English department totals, a role and the agent summary on a narrow phone', async () => {
+  await page.viewport(375, 812)
+  await i18n.changeLanguage('en')
+  const style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
+  const name = 'International Commercialization & Strategic Partnerships'
+  const base = mockTeamApi('superadmin'), tree = await base.departments()
+  const design = tree.nodes.find(node => node.id === 'unit-design')!
+  design.name = name
+  design.member_count = 10_234
+  const roster: TeamApi['roster'] = async input => {
+    const data = await base.roster(input)
+    return { ...data, rows: data.rows.map(person => person.state === 'active' && person.id === 'member-xu'
+      ? { ...person, name: 'Alexandria Montgomery', role: 'superadmin', agents: { agent_count: 11, working: 3, waiting: 1, idle: 7 } } : person) }
+  }
+  style.setProperty('--text-scale', '1.25')
+  try {
+    await mount({ ...base, departments: async () => tree, roster }, <div style={{ display: 'flex', height: 812 }}><TeamMobilePage /></div>)
+    const count = page.getByText('10,234 people', { exact: true })
+    await expect.element(count).toBeVisible()
+    expect(count.element().scrollWidth).toBeLessThanOrEqual(count.element().clientWidth + 1)
+    await userEvent.click(page.getByRole('tab', { name: 'Tree', exact: true }))
+    await userEvent.click(page.getByRole('button', { name, exact: true }))
+    const person = page.getByRole('button', { name: /^Alexandria Montgomery/ })
+    await expect.element(person).toBeVisible()
+    const tag = person.element().querySelector('.gg-team-role')!.getBoundingClientRect()
+    const summary = person.element().querySelector('.gg-team-person-agents')!.getBoundingClientRect()
+    expect(tag.right).toBeLessThanOrEqual(summary.left)
+    expect(summary.right).toBeLessThanOrEqual(person.element().getBoundingClientRect().right + 1)
+    expect(Math.abs(tag.top + tag.height / 2 - summary.top - summary.height / 2)).toBeLessThan(5)
+    await userEvent.click(page.getByRole('button', { name: 'Other pages', exact: true }))
+    await userEvent.click(page.getByRole('button', { name: 'Members', exact: true }))
+    await expect.element(page.getByText(/…, 11 agents$/)).toBeVisible()
+  } finally { style.setProperty('--text-scale', previous) }
+})
+
 it('keeps the leader name and department visible side by side at the larger phone text size', async () => {
   await page.viewport(375, 812)
   await i18n.changeLanguage('en')
