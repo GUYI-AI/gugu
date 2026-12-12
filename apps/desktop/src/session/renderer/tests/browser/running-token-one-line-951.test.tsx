@@ -8,6 +8,8 @@ import { until, waitForEntranceSettled } from '../../../../../../../tests/suppor
 import { i18n } from '@/i18n'
 import '@/i18n/registerAgentsCatalog'
 import '@/styles/tokens.css'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
 import '@renderer/index.css'
 
 // Real token, flex row, dock, ResizeObserver and Base UI popover; avatar drawing and message fetching
@@ -219,4 +221,44 @@ describe('running strip: one row, +N opens a grouped, capped, scrolling panel', 
     await until('the tapped panel stays open', () => (panel()?.getBoundingClientRect().height ?? 0) > 0)
     expect(panel()!.querySelectorAll('[role="group"]')).toHaveLength(2)
   })
+})
+
+const evidencePhase = 'after' as string
+it.each(['light', 'dark'])('captures the exact 375px 125% running count in %s for review', async theme => {
+  await page.viewport(375, 300)
+  await i18n.changeLanguage('zh-CN')
+  const html = document.documentElement
+  const originalScale = html.style.getPropertyValue('--text-scale')
+  html.setAttribute('data-phone-shell', '')
+  html.dataset.theme = theme
+  html.style.setProperty('--text-scale', '1.25')
+  column!.setAttribute('data-signed-phone-group', '')
+  Object.assign(column!.style, { left: '0', bottom: '0', height: '150px', background: 'var(--bg)' })
+  try {
+    await mount(375, tokens(6, () => true).map(token => ({ ...token, name: '合成项目开发管理智能体正在处理一项任务' })))
+    await until('one named token and the +5 count', () => shown('.rtb-tok').length === 1 && column!.querySelector('.rtb-more')?.textContent === '+5')
+    await document.fonts.ready
+    const count = column!.querySelector<HTMLElement>('.rtb-more .rtb-pill')!
+    const named = shown('.rtb-tok')[0]!.querySelector<HTMLElement>('.rtb-pill')!
+    const range = document.createRange()
+    range.selectNodeContents(count)
+    const text = range.getBoundingClientRect()
+    const pill = count.getBoundingClientRect()
+    const namePill = named.getBoundingClientRect()
+    const leftInset = text.left - pill.left
+    const rightInset = pill.right - text.right
+    expect(getComputedStyle(count).fontSize).toBe('15px')
+    expect(pill.top).toBe(namePill.top)
+    expect(pill.height).toBe(namePill.height)
+    expect(leftInset - rightInset).toBeCloseTo(evidencePhase === 'before' ? -12 : 0, 1)
+    console.info('RUNNING-COUNT-EVIDENCE', evidencePhase, theme, JSON.stringify({
+      viewport: innerWidth, fontPx: getComputedStyle(count).fontSize, leftInset, rightInset,
+      x: pill.left, y: pill.top, width: pill.width, height: pill.height,
+    }))
+    await page.screenshot({ path: `test-results/5325-${evidencePhase}-375-125-${theme}.png` })
+  } finally {
+    html.removeAttribute('data-phone-shell')
+    delete html.dataset.theme
+    html.style.setProperty('--text-scale', originalScale)
+  }
 })

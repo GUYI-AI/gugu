@@ -1,0 +1,45 @@
+name: Running count visual evidence (5325)
+on:
+  push:
+    branches: [test/evidence-mobile-running-count-5325]
+permissions:
+  contents: read
+env:
+  CI: true
+  PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 6
+          persist-credentials: false
+      - uses: ./.github/actions/setup-community
+      - uses: ./.github/actions/setup-playwright
+        with:
+          container-image: ${{ env.PLAYWRIGHT_IMAGE }}
+      - name: Capture matching before and after browser fixtures
+        shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
+        run: |
+          css=apps/desktop/src/components/chat/phone-chat-dock.css
+          test_file=apps/desktop/src/session/renderer/tests/browser/running-token-one-line-951.test.tsx
+          filter='captures the exact 375px 125%'
+          mkdir -p test-results
+          echo 'Before stylesheet: 9d6831063f98bf481090364801868242d4758d41' | tee test-results/5325-provenance.txt
+          echo 'After stylesheet: 6289c238df0a92ecd2470b87020e03eb94aa0039' | tee -a test-results/5325-provenance.txt
+          echo 'Identical Chromium production component fixture; not a native device capture.' | tee -a test-results/5325-provenance.txt
+          git show "9d6831063f98bf481090364801868242d4758d41:$css" > "$css"
+          sed -i "s/evidencePhase = 'after'/evidencePhase = 'before'/" "$test_file"
+          pnpm exec vitest run --project session-browser "$test_file" -t "$filter" 2>&1 | tee test-results/5325-before.log
+          git restore "$css" "$test_file"
+          pnpm exec vitest run --project session-browser "$test_file" -t "$filter" 2>&1 | tee test-results/5325-after.log
+      - name: Upload the four fixture captures and geometry evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: running-count-5325-fixture
+          path: test-results/5325-*
+          if-no-files-found: error
+          retention-days: 14
