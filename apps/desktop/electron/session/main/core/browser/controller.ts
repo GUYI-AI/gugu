@@ -32,8 +32,12 @@ import {
   type BrowserDataClearKind,
 } from '@shared/browser';
 import { createRPCController } from '@shared/lib/ipc/rpc';
+import type { BrowserKernelAction } from '@shared/browser-kernel';
+import { standaloneKernelService } from './standalone-kernel-service';
 
 export const browserController = createRPCController({
+  kernelStatus: () => standaloneKernelService().status(),
+  kernelAction: (action: BrowserKernelAction) => standaloneKernelService().action(action),
   /** Whether an Agent holds this page and is operating it now; a tab asks when it comes on screen (events fire on change). */
   agentState: (browserId: string) => ({ state: agentBrowserStateOf(browserId) }),
   /** The tab no longer wants these Agent bar layers: close them by window.open name (the UI never window.close()s a layer). */
