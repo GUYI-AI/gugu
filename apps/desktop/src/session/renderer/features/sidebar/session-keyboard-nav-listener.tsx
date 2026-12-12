@@ -101,6 +101,8 @@ const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'CapsLock', 'A
 /** A key that would produce text: exactly the case where the composer, not the list, should get it. */
 function isPrintable(event: KeyboardEvent): boolean {
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
+  // Space activates the focused control on keyup. Moving focus now would type it into the composer.
+  if (event.key === ' ' && closestInPath(event, 'button, summary, [role="button"], [role="checkbox"], [role="radio"], [role="switch"]')) return false;
   return [...event.key].length === 1;
 }
 
