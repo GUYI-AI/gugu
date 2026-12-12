@@ -21,26 +21,49 @@ const log = rendererLogger('chat-notification')
 const PRESENTATION_BUDGET_MS = 1200
 
 /** What was announced, as its readers take it. A message without words (a too large event) has nothing to tell. */
-export function arrivalOf({ id, message, sameSend }: Announced): MessageArrival[] {
+export function arrivalOf({ id, message }: Announced): MessageArrival[] {
   const raw = message.preview
   if (!raw) return []
   return [{
     id: message.id, chat_id: id, seq: message.seq, created_at: raw.created_at, sender_user_id: optionalText(raw, 'sender_user_id'),
     content_type: (optionalText(raw, 'content_type') ?? 'text') as MessageItem['content_type'], client_message_id: optionalText(raw, 'client_message_id'),
     preview: optionalText(raw, 'preview') ?? '', send_group_id: message.send_group_id, send_group_size: optionalCount(raw, 'send_group_size', 'announced message'),
-    sameSend, calls: message.call !== null,
+    calls: message.call !== null,
   }]
 }
 
 export type AlertSettings = { chatMessages: boolean; chatSound: boolean }
 
+/**
+ * @@@alert-claims (#4493) - one banner per message, and one for a send's files together: taken only once a banner is due,
+ * so one that came muted or read does not take the place of a later one that rings. Per account, for as long as it is
+ * signed in; let go as the conversation is read past (a send's, kept, are as many as banners shown).
+ */
+export function createAlertClaims(): (chat: ChatItem, message: MessageArrival) => boolean {
+  const chats = new Map<string, { readSeq: number; sends: Map<string, number | null> }>()
+  return (chat, message) => {
+    let history = chats.get(chat.id)
+    if (!history) chats.set(chat.id, history = { readSeq: chat.last_read_seq, sends: new Map() })
+    if (chat.last_read_seq > history.readSeq) {
+      history.readSeq = chat.last_read_seq
+      for (const [id, seq] of history.sends) if (seq !== null && seq <= history.readSeq) history.sends.delete(id)
+    }
+    const id = message.send_group_id ? `send:${message.send_group_id}` : message.id
+    if (history.sends.has(id)) return false
+    history.sends.set(id, message.send_group_id ? null : message.seq)
+    return true
+  }
+}
+
 export async function notify(message: MessageArrival, chat: ChatItem, at: {
   accountId: string; settings: AlertSettings; peerName: string | null; onScreen: (chatId: string) => boolean
   /** The account is still the one signed in. */
   isCurrent: () => boolean
+  claim: ReturnType<typeof createAlertClaims>
 }): Promise<void> {
   if (!platform.capabilities.notifications) return
   if (!shouldNotify({ kind: 'message', accountId: at.accountId, chat, message }, { enabled: at.settings.chatMessages, onScreen: at.onScreen(chat.id) })) return
+  if (!at.claim(chat, message)) return
   const words = sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.preview, last_message_notice: parseSystemNotice(message) })
   const payload = { ...createChatNotificationPayload({ ...chat, last_message_preview: words || i18n.t('chatList.newMessage', { ns: 'messaging' }) },
     i18n.t('brand.name', { ns: 'main' }), at.peerName), silent: !at.settings.chatSound }

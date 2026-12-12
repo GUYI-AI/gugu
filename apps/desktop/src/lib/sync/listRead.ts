@@ -28,7 +28,7 @@ const OWED = 'list:owed'
 const BATCH = 200
 const log = rendererLogger('sync/list')
 
-export type Announced = { id: string; message: NewMessage; sameSend: boolean }
+export type Announced = { id: string; message: NewMessage }
 /** One event as it came, for what is drawn outside the list. `group` null: my own channel. */
 export type ListNotice = { group: string | null; event: string; payload: unknown }
 

@@ -33,7 +33,7 @@ import { commitSeatSettings } from '../seatSettings'
 import { chatDb, dataClient } from '../supabase'
 import { announceTopicLineChange } from '../topicLineChanges'
 import { topicService } from '../topics'
-import { arrivalOf, notify, type AlertSettings } from './alerts'
+import { arrivalOf, createAlertClaims, notify, type AlertSettings } from './alerts'
 import { createCellTable } from './cells'
 import { isListed, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
 import { createInView } from './inView'
@@ -99,6 +99,7 @@ export function createAccountList(at: {
   const { repository } = at
   const viewerId = repository.accountId
   let stopped = false
+  const claim = createAlertClaims()
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
   const table = createCellTable(viewerId, group => behind(group))
   const people = (rows: Identity[], sent?: number): Promise<void> => repository.putIdentities(rows, sent)
@@ -221,7 +222,7 @@ export function createAccountList(at: {
     for (const message of arrivals) {
       const chat = rows.get(message.chat_id)
       if (!chat) { log.error({ chatId: message.chat_id }, 'an announced message has no row'); continue }
-      void notify(message, chat, { accountId: viewerId, settings: at.alerts(), onScreen: isChatOnScreen, isCurrent: () => !stopped,
+      void notify(message, chat, { accountId: viewerId, settings: at.alerts(), onScreen: isChatOnScreen, isCurrent: () => !stopped, claim,
         peerName: chat.peer_user_id ? identities[chat.peer_user_id]?.display_name ?? null : null }).catch(failed('a message could not be notified of'))
     }
   }

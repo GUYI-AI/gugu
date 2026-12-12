@@ -101,6 +101,39 @@ describe('what a start, a break and a push read', () => {
     expect(counts()).toEqual({})
   })
 
+  it('Q880: a whisper calling me pushed after a later ordinary message is still announced, and counted', async () => {
+    const { subscribeMessageArrivals } = await import('../../../../../apps/desktop/src/lib/messageArrivals')
+    const arrived: string[] = []
+    const stop = subscribeMessageArrivals((_viewer, arrivals) => arrived.push(...arrivals.map(a => `${a.chat_id}#${a.seq}`)))
+    const account = await start()
+    await wait(1_000)
+    const call = backend.server.message('g1', 'ann', false, true), ordinary = backend.server.message('g1', 'ann', false)
+    push(ordinary)
+    push(call)
+    await wait()
+    const seqOf = (sent: typeof call) => (sent[0]!.payload.seq ?? (sent[0]!.payload.row as { seq: number }).seq) as number
+    expect(seqOf(call)).toBeLessThan(seqOf(ordinary))
+    expect(arrived).toEqual([`g1#${seqOf(ordinary)}`, `g1#${seqOf(call)}`])
+    expect(account.row('g1')).toMatchObject({ calls: 1 })
+    stop()
+  })
+
+  it('an App package reads each message once: a push said twice is one arrival, one said late still arrives', async () => {
+    const { subscribeMessageArrivals } = await import('../../../../../apps/desktop/src/lib/messageArrivals')
+    const arrived: string[] = []
+    const stop = subscribeMessageArrivals((_viewer, arrivals) => arrived.push(...arrivals.map(a => a.id)))
+    await start()
+    await wait(1_000)
+    const first = backend.server.message('g1', 'ann', true), second = backend.server.message('g1', 'ann', true)
+    push(second)
+    push(second)
+    push(first)
+    push(first)
+    await wait()
+    expect(arrived).toEqual([second[0]!.payload.message_id, first[0]!.payload.message_id])
+    stop()
+  })
+
   it.each([60_000, 3_600_000])('a break of %i ms with messages lost: the list twice, no page of the log, one join per channel, nothing missing', async (length) => {
     const account = await start()
     await wait(1_000)

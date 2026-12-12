@@ -9,7 +9,7 @@
  */
 import { headChannel, userChannel } from '../chatChannelNames'
 import {
-  compareVersion, emptyConversation, forgetClock, isListed, lineOf, withChat, withMessage, withOut, withRead, withRow, withSeat,
+  announcedOnce, compareVersion, emptyConversation, forgetClock, isListed, lineOf, withChat, withMessage, withOut, withRead, withRow, withSeat,
   withSetting, withSettingEnded, withoutRow,
   type ChatFacts, type Conversation, type ListRow, type NewMessage, type OutReason, type SeatFacts, type Setting,
 } from './conversation'
@@ -155,19 +155,19 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
   return {
     /** The clock a read takes with it as `sent`, its own: of two reads the one that went out later wins. */
     send: (): number => clock += 1,
-    /** The one write. Answers which of the messages in it are to be announced (@@@rung). */
-    write(changes: readonly Change[]): Array<{ id: string; message: NewMessage; sameSend: boolean }> {
-      const rings: Array<{ id: string; message: NewMessage; sameSend: boolean }> = []
+    /** The one write. Answers which of the messages in it are to be announced (@@@announced). */
+    write(changes: readonly Change[]): Array<{ id: string; message: NewMessage }> {
+      const rings: Array<{ id: string; message: NewMessage }> = []
       touched = new Set()
       for (const change of changes) {
         clock += 1
         if (change.kind === 'message') {
-          const { id, message } = change, rung = conversations.get(id)?.rung
+          const { id, message } = change
           apply(change)
-          if (rung && message.seq <= rung.seq) continue
-          const sameSend = message.send_group_id !== null && message.send_group_id === rung?.send_group_id
-          conversations.set(id, { ...conversations.get(id)!, rung: { seq: message.seq, send_group_id: message.send_group_id } })
-          rings.push({ id, message, sameSend })
+          const noted = announcedOnce(conversations.get(id)!, message)
+          if (!noted) continue
+          conversations.set(id, noted)
+          rings.push({ id, message })
         } else apply(change)
       }
       const keys = touched

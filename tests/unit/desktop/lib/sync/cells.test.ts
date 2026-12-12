@@ -360,14 +360,22 @@ describe('announced once, by a push only', () => {
     message(server)
     expect(table.write([ask(server, table, null)()])).toHaveLength(0)
   })
-  it('pictures sent together: each rings, the ones after the first as of the same send', () => {
+  it('pictures sent together: each is announced (one banner for the send is the alerts\' claim)', () => {
     const server = world(), table = createCellTable(ME)
     stand(table); settle(server, table)
     const rings = ['s1', 's1', 's2', null, null].map((group) => {
       const said = server.message('g1', 'ann', false).flatMap(changesOf)
-      return table.write(said.map(change => change.kind === 'message' ? { ...change, message: { ...change.message, send_group_id: group } } : change)).map(ring => ring.sameSend)
+      return table.write(said.map(change => change.kind === 'message' ? { ...change, message: { ...change.message, send_group_id: group } } : change)).length
     })
-    expect(rings).toEqual([[false], [true], [false], [false], [false]])
+    expect(rings).toEqual([1, 1, 1, 1, 1])
+  })
+
+  it('the same push after a restart rings no more: what was announced goes to disk with the cell', () => {
+    const server = world(), first = readyTable(server), push = message(server)
+    expect(first.write(push)).toHaveLength(1)
+    const table = createCellTable(ME)
+    table.restore(JSON.parse(JSON.stringify(first.all())) as Conversation[])
+    expect(table.write(push)).toHaveLength(0)
   })
 
   it('a read that brings the message first does not silence its push', () => {

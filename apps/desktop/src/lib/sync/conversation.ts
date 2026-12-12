@@ -68,8 +68,9 @@ export type Conversation = {
   mine: Mine
   base: Base | null
   tail: readonly TailMessage[]
-  /** @@@rung - the last message announced to me. Only a push moves it. */
-  rung: { seq: number; send_group_id: string | null } | null
+  /** @@@announced - the messages a push announced to me, by id: their seq. Only a push adds one; read past, or more than
+   * the tail holds, they are let go (`announcedOnce`). */
+  announced: Readonly<Record<string, number>>
   /** Table clock: when the last read that answered it was sent; when a whole row was pushed; from when it is in doubt. */
   readAt: number
   pushedAt: number
@@ -85,13 +86,13 @@ export type Conversation = {
 
 export const emptyConversation = (id: string): Conversation => ({
   id, listed: null, chat: null, peer_user_id: null, settings_v: 0, seat: { settings_version: 0 }, mine: {}, base: null, tail: [],
-  rung: null, readAt: 0, pushedAt: 0, doubtAt: 0, soughtAt: 0, readable: null,
+  announced: {}, readAt: 0, pushedAt: 0, doubtAt: 0, soughtAt: 0, readable: null,
 })
 
 /** As loaded from disk: the clock started over, so nothing in it is later than a read of this run. A setting whose write
  * was still out is as the server has it; how far I read is a fact of mine and stays (readWriter pushes it). */
 export const forgetClock = (c: Conversation): Conversation => ({
-  ...c, mine: c.mine.read === undefined ? {} : { read: c.mine.read }, readAt: 0, pushedAt: 0, doubtAt: 0, soughtAt: 0, readable: null, listed: c.listed && { ...c.listed, at: 0 }, absentAt: undefined,
+  ...c, announced: c.announced ?? {}, mine: c.mine.read === undefined ? {} : { read: c.mine.read }, readAt: 0, pushedAt: 0, doubtAt: 0, soughtAt: 0, readable: null, listed: c.listed && { ...c.listed, at: 0 }, absentAt: undefined,
   base: c.base && { ...c.base, at: 0 }, tail: c.tail.map(m => ({ ...m, at: 0 })),
 })
 
@@ -190,6 +191,17 @@ function folded(c: Conversation): Conversation {
   const base: Base = { ...c.base, preview_mine, first_unread, calls, first_call, latest_call, preview, latest_seq,
     head_seq: Math.max(c.base.head_seq, ...old.map(m => m.head_seq ?? 0)) }
   return { ...c, base, tail: keep(base, c.tail.slice(TAIL / 2)) }
+}
+
+/**
+ * @@@announced - whether a push of this message is the first: then it is noted. In any order: a later message announced
+ * first does not silence an earlier one. What is noted is let go once read past, and beyond the tail's length, the oldest.
+ */
+export function announcedOnce(c: Conversation, m: NewMessage): Conversation | null {
+  if (c.announced[m.id] !== undefined) return null
+  const read = readTo(c)
+  const kept = Object.entries({ ...c.announced, [m.id]: m.seq }).filter(([, seq]) => seq > read).sort((a, b) => b[1] - a[1]).slice(0, TAIL)
+  return { ...c, announced: Object.fromEntries(kept) }
 }
 
 /** My pin and my mute as they show. */

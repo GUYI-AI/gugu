@@ -16,8 +16,6 @@ type ChatNotificationPayload = {
 export type MessageArrival = {
   id: string; chat_id: string; seq: number; sender_user_id: string | null; created_at: string
   content_type: MessageItem['content_type']; client_message_id: string | null; preview: string; send_group_id: string | null; send_group_size: number | null
-  /** A later file of a send already announced (@@@announced-mark): one banner per send. */
-  sameSend: boolean
   calls: boolean
 }
 
@@ -48,7 +46,7 @@ export function shouldNotify(change: NotificationChange, context: NotificationCo
   if (change.kind === 'agent') return asksYou(change.next) && !sameAsk(change.previous, change.next)
   if (change.kind === 'message') {
     const { chat, message, accountId } = change
-    if (chat.is_muted || message.sameSend || message.sender_user_id === accountId || message.chat_id !== chat.id) return false
+    if (chat.is_muted || message.sender_user_id === accountId || message.chat_id !== chat.id) return false
     if (message.seq <= chat.last_read_seq) return false
     return message.calls
   }
