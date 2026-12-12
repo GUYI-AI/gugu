@@ -102,6 +102,7 @@ export function mapSessionRowToSession(
     // The legacy bool hid its omission: a terminal Claude plan had no permission flag and fell back to read-only,
     // while ACP kept the mode only in the new optimistic row and lost it on reopen or reload.
     permissionMode: config?.permissionMode,
+    ...(acp?.planMode ? { planMode: true } : {}),
     providerSessionId: row.providerSessionId ?? undefined,
     providerSessionState: config?.providerSessionState,
     pendingRestart: config?.pendingRestart,

@@ -22,7 +22,6 @@ import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/models/pe
  *   与 claude 把 `default` 归 read-only 的情况不同 —— 不为凑格子把 plan 兼作 read-only。
  */
 export const GEMINI_PERMISSION_MODES = {
-  plan: { id: 'plan' },
-  edit: { id: 'autoEdit' },
+  'read-only': { id: 'default' },
   'full-access': { id: 'yolo' },
 } satisfies ProviderPermissionModeMap;
