@@ -333,6 +333,7 @@ function permissionConfig(
   surface: HarnessSessionSurface,
   harnessVersion: string | null | undefined,
 ): Record<string, unknown> {
+  if (autonomy?.permissionMode === 'own') return {};
   const config = openCodeFamilyModePermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy, surface);
   if (surface === 'acp' && autonomy && autonomy.permissionMode !== 'full-access' && !opencodeIs2x(harnessVersion)) {
     return { ...config, agent: { ...config.agent as Record<string, unknown>, ...OPENCODE_1X_SUBAGENTS } };

@@ -195,6 +195,21 @@ it('asks before shell commands in OpenCode’s plan tier, as in edit', () => {
   }
 });
 
+describe.each(['acp', 'tui'] as const)('OpenCode own mode on %s', surface => {
+  const native = {
+    permission: { edit: 'deny' },
+    agent: { general: { permission: { bash: 'ask' } }, explore: { permission: { read: 'deny' } } },
+  };
+  it.each([{}, native])('preserves native OpenCode permissions: %j', settings => {
+    const input = bundle();
+    input.env = { ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(settings) };
+    const { env } = pluginRegistry.get('opencode')!.behavior.sessionBundle!
+      .materialize({ surface, lifecycle: 'fresh', cwd: CWD, harnessVersion: '1.19.6' }, { ...input, autonomy: { permissionMode: 'own' } });
+    const { permission, agent } = JSON.parse(env.OPENCODE_CONFIG_CONTENT!);
+    expect({ permission, agent }).toEqual(settings);
+  });
+});
+
 it('denies what OpenCode 1.x would ask for in a subagent, and leaves 2.x and full access alone', () => {
   const agents = (harnessVersion: string, permissionMode: 'edit' | 'full-access', surface: 'acp' | 'tui' = 'acp') => {
     const { env } = pluginRegistry.get('opencode')!.behavior.sessionBundle!

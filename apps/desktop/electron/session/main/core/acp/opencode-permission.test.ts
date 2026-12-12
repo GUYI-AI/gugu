@@ -8,7 +8,7 @@ const reported = (currentValue: string) => [{
   options: ['build', 'full-access'].map(value => ({ value, name: value })),
 }];
 
-async function open(harnessVersion: string, permissionMode: 'read-only' | 'full-access') {
+async function open(harnessVersion: string, permissionMode: 'read-only' | 'full-access' | 'own') {
   const provider = pluginRegistry.get('opencode')!;
   const { acp, autoApprove } = provider.capabilities;
   const { env } = provider.behavior.sessionBundle!.materialize(
@@ -39,6 +39,14 @@ it('asks to restart before entering Full on a 1.x process with restricted subage
     expect(agent.setSessionConfigOption).not.toHaveBeenCalled();
     expect(rt.sessionLiveModels('s')!.states.config.snapshot().data.modeOptions?.selected).toBe('build');
     await expect(rt.setModeOption('s', 'build')).resolves.toMatchObject({ success: true, data: { status: 'applied' } });
+  } finally { await rt.dispose(); }
+});
+
+it('keeps a 1.x own process live when Full is selected', async () => {
+  const { rt, agent } = await open('1.19.6', 'own');
+  try {
+    await expect(rt.setModeOption('s', 'full-access')).resolves.toMatchObject({ success: true, data: { status: 'applied' } });
+    expect(agent.setSessionConfigOption).toHaveBeenCalledTimes(1);
   } finally { await rt.dispose(); }
 });
 
