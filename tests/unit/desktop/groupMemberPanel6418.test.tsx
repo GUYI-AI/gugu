@@ -666,7 +666,8 @@ describe('a topic open as the main conversation', () => {
     expect(setListenMode).toHaveBeenCalledWith('topic-1', 'a1', 'active')
   })
 
-  it('the same topic member card and actions when its roster read fails, without task or action rows', async () => {
+  // Q1035 B8: with the roster unread the member is not confirmed, so the card offers no Whisper or listen mode (统筹 12-13).
+  it('a topic member card when its roster read fails: no task or action rows, and no Whisper or listen mode', async () => {
     const { MemberProfileCard } = await import('../../../apps/desktop/src/components/MemberProfileCard')
     const { groupRoster } = await import('../../../apps/desktop/src/hooks/useRoomCollab')
     const { applyLocalePreference, getLocaleSnapshot } = await import('../../../apps/desktop/src/i18n/runtime')
@@ -692,7 +693,12 @@ describe('a topic open as the main conversation', () => {
       rostersRead.mockImplementation(() => { throw failed })
       const missing = await show()
       expect(groupRoster.peek('topic-1', 'topic')).toMatchObject({ error: failed })
-      expect(missing).toEqual(read)
+      expect(read.buttons).toEqual(expect.arrayContaining(['Whisper', 'Passive', 'Proactive']))
+      expect(missing.buttons).not.toContain('Whisper')
+      expect(missing.buttons).not.toContain('Passive')
+      expect(missing.buttons).not.toContain('Proactive')
+      expect(missing.buttons.some(text => /Search/.test(text ?? ''))).toBe(true)
+      expect(missing.text).toContain('Gugu ID')
     } finally { await harness.render(null); applyLocalePreference(locale, false) }
   })
 

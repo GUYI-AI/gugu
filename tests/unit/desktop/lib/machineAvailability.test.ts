@@ -8,7 +8,9 @@ import { installRemoteHostsBridge } from '@shared/remote-hosts'
 import { rpcOn } from '@renderer/lib/ipc'
 import { closeMachineClient } from '@renderer/lib/machine-clients'
 
-// Only the far end is silent. The RPC, route selection, client and its error text are real.
+// Only the far end is silent. The RPC, route selection, client and its error text are real. Whether this device's own
+// link is down does not decide it (as on dev): a machine the device list shows online, or reachable directly, is tried;
+// one shown offline and reachable only through the cloud is refused at once with its name (Q1035 B2).
 it.each([
   { online: false, heartbeat: false, directTerminal: false },
   { online: false, heartbeat: true, directTerminal: false },
@@ -35,11 +37,11 @@ it.each([
     const refused = vi.fn()
     void rpcOn(id).sessionTimeline.sessionCreateOptions().catch(refused)
     await vi.advanceTimersByTimeAsync(0)
-    if (directTerminal || online) {
+    if (directTerminal || heartbeat) {
       expect(call).toHaveBeenCalledExactlyOnceWith(id, 'taskhost.open', expect.anything(), expect.anything())
       expect(refused).not.toHaveBeenCalled()
     } else {
-      expect.soft(refused).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'Could not reach Studio.' }))
+      expect(refused).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'Could not reach Studio.' }))
       expect(call).not.toHaveBeenCalled()
     }
   } finally { closeMachineClient(id); remove(); link.os(true); applyLocalePreference(previous, false); vi.useRealTimers() }
