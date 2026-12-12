@@ -13,7 +13,7 @@ import {
   loadCodexAppServerCapabilities,
   loadSessionTuiCapabilities,
 } from '../capability-bundle'
-import { writeCapabilityLoadReport } from '../capability-report-store'
+import { noteHostInjectedModel, writeCapabilityLoadReport } from '../capability-report-store'
 import { GUGU_TERMINAL_PLATFORM_BLOCK, buildSessionpageChatContextBlock } from '../product-platform-prompt'
 import { applySessionMaterialization } from '../session-materialization'
 import {
@@ -463,8 +463,11 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
   const runtime = ctx.runtime('[sessionpage] session TUI 能力注入')
   const lifecycle = lifecycleOf(info)
   const startupPolicy = resolveSessionTuiStartupPolicy(info.providerId)
-  // 这条腿要把令牌写进 spawn env,还要按它推模型声明 ⇒ 在这里一次落地。
+  // Document-only terminals already have a lease-owned file. Pass its path, not a
+  // second model declaration that would create an untracked copy.
   const platformForBundle = await platformPromise
+  const hostSettings = platformForBundle.settingsDocumentPath
+  if (hostSettings && platformForBundle.model) await noteHostInjectedModel(info.sessionId, platformForBundle.model, process.env)
   // 自己账号选的模型;平台与连接的模型已经在 `platform.spawnEnv` 的配置文档里,❌ 再给一份。
   const ownModelInConfig = startupPolicy.configDialect && info.model && notOnPlatform(platformForBundle)
     ? { dialect: startupPolicy.configDialect, model: info.model }
@@ -477,7 +480,7 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
     additionalEnv: { ...platformForBundle.env, ...platformForBundle.spawnEnv },
     // 这条腿上模型走这一家自己的配置文件时,`platform.spawnEnv` 里一个模型键都没有
     // (宿主刻意不发),模型声明整份从这里下去 —— 判据与理由见 `sessionBundleModelFor`。
-    model: sessionBundleModelFor(info.providerId, 'tui', platformForBundle) ?? ownModelInConfig,
+    model: hostSettings ? null : sessionBundleModelFor(info.providerId, 'tui', platformForBundle) ?? ownModelInConfig,
     promptBlocks: {
       platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(provisioned?.chatContext)}`,
     },
@@ -520,7 +523,7 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
     : undefined
   return {
     command: info.baseCommand,
-    args: [...info.baseArgs, ...(capabilities.extraArgs ?? [])],
+    args: [...info.baseArgs, ...(capabilities.extraArgs ?? []), ...(hostSettings ? platformForBundle.clientArgs : [])],
     env: capabilities.spawnEnv,
     ...(startupGate ? { startupGate } : {}),
   }

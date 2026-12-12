@@ -16,7 +16,7 @@ export function lastConversationMessage(units: readonly RenderUnit[], end = unit
     if (units[i]?.kind !== 'message') continue;
     const item = units[i].data as ChatMessage;
     if (item.conversationPart !== 'head' && !item.conversationNarration
-      && !item.hookNotice && !item.questionAnswer && (item.role === 'user' || item.role === 'assistant')) return item;
+      && !item.hookNotice && !item.receipt && (item.role === 'user' || item.role === 'assistant')) return item;
   }
 }
 
@@ -51,7 +51,7 @@ export function decorateConversationDensity(units: RenderUnit[], previous?: Chat
     if (unit.kind === 'turn-process') { unit.data = { ...(unit.data as object), conversationPreviousSpeaker: previous && conversationSpeaker(previous) }; continue; }
     if (unit.kind !== 'message') continue;
     const item = unit.data as ChatMessage;
-    if (item.conversationNarration || item.hookNotice || item.questionAnswer || (item.role !== 'user' && item.role !== 'assistant')) continue;
+    if (item.conversationNarration || item.hookNotice || item.receipt || (item.role !== 'user' && item.role !== 'assistant')) continue;
     unit.data = { ...item, conversationPreviousSpeaker: previous && conversationSpeaker(previous) };
     if (item.conversationPart !== 'head') previous = item;
   }

@@ -168,6 +168,11 @@ describe('extension skills are read from SKILL.md frontmatter (#6387)', () => {
     expect(onProblem).toHaveBeenCalledWith(`extension x: skill vague left out of the session (${join(bad, 'skills', 'vague', 'SKILL.md')}): its frontmatter has no description`)
   })
 
+  it('lists a skill whose closing delimiter has a comment before the first instruction and a body rule', () => {
+    const root = appFolder({ office: '---\ndescription: Edit a spreadsheet.\n--- # end of metadata\n\n[Docs](https://example.org/guide)\n\n---\n' })
+    expect(readAppSkills('suite', join(root, 'skills'), noProblem)).toMatchObject([{ name: 'office', description: 'Edit a spreadsheet.' }])
+  })
+
   it('reads a folded block description as its text, not as the marker `>-` (抽卡台\'s SKILL.md, A/B 10-10)', () => {
     const folded = '---\nname: choukatai\ndescription: >-\n  Work a card table: draw cards\n  with several agents.\n---\n# body\n'
     const [skill] = readAppSkills('choukatai', join(appFolder({ choukatai: folded }), 'skills'), noProblem)

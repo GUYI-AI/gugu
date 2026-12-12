@@ -10,7 +10,7 @@
 // ⚠️ 本模块 ❌ 不碰 BrowserWindow / ipcMain / app,只被宿主接线调用。
 import type { RuntimeAuthProvider } from '@gugu/core'
 import { hasCredentialSink, requireInjectionContract, shouldReuseHeldPlatformToken } from '../engine-injection-contract'
-import { findInjectionContract } from '../engine-injection-contract'
+import { findInjectionContract, terminalSettingsOnly } from '../engine-injection-contract'
 import {
   claudeAcpPlatformSessionMeta,
   codexPlatformAuthRequest,
@@ -439,7 +439,7 @@ async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPty
   // lease to the app-server, while Claude TUI binds it to the visible process.
   // Restore tmux credentials before checking the engine contract's process-lifetime rule.
   await platformRelaySessionsRestored()
-  const held = heldPlatformModelForSession(info.sessionId)
+  const held = heldPlatformModelForSession(info.sessionId, info.start === 'reattach' ? info.providerId : undefined)
   const inferenceProcessLive = deps.inferenceProcessLive?.(info.sessionId) ?? false
   const reuse = shouldReuseHeldPlatformToken(findInjectionContract(info.providerId, 'tui'), {
     inferenceProcessLive,
@@ -584,9 +584,9 @@ export function applyPlatformToPtyLaunch(
   platform: SessionpagePlatformModel,
 ): { command: string; args: string[]; env: Record<string, string> } | null {
   // 没选平台模型 ⇒ 一个字节都不改,启动参数与从前逐字相同。
-  if (!Object.keys(platform.env).length) return null
+  if (!platform.settingsDocumentPath && !Object.keys(platform.env).length) return null
   const contract = findInjectionContract(info.providerId, 'tui')
-  const clientArgs = contract && hasCredentialSink(contract, 'visibleClient', 'providerConfigArgs')
+  const clientArgs = terminalSettingsOnly(contract) || (contract && hasCredentialSink(contract, 'visibleClient', 'providerConfigArgs'))
     ? platform.clientArgs
     : []
   return {

@@ -270,7 +270,6 @@ export const ProjectsPage = observer(function ProjectsPage({
       {devicesError && machines.length === 0 ? (
         <AgentWatchNote
           title={t('agentWatch.machines.loadFailed')}
-          detail={devicesError}
           tone="danger"
           testId="agent-watch-machines-error"
         >
