@@ -1,5 +1,6 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { useMemo, useState } from 'react';
+import { canRepairCodex } from './codex-preflight';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { useAgentInstallationStatuses } from '@renderer/lib/stores/use-agent-installation-statuses';
 import { useAgents } from '@renderer/lib/stores/use-agents';
@@ -87,7 +88,8 @@ export function useEffectiveProvider(
   // #6264 别的机器上:那边没装的家点了照样能用 —— 建会话时那台机器当场装(与本机「去装」不同,不在这台电脑上装)。
   const remote = useLibraryHost().remote !== null;
   const installOnCreateProviderIds = useMemo(
-    () => remote && statuses ? statuses.filter((s) => s.reading === 'not-detected').map((s) => s.id as AgentProviderId) : null,
+    () => statuses?.filter((s) => (remote && s.reading === 'not-detected') || canRepairCodex(s))
+      .map((s) => s.id as AgentProviderId),
     [remote, statuses]
   );
 
