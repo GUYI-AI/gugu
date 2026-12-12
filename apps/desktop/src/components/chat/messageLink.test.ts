@@ -52,6 +52,6 @@ it('offers the default app, not Finder, for a file in a working copy outside hom
   const place = { local: true, root: '/Volumes/Work/project', workspace: { projectId: 'project-here', workspaceId: 'workspace-here' } }
   expect(placedFile(place, 'src/a.txt')).toEqual({ path: '/Volumes/Work/project/src/a.txt', reveal: false, openWithApp: true })
   expect(placedFile(place, '/Users/me/clip.mp4')).toEqual({ path: '/Users/me/clip.mp4', reveal: true, openWithApp: true })
-  expect(placedFile(place, '/tmp/elsewhere.txt')).toMatchObject({ reveal: false, openWithApp: false })
+  expect(placedFile(place, '/srv/elsewhere.txt')).toMatchObject({ reveal: false, openWithApp: false })
   expect(placedFile({ ...place, local: false }, 'src/a.txt')).toMatchObject({ reveal: false, openWithApp: false })
 })

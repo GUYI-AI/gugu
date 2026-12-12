@@ -167,7 +167,7 @@ it('offers Finder for a linked file only when its task runs on this computer', a
   expect(platform.writeClipboardText).toHaveBeenLastCalledWith('/Users/me/clip.mp4');
   expect(tilde.onRevealLink).toBeTypeOf('function');
   // Outside home the main process refuses both: no rows that can only fail.
-  const outside = contextMenu(link('/tmp/clip.mp4'));
+  const outside = contextMenu(link('/srv/clip.mp4'));
   expect(outside).toMatchObject({ linkKind: 'path', onCopyLink: expect.any(Function) });
   expect(outside.onRevealLink).toBeUndefined();
   expect(outside.onOpenLinkWithApp).toBeUndefined();
