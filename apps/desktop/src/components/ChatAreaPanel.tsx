@@ -1,4 +1,4 @@
-import { useRosters } from '@/lib/rosterChanges'
+import { useChatAreaRosters } from './chat/useChatAreaRosters'
 import { messageForUser } from '@/lib/userFacingError'
 import { notificationAudience } from './chat/notificationAudience'
 import { PhoneConversationHeading } from '../mobile/chat/PhoneConversationHeading'
@@ -24,8 +24,6 @@ import { LiveForwardMessageDialog } from './chat/ForwardMessageDialog'
 import { useForwardToChats, type ForwardNote } from './chat/forwardToChats'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { requestGroupAgentCreation, UI_EVENTS } from '../lib/uiEvents'
-import { buildGroupRosterCandidates } from '../lib/mention'
-import { topicMentionCandidates } from './chat/topicMentionModels'
 import { resolveGroupRunningIndicator } from '../lib/agentRunningStatusModels'
 import { groupRunningTokens, latestSpokeAt } from '../lib/groupRunningTokenModels'
 import { useReadReceiptPanel } from '@/hooks/useReadReceiptPanel'
@@ -278,15 +276,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   }, [toggleReaction, toast, t])
 
   const groupAgentIds = useMemo(() => groupCollabSnapshot?.agents.map((agent) => agent.id) ?? [], [groupCollabSnapshot?.agents])
-  // 主输入框能点名谁 = 这条线自己的名册;话题还能点来源线的人(被 @ 就是被拉进来,服务端触发器只认来源线成员)。
-  const roster = useMemo(() => groupCollabSnapshot ? buildGroupRosterCandidates(groupCollabSnapshot, identitiesById) : [], [groupCollabSnapshot, identitiesById])
   const sourceChat = useChatsWhile(activeChat?.kind === 'topic').find((chat) => chat.id === activeChat?.source_chat_id)
-  const rosterIds = useRosters(activeChat?.kind === 'topic' ? [activeChat.source_chat_id ?? '', activeChat.id].filter(Boolean) : [])
-  // The first-agent tour asks whether I am still alone in the group: its roster, read while the tour can show.
   const tourChatId = !mobile && blockHost && surfaceVisible && isGroupChat && !threadScope.rootId ? activeChatId : null
-  const tourRoster = useRosters(tourChatId ? [tourChatId] : [])
-  const composerGroupMembers = useMemo(() => activeChat?.kind !== 'topic' ? roster
-    : topicMentionCandidates(roster, rosterIds[activeChat.source_chat_id ?? ''], rosterIds[activeChat.id], identitiesById), [roster, activeChat?.kind, activeChat?.id, activeChat?.source_chat_id, rosterIds, identitiesById])
+  const { composerGroupMembers, tourMembers } = useChatAreaRosters({ activeChat, snapshot: groupCollabSnapshot, identitiesById, tourChatId })
   // One presence subscription per agent drives headers, roster and profile cards.
   const groupAgentStatuses = useAgentDisplayStatuses(groupAgentIds)
   const shownAgent = useShownAgentStatus() // #7199 画头像 / 状态字用的那一份;在跑、提醒照旧读原读数
@@ -550,7 +542,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       )}
 
       <ProductTourGroup chatId={tourChatId}
-        name={shownActiveChatName} userId={user?.id} members={tourChatId ? tourRoster[tourChatId] : null} roster={groupCollabError ? null : groupCollabSnapshot} messages={messages}>
+        name={shownActiveChatName} userId={user?.id} members={tourMembers} roster={groupCollabError ? null : groupCollabSnapshot} messages={messages}>
       {chatListRows.length > 0 && (
         <ChatMessageList
           resetKey={chatResetKey}

@@ -1,9 +1,5 @@
-import { useSharedGroupAgents } from '@/store/sharedGroupAgents'
-import { useRosters } from '@/lib/rosterChanges'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
-import { useReadContacts } from '@/hooks/useReadContacts'
-import { contactGroups } from '@/lib/contactsReplicas'
-import { useReplica } from '@/lib/replica'
+import { useContactsPanelReads } from './contacts/useContactsPanelReads'
 import { myAgents, peopleContacts } from './contacts/contactSelectors'
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AgentSettingsModal } from './agentsettings/AgentSettingsModal'
@@ -26,7 +22,7 @@ import {
 } from '@/lib/icons'
 import { OnContactsHidden } from './contacts/OnContactsHidden'
 import { GroupNameEditor } from './contacts/GroupNameEditor'
-import { useContactsStore } from '../store/contactsContext'
+import { useContactsStore, type ContactsLoadStatus } from '../store/contactsContext'
 import { useChatStore, useStoreValueBy } from '../store/chatContext'
 import { useAuth } from '../store/auth'
 import { NewFriendsPanel } from './NewFriendsPanel'
@@ -216,7 +212,9 @@ function ContactsNav({
   onOpenGroupChat,
   onCreateGroup,
   onRenameGroup,
-  onDeleteGroup
+  onDeleteGroup,
+  contactsStatus,
+  groupChatsStatus
 }: {
   selected: LeftSel
   mobile?: boolean
@@ -234,8 +232,9 @@ function ContactsNav({
   onCreateGroup: (name: string) => Promise<string | null>
   onRenameGroup: (groupId: string, name: string) => Promise<void>
   onDeleteGroup: (groupId: string) => Promise<void>
+  contactsStatus: ContactsLoadStatus
+  groupChatsStatus: ContactsLoadStatus
 }) {
-  const { contactsStatus, groupChatsStatus } = useContactsStore()
   const [creatingGroup, setCreatingGroup] = useState(false)
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null)
 
@@ -377,6 +376,7 @@ type GroupChatsDetailProps = {
   onGroupLeave?: (group: ContactGroupChat) => void
   groupPinned?: Map<string, boolean>
   groupNotifMuted?: Map<string, boolean>
+  groupChatsStatus: ContactsLoadStatus
 }
 
 function useGroupChatSelection(groups: ContactGroupChat[], mobile: boolean, groupPinned: GroupChatsDetailProps['groupPinned']) {
@@ -424,10 +424,9 @@ function groupChatMenu(
 }
 
 function GroupChatsDetail(props: GroupChatsDetailProps) {
-  const { groups, mobile = false, onBack, onOpenGroupChat, onCreateGroup, groupPinned } = props
+  const { groups, mobile = false, onBack, onOpenGroupChat, onCreateGroup, groupPinned, groupChatsStatus } = props
   const { visibleGroups, selectedGroup, selectedGroupId, setSelectedGroupId } = useGroupChatSelection(groups, mobile, groupPinned)
   const title = groupChatListTitle()
-  const { groupChatsStatus } = useContactsStore()
 
   if (mobile && selectedGroupId) {
     return (
@@ -511,12 +510,12 @@ export const ContactsPanel = memo(function ContactsPanel({
   onOpenAgentCreateDraft
 }: ContactsPanelProps) {
   useTranslation('contacts')
-  useReadContacts()
-  useReplica(contactGroups, [])
   const {
     contacts,
     groups,
     groupChats,
+    contactsStatus,
+    groupChatsStatus,
     pendingRequestCount,
     sentRequests,
     loadingContacts,
@@ -534,8 +533,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   const { toast } = useToast()
   const { pinChat, setChatNotificationLevel, leaveGroup } = useChatStore('pinChat', 'setChatNotificationLevel', 'leaveGroup')
   const chats = useStoreValueBy((store) => store.chats, (store) => store.chats.map((c) => [c.id, c.kind, c.peer_user_id, c.is_pinned, c.notification_level]))
-  const rosterIds = useRosters(useMemo(() => groupChats.map((group) => group.id), [groupChats]))
-  const sharedGroupAgents = useSharedGroupAgents(true)
+  const { rosterIds, sharedGroupAgents } = useContactsPanelReads(groupChats)
   const [selectedNav, setSelectedNav] = useState<LeftSel>('contacts')
   const [mobilePane, setMobilePane] = useState<MobileContactsPane>('nav')
   const [query, setQuery] = useState('')
@@ -1011,6 +1009,8 @@ export const ContactsPanel = memo(function ContactsPanel({
             await deleteGroup(groupId)
             if (selectedNav === `group:${groupId}`) setSelectedNav('contacts')
           }}
+          contactsStatus={contactsStatus}
+          groupChatsStatus={groupChatsStatus}
         />
       )}
 
@@ -1026,6 +1026,7 @@ export const ContactsPanel = memo(function ContactsPanel({
             onGroupToggleNotif={handleGroupToggleNotif}
             onGroupLeave={handleGroupLeave}
             groupPinned={groupPinned} groupNotifMuted={groupNotifMuted}
+            groupChatsStatus={groupChatsStatus}
           />
         ) : null
       ) : selectedNav === 'add_friend' ? (
