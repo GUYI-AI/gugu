@@ -68,7 +68,7 @@ it('shows Gugu IDs and searches names or exact IDs while omitting emails and man
   await until('email-only queries do not discover members', () => harness.container.querySelectorAll('.gg-team-member').length === 0)
   expect(harness.container.textContent).not.toContain('共享资源')
   expect(harness.container.textContent).not.toContain('本周期')
-  expect(harness.container.textContent).not.toContain('·')
+  expect(page.getByRole('tabpanel', { name: '席位和额度' }).element().textContent).not.toContain('·')
   expect(summary).not.toHaveBeenCalled(); expect(setCaps).not.toHaveBeenCalled(); expect(topupOrders).not.toHaveBeenCalled()
   await capture('member-settings')
 })

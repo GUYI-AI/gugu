@@ -1,5 +1,6 @@
 import { registerLocaleNamespace } from '@/i18n'
-const zh = {
+
+const catalog = { 'zh-CN': {
   inactiveAssignments: '查看非活跃成员归属', inactiveAssignment: '非活跃成员', noInactiveAssignments: '此部门没有非活跃成员归属。',
   backToOrg: '返回选中的组织范围', recentActivity: '近期活动', recentScope: '查看有权进入的群中的团队 Agent 共享发言；不包含内容或运行日志。',
   allDepartments: '所有部门', allAgents: '所有 Agent', activityWindow: '时间窗口', day1: '近一天', day7: '近七天', day30: '近三十天',
@@ -43,8 +44,7 @@ const zh = {
   badMove: '无法移动到自身、下属部门，或超过 8 层。', editFailed: '保存失败。请检查权限或重试。', checkingOrganization: '正在核对组织版本，暂不能保存。', organizationRevisionUnavailable: '暂时无法核对组织版本。草稿已保留，请重试。', editRevisionChanged: '组织已变更。请关闭此窗口，再发起编辑。', nothingChanged: '无需改动：值与当前记录相同。',
   save: '保存', saving: '正在保存…', cancel: '取消', saved: '组织变更已保存。', pagination: '分页', previous: '上一页', next: '下一页', page: '第 {{number}} 页',
   currentScope: '当前范围：{{name}}', viewAgents: '查看 Agent', teamRoleScope: '作用域：{{name}}', selectedRoom: '当前群：{{name}}',
-}
-const en: Record<keyof typeof zh,string> = {
+}, 'en-US': {
   inactiveAssignments: 'Show inactive assignments', inactiveAssignment: 'Inactive seat', noInactiveAssignments: 'This department has no inactive assignments.',
   backToOrg: 'Back to organization scope', recentActivity: 'Recent activity', recentScope: 'Shared Agent posts across groups you can access. This contains neither message content nor run logs.',
   allDepartments: 'All departments', allAgents: 'All Agents', activityWindow: 'Time window', day1: 'Last day', day7: 'Last 7 days', day30: 'Last 30 days',
@@ -88,5 +88,6 @@ const en: Record<keyof typeof zh,string> = {
   badMove: 'Cannot move under itself, one of its descendants, or below depth eight.', editFailed: 'Could not save. Check permissions or retry.', checkingOrganization: 'Checking the organization revision. Save is paused.', organizationRevisionUnavailable: 'Could not verify the organization revision. Your draft is still here.', editRevisionChanged: 'The organization changed. Close this window and start the edit again.', nothingChanged: 'Nothing to change: this is already the saved value.',
   save: 'Save', saving: 'Saving…', cancel: 'Cancel', saved: 'Organization change saved.', pagination: 'Pagination', previous: 'Previous', next: 'Next', page: 'Page {{number}}',
   currentScope: 'Current scope: {{name}}', viewAgents: 'View Agents', teamRoleScope: 'Scope: {{name}}', selectedRoom: 'Current group: {{name}}',
-}
-registerLocaleNamespace('teamWorkspace', { 'zh-CN': zh, 'en-US': en })
+} }
+type Label = keyof typeof catalog['zh-CN'] | keyof typeof catalog['en-US']
+registerLocaleNamespace('teamWorkspace', catalog satisfies Record<keyof typeof catalog, Record<Label, string>>)
