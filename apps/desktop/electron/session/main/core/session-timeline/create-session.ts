@@ -128,7 +128,8 @@ function offeredSessionViews(agent: AgentPayload): SessionpageSessionView[] {
  */
 function declaredPermissionModes(agent: AgentPayload): GuguPermissionMode[] {
   const legs = offeredSessionViews(agent).map(sessionpageLegOfView);
-  return GUGU_PERMISSION_MODES.filter((mode) => mode !== 'ai-review' && (
+  // 规划由 `/plan` 进出,不在新建时的档位里。
+  return GUGU_PERMISSION_MODES.filter((mode) => mode !== 'ai-review' && (mode !== 'plan' || agent.id === 'mimocode') && (
     legs.length === 0
       ? agentSupportsPermissionMode(agent.capabilities, mode)
       : legs.every((leg) => agentSupportsPermissionMode(agent.capabilities, mode, leg))));

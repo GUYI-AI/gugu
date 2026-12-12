@@ -12,6 +12,7 @@ import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { imSelectors, type AccountImRepository, type IdentityPublication } from '../lib/imRepository'
 import { prepareProjectedReadWatermark } from './chatRealtimeMutations'
+import { announceLiveCalls } from '../lib/messages/liveCalls'
 import { currentAuthSessionSignal } from '../lib/authSessionLoss'
 import { publishChatRemovalFacts } from '../lib/chatRemovalBridge'
 import {
@@ -154,7 +155,9 @@ export async function notifyForArrival(
 function acknowledgeOnScreenChatRows(
   rows: readonly ChatItem[],
   context: {
-    current?: readonly ChatItem[]
+    accountId: string
+    currentById: ReadonlyMap<string, ChatItem>
+    serviceById: ReadonlyMap<string, ChatItem>
     onScreen: (chatId: string) => boolean
     canAcknowledge?: (chatId: string) => boolean
     /** 屏幕上真正可见的最大 seq(已落地的窗口消息);确认不得越过它。 */
@@ -164,10 +167,9 @@ function acknowledgeOnScreenChatRows(
     deferPersist?: (persist: () => void) => void
   },
 ): ChatItem[] {
-  const currentById = new Map(context.current?.map((chat) => [chat.id, chat]) ?? [])
-  return rows.map((chat) => {
-    if (!context.onScreen(chat.id) || context.canAcknowledge?.(chat.id) === false) return chat
-    const current = currentById.get(chat.id)
+  const acknowledge = (chat: ChatItem) => {
+    if (context.canAcknowledge?.(chat.id) === false) return chat
+    const current = context.currentById.get(chat.id)
     // Choose the whole read tuple before raising its version. Combining an old count/locator
     // with a new optimistic version would defeat the merge's stale-response protection.
     const [basis] = mergeFetchedChatsPreservingActiveLocal([chat], current ? [current] : [], chat.id,
@@ -186,6 +188,17 @@ function acknowledgeOnScreenChatRows(
     if (context.deferPersist) context.deferPersist(persist)
     else persist()
     return prepared.chat
+  }
+  return rows.map(chat => {
+    if (!context.onScreen(chat.id)) return chat
+    const row = acknowledge(chat)
+    // Either the snapshot's newer read tuple or this acknowledgement can clear calls. Pass the original
+    // count to the matching opening only; never put it back into the list or change the read position.
+    const listed = context.serviceById.get(chat.id) ?? chat
+    if (listed.first_call && listed.calls > row.calls) {
+      announceLiveCalls([], { accountId: context.accountId, chatId: chat.id, firstSeq: listed.first_call.seq, count: listed.calls })
+    }
+    return row
   })
 }
 
@@ -273,7 +286,7 @@ export function useChatProjectionBinding(deps: {
       { preserveMissingActive: !revokeSelected })
     const pendingReads: Array<() => void> = []
     const acknowledged = acknowledgeOnScreenChatRows(merged, {
-      current, onScreen: isChatOnScreen, canAcknowledge, visibleSeqOf,
+      accountId, currentById, serviceById, onScreen: isChatOnScreen, canAcknowledge, visibleSeqOf,
       deferPersist: (persist) => pendingReads.push(persist),
     })
     acceptRows(accountId, shareRows(current, acknowledged))

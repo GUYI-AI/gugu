@@ -52,7 +52,7 @@ it('keeps whitespace-only drafts unsent and refreshes the list after creating a 
   service.list.mockResolvedValueOnce([]).mockResolvedValue([created])
   service.create.mockResolvedValue(created)
   await renderWithAppProviders(harness, <AgentTasksPane agent={agent(id)} />, { auth: { id: owner } })
-  await settled(() => expect(service.list).toHaveBeenCalledWith(id))
+  await settled(() => expect(service.list).toHaveBeenCalledWith(id, expect.any(AbortSignal)))
   await clickElement(element('add')!)
   await typePrompt('   ')
   expect(element<HTMLButtonElement>('save')!.disabled).toBe(true)

@@ -309,7 +309,8 @@ describe('pluginRegistry', () => {
     // 阳性对照:这条判据真的扫到了东西,而不是因为一个都没匹配上而平凡通过。
     expect(checked).toContain('claude:plan');
     expect(checked).toContain('codex:read-only');
-    expect(checked).toContain('opencode:plan');
+    expect(checked).toContain('qwen:read-only');
+    expect(checked).toContain('opencode:read-only');
     expect(checked).toContain('opencode:full-access');
     expect(checked).toContain('mimocode:plan');
     expect(checked).toContain('mimocode:edit');
@@ -772,7 +773,7 @@ describe('pluginRegistry', () => {
     //        没有会话级落点了)。**同日补回终端腿那一格** —— `--agent-file` 一直在顶层
     //        `kimi` 命令上,当时判它「用不了」只对了一半:与 -S/-C 互斥是真的,但缺的是把
     //        `isResuming` 递到物化层(现已补),不是没法挡。协议腿那一格仍是欠账,没假装补上。
-    //      + qoder 的 model / autonomy（settings 文档 + 两个 QODER_* 变量 ⇒ 'process-config'）
+    //      + qoder 的 model@tui（'config-file'）/ autonomy（'process-config'）
     //      + kimi.promptBlocks **两格**：`@acp`='session-context'（没有系统位，同一段话
     //        以用户级载体进首轮）+ `@tui`='prompt-file-argv'（`--agent-file`）。
     //        ⚠️ 2026-08-28 一度减为一格（`KIMI_SESSION_TUI_ENABLED = false` 让 `surfaces` 不含
@@ -1364,9 +1365,12 @@ describe('pluginRegistry', () => {
     // 别家字节一个没变(mac1 量:去掉这一条后长度 4111、哈希仍是 09c624df…fa913)。
     // kiro 2026-11-08 left this snapshot with its terminal leg: the one entry goes, the others keep every byte.
     // #2815: Codex edit now explicitly sets -s workspace-write, -a on-request, and the user reviewer (+76 serialized bytes).
-    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76);
+    // Approval tiers as Orca: Edit is no longer offered outside Claude/Antigravity, so a recorded Edit resolves down to Ask —
+    // codex `workspace-write` → `read-only` (−6), gemini `auto_edit` → `default` (−2), codebuddy `acceptEdits` → `default` (−4),
+    // kilocode gains `"--agent","ask",` (+16); every other provider keeps its bytes.
+    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-      '42a83c4fe36c3141c885186c396fec870b1668b01f2b4d7850d87f0f2894ada8'
+      'fc3d0e5464a930d4210891c8693d91ea1c1fbb66d3266e5f017c2428ee6a60dd'
     );
   });
 

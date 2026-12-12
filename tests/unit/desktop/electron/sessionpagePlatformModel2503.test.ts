@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createLogger } from '../../../../apps/desktop/electron/lib/logger'
+import { findInjectionContract } from '../../../../apps/desktop/electron/engine-injection-contract'
 import { deferred } from '../../../support/testHarness'
 const listAgents = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const loadEngine = vi.fn<(...args: unknown[]) => Promise<unknown>>()
@@ -130,6 +131,7 @@ const {
   assertUserModelAllowed,
   codexPlatformInjection,
   platformModelForSession,
+  sessionBundleModelFor,
   withPlatformDeclaration,
   reissueExpiredPlatformModelForSession,
   releasePlatformModelForSession,
@@ -1117,6 +1119,15 @@ describe('#2503 session-page sessions carry the designated model', () => {
     expect(revokePlatformModelAccess).toHaveBeenCalledTimes(1)
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(authProvider, 'access-old')
   })
+  it('declares the Qoder settings path only on the terminal, without enabling ACP', () => {
+    expect(findInjectionContract('qoder', 'tui')).toMatchObject({
+      credentialSinks: [{ process: 'visibleClient', carrier: 'settingsDocumentFile' }],
+      tokenLifetime: 'visibleClient', tokenReuseProbe: 'none', wired: true,
+    })
+    expect(findInjectionContract('qoder', 'cui')?.wired).toBe(false)
+    expect(sessionBundleModelFor('qoder', 'acp', { modelCapability: { dialect: 'qoder-byok-settings', model: 'fixture-qoder' } })).toBeNull()
+  })
+
   it('pins opencode by config document', async () => {
     agentOnThisSession()
     platformLaunch('glm-5.2-codex', 60_000, 1_000_000)

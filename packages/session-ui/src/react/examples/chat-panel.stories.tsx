@@ -21,7 +21,7 @@ import type {
   ContextMentionProvider,
   MentionItem,
 } from '../components/chat-composer';
-import type { ComposerPermissionRequest } from '../components/chat-composer/permission-band';
+import type { ComposerPermissionRequest } from '../components/chat-composer/approval-card';
 import { basename } from '../components/prompt-editor/mention-pill-helpers';
 import type { PromptEditorRef } from '../components/prompt-editor/types';
 import { Box } from '../primitives/box';

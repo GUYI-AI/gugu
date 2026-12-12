@@ -32,7 +32,8 @@ export function createAppGatewayRuntimeHost(deps: AppGatewayRuntimeHostDeps) {
 
   /** #6634 问题 14 app_* for one session-page session: a relative folder its agent passes is taken from its working copy. */
   function appActionsFor(sessionId: string) {
-    return (action: unknown, signal?: AbortSignal) => emdashBridge()!.runEmdashExtensionAction(action, {
+    return (action: unknown, signal?: AbortSignal, approval?: import('../src/session/shared/extensions/host-actions').AppApprovalDestination) => emdashBridge()!.runEmdashExtensionAction(action, {
+      ...(approval ? { approval } : {}),
       sessionId: sessionId,
       ...(signal ? { signal } : {}),
       workspaceRoot: async () => (await appCallerSessionContext(sessionId))?.workspaceRoot ?? null,

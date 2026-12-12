@@ -11,8 +11,8 @@ vi.mock("../../../../apps/desktop/src/lib/realtimeChannel", () => ({
 }))
 vi.mock("../../../../apps/desktop/src/lib/supabase", () => ({
   dataClient: { schema: () => ({ from: (table: string) => ({ select: () => table === "experts"
-    ? { order: () => ({ order: async () => { reads.count += 1; return { data: experts.map((row) => ({ ...row })), error: null } } }) }
-    : Promise.resolve({ data: [], error: null }) }) }) },
+    ? { order: () => ({ order: () => ({ abortSignal: async () => { reads.count += 1; return { data: experts.map((row) => ({ ...row })), error: null } } }) }) }
+    : { abortSignal: async () => ({ data: [], error: null }) } }) }) },
 }))
 
 const { followRendererSession, queryClient } = await import("../../../../apps/desktop/src/lib/replica")

@@ -45,6 +45,8 @@ export const autoApproveCapability = definePluginCapability()(
         edit: modeEntrySchema.optional(),
         'ai-review': modeEntrySchema.optional(),
         'full-access': modeEntrySchema.optional(),
+        // 「用 agent 自己的设置」没有原生档可对应:咕咕什么都不下发。
+        own: z.never().optional(),
       })
       .optional(),
     /**

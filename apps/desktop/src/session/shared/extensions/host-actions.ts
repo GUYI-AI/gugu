@@ -251,6 +251,14 @@ export interface AppConsentRequester {
  */
 export interface AppInstallAsk {
   request: AppInstallConsentRequest;
+  approvalChatId?: string;
+}
+
+/** Host-only delivery. Only the locator and display names leave the session. */
+export interface AppApprovalDestination {
+  chatId: string;
+  agentUserId: string;
+  post: (itemId: string, app: string, agent: string) => void;
 }
 export const APP_INSTALL_OPTION = 'install';
 export const APP_INSTALL_DECLINE_OPTION = 'decline';
