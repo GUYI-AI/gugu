@@ -175,7 +175,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
       // 找自己的文件,打进主进程包会断;根 dependencies 声明两者,electron-builder 原样带进包。
       // sharp draws image previews in the plain-Node server (core local/files/nodeImagePreview); never loaded in Electron.
       // The desktop-only Cursor reader ships as an npm dependency with its license and uses the same native SQLite module.
-      external: ['ws', '@playwright/mcp', 'playwright-core', 'cursor-history', 'sharp', './server-boot.cjs', ...EMDASH_EXTERNAL],
+      external: ['ws', '@playwright/mcp', 'playwright-core', 'cursor-history', 'classic-level', 'sharp', './server-boot.cjs', ...EMDASH_EXTERNAL],
       output: {
         paths: id => id.replaceAll('\\', '/').endsWith('/server-boot.cjs') ? './server-boot.cjs' : id,
         // Electron 28 = Node 18:`globalThis.crypto` 不是全局,会话页 runtime 裸用
