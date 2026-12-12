@@ -1,5 +1,9 @@
 import { observer } from 'mobx-react-lite';
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { readArchivedGroups, subscribeArchivedGroups } from '@/lib/archivedGroupsRead';
+import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
+import { isArchivedOwnedAgent, isOwnedAgent } from '@/lib/ownedAgentConversation';
+import { useShellIdentity } from '@/lib/shellIdentity';
 import { publishOneListEnds, publishSidebarFreshAgents, useSidebarFilters, type OneListEndRow, type SidebarFreshAgent } from '@/lib/sidebarChatsBridge';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
@@ -23,13 +27,22 @@ import { SidebarChatsSection } from './sidebar-chats-section';
 
 export const SidebarOneList = observer(function SidebarOneList() {
   const chats = useChatSummaries();
+  const archived = useSyncExternalStore(subscribeArchivedGroups, readArchivedGroups);
+  const owner = useShellIdentity()?.ownerId;
+  const directory = archived.size ? readIdentityDirectoryBridge() : undefined;
+  const identities = useSyncExternalStore(listener => directory?.subscribe(listener) ?? (() => {}), () => directory?.getSnapshot());
+  const profiles = useSyncExternalStore(listener => directory?.subscribe(listener) ?? (() => {}), () => directory?.getProfiles());
+  const displaced = (chatId: string, id: string | null) => {
+    const agent = id ? identities?.[id] : undefined;
+    return archived.has(chatId) && isOwnedAgent(agent, owner) && !isArchivedOwnedAgent(agent, id ? profiles?.[id] : undefined, owner);
+  };
   const filters = useSidebarFilters();
   const pins = useSidebarPinnedAgents();
   const showAgents = matchesSidebarFilters(filters, 'agent', false, false);
   const pinned = showAgents ? withoutAgentDm(pins, chats.values()) : [];
   const pinnedIds = new Set(pinned.map((pin) => pin.sessionId));
   const withoutChat = showAgents
-    ? withoutAgentDm(sidebarStore.standaloneSessions, chats.values()).filter((session) => !pinnedIds.has(session.sessionId))
+    ? withoutAgentDm(sidebarStore.standaloneSessions(displaced), chats.values()).filter((session) => !pinnedIds.has(session.sessionId))
     : [];
   const { fresh, rest } = freshBeforeChatList(withoutChat, chats.values());
   const tail = oneListTail(rest);

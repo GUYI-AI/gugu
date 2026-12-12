@@ -13,6 +13,7 @@ import { useAuth } from '../../store/auth'
 import { useContactsStore } from '../../store/contactsContext'
 import { ChatPickSheet } from '../chat/ChatPickSheet'
 import { personPickRow } from '../chat/forwardMessageUtils'
+import { pickSections } from '@/lib/pick/pickSections'
 import { useToast } from '../toastContext'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
@@ -91,7 +92,7 @@ export function ShareAgentModal({
       title={t('inviteAgent.title', { name: agent.display_name })}
       testId="share-agent-picker"
       onClose={() => { if (!busy) onClose() }}
-      rows={rows}
+      sections={pickSections([{ id: 'contacts', items: rows }])}
       selected={selected}
       onToggle={toggle}
       query={query}

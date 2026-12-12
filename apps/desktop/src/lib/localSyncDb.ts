@@ -82,8 +82,8 @@ async function openCurrentDatabase(factory: IDBFactory): Promise<IDBDatabase> {
   let source: StoreRows | null = null
   let current = await openFreshDatabase(factory, null)
   if (!current) {
-    source = await readLegacyRows(factory)
-    current = await openFreshDatabase(factory, source)
+    if (!await legacyDatabaseAbsent(factory)) source = await readLegacyRows(factory)
+    current = await openFreshDatabase(factory, source ?? 'empty')
     if (!current) throw new Error('Local IM database creation was aborted')
   }
   let state = await readMigrationState(current)
@@ -95,7 +95,9 @@ async function openCurrentDatabase(factory: IDBFactory): Promise<IDBDatabase> {
       cacheLog.error({ counts: rowCounts(copy), expected: rowCounts(source) }, 'local IM cache copy did not read back identical; keeping the previous database')
       current.close()
       await deleteDatabase(factory, DB_NAME)
-      return openLegacyDatabase(factory, LEGACY_SERVING_VERSION)
+      const serving = await openLegacyDatabase(factory, LEGACY_SERVING_VERSION)
+      if (!serving) throw new Error('Local IM database copy did not verify and the previous database is gone')
+      return serving
     }
     await writeMigrationState(current, 'verified')
     state = { state: 'verified' }
@@ -104,8 +106,19 @@ async function openCurrentDatabase(factory: IDBFactory): Promise<IDBDatabase> {
   return current
 }
 
-/** Opens the current database; creates it from `rows` (null: refuse to create, so the rows can be read first). */
-function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise<IDBDatabase | null> {
+// Enumerating is only an optimization: if the result is unknown, keep the normal migration path.
+async function legacyDatabaseAbsent(factory: IDBFactory): Promise<boolean> {
+  try {
+    const databases = await factory.databases?.()
+    return databases?.every(db => typeof db.name === 'string' && db.name !== LEGACY_DB_NAME) ?? false
+  } catch (error) {
+    cacheLog.warn({ error }, 'Cannot list databases; checking the legacy cache directly')
+    return false
+  }
+}
+
+/** null probes without creating; 'empty' initializes a fresh profile without a legacy copy. */
+function openFreshDatabase(factory: IDBFactory, rows: StoreRows | 'empty' | null): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
     const request = factory.open(DB_NAME, DB_VERSION)
     let refused = false
@@ -132,8 +145,10 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise
       db.createObjectStore(RETIRED_ACCOUNTS, { keyPath: 'accountId' })
       db.createObjectStore(MIGRATION_STORE, { keyPath: 'key' })
       for (const name of IM_STORE_NAMES) db.createObjectStore(name, { keyPath: KEY_PATHS[name] })
-      for (const name of COPIED_STORES) for (const row of rows[name] ?? []) transaction.objectStore(name).put(row)
-      transaction.objectStore(MIGRATION_STORE).put({ key: 'legacy', state: 'copied' satisfies MigrationState })
+      if (rows !== 'empty') {
+        for (const name of COPIED_STORES) for (const row of rows[name] ?? []) transaction.objectStore(name).put(row)
+      }
+      transaction.objectStore(MIGRATION_STORE).put({ key: 'legacy', state: (rows === 'empty' ? 'done' : 'copied') satisfies MigrationState })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = (event) => {
@@ -148,6 +163,7 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise
 /** Every row of the previous database (opening it runs its own schema upgrades first). Reads stores, never indexes. */
 async function readLegacyRows(factory: IDBFactory): Promise<StoreRows> {
   const legacy = await openLegacyDatabase(factory)
+  if (!legacy) return {}
   try {
     const rows = await readRows(legacy)
     return { ...rows, chat: ((rows.chat ?? []) as LocalImRow[]).flatMap(takeOver) }
@@ -273,10 +289,39 @@ function applyMemoryOperations(stores: MemoryStores, operations: readonly LocalI
   }
 }
 
-async function openLegacyDatabase(indexedDb: IDBFactory, atLeast = LEGACY_SCHEMA_VERSION): Promise<IDBDatabase> {
-  const stored = (await indexedDb.databases()).find(database => database.name === LEGACY_DB_NAME)?.version ?? 0
+/**
+ * The previous database, opened at the version it is stored at if higher than `atLeast` (one that kept serving is at v7).
+ * Its version is asked of the database itself, by opening it without one first: no list of databases, which some
+ * browsers do not have or refuse. Null: there is none; the probe that found so creates none.
+ */
+async function openLegacyDatabase(indexedDb: IDBFactory, atLeast = LEGACY_SCHEMA_VERSION): Promise<IDBDatabase | null> {
+  const stored = await legacyVersion(indexedDb)
+  return stored === null ? null : openLegacyAt(indexedDb, Math.max(atLeast, stored))
+}
+
+/** The previous database's version, or null when there is none (the open that would create it is aborted). */
+function legacyVersion(indexedDb: IDBFactory): Promise<number | null> {
   return new Promise((resolve, reject) => {
-    const request = indexedDb.open(LEGACY_DB_NAME, Math.max(atLeast, stored))
+    const request = indexedDb.open(LEGACY_DB_NAME)
+    let absent = false
+    request.onupgradeneeded = () => {
+      // Only a database that does not exist is upgraded by an open without a version: it is not made.
+      absent = true
+      request.transaction?.abort()
+    }
+    request.onsuccess = () => { const { version } = request.result; request.result.close(); resolve(version) }
+    request.onerror = (event) => {
+      if (!absent) { reject(request.error ?? new Error('Failed to open local IM database')); return }
+      event.preventDefault()
+      resolve(null)
+    }
+    request.onblocked = () => reject(new Error('Local IM database upgrade is blocked by another open client'))
+  })
+}
+
+function openLegacyAt(indexedDb: IDBFactory, version: number): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDb.open(LEGACY_DB_NAME, version)
     let migrationError: Error | null = null
     request.onupgradeneeded = (event) => {
       const db = request.result

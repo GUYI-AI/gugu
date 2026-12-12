@@ -51,7 +51,8 @@ it('passes selected members when creating a group', async () => {
   await renderWithAppProviders(h, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={vi.fn()} />, { ...providers, chat: { chats: [], createGroupChat: create } })
   await typeInto(q<HTMLInputElement>('create-group-name'), 'Trip')
   await clickElement(q('create-group-next'))
-  const confirm = () => [...document.querySelectorAll('button')].find((b) => b.textContent === '创建群聊')!
+  const confirm = () => document.querySelector<HTMLButtonElement>('[data-picker-confirm]')!
+  expect(confirm().textContent).toBe('新建群聊')
   await alice()
   expect(confirm().disabled).toBe(false)
   await clickElement(await alice())

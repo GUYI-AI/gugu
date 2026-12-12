@@ -19,7 +19,7 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { ArchivedAgentLabel } from './ArchivedAgentLabel'
 import { GroupAddMenu } from './GroupAddMenu'
 import { TopicAddButton } from './RoomCardActions'
-import { GroupNameInlineEdit } from './GroupNameInlineEdit'
+import { TopicNameEdit } from './TopicNameEdit'
 import { Button } from '../ui/Button'
 import { Hint } from '../ui/Tooltip'
 import { SectionLabel } from '../ui/SectionLabel'
@@ -52,7 +52,6 @@ import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { getAgentTypeLabel } from '@gugu/core/shared/enums/agentTypeModels'
 import { Avatar } from '../Avatar'
 import { AgentOwnerLabel } from '../AgentOwnerLabel'
-import { chatService } from '../../lib/chat'
 import { groupAgentDisplayStatus } from '../../lib/groupAgentStatus'
 import type { Identity } from '../../lib/displayIdentity'
 import { useAgentDisplayStatuses } from '../../hooks/useAgentDisplayStatus'
@@ -283,15 +282,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   })
 
   // 管理能力来自服务端;话题参与角色不授予改名权。
-  const [renamed, setRenamed] = useState<string | null>(null)
-  useEffect(() => { setRenamed(null) }, [chatId, chatName])
-  const topicName = renamed ?? chatName ?? null
-  const viewerIsManager = settings?.can_manage === true
-  const canRenameTopic = chatKind === 'topic' && viewerIsManager
-  const handleRenameTopic = useCallback(async (next: string) => {
-    const updated = await chatService.updateGroupChatSettings(chatId, { name: next })
-    setRenamed(updated.name ?? next)
-  }, [chatId])
+  const canRenameTopic = chatKind === 'topic' && settings?.can_manage === true
   // 引擎:presence 的 agent_type(这一行本来就订着它);没有就不画,❌ 默认成某个引擎。
   const engineLabel = useCallback((agent: GroupAgentItem): string | null => {
     const agentType = agentEngines[agent.id]
@@ -328,7 +319,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
         style={MEMBER_LIST_PANEL_STYLE}
       >
         {memberListHeader({ head, chatId, chatKind, topic }, {
-          mobile, query, setQuery, topicName, canRenameTopic, handleRenameTopic, showInvite: group.showInvite, t,
+          mobile, query, setQuery, topicName: chatName ?? null, canRenameTopic, showInvite: group.showInvite, t,
         })}
 
         {memberListSearch(snapshot, mobile, chatKind, query, setQuery, t)}
@@ -452,13 +443,12 @@ function memberListAgentRow(member: UnifiedMember, {
 
 function memberListHeader(
   { head, chatId, chatKind, topic }: Pick<MemberListPanelProps, 'head' | 'chatId' | 'chatKind' | 'topic'>,
-  { mobile, query, setQuery, topicName, canRenameTopic, handleRenameTopic, showInvite, t }: {
+  { mobile, query, setQuery, topicName, canRenameTopic, showInvite, t }: {
     mobile: boolean
     query: string
     setQuery: (query: string) => void
     topicName: string | null
     canRenameTopic: boolean
-    handleRenameTopic: (next: string) => Promise<void>
     showInvite: boolean
     t: MemberListTranslate
   },
@@ -469,15 +459,7 @@ function memberListHeader(
         <>
           <span style={MEMBER_LIST_TITLE_STYLE}>{t('group.memberList.titleTopic')}</span>
           <div style={TOPIC_NAME_EDIT_STYLE} data-testid="topic-name-edit">
-            <GroupNameInlineEdit
-              name={topicName}
-              canEdit={canRenameTopic}
-              onCommit={handleRenameTopic}
-              labels={{
-                editHint: t('group.renameHintTopic'),
-                placeholder: t('group.renamePlaceholderTopic'),
-              }}
-            />
+            <TopicNameEdit chatId={chatId} name={topicName} canEdit={canRenameTopic} />
           </div>
         </>
       ) : t('group.memberList.title'),

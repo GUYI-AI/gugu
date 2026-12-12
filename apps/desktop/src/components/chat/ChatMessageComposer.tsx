@@ -156,7 +156,9 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     closePicker()
     inputRef.current?.blur()
   }, [hidden, mobile, takenOver, closePicker, cancelReturn])
-  const receiveInput = useCallback((element: HTMLElement | null) => { inputRef.current = element }, [])
+  // The editor arrives after this component mounts: an entry into a conversation just opened waits for it.
+  const [editorUp, setEditorUp] = useState(false)
+  const receiveInput = useCallback((element: HTMLElement | null) => { inputRef.current = element; setEditorUp(!!element) }, [])
   const enqueueFiles = useCallback((files: File[], recentPhotoId?: string) => {
     const picked = fileSelection.choose(files)
     if (picked.length) setAttachments((pending) => [...pending, ...picked.map(({ file, id }) => ({
@@ -206,7 +208,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   }
 
   useEffect(() => registerComposerFocusTarget(() => inputRef.current), [])
-  useComposerEntryFocus(chatId ? 'chat:' + chatId : null, !hidden && props.entryActive === true, () => {
+  useComposerEntryFocus(chatId ? 'chat:' + chatId : null, !hidden && editorUp && props.entryActive === true, () => {
     if (!disabled) focusComposer('chat-entry', { mobileShell: mobile, target: () => inputRef.current })
   })
   // 面板占的是键盘的位置:一点输入框(键盘要起来)就收起。
@@ -309,7 +311,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
             id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
           })} />}
           phoneChatActions={mobile ? {
-            signedLayout: signedPhoneGroup,
+            signedLayout: signedPhoneGroup, roomControls: props.roomControls,
             expressions: <PhoneComposerExpressionButton open={expressionsOpen} disabled={!expressionsEnabled} inFlow signedLayout={signedPhoneGroup}
               controls={phonePanelOpen ? phonePanelId : undefined} onClick={() => togglePhonePicker('expressions')} />,
             attachment: <ComposerToolbarButton title={t(attachOpen ? 'composerExpressions.keyboard' : 'composer.attach')}

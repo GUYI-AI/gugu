@@ -21,7 +21,7 @@ function assertNever(value: never): never {
 // Only this module seals lifecycle values. Hydration can only construct non-running states.
 function seal(value: LifeShape): Life { return value as Life }
 function unchanged(state: Life): Transition { return [state, []] }
-type RowlessEvent = Exclude<Event, { k: 'discard-row' | 'turn-stop' }>
+type RowlessEvent = Exclude<Event, { k: 'discard-row' }>
 
 function protocol(state: Life, event: Event): never { throw new LifeProtocolError(state.kind, event.k) }
 
@@ -192,10 +192,10 @@ function tighten(current: Destination, event: InterruptEvent, q: PendingView): D
 
 type Ready = Extract<LifeShape, { kind: 'ready' }>
 
-/** Goes in while the agent works: an inserted row, or a delivery after the backlog, where the harness takes one mid-reply. */
+/** Goes in while the agent works: an inserted row, or a delivery, where the harness takes one mid-reply. That includes a
+ * delivery queued while the session started: held back, later ones would overtake it and it would wait out the turn. */
 function goesWhileBusy(state: Ready, q: PendingView, seq: Seq): boolean {
-  return state.have.channel.timing === 'next-tool-call' && !q.editing?.includes(seq) && !q.betweenTurns?.includes(seq) && (!!q.inserted?.includes(seq)
-    || (!!q.eager?.includes(seq) && (state.backlog === null || seq > state.backlog)))
+  return state.have.channel.timing === 'next-tool-call' && !q.editing?.includes(seq) && !q.betweenTurns?.includes(seq) && (!!q.inserted?.includes(seq) || !!q.eager?.includes(seq))
 }
 
 /** A waiting row goes out when the agent is idle; an inserted row goes first, and in mid-reply where the harness takes it.
@@ -209,13 +209,6 @@ function pump(state: Ready, q: PendingView): Transition {
   const released: Effect[] = hold === state.hold ? [] : [{ e: 'write-hold', hold: null }]
   return [seal({ ...state, hold, admission: seq === null ? { kind: 'free' } : { kind: 'awaiting', seq, idleSeen: false } }),
     seq === null ? released : [...released, { e: 'dispatch', gen: state.gen, seq, steer: state.agent !== 'idle' }]]
-}
-
-/** The person stopped the running turn: the rows waiting now wait for them (the hold a stopped start keeps). */
-function holdWaiting(state: Ready, q: PendingView): Transition {
-  const hold = userStop(q)
-  if (![...q.queued, ...q.dispatching].some(row => heldRow(hold, q, row))) return [seal(state), []]
-  return [seal({ ...state, hold }), [{ e: 'write-hold', hold }]]
 }
 
 function receiptEffects(event: ReceiptEvent, disarmInsert = false): Effect[] {
@@ -253,7 +246,7 @@ function advance(state: Extract<Life, { kind: 'starting' }>, out: StageResult, q
     case 'channel':
       if (out.at !== 'channel' || !sameGen(out.value.gen, state.gen)) throw new LifeProtocolError(state.kind, 'stage-ok')
       return pump({ kind: 'ready', gen: state.gen, have: { ...p.have, channel: out.value }, admission: { kind: 'free' },
-        agent: 'idle', backlog: maxSeq(q), hold: state.held }, q)
+        agent: 'idle', hold: state.held }, q)
     default: return assertNever(p)
   }
 }
@@ -496,7 +489,6 @@ export function step(state: Life, event: Event, q: PendingView, ctx: StepContext
     if (!q.queued.includes(event.seq)) return protocol(state, event)
     return [state, [{ e: 'delete-row', seq: event.seq }]]
   }
-  if (event.k === 'turn-stop') return state.kind === 'ready' ? holdWaiting(state, q) : unchanged(state)
   if ('gen' in event) {
     if (state.kind === 'dormant' || state.kind === 'failed' || state.kind === 'archived' || !sameGen(state.gen, event.gen)) return unchanged(state)
   }

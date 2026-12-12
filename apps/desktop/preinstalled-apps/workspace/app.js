@@ -2508,7 +2508,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ...(!folder && canForward() ? [{ text: copy ? t.sendToChat : t.forward, run: () => forwardEntries([entry]) }] : []),
     ...(!folder || copy ? [{ text: t.download, run: () => downloadEntry(entry) }] : []),
     // No link names a working copy's file: it goes by its path (Copy ›).
-    ...(!folder && !copy ? [{ text: t.copyLink, run: () => copyLink(entry) }] : []),
+    ...(!folder && !copy && !(touch && head) ? [{ text: t.copyLink, run: () => copyLink(entry) }] : []),
     ...(copy ? [{ text: t.copy, children: [
       ...(folder || entry.type === 'binary' ? [] : [{ text: t.copyContent, run: () => copyContent(entry, copied) }]),
       ...(absolutePathOf(entry) ? [{ text: t.copyPath, run: () => copied(absolutePathOf(entry)) }] : []),
@@ -3233,8 +3233,24 @@ function bufferFile(cm, entry, initial, readOnly, source) {
   const { Transaction, StateEffect } = cm.state
   const outsideHistory = Transaction.addToHistory.of(false)
   let view = null
-  let parked = null
-  const docText = () => (view ? view.state.doc : parked?.doc)?.toString() ?? initial
+  let parked = cm.EditorState.create({ doc: initial })
+  let hasBound = false
+  const docText = () => (view?.state ?? parked).doc.toString()
+  const changed = () => { for (const listener of listeners) listener({}) }
+  // The source owns the buffer from its first read, before either view has finished loading.
+  source.attach({
+    text: docText,
+    apply(hunks) {
+      const changes = hunks.map(({ from, to, insert }) => ({ from, to, insert }))
+      if (view) view.dispatch({ changes, annotations: outsideHistory })
+      else {
+        const update = parked.update({ changes, annotations: outsideHistory })
+        parked = update.state
+        anchors.moved(update.changes)
+        changed()
+      }
+    },
+  })
   return {
     type: isMarkdownName(entry.name) ? 'text' : 'source',
     readOnly,
@@ -3255,12 +3271,14 @@ function bufferFile(cm, entry, initial, readOnly, source) {
     },
     bind(editor) {
       view = editor
-      if (parked) {
-        view.setState(parked)
-        parked = null
+      const buffer = parked
+      parked = null
+      if (hasBound) {
+        view.setState(buffer)
         return () => undefined
       }
-      view.dispatch({ changes: { from: 0, insert: initial }, annotations: outsideHistory })
+      hasBound = true
+      view.dispatch({ changes: { from: 0, insert: buffer.doc }, annotations: outsideHistory })
       view.dispatch({ effects: StateEffect.appendConfig.of([
         cm.EditorState.readOnly.of(readOnly),
         cm.EditorView.editable.of(!readOnly),
@@ -3268,22 +3286,9 @@ function bufferFile(cm, entry, initial, readOnly, source) {
           if (!update.docChanged) return
           anchors.moved(update.changes)
           source.edited()
-          for (const listener of listeners) listener({})
+          changed()
         }),
       ]) })
-      source.attach({
-        text: docText,
-        apply: (hunks) => {
-          const changes = hunks.map(({ from, to, insert }) => ({ from, to, insert }))
-          if (view) view.dispatch({ changes, annotations: outsideHistory })
-          else {
-            const update = parked.update({ changes, annotations: outsideHistory })
-            parked = update.state
-            anchors.moved(update.changes)
-            source.edited()
-          }
-        },
-      })
       return () => undefined
     },
   }
@@ -3360,13 +3365,12 @@ async function openWhole(entry, token, maxBytes, first = null) {
   current.readOnlyNote = first?.exact === false
   current.jsonApply = () => saveWhole(current)
   current.jsonDiscard = () => source.discard()
-  const stopWatching = gugu.files.onChanged(entry.workspace ? { workspace: entry.workspace, id: entry.id } : { chat: entry.chat }, (change) => {
+  current.stopWatching = gugu.files.onChanged(entry.workspace ? { workspace: entry.workspace, id: entry.id } : { chat: entry.chat }, (change) => {
     const here = change.kind === 'resync' || change.gone?.includes(entry.id) || (change.changes ?? change.entries ?? []).some((c) => (c.id ?? c.path) === entry.id)
     if (!here) return
     // Its machine is back: the save it could not take is taken now, so "cannot be reached" does not outlive the outage.
     void (change.kind === 'resync' && current.saveOwed && state.current === current ? source.retrySave() : source.refresh())
-  })
-  current.stopWatching = stopWatching
+  }, entry.workspace ? { onReady: () => source.refresh() } : undefined)
   await showWhole(current)
 }
 
@@ -4021,7 +4025,7 @@ async function sharedMenu(x, y, items) {
 }
 
 // The item picked in the host's shared menu, or null when it closed without one.
-async function sharedPick(x, y, items) {
+async function sharedPick(x, y, items, file) {
   const picks = []
   const entries = (list) => list.map((given) => {
     const item = Array.isArray(given) ? { text: given[0], run: given[1], ask: given[2] } : given
@@ -4043,7 +4047,7 @@ async function sharedPick(x, y, items) {
       ...(nested ? { items: entries(nested) } : {}),
     }
   })
-  const picked = await gugu.showContextMenu({ x, y, items: entries(items) })
+  const picked = await gugu.showContextMenu({ x, y, items: entries(items), ...(file ? { file } : {}) })
   return picked === null ? null : picks[Number(picked)] ?? null
 }
 
@@ -4137,8 +4141,8 @@ function blockLinks(current, pick) {
 function contentMenu(event, inPreview) {
   const current = state.current
   if (!current || current.previewPending) return
-  // A finger's long press in the source keeps the platform's own selection handles.
-  if (!inPreview && event.pointerType === 'touch') return
+  // Touch selects text. A phone reading view can receive contextmenu before selectionchange, even without pointerType.
+  if (event.pointerType === 'touch' || (inPreview && !event.pointerType && touchPane?.matches)) return
   // On a Mac a right press on a word outside the selection selects it, as the system's menu does (taken over here).
   const view = current.view, at = !inPreview && view ? view.posAtCoords({ x: event.clientX, y: event.clientY }) : null
   if (at !== null && /Mac/.test(navigator.platform) && !view.state.selection.ranges.some((range) => !range.empty && range.from <= at && at <= range.to)) {
@@ -4146,8 +4150,6 @@ function contentMenu(event, inPreview) {
     if (word) view.dispatch({ selection: { anchor: word.from, head: word.to } })
   }
   const picks = picksInPreview === inPreview ? state.picks.filter((pick) => pick.lines && pick.text) : []
-  // A phone's long press selects a word and then sends this: that selection's own bar (Copy, Cite) is its menu.
-  if (event.pointerType === 'touch' && picks.length) return event.preventDefault()
   event.preventDefault()
   // A text file's lines are its places (each with its fingerprint, found again once the file changes); a JSON view's lines
   // are not the file's, so its words go alone and the link is the file's.
@@ -4665,7 +4667,7 @@ function showSyncWord() {
 // An item that asks first (`ask`: Delete) says its question in a menu of its own, in red.
 // An item: `[text, run, ask]`, or `{ text, run, ask, checked, disabled, title, person, children }`; `{ separator: true }`
 // sets groups apart. A `checked` one is one of a choice; `person` (a member's id) is drawn as that member.
-function toggleMenu(anchor, items, context = {}) {
+function toggleMenu(anchor, items, { file, ...context } = {}) {
   const again = state.menuAnchor === anchor || state.menuPressed === anchor
   state.menuPressed = null
   closeMenu()
@@ -4675,7 +4677,7 @@ function toggleMenu(anchor, items, context = {}) {
   const opened = state.menuOpened = {}
   state.menuAnchor = anchor
   anchor.setAttribute('aria-expanded', 'true')
-  void sharedPick(at.x, at.y, items).then(async (picked) => {
+  void sharedPick(at.x, at.y, items, file).then(async (picked) => {
     if (state.menuOpened !== opened) return
     closeMenu()
     if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], context)
@@ -5056,7 +5058,7 @@ function start() {
     // 对照 (side by side) is the open text's third way to show itself: a checked item here, where the pane has room.
     const split = state.current?.file.type === 'text' && document.body.dataset.kind !== 'json' && !narrowPane?.matches
       ? [{ text: state.t.split, checked: state.mode === 'split', run: () => setMode(state.mode === 'split' ? 'preview' : 'split') }, { separator: true }] : []
-    if (entry) showFileMenu($('more'), entry, (yes) => [...split, ...fileMenuItems($('doc-title'), entry, { canDelete: yes, head: true })])
+    if (entry) showFileMenu($('more'), entry, (yes) => [...split, ...fileMenuItems($('doc-title'), entry, { canDelete: yes, head: true })], { file: touchPane?.matches && !inCopy(entry) ? entry : undefined })
   }
   document.addEventListener('pointerdown', (event) => {
     // A press on the control of the open menu: its click closes the menu (the host's menu may already have closed itself).

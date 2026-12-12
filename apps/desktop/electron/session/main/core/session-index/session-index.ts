@@ -129,17 +129,36 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reset = false;
   let initial = true;
+  let opening: string | undefined;
   const report = (error: unknown) => log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
   const requestSnapshot = (force: boolean) => indexFoldedRecord(sessionId, sources, { force, backfill: true });
   const flush = () => {
     timer = undefined;
+    let complete = false;
     if (initial || reset) {
-      void requestSnapshot(reset).catch(report);
-      initial = false;
+      // Before the first journal commit a folded read sees the native name of the active turn. The live
+      // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
+      const { turns: [first], hasOlder, runtime } = timeline.getSnapshot({ limit: 1 });
+      if (first && !hasOlder && first.id === runtime?.activeTurnId) {
+        opening = first.id;
+        changed.clear();
+        changed.set(first.id, first);
+        complete = true;
+      } else {
+        opening = undefined;
+        void requestSnapshot(reset).catch(report);
+      }
+    }
+    if (opening && changed.get(opening)?.outcome) {
+      // The closing patch can be just an outcome; retain the opening messages under the same name.
+      const first = timeline.getSnapshot().turns.find(turn => turn.id === opening);
+      if (first) changed.set(opening, first);
+      opening = undefined;
     }
     if (changed.size || removed.size) {
-      void run({ kind: 'update', sessionId, turns: [...changed.values()], removed: [...removed] }).catch(report);
+      void run({ kind: 'update', sessionId, turns: [...changed.values()], removed: [...removed], complete }).catch(report);
     }
+    initial = false;
     reset = false;
     changed.clear();
     removed.clear();

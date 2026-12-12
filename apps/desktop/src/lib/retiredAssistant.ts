@@ -9,8 +9,8 @@
 import { messageForUser } from '@/lib/userFacingError'
 import { useEffect, useRef } from 'react'
 import { createOptimisticDmChat } from '@gugu/core/shared/ui/chatModels'
-import { ASSISTANT_APP_ID, pickAssistant } from '@gugu/core/shared/retiredAssistant'
-import { identityDb } from './supabase'
+import { pickAssistant } from '@gugu/core/shared/retiredAssistant'
+import { assistantBindingQuery } from './assistantBindingQuery'
 import { rendererLogger } from './log'
 import { replica, useReplica, type Reading } from './replica'
 import { chatService } from './chat'
@@ -19,7 +19,7 @@ import { useAuth } from '../store/auth'
 import { useChatStore, useChatStoreSelect } from '../store/chatContext'
 import { useMyAgent } from '../hooks/useContact'
 
-export { ASSISTANT_APP_ID }
+export { ASSISTANT_APP_ID } from '@gugu/core/shared/retiredAssistant'
 
 // ── Who it was ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -29,7 +29,7 @@ type RetiredAssistant = { agentId: string | null; provisionDeviceId: string | nu
 const log = rendererLogger('assistant/identity')
 
 async function readRetiredAssistant(_owner: string): Promise<RetiredAssistant> {
-  const { data, error, status } = await identityDb.rpc('my_app_agent', { p_app_id: ASSISTANT_APP_ID })
+  const { data, error, status } = await assistantBindingQuery()
   if (error) {
     // Unreadable ≠ none: the reading is the error, and whoever shows it says so (with code / status).
     log.error({ error: error.message }, 'read assistant binding failed')

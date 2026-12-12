@@ -783,7 +783,7 @@ describe('file-op renders at the body size the engine measured with', () => {
       fileOpSingle,
       makeContractCtx({ width: WIDTH, theme }),
       (host) => {
-        const row = host.querySelector<HTMLElement>(`[role="button"]`)
+        const row = host.querySelector<HTMLButtonElement>('button[data-pane-opener]')
         return {
           rowFound: row ? 1 : 0,
           fontSizePx: row ? parseFloat(getComputedStyle(row).fontSize) : 0
@@ -851,13 +851,8 @@ describe('a batch of same-named files renders as rows that can be told apart', (
       readBatch,
       expandedCtx(readBatch.item.id),
       (host) => {
-        // The group's own collapse header is a `[role="button"]` too, so file
-        // rows are identified by the path cell they carry, not by the role
-        // alone — the cell holds the full path as its title, which is also how
-        // we check that nothing was invented.
-        const rows = Array.from(host.querySelectorAll<HTMLElement>('[role="button"]')).filter(
-          (row) => row.querySelector('[title]')
-        )
+        // Each file button carries the full path in the title of its path cell.
+        const rows = Array.from(host.querySelectorAll<HTMLButtonElement>('button[data-pane-opener]'))
         const texts = rows.map((row) => {
           const cell = row.querySelector<HTMLElement>('[title]')
           return {

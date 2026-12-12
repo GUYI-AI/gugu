@@ -183,6 +183,7 @@ export class AcpChatStore {
   private _unwatchSenderInputs: (() => void) | null = null;
   /** Opened on a stopped session: nothing to attach to until it runs again. */
   private _attachWhenReady = false;
+  private _creationDispatch: string | null = null;
   private _attachmentAbort: AbortController | null = null;
   /**
    * The custody row the transcript draws as the next turn (`pendingPrompt`), while it waits for that turn: from the
@@ -342,7 +343,8 @@ export class AcpChatStore {
     this._history = runtimeView ? null : new TimelineFeed(sessionId, machineRegistry.machineOf(sessionId) ?? null, historyChanged, historyFailed);
     if (this._history) this.hostSettlements = this._history.state.settlements;
 
-    makeObservable<this, '_timelineRunningTurn' | '_nextTurnStart' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
+    makeObservable<this, '_creationDispatch' | '_timelineRunningTurn' | '_nextTurnStart' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
+      _creationDispatch: observable,
       _senderInputs: observable.ref,
       _timelineRunningTurn: observable.ref,
       _bootstrapped: observable,
@@ -781,9 +783,9 @@ export class AcpChatStore {
     const turn = this.runningTurn;
     if (turn) return turn.items.every(item => item.kind === 'message' && item.role === 'user') ? next : undefined;
     void this.transcriptRevision; // `pendingPrompt` is solid-js state: see `affordances`.
-    const delivery = this.chatState.session.state.pendingPrompt?.delivery?.state;
-    const ownDrawn = this.transcriptPendingId !== null && delivery !== 'waiting' && delivery !== 'failed' && delivery !== 'unknown';
-    return ownDrawn || view?.pending.items.some(row => !row.waits && row.state !== 'failed' && row.state !== 'unknown') ? next : undefined;
+    const delivery = this.chatState.session.state.pendingPrompt?.delivery;
+    const ownDrawn = this.transcriptPendingId !== null && delivery?.state !== 'waiting' && inputSendLook(delivery) !== 'failed';
+    return ownDrawn || this._creationDispatch || view?.pending.items.some(row => !row.waits && row.state !== 'failed' && row.state !== 'unknown') ? next : undefined;
   }
 
   /**
@@ -847,9 +849,27 @@ export class AcpChatStore {
       this._attachWhenReady = false;
       void this._open();
     }
+    runInAction(() => { this._creationDispatch = this._startingCreation(view); });
     const sender = queuedSessionInputs(this.runtimeSessionId);
     if (!isDeepEqual(this._senderInputs, sender)) runInAction(() => { this._senderInputs = sender; });
     this._projectLifeHead(view, sender);
+  }
+
+  // Life drops an accepted row before the live session necessarily shows working (#2302). Bridge only the
+  // dispatch we saw on the creating page. An old accepted receipt can outlive a turn; it proves nothing here.
+  private _startingCreation(view: LifeView | null): string | null {
+    if (view?.kind !== 'ready' || view.hold !== null || view.resumes || this.runtimeView || this.runningTurn) return null;
+    if (!this._creationDispatch && !view.pending.items.length) return null;
+    const state = this.session?.sessionState.current();
+    if (state && (state.lifecycle !== 'ready' || state.lastTurnOutcome !== 'none' || state.isGenerating)) return null;
+    const page = getSessionPageStore(this.projectId, this.sessionId);
+    if (!page?.bornHere) return null;
+    // The stand-in mirrors the first words, not an actual completed turn.
+    if (this.chatState.transcript.state.committedTurns.some(turn => turn.id !== `stand-in-${this.sessionId}`)) return null;
+    const id = creationMessageId(page.data, 0);
+    const row = view.pending.items.find(item => item.messageId === id);
+    if (row) return row.state === 'dispatching' && !row.waits ? id : null;
+    return this._creationDispatch === id ? id : null;
   }
 
   private _projectLifeHead(view: LifeView | null, sender: readonly SessionInput[]): void {
@@ -1020,7 +1040,7 @@ export class AcpChatStore {
   }
 
   private _queuedTurnRows(view: LifeView | null) {
-    const failed = view && lifeHoldIsFailure(view.hold)
+    const failed = view && !view.awaitsPerson && lifeHoldIsFailure(view.hold)
       ? [...view.pending.items].filter(row => row.state === 'queued' || row.state === 'dispatching').sort((a, b) => a.seq - b.seq) : [];
     const wanted = failed.map(row => ({ rowId: row.messageId, turnId: failedTurnId(row.messageId), outcome: { kind: 'error', reason: 'send_failed' } as const }));
     return { failed, wanted };
@@ -1169,7 +1189,11 @@ export class AcpChatStore {
   }
 
   retry(): void {
-    this._retry(this._reopenOnRetry ? 'open' : 'start');
+    if (this.loadError) this._retry(this._reopenOnRetry ? 'open' : 'start');
+  }
+
+  startAfterRestart(): void {
+    this._retry('start');
   }
 
   /**
@@ -1177,7 +1201,7 @@ export class AcpChatStore {
    * `start`:上一次失败出在起它的那一步(或这一下就是要起它:停着时发了一句),重新起。
    */
   private _retry(mode: 'open' | 'start'): void {
-    if (this.historyLoading || !this.loadError) return;
+    if (this.historyLoading) return;
     this._unsubs.splice(0).forEach((unsub) => unsub());
     this.session?.dispose();
     this.session = null;

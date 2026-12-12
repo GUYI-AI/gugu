@@ -15,7 +15,7 @@ installIdentityDirectoryBridge()
 
 /**
  * 问过 identity 表、这一次没有这一行的发送者 id,按账号(repository)记、带过期:窗口每次追加消息都会重落,
- * 不该每次都为同一个注销账号再发一次读;但「没读到」也可能是刚建的行短暂读不到(chatListIdentityCompleteness),
+ * 不该每次都为同一个注销账号再发一次读;但「没读到」也可能是刚建的行短暂读不到,
  * 所以只是缓一段时间,不是永久拉黑。
  */
 const ABSENT_RETRY_MS = 5 * 60_000

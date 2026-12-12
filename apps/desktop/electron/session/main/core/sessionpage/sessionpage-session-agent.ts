@@ -7,7 +7,7 @@ export const SESSIONPAGE_SESSION_CACHE_KEY = 'emdash_session_id'
 export const SESSIONPAGE_PROJECT_CACHE_KEY = 'emdash_project_id'
 export const SESSIONPAGE_GROUP_CHAT_CACHE_KEY = 'sessionpage_group_chat_id'
 /** The person's private chat with the session's agent (provisioning's `DIRECT_CHAT_CACHE_KEY`). */
-const SESSIONPAGE_DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
+export const SESSIONPAGE_DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
 /**
  * #4277 会话不带账号:这两格让同一条会话在不同账号名下各有各的 agent。
  * - owner:这条记录的 agent 归哪个咕咕账号(缓存云端 identity.users.owner_user_id 这个既有事实;

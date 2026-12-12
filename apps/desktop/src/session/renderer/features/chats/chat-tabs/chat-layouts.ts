@@ -21,7 +21,7 @@ import { groupParticipantPanes } from '../group-participant-panes';
 import { returnToScreen } from '@renderer/app/screen-layout-actions';
 import type { StagedAppTab } from '../../apps/app-agent-stage';
 import { groupPageSlot, isWaitingItem, type PanelItem } from './chat-panel-item';
-import { keepRestore, takeRestore } from './chat-tab-restores';
+import { keepRestore, stageTabRestore } from './chat-tab-restores';
 import {
   CHAT_INFO_TAB_KIND,
   CHAT_PANEL_TAB_KIND,
@@ -196,10 +196,8 @@ export const closeChatTab = action(function closeChatTab(chatId: string, tabId: 
   const pane = paneHolding(chatLayoutOf(chatId), tabId);
   const entry = pane?.entries.get(tabId);
   if (!pane || !entry || entry.kind === CHAT_TAB_KIND) return;
-  // Now, not after a confirm round (none of these asks one); what closing hands back runs once the tab is gone, as its × does.
-  const restore = entry.kind === CHAT_PANEL_TAB_KIND ? takeRestore(chatId, entry.state as PanelItem) : undefined;
+  if (entry.kind === CHAT_PANEL_TAB_KIND) stageTabRestore(chatId, tabId, entry.state as PanelItem);
   pane.closeTab(tabId);
-  restore?.();
 });
 
 /** A tab clicked or asked for: it is the one shown (beside the chat when the two are a pair). */

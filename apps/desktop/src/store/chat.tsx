@@ -5,6 +5,7 @@ import { forgetMessageAgentWakes } from '../lib/messageAgentWakes'
 import { useLocalConversationHiding } from './useLocalConversationHiding'
 import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
 import { topicService } from '../lib/topics'
+import { noteGroupArchived } from '../lib/archivedGroupsRead'
 import type { ConversationViewport } from './chatWindowCache'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, type SetStateAction } from 'react'
 import { announceMessageGone } from '../lib/messageGone'
@@ -542,11 +543,13 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const markRead = useCallback(async (chatId: string, seq: number) => (await openAccount()).markRead(chatId, seq), [openAccount])
 
   const { chats: listedChats, hideConversation } = useLocalConversationHiding(userId, chats)
-  /** Dissolves a group or deletes a topic, for everybody. */
+  /** Dissolves a group or deletes a topic, for everybody. A dissolution is told before the row leaves (my agents of it show on their own). */
   const deleteChat = useCallback(async (chatId: string) => {
     const account = await openAccount()
-    const isTopic = chatsRef.current.find((chat) => chat.id === chatId)?.kind === 'topic'
-    account.left(chatId, 'archived', await (isTopic ? topicService.archiveTopic(chatId) : chatService.archiveChat(chatId)))
+    const kind = chatsRef.current.find((chat) => chat.id === chatId)?.kind
+    const listV = await (kind === 'topic' ? topicService.archiveTopic(chatId) : chatService.archiveChat(chatId))
+    if (kind === 'group') noteGroupArchived(chatId, true)
+    account.left(chatId, 'archived', listV)
   }, [openAccount])
   // #901 退出群聊:共同 RPC 确认移除本人席位后,这一行才离开列表。
   const leaveGroup = useCallback(async (chatId: string) => {

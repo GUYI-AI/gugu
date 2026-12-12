@@ -2,6 +2,7 @@
 // 打开一条会话的第一帧:盘上有这条会话的窗时,选中后**第一次提交**就带着它(不先挂骨架、再卸骨架挂列表);
 // 重选当前会话不换视图版本(视图版本是消息列表的 key,一换整个列表重挂、滚动位置重置)。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { forgetArchivedGroups, readArchivedGroups } from '../../../../apps/desktop/src/lib/archivedGroupsRead'
 import { act, createElement, useLayoutEffect, useState } from 'react'
 import { chat, deferred, displayIdentity, message, createReactHarness, renderWithAppProviders, WAIT } from '../../../support/testHarness'
 import { awaitFact } from '../../../support/awaitFact'
@@ -398,6 +399,7 @@ describe('打开会话的第一帧', () => {
       await act(async () => { await listActions.deleteChat('chatA') })
       expect(topicService.archiveTopic).toHaveBeenLastCalledWith('chatA')
       expect(list.left).toEqual([{ id: 'chatA', reason: 'archived', list_v: '1' }])
+      expect(readArchivedGroups().has('chatA')).toBe(false)
       expect(listActions.chats.map((row) => row.id)).not.toContain('chatA')
     } finally { harness.cleanup() }
   })
@@ -419,10 +421,14 @@ describe('打开会话的第一帧', () => {
     list.rows = [{ ...chatA, kind: 'group' }, chatB]
     const harness = await mount()
     try {
+      vi.mocked(chatService.archiveChat).mockRejectedValueOnce(new Error('denied'))
+      await act(async () => { await expect(listActions.deleteChat('chatA')).rejects.toThrow('denied') })
+      expect(readArchivedGroups().has('chatA')).toBe(false)
       await act(async () => { await listActions.deleteChat('chatA') })
       expect(chatService.archiveChat).toHaveBeenCalledWith('chatA')
       expect(topicService.archiveTopic).not.toHaveBeenCalled()
-    } finally { harness.cleanup() }
+      expect(readArchivedGroups().has('chatA')).toBe(true)
+    } finally { harness.cleanup(); forgetArchivedGroups() }
   })
 
   it('盘上有这条会话的窗:网络还没回,第一帧就画出盘上的内容', async () => {

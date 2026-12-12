@@ -21,6 +21,10 @@ export function confirmDanger(args: { title: string; description?: string; confi
 const tm = (key: string, values?: Record<string, string>) => i18n.t(key, { ns: 'messaging', ...values })
 const tc = (key: string, values?: Record<string, string>) => i18n.t(key, { ns: 'contacts', ...values })
 
+export function confirmDelete(title: string): Promise<boolean> {
+  return confirmDanger({ title, confirmLabel: tm('message.actions.delete') })
+}
+
 /**
  * Taking my own agent out of a group, from the group's member list or from its row in the group's column (owner 12-06):
  * one text, whichever entry asked. `homeGroup` = the group it lives in, when that is another group I am in: it says the

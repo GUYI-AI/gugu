@@ -395,6 +395,15 @@ describe('#6418 群聊设置 —— 二级页', () => {
     await waitForCondition(() => page() === 'main', 'back to main')
   })
 
+  it('translates a server denial when leaving a group', async () => {
+    const onLeaveGroup = vi.fn().mockRejectedValue(new Error('group_not_visible'))
+    await renderDrawer('member-1', { onLeaveGroup })
+    await click(q('[data-testid="group-settings-exit"]'))
+    await click(buttonByText('退出群聊'))
+    expect(onLeaveGroup).toHaveBeenCalledOnce()
+    expect(q('[role="alert"]')?.textContent).toBe('你已无权访问这段对话。')
+  })
+
   it('退出群聊走抽屉内确认,❌ window.confirm', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm')
     const props = await renderDrawer('member-1')

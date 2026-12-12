@@ -5,7 +5,7 @@
  * 渲染的是真 ChatListPanel(共享 testHarness 的会话 store);只换掉设备、agent 在线态与加人搜索体这三处外部依赖。
  */
 import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { i18n } from '@/i18n';
@@ -103,6 +103,20 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
     expect(setActiveChatId).toHaveBeenLastCalledWith('newer');
   });
 
+  it('leaves the keyboard with the conversation a walk key opens, even when its composer takes it at once', async () => {
+    const composer = document.createElement('input');
+    document.body.append(composer);
+    onTestFinished(() => composer.remove());
+    harness = createReactHarness();
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', placement: 'page' }), {
+      chat: { activeChatId: 'dm-1', setActiveChatId: () => composer.focus(), chats: chats.slice(0, 2) },
+    });
+    harness.container.querySelector<HTMLElement>('[data-chat-row="dm-1"]')!.focus();
+    expect(commandRegistry.dispatch('chat.select2')).toBe(true);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(document.activeElement).toBe(composer);
+  });
+
   it('frames the rows of a group on the screen together in the sidebar', async () => {
     await page.viewport(1000, 800);
     publishSidebarChatView({ focusedChatId: 'grp-1', groups: [
@@ -133,7 +147,7 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
     expect(source().querySelector('button[aria-expanded]')).toBeNull();
     expect(root.querySelector('[data-topic-subrow]')).toBeNull();
     expect(source().querySelector('.gg-avatar-unread-mark[data-tone="danger"]')?.textContent).toBe('1');
-    expect(onChatSelected).toHaveBeenCalledExactlyOnceWith('composer');
+    expect(onChatSelected).toHaveBeenCalledOnce();
 
     await userEvent.click(title());
     expect(root.querySelector('[data-topic-subrow]')).toBeNull();

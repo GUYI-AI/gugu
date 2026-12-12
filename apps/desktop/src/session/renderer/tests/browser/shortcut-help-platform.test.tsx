@@ -1,10 +1,11 @@
+import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format';
 import { act } from 'react';
 import { userEvent } from '@vitest/browser/context';
 import KeyboardSettingsCard from '@renderer/features/settings/components/KeyboardSettingsCard';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ update: vi.fn(), toast: vi.fn() }));
+const host = vi.hoisted(() => ({ update: vi.fn(), toast: vi.fn(), keyboard: {} as Record<string, string | null> }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: host.toast }));
 vi.mock('@renderer/features/settings/use-terminal-enabled', async importOriginal => ({
   ...await importOriginal<typeof import('@renderer/features/settings/use-terminal-enabled')>(),
@@ -12,21 +13,41 @@ vi.mock('@renderer/features/settings/use-terminal-enabled', async importOriginal
 }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => {
   const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble');
-  return { useAppSettingsKey: () => fakeAppSettings({}, { update: host.update }) };
+  return { useAppSettingsKey: () => fakeAppSettings(host.keyboard, { update: host.update }) };
 });
 
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await cleanup?.();
+  host.keyboard = {};
   host.update.mockClear();
   host.toast.mockClear();
 });
 
-it('records a chord for an in-app shortcut', async () => {
+async function renderKeyboard() {
   const container = document.body.appendChild(document.createElement('div'));
   const root = createRoot(container);
   cleanup = async () => { await act(async () => root.unmount()); container.remove() };
   await act(async () => root.render(<KeyboardSettingsCard />));
+  return container;
+}
+
+it('shows both directions and their alternative keys before enabling Vim navigation', async () => {
+  const row = (await renderKeyboard()).querySelector('.gg-settings-row-description')!;
+  expect(row.textContent).toContain(formatHotkeyText('Mod+]') + ' / F6');
+  expect(row.textContent).toContain(formatHotkeyText('Mod+[') + ' / ' + formatHotkeyText('Shift+F6'));
+});
+
+it('uses the configured keys and omits cleared aliases from the Vim description', async () => {
+  host.keyboard = { 'app.focusNextPane': 'Alt+J', 'app.focusPreviousPane': null };
+  const row = (await renderKeyboard()).querySelector('.gg-settings-row-description')!;
+  expect(row.textContent).toContain(formatHotkeyText('Alt+J'));
+  expect(row.textContent).not.toContain(formatHotkeyText('Shift+F6'));
+  expect(row.textContent).not.toContain(formatHotkeyText('Mod+]'));
+});
+
+it('records a chord for an in-app shortcut', async () => {
+  const container = await renderKeyboard();
   const record = container.querySelector<HTMLButtonElement>('[data-command-id="app.library"] button.justify-end')!;
   await userEvent.click(record);
   await userEvent.keyboard('{Control>}{Shift>}{F11}{/Shift}{/Control}');

@@ -31,7 +31,7 @@ import { IconButton } from '../ui/IconButton'
 import { ListRow } from '../ui/ListRow'
 import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
-import { pickerModel, projectsOf, type PickerEntry, type PickerSource } from './memberPickerModel'
+import { pickerModel, pickerSourceLabel, projectsOf, type PickerEntry, type PickerSource } from './memberPickerModel'
 import { MemberPickerSources } from './MemberPickerSources'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
@@ -94,14 +94,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied }),
   [contacts, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied])
   const { sources } = model
-  const labelOf = (source: PickerSource): string => {
-    if (source.kind === 'recent') return t('memberPicker.recent')
-    if (source.kind === 'people') return t('panel.contactSectionTitle')
-    const { scope, displayLabel, key } = source.section
-    if (scope === 'local') return displayLabel ? t('memberPicker.localDevice', { name: displayLabel }) : t('panel.localDeviceSectionTitle')
-    if (scope === 'cloud') return t('panel.cloudDeviceSectionTitle')
-    return scope === 'device' ? (displayLabel ?? key) : t('panel.agentSectionTitle')
-  }
+  const labelOf = (source: PickerSource) => pickerSourceLabel(source, t)
   const deviceLabelOf = (id: string): string | null => {
     const key = model.sourcesOf(id).find((k) => k !== 'recent' && k !== 'people')
     const source = key ? sources.find((s) => s.key === key) : undefined

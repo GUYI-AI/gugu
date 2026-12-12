@@ -20,9 +20,11 @@ import { Unknown } from '@/components/ui/Unknown'
 import { EVERYWHERE, forgetSearches, recentSearches, rememberSearch, updateSearchSession, useSearchSession, type SearchChip, type SearchFacet, type SearchKind } from './search-session'
 import { firstMessageOn, inFacet, instant, SEARCH_LIMIT, useGlobalSearch, type SearchHit } from './use-global-search'
 import { scopeTokenAt, useScopeCandidates, type ScopeCandidate } from './search-token-candidates'
-import { ChatFace, FIELD_INPUT_CLASS, Highlighted, nameRows, type NameRow, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, useRevealSelected } from './search-panel-parts'
+import { ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, useRevealSelected } from './search-panel-parts'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
-import { useNameMatches } from '../command-palette/palette-chats'
+import { pickSections } from '@/lib/pick/pickSections'
+import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
+import { useNamedItems, type FoundItem } from '../command-palette/palette-chats'
 import { isImeComposing } from '@/lib/ime'
 import { AVATAR_PX } from '@/components/Avatar'
 
@@ -76,11 +78,26 @@ function openHit(hit: SearchHit, words = '', beside = false): void {
   window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked))
 }
 
-/** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
+function useMatchingNames({ query, unresolved, scopes }: ReturnType<typeof useGlobalSearch>) {
+  const enabled = query && !unresolved && (!scopes.length ||
+    (scopes.length === 1 && scopes[0].kind === 'in' && scopes[0].contentOnly === true))
+  const named = useNamedItems(!!enabled)
+  const matches = enabled ? pickSections([
+    { id: 'chats', items: named.conversations.filter(chat => !chat.sameAs), show: NAMED_LIMIT },
+    { id: 'people', items: named.people, show: NAMED_LIMIT },
+  ], query).flatMap(section => section.rows.map(row => row.item)) : []
+  // Fetch missing identities before filtering by tab, even if their avatar is not mounted.
+  const identities = readIdentityDirectoryBridge()?.getSnapshot()
+  const unknown = matches.flatMap(row => row.sameAs && !identities?.[row.sameAs] ? [row.sameAs] : []).join()
+  useEffect(() => { if (unknown) readIdentityDirectoryBridge()?.ensure(unknown.split(',')) }, [unknown])
+  return matches
+}
+
 /** No words: the filters alone ran on the server and found nothing. */
 const filtersFoundNothing = (scopes: readonly SearchChip[]) =>
   scopes.some((chip) => chip.kind === 'type' && chip.type === 'starred') ? 'globalSearch.noStarred' : 'globalSearch.noneForFilters'
 
+/** Search chats and local sessions. Opening a result yields focus to it instead of returning focus to the opener. */
 export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean; onClose: () => void; onOpen: () => void }) {
   const { translate } = useSessionMessages()
   const { text, chips, facet, selectedId } = useSearchSession()
@@ -113,11 +130,8 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     ...(view.scopes.some(chip => chip.kind === 'in' || chip.kind === 'in-task') ? [] : [{ kind: 'scope' as const, group }]),
     ...group.hits.map(hit => ({ kind: 'hit' as const, hit })),
   ])
-  const namesEnabled = () => !!view.query && !view.unresolved
-    && (!view.scopes.length || (view.scopes.length === 1 && view.scopes[0].kind === 'in' && view.scopes[0].contentOnly === true))
-  const named = useNameMatches(view.query, NAMED_LIMIT, namesEnabled())
-  const allNames = nameRows(named)
-  const names = allNames.filter(row => inFacet(facet, row.kind, false))
+  const allNames = useMatchingNames(view)
+  const names = allNames.filter(row => inFacet(facet, row.agent ? 'task' : 'message', false))
   const resultIds = [...names.map(row => row.id), ...ordered.map(hit => hit.id)]
   const selected = resultIds.find(id => id === selectedId) ?? resultIds[0]
   const inChat = chips.find((chip) => chip.kind === 'in')?.chatId ?? null
@@ -142,7 +156,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     if (view.query) rememberSearch(recentScope, view.query)
     onOpen(); openHit(hit, view.query, beside)
   }
-  const openName = (row: NameRow, beside = false) => {
+  const openName = (row: FoundItem, beside = false) => {
     rememberSearch(recentScope, view.query)
     onOpen()
     row.open(beside)
@@ -170,8 +184,6 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     updateSearchSession({ selectedId: resultIds[Math.min(resultIds.length - 1, Math.max(0, at + direction))]! })
   }
   const setChips = (next: SearchChip[]) => updateSearchSession({ chips: next, selectedId: null })
-  const cycleFacet = (direction: 1 | -1) =>
-    updateSearchSession({ facet: facets[(facets.indexOf(facet) + direction + facets.length) % facets.length]!, selectedId: null })
   const countLabel = (count: number) => (view.capped && count >= SEARCH_LIMIT ? CAPPED_COUNT_LABEL : String(count))
 
   const handleScopeKey = (event: Pick<KeyboardEvent, 'key' | 'preventDefault'>) => {
@@ -252,7 +264,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
       {showNames && (
         <div data-testid="global-search-names">
           <SectionLabel>{translate('globalSearch.names')}</SectionLabel>
-          {names.map((row) => <ResultRow key={row.id} id={row.id} testId="global-search-name" face={row.face} title={<Highlighted text={row.name} query={view.query} />} accessory={row.accessory}
+          {names.map((row) => <ResultRow key={row.id} id={row.id} testId="global-search-name" face={row.face()} title={<Highlighted text={row.name} query={view.query} />} accessory={row.badge}
             selected={selected === row.id} onSelect={() => { if (selected !== row.id) updateSearchSession({ selectedId: row.id }) }} onOpen={(beside) => openName(row, beside)} />)}
         </div>
       )}
@@ -299,18 +311,29 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
               if (name) openName(name, beside)
               else if (hit) open(hit, beside)
             }
-            else if (event.key === 'Tab') { event.preventDefault(); cycleFacet(event.shiftKey ? -1 : 1) }
             else if (event.key === 'Backspace' && !event.currentTarget.value && chips.length) { event.preventDefault(); setChips(chips.slice(0, -1)) }
           }} />
       </SearchFieldRow>
 
       {hasQuery && (
-        <div className="relative flex h-9 shrink-0 items-end gap-5 overflow-x-auto border-b border-foreground/[0.08] px-4 [scrollbar-width:none]" role="tablist">
+        <div className="relative flex h-9 shrink-0 items-end gap-5 overflow-x-auto border-b border-foreground/[0.08] px-4 [scrollbar-width:none]" role="tablist" onKeyDown={(event) => {
+          if (isImeComposing(event)) return
+          const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+          const at = tabs.findIndex((tab) => tab === event.target)
+          if (at < 0) return
+          const next = event.key === 'ArrowRight' ? (at + 1) % tabs.length
+            : event.key === 'ArrowLeft' ? (at - 1 + tabs.length) % tabs.length
+            : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1
+          if (next < 0) return
+          event.preventDefault()
+          tabs[next]?.focus()
+          updateSearchSession({ facet: facets[next]!, selectedId: null })
+        }}>
           {facets.map((value) => {
             const on = facet === value
-            const count = view.counts ? view.counts[value] + allNames.filter(row => inFacet(value, row.kind, false)).length : null
+            const count = view.counts ? view.counts[value] + allNames.filter(row => inFacet(value, row.agent ? 'task' : 'message', false)).length : null
             return (
-              <button type="button" role="tab" aria-selected={on} key={value} tabIndex={-1}
+              <button type="button" role="tab" aria-selected={on} key={value} tabIndex={on ? 0 : -1}
                 onClick={() => updateSearchSession({ facet: value, selectedId: null })}
                 className={cn('relative flex h-full shrink-0 items-center gap-2 text-[length:var(--font-body)] transition-colors',
                   on ? 'text-foreground after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:rounded-full after:bg-foreground' : 'text-foreground/50 hover:text-foreground/80')}>

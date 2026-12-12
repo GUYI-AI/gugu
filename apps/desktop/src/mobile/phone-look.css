@@ -25,11 +25,6 @@
   --phone-nav-selected-fx: var(--shadow-composer);
 }
 
-/* 灵感的悬浮底也保持中性;只覆盖这颗按钮,不改头像和选中项的助理身份色。 */
-[data-phone-shell] .ta-ideas-pill {
-  --ta-tint-soft: var(--ta-tint-wash);
-}
-
 /* ── 玻璃:底栏、搜索框 ── */
 
 /* No z-index: it paints in document order, after the list pages (an isolated stacking context, MobileTabPager) and before
@@ -227,7 +222,7 @@
 /* ── 项目 / 任务那几页(agent-watch):和群聊同一片渐变;自己的话是咕咕那种气泡;
       等你批准的卡琥珀叠在实底上(不然透过渐变发灰),办完的卡和提示是玻璃。 ── */
 
-[data-phone-shell] :is(.gg-aw, .gg-aw-thread-host, .gg-aw .aui-thread-viewport-footer) { background: transparent; }
+[data-phone-shell] :is(.gg-aw, .gg-aw-thread-host) { background: transparent; }
 [data-phone-shell] .gg-aw .gg-aw-card[data-state='pending'] { background: linear-gradient(var(--warn-tint), var(--warn-tint)), var(--card); }
 [data-phone-shell] .gg-aw :is(.gg-aw-card[data-state='resolved'], .gg-aw-card[data-state='cancelled'], .gg-aw-note:not([data-tone])) {
   border-color: transparent;

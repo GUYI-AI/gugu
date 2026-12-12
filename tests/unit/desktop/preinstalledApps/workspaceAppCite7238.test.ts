@@ -8,7 +8,11 @@
 // The preview is a stand-in that marks lines as gugu.markdown's `sourceLines` does (judged in markdown-entry.test.ts).
 // Every wait is on a fact (until), not a clock.
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
+import { canonicalPath, FilesRuntime } from '@gugu/session-core/files'
 import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { destroyCodeMirror } from '../../../support/destroyCodeMirror'
@@ -18,6 +22,14 @@ import { importPageScript } from '../../../support/pageScript'
 import { fingerprint } from '../../../../apps/desktop/preinstalled-apps/workspace/lines.js'
 import { until } from '../../../support/awaitCondition'
 import { documentToHtml } from '../../../../packages/session-chat-ui/src/core/markdown/to-html'
+import { watchFeed } from '../../../../apps/desktop/electron/session/main/core/extension-file-runtime'
+import { filesApi } from '../../../../apps/desktop/src/session/app-runtime/create-gugu-files'
+import type { GuguHost } from '../../../../apps/desktop/src/session/app-runtime/host'
+import type { ExtensionFileChangeBatch } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
+
+const { acquire } = vi.hoisted(() => ({ acquire: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/session/main/core/runtime/runtime-manager', () => ({ runtimeManager: { acquire } }))
+vi.mock('../../../../apps/desktop/electron/session/main/lib/logger', () => ({ log: { info: vi.fn() } }))
 
 const TEXT = ['# 发布计划', '', '目标：十月上线', '负责人：小王', '', '## 风险', '- 支付接口可能延期', '', '- 甲：Api 文档，API 冻结', '- 乙'].join('\n')
 const entry = {
@@ -85,13 +97,15 @@ const sessionFile = { ...file, entry: sessionEntry, text: SESSION_TEXT, onChange
 // A session's code file: not a live document, read whole and shown as code.
 const CODE = ['def is_bounded(seq, limit):', '    """__doc__: past N it stays near the limit."""', '    n = first_index_within(seq, limit, eps=1)', '    head = max(abs(x) for x in seq[:n])  # *the* head', '    return max(head, abs(limit) + 1)'].join('\n')
 const codeEntry = { ...sessionEntry, id: 'src/bound.py', name: 'bound.py', contentType: 'text/x-python' }
-const ctxOf = (id: string) => ({ chat: { id: 'chat-1', name: 'G', kind: 'group', groupId: 'chat-1' }, locale: 'en', capabilities: ['files:read', 'files:write'],
-  ...(id === sessionEntry.id || id === codeEntry.id ? { file: { workspace: WS, id }, workspace: { id: WS, sessionId: '11111111-1111-4111-8111-111111111111', root: '/project', name: 'Project' } } : { file: { chat: 'chat-1', id } }) })
+const sessionWorkspace = { id: WS, sessionId: '11111111-1111-4111-8111-111111111111', root: '/project', name: 'Project' }
+const ctxOf = (id: string) => ({ tabId: 'fixture-file-tab', chat: { id: 'chat-1', name: 'G', kind: 'group', groupId: 'chat-1' }, locale: 'en', capabilities: ['files:read', 'files:write'],
+  ...(id === sessionEntry.id || id === codeEntry.id ? { file: { workspace: WS, id }, workspace: sessionWorkspace } : { file: { chat: 'chat-1', id } }) })
 let link: (event: { type: 'link'; tab: string; path: string; query: Record<string, string>; file: string | null }) => void = () => {}
 let contextChanged: (ctx: ReturnType<typeof ctxOf>) => void = () => {}
 const gugu = {
   linkTo: vi.fn(async ({ file }: { file: { id: string } }) => `gugu-file://${file.id}`),
   setTabTitle: vi.fn(async () => {}),
+  setTabDirty: vi.fn(async (_id: string, _dirty: boolean) => {}),
   getContext: vi.fn(async () => ctxOf('plan')),
   onContextChanged: vi.fn((handler: typeof contextChanged) => {
     contextChanged = handler
@@ -115,9 +129,11 @@ const gugu = {
   },
   files: {
     // A working copy's unsaved edits kept on its machine (`gugu.files.draft`): none.
-    draft: vi.fn(async () => null),
-    readText: vi.fn(async () => ({ entry: codeEntry, content: CODE, exact: true })),
-    viewPreferences: vi.fn(async () => ({ showAppData: false })), list: vi.fn(async () => [entry]), onChanged: vi.fn(() => () => {}), open: vi.fn(async (handle: { id: string }): Promise<unknown> => (handle.id === sessionEntry.id ? sessionFile : handle.id === 'cfg' ? config : handle.id === 'slow' ? slowFile() : handle.id === 'notes' ? notes : file)) },
+    draft: vi.fn(async (): Promise<string | null> => null),
+    readText: vi.fn(async (_ref: { id: string }) => ({ entry: codeEntry, content: CODE, exact: true })),
+    writeText: vi.fn(async (_entry: unknown, _text: string) => {}),
+    onChanged: vi.fn((..._args: Parameters<ReturnType<typeof filesApi>['onChanged']>) => () => {}),
+    viewPreferences: vi.fn(async () => ({ showAppData: false })), list: vi.fn(async () => [entry]), open: vi.fn(async (handle: { id: string }): Promise<unknown> => (handle.id === sessionEntry.id ? sessionFile : handle.id === 'cfg' ? config : handle.id === 'slow' ? slowFile() : handle.id === 'notes' ? notes : file)) },
 }
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement
@@ -373,3 +389,265 @@ describe("a session file's picks are told by their lines", () => {
     expect(menu.selection).toEqual({ text: CODE.split('\n').slice(2, 4).join('\n'), places: [{ at: { lines: '3-4', h: fingerprint(CODE.split('\n').slice(2, 4).join('\n')) } }], code: true })
   })
 })
+
+
+// The plain Markdown preview paints before the editor; hold its frame while the host notifies a whole-file read.
+test('a watched whole file accepts external text before its editor mounts without making unsaved edits', async () => {
+  const waitForMount: FrameRequestCallback[] = []
+  const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => waitForMount.push(callback))
+  const replacement = 'External changes already visible'
+  const finalText = 'Another change'
+  const read = (content: string) => ({ entry: sessionEntry, content, exact: true })
+  gugu.files.draft.mockResolvedValueOnce(SESSION_TEXT)
+  gugu.files.readText.mockResolvedValueOnce(read(SESSION_TEXT))
+  gugu.setTabDirty.mockClear()
+  try {
+    contextChanged(ctxOf(sessionEntry.id))
+    await until('the whole-file preview is ready but its editor has not been made', () =>
+      $('preview-doc').textContent!.includes('设 a 为偶数') && waitForMount.length > 0)
+    expect(document.querySelector('.cm-editor')).toBeNull()
+    const notify = gugu.files.onChanged.mock.calls.find(([place]) =>
+      (place as { id?: string }).id === sessionEntry.id)?.[1]
+    expect(notify).toBeDefined()
+    gugu.files.readText.mockResolvedValueOnce(read(replacement))
+    notify!({ kind: 'resync' })
+    await until('the preview updates without an attached editor', () => $('preview-doc').textContent!.includes(replacement))
+    expect(document.querySelector('.cm-editor')).toBeNull()
+    expect(gugu.setTabDirty).not.toHaveBeenCalledWith('fixture-file-tab', true)
+    frames.mockRestore()
+    waitForMount.splice(0).forEach(callback => requestAnimationFrame(callback))
+    await until('the mounted editor starts with the latest disk text', () => document.querySelector('.cm-editor') !== null && view().state.doc.toString() === replacement)
+    gugu.files.readText.mockResolvedValueOnce(read(finalText))
+    notify!({ kind: 'resync' })
+    await until('a later change also reaches the bound editor', () => view()?.state.doc.toString() === finalText)
+    expect(document.body.classList.contains('json-dirty')).toBe(false)
+    $('json-apply').click()
+    expect(gugu.files.writeText).not.toHaveBeenCalled()
+  } finally {
+    frames.mockRestore()
+    waitForMount.splice(0).forEach(callback => requestAnimationFrame(callback))
+  }
+})
+
+test('a code file keeps a local edit and a disk edit made while its editor is parked', async () => {
+  contextChanged(ctxOf(codeEntry.id))
+  await until('the bound code is visible', () =>
+    $('doc-title').textContent === 'bound.py' && document.querySelector('.code-view') !== null && view().state.doc.toString() === CODE)
+  const oldName = 'is_bounded'
+  view().dispatch({ changes: { from: CODE.indexOf(oldName), to: CODE.indexOf(oldName) + oldName.length, insert: 'check_bound' } })
+  expect(document.body.classList.contains('json-dirty')).toBe(true)
+  contextChanged(ctxOf('plan'))
+  await until('the next document is visible', () => $('doc-title').textContent === 'plan.md' && document.querySelector('.cm-editor') !== null)
+
+  const disk = CODE.replace('abs(limit) + 1', 'abs(limit) + 2')
+  gugu.files.readText.mockClear()
+  gugu.files.readText.mockResolvedValueOnce({ entry: codeEntry, content: disk, exact: true })
+  const notify = gugu.files.onChanged.mock.calls.findLast(([place]) => (place as { id?: string }).id === codeEntry.id)?.[1]
+  expect(notify).toBeDefined()
+  notify!({ kind: 'resync' })
+  await until('the parked file reads the disk update', () => gugu.files.readText.mock.settledResults[0]?.type === 'fulfilled')
+  contextChanged(ctxOf(codeEntry.id))
+  const merged = disk.replace(oldName, 'check_bound')
+  await until('the returning editor shows both edits', () => document.querySelector('.code-view') !== null && view().state.doc.toString() === merged)
+  expect(document.body.classList.contains('json-dirty')).toBe(true)
+  $('json-apply').click()
+  await until('the save writes both edits', () => gugu.files.writeText.mock.calls.at(-1)?.[1] === merged)
+  expect(gugu.files.writeText).toHaveBeenLastCalledWith(codeEntry, merged)
+  await until('the successful save marks the buffer clean', () => !document.body.classList.contains('json-dirty'))
+})
+
+test('the same Files app shows a changed read-only, absolute file in a group folder without writing it', async () => {
+  const groupWorkspace = 'folder:test-device//scratch/project'
+  const outside = { ...sessionEntry, workspace: groupWorkspace, id: '/scratch/outside/notes.md', name: 'outside.md', readOnly: true }
+  const initial = '# Original'
+  const update = '# Changed elsewhere'
+  const seed = ctxOf(sessionEntry.id)
+  gugu.files.open.mockResolvedValueOnce({
+    ...sessionFile, entry: outside, text: initial, exact: true, readOnly: true, readOnlyReason: 'stored-bytes',
+  })
+  contextChanged({
+    ...seed,
+    workspace: { ...sessionWorkspace, id: groupWorkspace, root: '/scratch/project' },
+    file: { workspace: groupWorkspace, id: outside.id },
+  })
+  await until('the absolute read-only file is shown', () =>
+    $('doc-title').textContent === 'outside.md' && document.querySelector('.cm-editor') !== null && view().state.doc.toString() === initial)
+  expect(view().state.readOnly).toBe(true)
+  gugu.files.readText.mockResolvedValueOnce({ entry: outside, content: update, exact: true })
+  gugu.files.writeText.mockClear()
+  const notify = gugu.files.onChanged.mock.calls.findLast(([place]) => (place as { id?: string }).id === outside.id)?.[1]
+  expect(notify).toBeDefined()
+  notify!({ kind: 'resync' })
+  await until('the read-only file follows the new disk text', () => view().state.doc.toString() === update)
+  expect(view().state.readOnly).toBe(true)
+  expect(document.body.classList.contains('json-dirty')).toBe(false)
+  $('json-apply').click()
+  expect(gugu.files.writeText).not.toHaveBeenCalled()
+})
+
+// Only the app/main transport is an in-process stub. The held registration goes through the production watchFeed and
+// native FilesRuntime after the gate opens. All reads/writes use a real temporary file; no test injects change or resync.
+async function watchedCode(id: string, use: (fixture: Awaited<ReturnType<typeof openWatchedCode>>) => Promise<void>) {
+  const fixture = await openWatchedCode(id)
+  try {
+    await use(fixture)
+  } finally {
+    await fixture.close()
+  }
+}
+
+async function openWatchedCode(id: string) {
+  const root = canonicalPath(await realpath(await mkdtemp(join(tmpdir(), 'gugu-watch-ready-'))))
+  const path = join(root, id)
+  const file = { ...codeEntry, id, name: id }
+  const files = new FilesRuntime()
+  acquire.mockResolvedValue({ value: { files }, release: async () => {} })
+  const started = Promise.withResolvers<void>(), start = Promise.withResolvers<void>()
+  const ready = Promise.withResolvers<void>(), acknowledge = Promise.withResolvers<void>()
+  const registered = Promise.withResolvers<void>(), stopped = Promise.withResolvers<void>()
+  const heard: ExtensionFileChangeBatch[] = []
+  const diskBatches: ExtensionFileChangeBatch[] = []
+  const watchedId = (relative: string) => relative === id
+  const pathName = (relative: string) => relative
+  // As when the file panel is already open, the OS watcher is shared. A real consumer proves the write has already
+  // passed through the feed before the editor registers. This also rules out delayed native events as a false green.
+  const stopPanel = await watchFeed(root, root, watchedId, pathName, change => diskBatches.push(change))
+  const readDisk = () => readFile(path, 'utf8')
+  const read = vi.fn(readDisk)
+  let deliver: Parameters<GuguHost['onFilesChanged']>[0]
+  let stop: (() => void) | undefined
+  const watch: GuguHost['appFiles']['watch'] = async ({ on, place, watchId }) => {
+    if (!on) { stop?.(); stop = undefined; stopped.resolve(); return }
+    if (place.id !== id) throw Error('unexpected file watch')
+    started.resolve()
+    await start.promise
+    stop = await watchFeed(root, root, watchedId, pathName, change => {
+      heard.push(change)
+      deliver(watchId, change)
+    })
+    ready.resolve()
+    await acknowledge.promise
+    registered.resolve()
+  }
+  const host = {
+    appFiles: { watch },
+    onFilesChanged(fn: typeof deliver) { deliver = fn; return () => {} },
+    reportError: vi.fn(async () => {}),
+  } as unknown as GuguHost & Record<string, unknown>
+  const api = filesApi(host, host, vi.fn(), { hold: () => () => {}, remember: vi.fn(), show: vi.fn() })
+  let unsubscribe: (() => void) | undefined
+  const originalWatch = gugu.files.onChanged.getMockImplementation()!
+  gugu.files.onChanged.mockImplementation((...args) => {
+    if ((args[0] as { id?: string }).id !== id) return originalWatch(...args)
+    unsubscribe = api.onChanged(...args)
+    return unsubscribe
+  })
+  const originalRead = gugu.files.readText.getMockImplementation()!
+  gugu.files.readText.mockImplementation(async ref => ref.id === id ? { entry: file, content: await read(), exact: true } : originalRead(ref))
+  const open = () => contextChanged({ ...ctxOf(codeEntry.id), workspace: sessionWorkspace, file: { workspace: WS, id } })
+  const write = (text: string) => writeFile(path, text)
+  async function writeAndObserve(text: string) {
+    const earlier = diskBatches.length
+    await write(text)
+    await until('the existing native feed consumed the disk write', () => diskBatches.length > earlier)
+  }
+  const close = async () => {
+    gugu.files.onChanged.mockImplementation(originalWatch)
+    gugu.files.readText.mockImplementation(originalRead)
+    start.resolve()
+    acknowledge.resolve()
+    if (stop) { stop(); stop = undefined }
+    stopPanel()
+    await files.dispose()
+    await rm(root, { recursive: true, force: true })
+  }
+  try {
+    await writeAndObserve('initial = 1')
+    open()
+    return {
+      open, read, readDisk, write, writeAndObserve, heard, started: started.promise, start, ready: ready.promise, acknowledge,
+      unsubscribe: () => unsubscribe!(), stopped: stopped.promise, close,
+      async acknowledgeRegistration() {
+        acknowledge.resolve()
+        await registered.promise
+        await setImmediate() // let the real registration Promise deliver its outcome
+      },
+    }
+  } catch (error) {
+    await close()
+    throw error
+  }
+}
+
+const visibleText = () => document.querySelector('.cm-editor') && view().state.doc.toString()
+
+test('rereads the disk after the native file watch is ready even when it has no change to replay', () => watchedCode('ready.py', async fixture => {
+  await fixture.started
+  await until('the first read is shown while native registration is held', () => visibleText() === 'initial = 1')
+  await fixture.writeAndObserve('new = 2')
+  expect(fixture.read).toHaveBeenCalledOnce()
+  fixture.start.resolve()
+  await fixture.ready
+  expect(fixture.heard).toEqual([])
+  await fixture.acknowledgeRegistration()
+  expect(fixture.heard).toEqual([])
+  expect(fixture.read).toHaveBeenCalledTimes(2)
+  await until('the post-registration disk snapshot is shown without a file event', visibleText, text => text === 'new = 2')
+  expect(document.body.classList.contains('json-dirty')).toBe(false)
+}), 12_000)
+
+
+test('unsubscribing before native registration finishes does not start a disk reread', () => watchedCode('unsubscribed-watch.py', async fixture => {
+  await fixture.started
+  await fixture.writeAndObserve('new = 2')
+  fixture.unsubscribe()
+  fixture.start.resolve()
+  await fixture.ready
+  await fixture.acknowledgeRegistration()
+  await fixture.stopped
+  expect(fixture.read).toHaveBeenCalledOnce()
+  expect(fixture.heard).toEqual([])
+}), 12_000)
+
+test('rereads a parked file on the watch acknowledgement without changing the visible file', () => watchedCode('parked-watch.py', async fixture => {
+  await fixture.started
+  await until('the watched file has a view to park', () => visibleText() === 'initial = 1')
+  await fixture.writeAndObserve('new = 2')
+  contextChanged(ctxOf('plan'))
+  await until('the other file is shown before the watch is ready', () => visibleText() === file.text)
+  fixture.start.resolve()
+  await fixture.ready
+  await fixture.acknowledgeRegistration()
+  await until('the parked file rereads on watch acknowledgement', () => fixture.read.mock.calls.length, count => count === 2)
+  expect(fixture.heard).toEqual([])
+  expect(visibleText()).toBe(file.text)
+  fixture.open()
+  await until('the returned file shows the new text', visibleText, text => text === 'new = 2')
+  expect(fixture.read).toHaveBeenCalledTimes(2)
+}), 12_000)
+
+test('keeps the last disk version when a native change arrives during the ready catch-up read', () => watchedCode('overlapping-watch.py', async fixture => {
+  await fixture.started
+  await fixture.writeAndObserve('new = 2')
+  fixture.start.resolve()
+  await fixture.ready
+  const captured = Promise.withResolvers<string>(), release = Promise.withResolvers<void>()
+  fixture.read.mockImplementationOnce(async () => {
+    const snapshot = await fixture.readDisk()
+    captured.resolve(snapshot)
+    await release.promise
+    return snapshot
+  })
+  try {
+    fixture.acknowledge.resolve()
+    expect(await captured.promise).toBe('new = 2')
+    await fixture.write('latest = 3')
+    await until('the new write reached the editor through the native watch', () =>
+      fixture.heard.some(batch => batch.kind === 'changes' && batch.changes.some(change => change.path === 'overlapping-watch.py')))
+  } finally {
+    release.resolve()
+  }
+  await until('the next read applies the newest disk text', visibleText, text => text === 'latest = 3')
+  expect(fixture.read.mock.calls.length).toBeGreaterThanOrEqual(3)
+  expect(document.body.classList.contains('json-dirty')).toBe(false)
+}), 12_000)

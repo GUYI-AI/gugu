@@ -372,6 +372,10 @@ export const AppPage = observer(function AppPage({
       let loaded: ReturnType<typeof setTimeout> | undefined;
       let changed: ReturnType<typeof setTimeout> | undefined;
       let frame = 0;
+      const clearGuestTimers = () => {
+        clearTimeout(fallback); clearTimeout(loaded); clearTimeout(changed);
+        if (frame) cancelAnimationFrame(frame);
+      };
       const painted = () => {
         if (webviewRef.current !== element) return;
         clearTimeout(fallback);
@@ -396,6 +400,7 @@ export const AppPage = observer(function AppPage({
       const gone = () => {
         if (webviewRef.current !== element) return;
         log.warn('Extension surface render process gone; reloading', { kind });
+        clearGuestTimers();
         notePainted(false);
         guestReadyRef.current = null;
         guestBinding.reset();
@@ -439,8 +444,7 @@ export const AppPage = observer(function AppPage({
         element.removeEventListener('ipc-message', signal);
         element.removeEventListener('ipc-message', escape);
         element.removeEventListener('did-finish-load', load);
-        clearTimeout(fallback); clearTimeout(loaded); clearTimeout(changed);
-        if (frame) cancelAnimationFrame(frame);
+        clearGuestTimers();
       };
     },
     [aimAt, claimOf, guestBinding, kind, isInline, appId, capture, notePainted, pageKey]

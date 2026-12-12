@@ -85,6 +85,12 @@ async function readHistoryPage(userId: string, chatId: string, page: { beforeSeq
     : chatService.getMessages(chatId, userId, page.beforeSeq !== undefined ? 'loadOlder' : 'initialLoad', page.limit, page.beforeSeq)
 }
 
+/** The main-line message at `seq`, read the way a history page is; null when it is gone or hidden from me. */
+export async function readMainMessageAt(userId: string, chatId: string, seq: number): Promise<MessageItem | null> {
+  const rows = await readHistoryPage(userId, chatId, { beforeSeq: seq + 1, limit: 1 })
+  return rows.find(row => row.seq === seq) ?? null
+}
+
 /** The existing history controller owns both primary and scoped pagination. */
 export function fetchChatHistoryPage(userId: string): FetchHistoryPage {
   return (chatId, way, cursor, limit) => readHistoryPage(userId, chatId,

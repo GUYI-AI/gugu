@@ -30,7 +30,7 @@ export function SentMessageBody({ message, commands, onSize }: {
     return () => observer.disconnect();
   }, []);
   const sessionId = commands?.conversationAgentSession?.() ?? null;
-  const shown: MessageItem = { ...message, sender_user_id: commands?.conversationAgentUserId?.() ?? null,
+  const shown: MessageItem = { ...message, sender_user_id: message.sender_user_id ?? commands?.conversationAgentUserId?.() ?? null,
     ...(message.session_file ? { session_file: { ...message.session_file, session_id: sessionId } } : {}) };
   return <div ref={box} data-sent-message-body-content={message.id} style={{ width: 'fit-content', maxWidth: '100%', minWidth: 0 }}>
     <SentMessageSurface.Provider value><MessageBody message={shown} compact={false} isGroup={false} senderName={commands?.conversationAgentName?.() ?? ''}

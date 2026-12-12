@@ -196,7 +196,7 @@ type MemberProfileCardProps = {
   member: MemberProfileCardModel
   onOpenChat?: (target: MemberProfileChatTarget) => void
   onMentionAgent?: () => void
-  // @@@whisper (#820) — 群聊模式下悄悄话入口；仅 isGroupProfile && onWhisper 时渲染。
+  // @@@whisper (#820) — 群聊模式下悄悄话入口；不显示在自己的资料卡上。
   onWhisper?: (target: MemberProfileChatTarget) => void
   /** 「查找 TA 的消息」:这个会话的全局搜索,带 in: 和 from: 两枚可删的标签。 */
   onFindMessages?: () => void
@@ -304,7 +304,7 @@ function profilePermissions(
   // @@@1208 (#857 收尾) 仅当父级(agent 的主人)接了 onChangeListenMode 才让分段控件可交互;否则只读镜像。
   const canEditListenMode = showListenMode && !!editControls?.onChangeListenMode
 
-  return { isAgent, isSingle, isGroupProfile, canOpenChat, editBusy, rosterUnknown, showEdits, roleLabel, showListenMode, listenMode, canEditListenMode }
+  return { isAgent, isSingle, isGroupProfile, canWhisper: isGroupProfile && member.id !== userId, canOpenChat, editBusy, rosterUnknown, showEdits, roleLabel, showListenMode, listenMode, canEditListenMode }
 }
 
 function profileRoleLabel(rosterUnknown: boolean, role: MemberProfileCardModel['role'], t: ProfileTranslate) {
@@ -373,7 +373,7 @@ function profileHeader(
 
 function profileActions(
   { member, onWhisper, onFindMessages, onMentionAgent }: MemberProfileCardProps,
-  { isAgent, canOpenChat, isGroupProfile }: ProfilePermissions,
+  { isAgent, canOpenChat, canWhisper }: ProfilePermissions,
   { showShareAction, canShare, setShowShare }: ReturnType<typeof useProfileShare>,
   handleOpenChat: () => void,
   t: ProfileTranslate,
@@ -394,8 +394,8 @@ function profileActions(
       ) : null}
 
       <div className={profileSecondaryRowClass}>
-        {/* 悄悄话 — 群聊模式且父组件提供 onWhisper 时显示（对标设计稿 .pbtn.hide-single）。 */}
-        {isGroupProfile && onWhisper ? (
+        {/* 悄悄话 — 群聊里查看他人且父组件提供 onWhisper 时显示（对标设计稿 .pbtn.hide-single）。 */}
+        {canWhisper && onWhisper ? (
           <ProfileCardAction
             stacked
             icon={FacemaskCircle}
@@ -529,7 +529,7 @@ function profileManage(
           onClick={() => editControls.onRemove?.()}
           disabled={editBusy}
         >
-          {editControls.removeLabel ?? (isAgent && member.ownerUserId === userId ? t('profile.agentLeaveGroup') : t('profile.removeFromGroup'))}
+          {editControls.removeLabel ?? (isAgent && member.ownerUserId === userId ? t('group.memberList.agentLeave', { ns: 'messaging' }) : t('profile.removeFromGroup'))}
         </button>
       ) : null}
       {editControls?.canRemove && editControls.removeHint ? (

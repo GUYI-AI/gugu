@@ -4,7 +4,7 @@ import { expect, test, type Page } from 'playwright/test'
 const DB_NAME = 'gugu.localSync.v1'
 // #3967: the legacy database is copied into this one, then deleted once the copy reads back identical.
 const CURRENT_DB_NAME = 'gugu.localSync.v2'
-const CURRENT_STORES = ['chat', 'identity', 'membership', 'migration', 'outbox', 'profile', 'retired_accounts', 'sync_state', 'view']
+const CURRENT_STORES = ['chat', 'identity', 'migration', 'outbox', 'profile', 'retired_accounts', 'roster']
 // Same Vite origin and real IndexedDB/modules, without booting the unrelated renderer for every row shape.
 const FIXTURE_PAGE = '/@fs/' + resolve('tests/fixtures/local-im-repository.html').replaceAll('\\', '/').replace(/^\//, '')
 
@@ -70,20 +70,22 @@ test('real repository API commits, selects, subscribes, hands an older build\'s 
       enqueuedAt: '2026-08-09T00:00:00.000Z',
       updatedAt: '2026-08-09T00:00:00.000Z',
     }
+    const conversationUrl = '/src/lib/sync/conversation.ts'
+    const { emptyConversation } = await import(/* @vite-ignore */ conversationUrl)
     const repositoryA = await repositoryModule.openImRepository('account-a')
     const notifications: number[] = []
-    repositoryA.subscribe(repositoryModule.imSelectors.chats, (chats: unknown[]) => notifications.push(chats.length))
+    const chats = (snapshot: { chat: unknown[] }) => snapshot.chat
+    repositoryA.subscribe(chats, (rows: unknown[]) => notifications.push(rows.length))
     await repositoryA.transaction((transaction: Record<string, (...args: unknown[]) => void>) => {
+      // A full read of a person: the identity cell and the profile cell.
       transaction.putIdentity({
         id: 'identity-1', type: 'human', display_name: 'One', avatar: null,
         gugu_number: null, bio: null, owner_user_id: null, agent_public: null,
         desired_status: null, device_id: null, category: null, is_official: null,
         local_path: null, created_at: null, updated_at: '2026-08-09T00:00:00.000Z',
       })
-      transaction.putChat('chat-1', { id: 'chat-1', kind: 'group', name: 'A', created_at: '2026-08-09T00:00:00.000Z' })
-      transaction.putMembership('chat-1', 'identity-1', { role: 'member' })
-      transaction.putView('active-chat', 'chat-1')
-      transaction.putSyncState('cursor', { revision: 1 })
+      transaction.putChat(emptyConversation('chat-1'), 'A')
+      transaction.putRoster({ chat_id: 'chat-1', v: 1, seats: [] })
     })
     const committedCounts = Object.fromEntries(
       Object.entries(repositoryA.snapshot()).map(([store, rows]) => [store, (rows as unknown[]).length]),
@@ -105,16 +107,16 @@ test('real repository API commits, selects, subscribes, hands an older build\'s 
       outbox: repositoryModule.imSelectors.outbox(recoveredA.snapshot()).length,
     }
     const resetNotifications: number[] = []
-    recoveredA.subscribe(repositoryModule.imSelectors.chats, (chats: unknown[]) => resetNotifications.push(chats.length))
+    recoveredA.subscribe(chats, (rows: unknown[]) => resetNotifications.push(rows.length))
 
     const repositoryB = await repositoryModule.openImRepository('account-b')
     await repositoryB.transaction((transaction: Record<string, (...args: unknown[]) => void>) => {
-      transaction.putChat('chat-1', { id: 'chat-1', kind: 'group', name: 'B', created_at: '2026-08-09T00:00:00.000Z' })
+      transaction.putChat(emptyConversation('chat-1'), 'B')
     })
     await recoveredA.reset()
     const isolated = {
-      accountAChats: repositoryModule.readChatRows(recoveredA).length,
-      accountBChatName: repositoryModule.readChatRows(repositoryB)[0]?.name,
+      accountAChats: recoveredA.snapshot().chat.length,
+      accountBChatAlias: repositoryB.snapshot().chat[0]?.alias,
     }
     recoveredA.close()
     repositoryB.close()
@@ -123,14 +125,11 @@ test('real repository API commits, selects, subscribes, hands an older build\'s 
   }, messageValue())
 
   expect(result.notifications).toEqual([0, 1])
-  expect(result.committedCounts).toMatchObject({
-    identity: 1, chat: 1, membership: 1,
-    outbox: 0, view: 1, sync_state: 1,
-  })
+  expect(result.committedCounts).toEqual({ identity: 1, profile: 1, chat: 1, roster: 1, outbox: 0 })
   expect(result.recoveredOutbox).toEqual(['message-1'])
   expect(result.afterAck).toEqual({ outbox: 0 })
   expect(result.resetNotifications).toEqual([1, 0])
-  expect(result.isolated).toEqual({ accountAChats: 0, accountBChatName: 'B' })
+  expect(result.isolated).toEqual({ accountAChats: 0, accountBChatAlias: 'B' })
 })
 
 test.afterEach(async ({ page }) => {
@@ -185,23 +184,23 @@ test('v2 upgrade atomically normalizes account rows and removes every legacy sto
   })
 
   // Legacy message windows are a cache the message store rebuilds (v5): they are not carried.
-  expect(result.version).toBe(4)
+  expect(result.version).toBe(5)
   expect(result.stores.sort()).toEqual(CURRENT_STORES)
   // #3967: the copy verified, so the legacy database is gone.
   expect(result.migration).toEqual({ key: 'legacy', state: 'done' })
   expect(result.databases).not.toContain(DB_NAME)
-  expect(result.accountA).toMatchObject({ identity: 2, membership: 2, view: 0, outbox: 1 })
+  // Who people are and the unsent messages are kept; a chat row is taken over only in an older build's list shape (these
+  // are not), and the list read brings it back. Memberships, views and cursors are no store of this schema.
+  expect(result.accountA).toEqual({ chat: 0, identity: 2, outbox: 1, profile: 0, roster: 0 })
   expect(result.accountB).toMatchObject({ outbox: 1 })
   expect(result.schema).toEqual({
     chat: { keyPath: ['accountId', 'id'], indexes: [] },
     identity: { keyPath: ['accountId', 'id'], indexes: [] },
-    membership: { keyPath: ['accountId', 'chatId', 'identityId'], indexes: [] },
     migration: { keyPath: 'key', indexes: [] },
     outbox: { keyPath: ['accountId', 'id'], indexes: [] },
     profile: { keyPath: ['accountId', 'id'], indexes: [] },
     retired_accounts: { keyPath: 'accountId', indexes: [] },
-    sync_state: { keyPath: ['accountId', 'key'], indexes: [] },
-    view: { keyPath: ['accountId', 'key'], indexes: [] },
+    roster: { keyPath: ['accountId', 'id'], indexes: [] },
   })
 })
 
@@ -233,13 +232,13 @@ test('published v1 upgrades every legacy row directly into the current database'
   })
 
   expect(result.error).toBe('')
-  expect(result.version).toBe(4)
+  expect(result.version).toBe(5)
   expect(result.stores.sort()).toEqual(CURRENT_STORES)
-  expect(result.counts).toMatchObject({ identity: 2, membership: 2, view: 0 })
+  expect(result.counts).toEqual({ chat: 0, identity: 2, outbox: 0, profile: 0, roster: 0 })
 })
 
-// #7290 v3 → v4:老客户端存下的消息行没有指向字节的列 ⇒ 消息窗口和从它推出来的(stream、view、sync_state 游标)丢掉重取;
-// 会话、身份、成员、在线、发件箱照留。
+// #7290 v3 → v4:老客户端存下的消息行没有指向字节的列 ⇒ 消息窗口和从它推出来的(stream、view、sync_state 游标)丢掉重取。
+// 现在的库(v5)只留身份和发件箱;会话行只接手老版本列表的形状(这里的不是),成员、在线、视图、游标不再是这一版的表。
 test('v3 upgrades into the current database by dropping the cached message tables and its cursors, keeping the rest', async ({ page }) => {
   await page.evaluate(async (name) => {
     const keyPaths: Record<string, string[]> = {
@@ -295,17 +294,78 @@ test('v3 upgrades into the current database by dropping the cached message table
     return { version, counts }
   })
 
-  expect(result.version).toBe(4)
-  expect(result.counts).toEqual({ chat: 1, identity: 1, membership: 1, outbox: 1, profile: 0, view: 0, sync_state: 0, retired_accounts: 0, migration: 1 })
+  expect(result.version).toBe(5)
+  expect(result.counts).toEqual({ chat: 0, identity: 1, migration: 1, outbox: 1, profile: 0, retired_accounts: 0, roster: 0 })
 })
+
+// The previous database is asked for its own version by opening it without one (no list of databases): on a fresh
+// profile that open is aborted, so none is made.
+test('a fresh profile opens the current database and makes no previous one', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const moduleUrl = '/src/lib/localSyncDb.ts'
+    const { openLocalSyncDb } = await import(/* @vite-ignore */ moduleUrl)
+    const adapter = await openLocalSyncDb()
+    adapter.close()
+    return (await indexedDB.databases()).map((entry) => entry.name).sort()
+  })
+  expect(result).toEqual([CURRENT_DB_NAME])
+})
+
+// One stored at v7 kept serving after a copy that did not verify: opened at v6 it would refuse (VersionError).
+for (const version of [6, 7] as const) {
+  test(`a previous database stored at v${version} is opened at its own version and copied whole`, async ({ page }) => {
+    await page.evaluate(async ({ name, version }) => {
+      const stores = version === 7 ? ['identity', 'profile', 'chat', 'roster', 'outbox'] : ['identity', 'chat', 'outbox']
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open(name, version)
+        request.onerror = () => reject(request.error)
+        request.onupgradeneeded = () => {
+          for (const store of stores) request.result.createObjectStore(store, { keyPath: ['accountId', 'id'] }).createIndex('accountId', 'accountId')
+          request.result.createObjectStore('retired_accounts', { keyPath: 'accountId' })
+        }
+        request.onsuccess = () => {
+          const database = request.result
+          const transaction = database.transaction(['identity', 'outbox'], 'readwrite')
+          transaction.objectStore('identity').put({ accountId: 'account-a', id: 'kept', value: {
+            id: 'kept', type: 'human', display_name: 'Kept', avatar: null, gugu_number: null, owner_user_id: null, created_at: null,
+          } })
+          transaction.objectStore('outbox').put({ accountId: 'account-a', id: 'unsent', value: {
+            clientMessageId: 'unsent', chatId: 'chat-1', senderUserId: 'account-a',
+            payload: { content: 'keep', contentType: 'text', toUserIds: null, replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+            state: 'pending', attempts: 0, lastError: null, enqueuedAt: '2026-08-09T00:00:00.000Z', updatedAt: '2026-08-09T00:00:00.000Z',
+          } })
+          transaction.oncomplete = () => { database.close(); resolve() }
+          transaction.onerror = () => reject(transaction.error)
+        }
+      })
+    }, { name: DB_NAME, version })
+    const result = await page.evaluate(async () => {
+      const moduleUrl = '/src/lib/localSyncDb.ts'
+      const { openLocalSyncDb } = await import(/* @vite-ignore */ moduleUrl)
+      let error = ''
+      let counts: Record<string, number> = {}
+      try {
+        const adapter = await openLocalSyncDb()
+        counts = Object.fromEntries(Object.entries(await adapter.loadAccount('account-a')).map(([store, rows]) => [store, (rows as unknown[]).length]))
+        adapter.close()
+      } catch (caught) {
+        error = caught instanceof Error ? `${caught.name}: ${caught.message}` : String(caught)
+      }
+      return { error, counts, databases: (await indexedDB.databases()).map((entry) => entry.name).sort() }
+    })
+    expect(result.error).toBe('')
+    expect(result.counts).toEqual({ identity: 1, profile: 0, chat: 0, roster: 0, outbox: 1 })
+    // The copy verified: the previous database is gone.
+    expect(result.databases).toEqual([CURRENT_DB_NAME])
+  })
+}
 
 for (const version of [1, 2] as const) {
   // A legacy window is a cache: whatever its bounds say, it is dropped, never validated into a failed upgrade.
   for (const maxSeq of [0, 99]) test(`published v${version} empty window (max seq ${maxSeq}) upgrades into the current database without it`, async ({ page }) => {
     await seedEmptyLegacy(page, version, maxSeq)
     const result = await openLegacyUpgrade(page)
-    expect(result).toMatchObject({ error: '', version: 4 })
-    expect(result.view).toBeUndefined()
+    expect(result).toMatchObject({ error: '', version: 5 })
   })
 }
 
@@ -346,23 +406,23 @@ test('a confirmed send lands in the message store, main and thread streams apart
 test('a malformed v1 message window is dropped with the legacy cache, not carried or validated', async ({ page }) => {
   await seedVersionOne(page, 'envelope-mismatch')
   const result = await openLegacyUpgrade(page)
-  expect(result).toMatchObject({ error: '', version: 4 })
+  expect(result).toMatchObject({ error: '', version: 5 })
 })
 
 test('a synchronous DataCloneError aborts earlier requests in the same real IDB transaction', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const moduleUrl = '/src/lib/imRepository.ts'
     const repositoryModule = await import(/* @vite-ignore */ moduleUrl)
+    const conversationUrl = '/src/lib/sync/conversation.ts'
+    const { emptyConversation } = await import(/* @vite-ignore */ conversationUrl)
     const repository = await repositoryModule.openImRepository('account-a')
     const notifications: number[] = []
-    repository.subscribe(repositoryModule.imSelectors.chats, (rows: unknown[]) => notifications.push(rows.length))
+    repository.subscribe((snapshot: { chat: unknown[] }) => snapshot.chat, (rows: unknown[]) => notifications.push(rows.length))
     let error = ''
     try {
       await repository.transaction((transaction: Record<string, (...args: unknown[]) => void>) => {
-        transaction.putChat('first-valid', {
-          id: 'first-valid', kind: 'group', status: 'active', name: 'First', created_at: '2026-08-09T00:00:00.000Z',
-        })
-        transaction.putView('second-uncloneable', { callback: () => undefined })
+        transaction.putChat(emptyConversation('first-valid'), null)
+        transaction.putRoster({ chat_id: 'second-uncloneable', v: 1, seats: [], callback: () => undefined })
       })
     } catch (caught) {
       error = caught instanceof Error ? `${caught.name}:${caught.message}` : String(caught)
@@ -379,7 +439,7 @@ test('a synchronous DataCloneError aborts earlier requests in the same real IDB 
 
   expect(result.error).toContain('DataCloneError')
   expect(result.notifications).toEqual([0])
-  expect(Object.values(result.counts)).toEqual([0, 0, 0, 0, 0, 0, 0])
+  expect(Object.values(result.counts)).toEqual([0, 0, 0, 0, 0])
 })
 
 // Unsent messages exist nowhere else, so the outbox is the one store that stays strict.
@@ -404,10 +464,11 @@ test('malformed current v4 outbox row fails at repository open', async ({ page }
   expect(result.loaded).toBe(-1)
 })
 
-for (const store of ['identity', 'chat', 'membership', 'view', 'sync_state'] as const) {
-  test(`malformed current v4 ${store} row drops alone and forgets the cursor (the whole list read rebuilds it)`, async ({ page }) => {
-    await seedMalformedCurrentVersion(page, store)
-    await expectDroppedAlone(page, { store, reason: `invalid current ${store} row` })
+// The rest is a cache of what the server says: a row this build rejects drops alone, here and on disk, and the next whole
+// list read brings it back (@@@row-level-cache).
+for (const store of ['identity', 'profile', 'chat', 'roster'] as const) {
+  test(`malformed current ${store} row drops alone, and the rest stays`, async ({ page }) => {
+    await expectDroppedAlone(page, store)
   })
 }
 
@@ -415,7 +476,7 @@ for (const store of ['identity', 'chat', 'membership', 'view', 'sync_state'] as 
 for (const shape of ['envelope-mismatch', 'cursor-mismatch', 'duplicate-id'] as const) {
   test(`${shape} in a legacy message window upgrades into the current database without the window`, async ({ page }) => {
     await seedVersionTwo(page, shape)
-    expect(await openLegacyUpgrade(page)).toMatchObject({ error: '', version: 4 })
+    expect(await openLegacyUpgrade(page)).toMatchObject({ error: '', version: 5 })
   })
 }
 
@@ -611,15 +672,14 @@ async function seedEmptyLegacy(page: Page, version: 1 | 2, maxSeq: number): Prom
   }, { name: DB_NAME, version, maxSeq })
 }
 
-async function openLegacyUpgrade(page: Page): Promise<{ error: string; version: number; view?: unknown }> {
+async function openLegacyUpgrade(page: Page): Promise<{ error: string; version: number }> {
   return page.evaluate(async () => {
     const moduleUrl = '/src/lib/localSyncDb.ts'
     const repositoryModule = await import(/* @vite-ignore */ moduleUrl)
     let error = ''
-    let view: unknown
     try {
       const adapter = await repositoryModule.openLocalSyncDb()
-      view = (await adapter.loadAccount('account-a')).view[0]?.value
+      await adapter.loadAccount('account-a')
       adapter.close()
     } catch (caught) {
       error = caught instanceof Error ? caught.message : String(caught)
@@ -631,7 +691,7 @@ async function openLegacyUpgrade(page: Page): Promise<{ error: string; version: 
     })
     const version = database.version
     database.close()
-    return { error, version, view }
+    return { error, version }
   })
 }
 
@@ -686,61 +746,67 @@ function healthyRows() {
   }
 }
 
-// A dropped row forgets the revision cursor; opening reads nothing: the revision runtime's first drain catches up by the
-// whole list (@@@whole-list).
-async function expectDroppedAlone(
-  page: Page,
-  drop: { store: string; reason: string; kept?: Record<string, readonly string[]> },
-): Promise<void> {
-  const result = await page.evaluate(async () => {
+/** Healthy rows written through the repository, then one malformed row of `store` put straight into the database. */
+async function expectDroppedAlone(page: Page, store: 'identity' | 'profile' | 'chat' | 'roster'): Promise<void> {
+  const result = await page.evaluate(async ({ store, database }) => {
     const repositoryUrl = '/src/lib/imRepository.ts'
-    const wholeListUrl = '/src/lib/account/accountWholeList.ts'
+    const conversationUrl = '/src/lib/sync/conversation.ts'
     const repositoryModule = await import(/* @vite-ignore */ repositoryUrl)
-    const { initializeAccountSync } = await import(/* @vite-ignore */ wholeListUrl)
-    // This fixture has no signed-in session; explicitly reset the auth boundary for this request.
-    const authBoundaryUrl = '/src/lib/authSessionLoss.ts'
-    const { resetAuthSessionBoundary } = await import(/* @vite-ignore */ authBoundaryUrl)
-    resetAuthSessionBoundary()
-    const rowKeys = (repository: { snapshot(): Record<string, Array<Record<string, unknown>>> }) => Object.fromEntries(
-      Object.entries(repository.snapshot()).map(([store, rows]) => [store, rows.map((row) => String(
-        store === 'membership' ? `${row.chatId}/${row.identityId}` : row.id ?? row.key ?? row.identityId,
-      )).sort()]),
-    )
-    const dropped: Array<{ store: string; reason: string }> = []
+    const { emptyConversation } = await import(/* @vite-ignore */ conversationUrl)
+    const rowKeys = (repository: { snapshot(): Record<string, Array<{ id: string }>> }) => Object.fromEntries(
+      Object.entries(repository.snapshot()).map(([name, rows]) => [name, rows.map((row) => row.id).sort()]))
+    const written = await repositoryModule.openImRepository('account-a')
+    await written.transaction((transaction: Record<string, (...args: unknown[]) => void>) => {
+      transaction.putIdentity({
+        id: 'identity-ok', type: 'human', display_name: 'Healthy', avatar: null, gugu_number: null, bio: null, owner_user_id: null,
+        agent_public: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, created_at: null,
+        updated_at: '2026-08-09T00:00:00.000Z',
+      })
+      transaction.putChat(emptyConversation('chat-ok'), null)
+      transaction.putRoster({ chat_id: 'chat-ok', v: 1, seats: [] })
+    })
+    written.close()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const malformed = {
+      identity: { accountId: 'account-a', id: 'bad', value: null },
+      profile: { accountId: 'account-a', id: 'bad', value: { id: 'bad', bio: 42 } },
+      chat: { accountId: 'account-a', id: 'bad', value: { id: 42 } },
+      roster: { accountId: 'account-a', id: 'bad', value: { chat_id: 42 } },
+    }[store]
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(database)
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const opened = request.result
+        const transaction = opened.transaction(store, 'readwrite')
+        transaction.objectStore(store).put(malformed)
+        transaction.oncomplete = () => { opened.close(); resolve() }
+        transaction.onerror = () => reject(transaction.error)
+      }
+    })
+    const dropped: Array<{ store: string; key: string; reason: string }> = []
     const consoleError = console.error
-    console.error = (message: unknown, fields: { dropped?: Array<{ store: string; reason: string }> }) => {
+    console.error = (message: unknown, fields: { dropped?: Array<{ store: string; key: string; reason: string }> }) => {
       if (String(message).startsWith('[im/local-cache]')) dropped.push(...fields.dropped!)
     }
     try {
-      let firstFrame: Record<string, string[]> = {}
-      const repository = await repositoryModule.openImRepository('account-a', {
-        loaded: (loaded: Parameters<typeof rowKeys>[0]) => { firstFrame = rowKeys(loaded) },
-        initialize: initializeAccountSync,
-      })
-      const droppedAtFirstOpen = [...dropped]
+      const repository = await repositoryModule.openImRepository('account-a')
       const opened = rowKeys(repository)
+      const droppedAtFirstOpen = [...dropped]
       repository.close()
       await new Promise((resolve) => setTimeout(resolve, 0))
       dropped.length = 0
       const reopened = await repositoryModule.openImRepository('account-a')
       const afterReopen = rowKeys(reopened)
       reopened.close()
-      return { firstFrame, droppedAtFirstOpen, opened, afterReopen, droppedAfterReopen: dropped }
+      return { opened, droppedAtFirstOpen, afterReopen, droppedAfterReopen: dropped }
     } finally {
       console.error = consoleError
     }
-  })
+  }, { store, database: CURRENT_DB_NAME })
 
-  const healthy = {
-    // The seeded legacy database has no profile store.
-    identity: ['identity-ok'], profile: [], chat: ['chat-ok'], membership: ['chat-ok/identity-ok'],
-    outbox: ['outbox-ok'], view: ['list-scroll'],
-    // The revision cursor is forgotten on any drop: that is what sends this start through the whole list read.
-    sync_state: ['other'],
-  } as Record<string, string[]>
-  for (const [store, keys] of Object.entries(drop.kept ?? {})) healthy[store] = [...healthy[store]!, ...keys].sort()
-  expect(result.firstFrame).toEqual(healthy)
-  expect(result.droppedAtFirstOpen).toEqual([expect.objectContaining({ store: drop.store, reason: expect.stringContaining(drop.reason) })])
+  const healthy = { identity: ['identity-ok'], profile: ['identity-ok'], chat: ['chat-ok'], roster: ['chat-ok'], outbox: [] }
+  expect(result.droppedAtFirstOpen).toEqual([expect.objectContaining({ store, key: 'bad', reason: expect.stringContaining(`invalid current ${store} row`) })])
   expect(result.opened).toEqual(healthy)
   expect(result.afterReopen).toEqual(healthy)
   expect(result.droppedAfterReopen).toEqual([])

@@ -19,7 +19,7 @@ export function PanelResizeSurface({ className, children, ...props }: ComponentP
     className,
   )}>
     {children}
-    <span aria-hidden data-panel-resize-indicator="" className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-[var(--primary)] opacity-0" />
+    <span aria-hidden data-panel-resize-indicator="" className="pointer-events-none absolute inset-0 bg-border/60 opacity-0 transition-opacity" />
   </div>;
 }
 

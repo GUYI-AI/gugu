@@ -2,8 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { AddFriendSearch } from '../../../../apps/desktop/src/components/AddFriendSearch'
+import { HumanDmFriendshipNotice } from '../../../../apps/desktop/src/components/chat/HumanDmFriendshipNotice'
+import { i18n } from '../../../../apps/desktop/src/i18n'
 import { contactsService } from '../../../../apps/desktop/src/lib/contacts'
-import { clickElement, contact, createNode, createReactHarness, renderWithAppProviders, typeInto, waitForCondition } from '../../../support/testHarness'
+import { clickElement, contact, createNode, createReactHarness, displayIdentity, renderWithAppProviders, typeInto, waitForCondition } from '../../../support/testHarness'
 
 vi.mock('../../../../apps/desktop/src/lib/imRepository', async (original) => ({
   ...await original<object>(),
@@ -15,6 +17,21 @@ beforeEach(() => { harness = createReactHarness() })
 afterEach(() => { harness.cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 const submit = (input: HTMLInputElement) => act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+
+it('uses the same Add contact label in an English direct chat', async () => {
+  const previous = i18n.language
+  try {
+    await i18n.changeLanguage('en-US')
+    const sendRequest = vi.fn(async () => {})
+    await renderWithAppProviders(harness, <HumanDmFriendshipNotice chatId="dm" kind="dm" currentUserId="user-1" peer={displayIdentity('bob')} />, {
+      contacts: { contacts: [], sentRequests: [], sendRequest },
+    })
+    const button = harness.container.querySelector('button')!
+    expect(button.textContent).toBe('Add contact')
+    await clickElement(button)
+    expect(sendRequest).toHaveBeenCalledExactlyOnceWith('bob')
+  } finally { await act(async () => { await i18n.changeLanguage(previous) }) }
+})
 
 // 发出好友申请后:这一行留在原地,按钮变成「已发送申请」,下面说清对方在哪里看到 —— ❌ 不清空、不离开这一页
 // (owner 11-22:发完整页变空只剩一个 toast,是「打击积极性」的那一下)。附言在行内展开,不再弹 Dialog。

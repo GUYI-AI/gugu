@@ -109,7 +109,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
         {controlsExtra}
       </PhoneComposerControlRow>}
     </div>
-    {/* The new Agent's settings card spans the page, so its sheet is the full-width one its folder control opens; a session's chip keeps the small menu above it. */}
+    {/* New agent choices open full-width sheets; a session's chip keeps the small menu above it. */}
     <PhoneComposerSheet open={workOpen} onClose={() => setView(null)} title={title}
       onBack={workOpen && view !== 'device' ? () => setView('device') : undefined}
       anchor={place ? undefined : modelButton} testId="agent-watch-create-controls-sheet">
