@@ -838,7 +838,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     await utimes(dirname(a.path), first, first)
     await utimes(dirname(b.path), next, next)
     const release = vi.fn(a.dispose)
-    fsHooks.listing = { dir: dirname(a.path), release }
+    fsHooks.listing = { dir: join(directory, sha('a')), release }
     const c = (await cache.read(sha('c'), () => put('c')))!
     try {
       await cache.idle()
