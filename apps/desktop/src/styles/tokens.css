@@ -1376,10 +1376,11 @@ body.barcode-scanner-active #root {
 
 
 /* @@@1708 「来源消息」跳转：主列表定位到被点消息后闪一下高亮，帮用户在长列表里对齐视线。
-   1.4s 由 product spec 拍板(旧值 1.8s),与 hooks/useSourceMessageReveal.ts 里清 flashMessageId 的定时器一致；用主题化 tint+ring token，明暗自适应。 */
+   1.4s 由 product spec 拍板(旧值 1.8s),与 hooks/useSourceMessageReveal.ts 里清 flashMessageId 的定时器一致。
+   底色用 --muted(亮 #f5f5f5 / 暗 #282828):--accent-tint-row 在暗色里只比行底亮一点,刚跳到时看不出(白石评审)。 */
 @keyframes msg-src-flash {
   0%, 18% {
-    background: var(--accent-tint-row);
+    background: var(--muted);
     box-shadow: 0 0 0 2px var(--accent-glow-soft);
     --msg-src-flash-words: var(--text-selection);
   }
