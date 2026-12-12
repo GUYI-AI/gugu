@@ -128,6 +128,8 @@ export interface TeamTopupRecord {
   amount_cny: string
   status: 'paid' | 'refunded' | 'partially_refunded'
 }
+export type TeamCapActor = Pick<CurrentTeamContext, 'member_identity_id' | 'team_id' | 'member_id' | 'membership_revision' | 'role'>
+export interface TeamCapAttempt { actor: TeamCapActor; signal?: AbortSignal }
 export interface TeamCapChange { member_id: string; cap_credits: CreditDecimal | null; expected_revision: number }
 export interface TeamCapResult {
   member_id: string
@@ -177,7 +179,7 @@ export interface TeamApi {
   myUsage(input?: { cursor?: string; limit?: number }, signal?: AbortSignal): Promise<MyTeamUsage>
   summary(signal?: AbortSignal): Promise<TeamBillingSummary>
   directorySummary(input?: { query?: string; cursor?: string; limit?: number }, signal?: AbortSignal): Promise<TeamDirectorySummary>
-  setCaps(members: TeamCapChange[], idempotency_key: string): Promise<{ members: TeamCapResult[] }>
+  setCaps(members: TeamCapChange[], idempotency_key: string, attempt?: TeamCapAttempt): Promise<{ members: TeamCapResult[] }>
   /** Administrators' top-up history: orders whose money arrived, newest first. */
   topupOrders(input?: { cursor?: string; limit?: number }, signal?: AbortSignal): Promise<{ orders: TeamTopupRecord[]; next_cursor: string | null }>
 }

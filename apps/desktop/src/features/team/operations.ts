@@ -1,6 +1,8 @@
 import { useRef } from 'react'
 import { creditDecimal, creditUnits } from '@gugu/core/billing/creditAmount'
 import type { CreditDecimal } from '@gugu/core/billing/creditAmount'
+import type { TeamDirectoryUsageMember } from '../../session/shared/team/types'
+import { sameTeamCap } from '../../session/shared/team/readers'
 
 export function parseTeamCap(value: string, unlimited: boolean): CreditDecimal | null {
   if (unlimited) return null
@@ -17,4 +19,15 @@ export function useTeamCommandKey() {
     if (last.current?.signature !== signature) last.current = { signature, key: crypto.randomUUID() }
     return last.current.key
   }
+}
+
+export type CapObservationFloor = { revision: number; cap: CreditDecimal | null }
+export type CapSeatObservation = CapObservationFloor & { awaitingRead: boolean }
+
+export function capSeatNeedsRead(seat: CapSeatObservation | undefined, row: TeamDirectoryUsageMember) {
+  return Boolean(seat && (seat.awaitingRead || !capObservationIsConsistent(seat, row)))
+}
+export function capObservationIsConsistent(floor: CapObservationFloor, row: TeamDirectoryUsageMember) {
+  return row.cap_revision > floor.revision
+    || (row.cap_revision === floor.revision && sameTeamCap(row.cap_credits, floor.cap))
 }

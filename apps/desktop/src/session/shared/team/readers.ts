@@ -1,9 +1,9 @@
-import { creditDecimal, creditUnits } from '@gugu/core/billing/creditAmount'
+import { creditDecimal, creditUnits, type CreditDecimal } from '@gugu/core/billing/creditAmount'
 import { TeamResponseError, teamStopReason } from './errors'
 import type {
   CurrentAccountContext, CurrentTeamContext, MyTeamUsage, TeamBillingSummary, TeamDirectoryMember,
   TeamMember, TeamMemberState, TeamMembership, TeamMonthScope, TeamPageResult, TeamProfile, TeamRole,
-  TeamDirectorySummary, TeamTopupRecord,
+  TeamDirectorySummary, TeamTopupRecord, TeamCapChange, TeamCapResult,
 } from './types'
 
 export function object(value: unknown, field: string): Record<string, unknown> {
@@ -155,4 +155,15 @@ export function topupOrders(value: unknown): { orders: TeamTopupRecord[]; next_c
       || (order.status !== 'paid' && order.status !== 'refunded' && order.status !== 'partially_refunded')) throw new TeamResponseError('order')
     return { out_trade_no: text(order.out_trade_no, 'order.out_trade_no'), created_at, credits: credits(order.credits, 'order.credits'), amount_cny, status: order.status }
   }), next_cursor: nullableText(row.next_cursor, 'next_cursor') }
+}
+
+export function sameTeamCap(left: CreditDecimal | null, right: CreditDecimal | null): boolean {
+  if (left === null || right === null) return left === right
+  return creditUnits(left) === creditUnits(right)
+}
+
+export function exactTeamCapReceipt(change: TeamCapChange, rows: TeamCapResult[]): TeamCapResult | undefined {
+  const [receipt] = rows
+  return rows.length === 1 && receipt?.member_id === change.member_id && receipt.revision === change.expected_revision + 1
+    && sameTeamCap(receipt.cap_credits, change.cap_credits) ? receipt : undefined
 }
