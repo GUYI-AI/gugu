@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
 
 const LONG_PRESS_MS = 500
 const LONG_PRESS_MOVE_CANCEL_PX = 10
@@ -11,7 +11,7 @@ const LONG_PRESS_MOVE_CANCEL_PX = 10
  */
 export function useLongPress(onLongPress: (at: { x: number; y: number }) => void) {
   const timerRef = useRef<number | null>(null)
-  const startRef = useRef<{ x: number; y: number } | null>(null)
+  const startRef = useRef<{ x: number; y: number; pointerId: number } | null>(null)
   const firedRef = useRef(false)
   useEffect(() => () => { if (timerRef.current !== null) window.clearTimeout(timerRef.current) }, [])
   const clear = () => {
@@ -20,12 +20,12 @@ export function useLongPress(onLongPress: (at: { x: number; y: number }) => void
     startRef.current = null
   }
   return {
-    onPointerDown: (event: Pick<PointerEvent, 'pointerType' | 'clientX' | 'clientY'>) => {
+    onPointerDown: (event: Pick<PointerEvent, 'pointerType' | 'pointerId' | 'clientX' | 'clientY'>) => {
       if (event.pointerType !== 'touch') return
       clear()
       firedRef.current = false
       const at = { x: event.clientX, y: event.clientY }
-      startRef.current = at
+      startRef.current = { ...at, pointerId: event.pointerId }
       timerRef.current = window.setTimeout(() => {
         clear()
         firedRef.current = true
@@ -40,7 +40,11 @@ export function useLongPress(onLongPress: (at: { x: number; y: number }) => void
     onPointerUp: clear,
     onPointerCancel: clear,
     onPointerLeave: clear,
+    onClickCapture: ({ detail, nativeEvent }: ReactMouseEvent) => {
+      if (detail > 0 && 'pointerId' in nativeEvent && nativeEvent.pointerId === startRef.current?.pointerId) clear()
+    },
     onTouchEnd: (event: Pick<TouchEvent, 'preventDefault'>) => {
+      clear()
       if (firedRef.current) { firedRef.current = false; event.preventDefault() }
     },
   }
