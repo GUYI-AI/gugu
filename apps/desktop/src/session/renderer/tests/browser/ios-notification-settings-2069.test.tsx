@@ -25,7 +25,7 @@ vi.mock('@capacitor/core', async original => {
 vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: {
   checkPermissions: native.check,
 } }))
-vi.mock('capacitor-native-settings', () => ({ IOSSettings: { App: 'app' }, NativeSettings: { openIOS: native.open } }))
+vi.mock('capacitor-native-settings', () => ({ IOSSettings: { App: 'app', AppNotification: 'appNotification' }, NativeSettings: { openIOS: native.open } }))
 // Device control's other parts reach the native owner and the account; they have their own tests. Only their place matters here.
 vi.mock('@/mobile/ios-calendar/IOSCalendarPermissionsPage', () => ({
   IOSCalendarPermissionsPage: () => <section data-testid="ios-calendar-permissions">日历</section>,
@@ -70,12 +70,12 @@ beforeEach(async () => {
 })
 afterEach(() => h.cleanup())
 
-it('opens the iOS app settings directly and refreshes the visible permission on resume without remounting', async () => {
+it('opens the iOS notification settings directly and refreshes the visible permission on resume without remounting', async () => {
   await render()
   await page.screenshot({ path: '__screenshots__/ios-notifications-after-component.png' })
   await expect.element(row()).toHaveTextContent('系统已阻止咕咕的通知。')
   await row().getByRole('button', { name: '打开系统设置', exact: true }).click()
-  expect(native.open).toHaveBeenCalledExactlyOnceWith({ option: 'app' })
+  expect(native.open).toHaveBeenCalledExactlyOnceWith({ option: 'appNotification' })
   expect(native.request).not.toHaveBeenCalled()
   native.check.mockResolvedValue({ display: 'granted' })
   await act(async () => { native.listeners.get('resume')!() })
