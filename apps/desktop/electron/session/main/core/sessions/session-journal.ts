@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, statSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -9,7 +9,6 @@ import type { JournalLine, SessionRecordLocator } from '@gugu/session-core/sessi
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { log } from '@main/lib/logger';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
 import { keepNativePromptReceipts } from './native-prompt-receipts';
 import { keyedSerialQueue } from './keyed-serial-queue';
@@ -64,9 +63,12 @@ export function journalHasTurns(sessionId: string): boolean {
   try { return statSync(fileOf(sessionId)).size > 0; } catch { return false; }
 }
 
+function lineOf(turn: TranscriptTurn, recorded: boolean): JournalLine {
+  return { id: journalLineId(turn), at: turn.startedAt ?? Date.now(), turn, ...(recorded ? { recorded: true as const } : {}) };
+}
+
 export function appendJournalTurn(sessionId: string, turn: TranscriptTurn, recorded = false): Promise<void> {
-  const line: JournalLine = { id: journalLineId(turn), at: turn.startedAt ?? Date.now(), turn, ...(recorded ? { recorded: true as const } : {}) };
-  return queued(sessionId, () => appendLine(sessionId, line));
+  return queued(sessionId, () => appendLine(sessionId, lineOf(turn, recorded)));
 }
 
 /**
@@ -201,62 +203,76 @@ export function mergeIntoJournal(sessionId: string, incoming: readonly JournalLi
  */
 export function journalCommittedTurn(event: { sessionId: string; providerId?: string; source: string; turn: TranscriptTurn }): Promise<void> {
   if (event.source === 'replay') return Promise.resolve();
-  const provider = event.providerId ?? db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, event.sessionId)).get()?.provider;
-  const recorded = sessionRecordHarnessForProvider(provider) !== null;
-  // The record's copy keeps its own terminals. Their copy here would be read by nobody, and would make every exit of a
-  // terminal the turn started a changed line.
-  const { terminals: _terminals, ...ended } = event.turn;
-  return appendJournalTurn(event.sessionId, recorded ? ended : event.turn, recorded).catch((error: unknown) => {
-    log.warn('sessionJournal: a committed turn was not written', { sessionId: event.sessionId, error: String(error) });
+  const { sessionId, turn } = event;
+  return queued(sessionId, async () => {
+    const provider = event.providerId ?? db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, sessionId)).get()?.provider;
+    await appendLine(sessionId, committedLine(turn, provider));
+    await rm(runningFileOf(sessionId, turn), { force: true });
   });
 }
 
+function committedLine(turn: TranscriptTurn, provider?: string | null): JournalLine {
+  // The record's copy keeps its own terminals. An exit must not make the journal append another whole turn.
+  const recorded = sessionRecordHarnessForProvider(provider) !== null;
+  const { terminals: _terminals, ...ended } = turn;
+  return lineOf(recorded ? ended : turn, recorded);
+}
+
 /**
- * @@@running-turn-copy - the turn a session is running, as far as the runtime has streamed it, one file per session
- * (`running-turns.ts` keeps it current). The runtime commits a turn that ends, even one that ends badly, and the commit
- * goes to the journal; a turn the host itself died in (quit, crash, update) is never committed, and an agent that died
- * with it never wrote its reply to its own record. Its copy is left here, and the next host commits it, as failed.
+ * @@@running-turn-copy - A late commit or revision may arrive after another turn has already written its copy.
+ * Key both the atomic replacement and its removal by the same turn identity as the journal. A failed append leaves
+ * that turn's last good copy recoverable even as the next turn streams.
  */
 const RUNNING = 'running';
+let generation = randomUUID();
 
-function runningFileOf(sessionId: string): string {
+function runningFileOf(sessionId: string, turn: TranscriptTurn): string {
   fileOf(sessionId);
-  return join(root(), RUNNING, `${sessionId}.json`);
+  return join(root(), RUNNING, `${sessionId}.${digest(journalLineId(turn))}.running`);
 }
 
 export function keepRunningTurn(sessionId: string, providerId: string, turn: TranscriptTurn): Promise<void> {
+  const owner = generation;
   return queued(sessionId, async () => {
-    const file = runningFileOf(sessionId);
+    const file = runningFileOf(sessionId, turn);
     await mkdir(join(root(), RUNNING), { recursive: true });
-    await writeFile(`${file}.tmp`, JSON.stringify({ at: Date.now(), providerId, turn }), 'utf8');
+    await writeFile(`${file}.tmp`, JSON.stringify({ at: Date.now(), providerId, turn, owner }), 'utf8');
     await rename(`${file}.tmp`, file);
   });
 }
 
-export function dropRunningTurn(sessionId: string): Promise<void> {
-  return queued(sessionId, () => rm(runningFileOf(sessionId), { force: true }));
+/** Inside the session queue. A crash after the append but before removal must never change a stop to an error. */
+async function recoverRunningTurn(sessionId: string, file: string): Promise<boolean> {
+  const raw = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null; // An earlier queued commit removed it.
+    throw error;
+  });
+  if (raw === null) return false;
+  const left = JSON.parse(raw) as { at: number; providerId: string; turn: TranscriptTurn; owner?: string };
+  if (left.owner === generation) return false;
+  const saved = (await lastLinesOf(sessionId)).has(journalLineId(left.turn));
+  if (!saved) {
+    const turn: TranscriptTurn = { ...left.turn, outcome: { kind: 'error', reason: 'process_closed' }, endedAt: left.at };
+    keepNativePromptReceipts(sessionId, turn);
+    await appendLine(sessionId, committedLine(turn, left.providerId));
+  }
+  await rm(file, { force: true });
+  return !saved;
 }
 
-/**
- * At boot, before any session runs: each running turn the last host left, committed as failed when its copy was written.
- * Its agent's process went down with that host; nobody stopped the turn (turn-identity C6).
- */
+/** At boot or worker restart, recover only copies from before the sweep, including older <session>.json files. */
 export async function commitLeftRunningTurns(): Promise<string[]> {
-  const names = await readdir(join(root(), RUNNING)).catch((error: NodeJS.ErrnoException) => {
+  generation = randomUUID();
+  const dir = join(root(), RUNNING);
+  const names = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return [] as string[];
     throw error;
   });
   const committed: string[] = [];
   for (const name of names) {
-    if (!name.endsWith('.json')) continue;
-    const sessionId = name.slice(0, -'.json'.length);
-    const left = JSON.parse(await readFile(join(root(), RUNNING, name), 'utf8')) as { at: number; providerId: string; turn: TranscriptTurn };
-    const turn: TranscriptTurn = { ...left.turn, outcome: { kind: 'error', reason: 'process_closed' }, endedAt: left.at };
-    // What was sent, as a committed live turn keeps it: the receipts of its prompt and the session context it carried.
-    keepNativePromptReceipts(sessionId, turn);
-    await journalCommittedTurn({ sessionId, providerId: left.providerId, source: 'host-exit', turn });
-    await dropRunningTurn(sessionId);
-    committed.push(sessionId);
+    const sessionId = /^([A-Za-z0-9_-]{1,128})\.(?:json|[a-f0-9]{40}\.running)$/.exec(name)?.[1];
+    if (!sessionId) continue;
+    if (await queued(sessionId, () => recoverRunningTurn(sessionId, join(dir, name)))) committed.push(sessionId);
   }
   return committed;
 }
