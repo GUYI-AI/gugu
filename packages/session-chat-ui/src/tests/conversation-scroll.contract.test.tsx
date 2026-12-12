@@ -9,14 +9,14 @@ import { until, untilStable } from '../../../../tests/support/awaitCondition';
 
 const dispose: (() => void)[] = [];
 afterEach(() => dispose.splice(0).forEach(fn => fn()));
-function mount() {
+function mount(stickToBottom?: boolean) {
   const context = createChatContext({ locale: () => 'en-US' });
   context.setLayout({ preset: 'double', userGutter: 72, agentConversation: true });
   const state = createChatState(context);
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0;width:800px;height:800px';
   document.body.append(host);
-  let view = createChatView({ context, state, parent: host });
+  let view = createChatView({ context, state, parent: host, stickToBottom });
   dispose.push(() => { view.dispose(); state.dispose(); context.dispose(); host.remove(); });
   const record = (parts: number, longReply = false) => ({ id: 'scroll', seq: 0, initiator: 'user',
     items: Array.from({ length: parts + 2 }, (_, i) => ({ kind: 'message', id: `say-${i}`, seq: i,
@@ -34,11 +34,62 @@ function mount() {
   };
   const open = () => state.viewState.setCollapsed('scroll:process', true);
   return { complete, open, bottom: () => view.scrollToBottom(), host, set, state, find: (text: string) => view.find(text), scrollTo: (id: string) => view.scrollToItem(id), remount: () => {
-    view.dispose(); view = createChatView({ context, state, parent: host });
+    view.dispose(); view = createChatView({ context, state, parent: host, stickToBottom });
   } };
 }
 
 describe('running process native scrolling', () => {
+  it('keeps the outer tail through live step toggles and later text until the reader scrolls up', async () => {
+    const { host, state, set, bottom } = mount();
+    host.style.height = '340px';
+    const button = () => host.querySelector<HTMLButtonElement>('[data-conversation-process][data-live="true"]')!;
+    const outer = host.querySelector<HTMLElement>('[data-chat-scroll]')!;
+    const gap = () => outer.scrollHeight - outer.clientHeight - outer.scrollTop;
+    const settle = () => untilStable('outer scroll settles', () => [outer.scrollHeight, outer.scrollTop]);
+    set(14);
+    await until('live steps open', () => button()?.getAttribute('aria-expanded') === 'true' && outer.scrollTop > 0);
+    await settle();
+    const toggle = async (open: boolean) => {
+      button().click();
+      await until('steps toggled', () => button()?.getAttribute('aria-expanded') === String(open));
+      await settle();
+    };
+    await toggle(false);
+    expect(state.scroll.get().kind).toBe('tail');
+    await toggle(true);
+    expect(outer.scrollTop).toBeGreaterThan(0);
+    expect(gap()).toBeLessThanOrEqual(1);
+    const before = outer.scrollHeight;
+    set(14, true);
+    await until('reply grows below the steps', () => outer.scrollHeight > before);
+    await settle();
+    expect(gap()).toBeLessThanOrEqual(1);
+    // Bring the header back into view, as a reader would before inspecting the steps.
+    outer.scrollTop += button().getBoundingClientRect().top - outer.getBoundingClientRect().top - 20;
+    await until('reader leaves the tail', () => state.scroll.get().kind === 'anchor');
+    await settle();
+    const readingTop = button().getBoundingClientRect().top;
+    await toggle(false);
+    expect(state.scroll.get().kind).toBe('anchor');
+    expect(Math.abs(button().getBoundingClientRect().top - readingTop)).toBeLessThanOrEqual(1);
+    await toggle(true);
+    expect(gap()).toBeGreaterThan(1);
+    bottom();
+    await settle();
+    expect(gap()).toBeLessThanOrEqual(1);
+  });
+
+  it.each(['completed steps', 'disabled following'])('pins the clicked row for %s', async mode => {
+    const { host, state, set, complete } = mount(mode !== 'disabled following');
+    if (mode === 'disabled following') set(14);
+    else complete(14);
+    const button = () => host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
+    await until('process header mounted', () => !!button());
+    expect(state.scroll.get().kind).toBe('tail');
+    button().click();
+    expect(state.scroll.get().kind).toBe('anchor');
+  });
+
   it('caps the process, keeps all rows, follows only near the bottom and fades the scrolled top', async () => {
     const { host, set } = mount();
     set(12);

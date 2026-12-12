@@ -2054,7 +2054,10 @@ export function ChatRoot(props: ChatRootProps) {
           viewState().toggleCollapsed(id);
           return;
         }
-        if (idx >= 0 && scrollEl) {
+        // Keep following a running process through both toggles. A reader in history still pins the clicked row.
+        const followLive = anchor().kind === 'tail' && props.stickToBottom !== false
+          && collapseTarget.matches('[data-conversation-process][data-live="true"]');
+        if (!followLive && idx >= 0 && scrollEl) {
           const offset = scrollEl.scrollTop - (virt.top(idx) + padTop());
           setAnchor({ kind: 'anchor', itemId: anchorId, edge: 'top', offset });
         }
