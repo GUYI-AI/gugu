@@ -6,6 +6,9 @@ import { trimToMessageWindow } from './chatMessageWindow'
 export type ConversationSnapshot = {
   messageWindow: HistoryWindow
   openSettled: boolean
+  /** An open has answered for this observation (a retry's too): its snapshot holds the conversation, and what comes after
+   * lands live. A failed open settles without it. */
+  openCovered: boolean
   loading: boolean
   memberReadSeqs: Record<string, number>
   activeThreadRootId: string | null
@@ -124,7 +127,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
       this.publish(chatId)
     })
     this.histories.set(chatId, { window, stop, receipts: new Set(), peopleRead: new Set(), view: {
-      messageWindow: window.getSnapshot(), openSettled: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {},
+      messageWindow: window.getSnapshot(), openSettled: false, openCovered: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {},
       activeThreadRootId: null, threadMessages: [], loadingThread: false,
     } })
     super.set(chatId, window.getSnapshot().messages)

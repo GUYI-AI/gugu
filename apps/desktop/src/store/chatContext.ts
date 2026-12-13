@@ -93,6 +93,8 @@ export interface ChatContextValue {
   chatsRead: boolean
   /** The opening read has settled. A cached message can already be painted while it is in flight. */
   messageWindowReady: boolean
+  /** An open of this conversation has answered (not only settled): see ConversationSnapshot.openCovered. */
+  messageWindowCovered: boolean
   loadingMessages: boolean
   // #7199 这条线这次没读出来(读库报错):消息列表据此说「读不到 + 重试」,❌ 空列表落成首次对话欢迎页。读成了 / 换线 = null。
   messagesError: Error | null
@@ -201,7 +203,7 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   loadingChats: false,
   chatsLoadFailed: false,
   chatsRead: false,
-  loadingMessages: false, messageWindowReady: false,
+  loadingMessages: false, messageWindowReady: false, messageWindowCovered: false,
   messagesError: null,
   hasMoreOlder: false,
   loadingOlder: false,

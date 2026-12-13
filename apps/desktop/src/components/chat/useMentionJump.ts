@@ -14,7 +14,7 @@ export type MentionJumpScope = {
   accountId: string | null | undefined
   /** The main line is the one drawn here. */
   presented: boolean
-  /** This conversation's open has settled: what its snapshot holds is read, and what comes after lands live. */
+  /** An open of this conversation has answered (a retry's too): what its snapshot holds is read, what comes after lands live. */
   opened: boolean
 }
 type Input = MentionJumpScope & {
@@ -64,10 +64,10 @@ export function useMentionJump(input: Input) {
     leftBottomRef.current = false
     setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.generation))
   }, [entry, chatId])
-  const answer = valueOf(useReplica(openingCalls, cursor?.first != null && opened ? [cursor.chatId, cursor.first, cursor.generation] : null))
-  // A render can come before the effects above catch up with another conversation or a new opening: it draws nothing of
-  // the one before.
+  // A render can come before the effects above catch up with another conversation or a new opening: it neither asks for
+  // nor draws anything of the one before.
   const current = !!cursor && cursor.chatId === chatId && (!entry || entry.chatId !== chatId || entry.generation === cursor.generation)
+  const answer = valueOf(useReplica(openingCalls, current && cursor.first !== null && opened ? [cursor.chatId, cursor.first, cursor.generation] : null))
   const stops = current ? callStops(cursor, answer) : null
   const stopsRef = useRef(stops)
   stopsRef.current = stops

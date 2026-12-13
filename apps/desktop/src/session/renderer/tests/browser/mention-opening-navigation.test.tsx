@@ -42,7 +42,7 @@ const clickTo = async (n:number) => {
 const cleanups: (()=>void)[] = []
 afterEach(()=>{for(const cleanup of cleanups.splice(0))cleanup();harness.cleanup();vi.mocked(readNextCalls).mockReset()})
 // The server's calls when asked (readNextCalls pages them), a promise the answer waits for (a slow server), and whether
-// the conversation's open has settled (false: the test settles it).
+// an open of the conversation has answered (false: the test answers it).
 type Server = { calls?: number[]; answer?: Promise<void>; opened?: boolean }
 async function open(width:number, count:number, second:number, race=false, server:Server={}) {
   await page.viewport(width,700)
@@ -54,11 +54,11 @@ async function open(width:number, count:number, second:number, race=false, serve
   // This fixture ends off the tail. Keep its saved position out of other tests' default group viewport.
   function Content(){
     const base=useChatStore()
-    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group')}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="mention-opening" mobile={width===375}/></div></ChatStoreProvider>
+    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group'),messageWindowCovered:view.opened}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="mention-opening" mobile={width===375}/></div></ChatStoreProvider>
   }
   const list = rows(second)
   const view={opened:server.opened??true}
-  const show = async (entry?: CapturedUnreadEntry | null, messages = list) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages, messageWindowReady:view.opened, unreadEntry:entry??null,jumpToUnreadEntry:vi.fn()}})
+  const show = async (entry?: CapturedUnreadEntry | null, messages = list) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages, unreadEntry:entry??null,jumpToUnreadEntry:vi.fn()}})
   await show()
   await act(async()=>nav.beginChatOpen('group'))
   const entry=nav!.entryFor('group')!
@@ -364,6 +364,26 @@ it.each([[1100,'settled'],[375,'settled'],[1100,'in flight'],[375,'in flight']] 
   expect(readNextCalls).toHaveBeenCalledTimes(2)
   await clickTo(7)
   expect(pill()).toBeNull()
+})
+
+// An opening superseded before its open answered never asks: only the openings whose open answered read their calls
+// (Dot's review: A answered, B not, C answered).
+it.each([1100,375])('an opening superseded before its open answers asks nothing at %i', async width=>{
+  const {show,nav,view}=await open(width,2,21)
+  expect(readNextCalls).toHaveBeenCalledOnce()
+  view.opened=false
+  await act(async()=>nav().beginChatOpen('group'))
+  await show(nav().entryFor('group'))
+  for(let i=0;i<5;i++) await new Promise(requestAnimationFrame)
+  expect(readNextCalls).toHaveBeenCalledOnce()
+  // C's first render still holds B's cursor, with an answered open: B must not ask then either.
+  view.opened=true
+  await act(async()=>nav().beginChatOpen('group'))
+  await show(nav().entryFor('group'))
+  await until('the last opening\'s answer is drawn',()=>!!pill())
+  await settled()
+  expect(pill()?.textContent).toContain('2 mentions')
+  expect(readNextCalls).toHaveBeenCalledTimes(2)
 })
 
 // A mention seen in passing is taken from the pill, and only it: the one not yet seen stays, now below.

@@ -23,7 +23,7 @@ export type ChatConversationAccess = {
   errorOf: (chatId: string | null) => Error | null
 }
 const EMPTY: ConversationSnapshot = {
-  messageWindow: new ChatHistoryWindow().getSnapshot(), openSettled: false, loading: false, memberReadSeqs: {},
+  messageWindow: new ChatHistoryWindow().getSnapshot(), openSettled: false, openCovered: false, loading: false, memberReadSeqs: {},
   activeThreadRootId: null, threadMessages: [], loadingThread: false,
 }
 
@@ -43,7 +43,7 @@ export function useChatConversation(chatId: string | null, access: ChatConversat
   const threadScope = useMemo(() => deriveThreadScope({ rootId: activeThreadRootId, messages,
     threadMessages, loadingThread, loadingMessages: state.loading }), [activeThreadRootId, messages, threadMessages, loadingThread, state.loading])
   return { ...actions, setFollowingTail, messages, messageWindow, memberReadSeqs, hasMoreOlder,
-    loadingOlder: messageWindow.loading === 'older', loadingMessages: state.loading, messageWindowReady: state.openSettled,
+    loadingOlder: messageWindow.loading === 'older', loadingMessages: state.loading, messageWindowReady: state.openSettled, messageWindowCovered: state.openCovered,
     messagesError: access.errorOf(chatId), activeThreadRootId, threadMessages, loadingThread, threadScope }
 }
 /** A viewport resolves its chat independently of whether the viewer has an inbox row for it. */
