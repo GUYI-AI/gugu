@@ -294,6 +294,10 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     setSlow(false)
     const saying = setTimeout(() => { if (live) setSlow(true) }, READING_SAID_AFTER_MS)
     const source = readingFile.source
+    // The link may come back while the transfer is still spending its retries: a read the line then fails is read again
+    // at once, as it would be had it failed first (failedOnTheLine below).
+    let backWhileReading = false
+    const stopBack = source.kind === 'hosted' ? () => undefined : link.onReadAgain(() => { backWhileReading = true })
     // A read that lands after the preview closed is released below; a failure then is not read again.
     if (refusal) { void shownRelease.current?.(); shownRelease.current = undefined; setRead(previewFailure(refusal, t)) }
     else if (readingKind !== 'unsupported' || readsUnknown) void readOnce(async () => {
@@ -305,7 +309,9 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         }).finally(() => { reading = false })
       } catch (error) {
         if (!live) throw error
-        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId) : null
+        // A failure the line caused is judged from what the read knew (no second wait on the same line).
+        const known: FileMetadata | undefined = isTransientFileReadError(error) ? readingFile.fileMetadata ?? metadata ?? { status: 'failed', sha256: null } : undefined
+        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId, known) : null
         if (holder) throw new OfflinePreviewRead(holder, error)
         throw error
       }
@@ -338,13 +344,14 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         }
         // An unknown type that could not be read stays what it was before reading: no preview.
         if (readingKind === 'unsupported') { setRead({ content: null, binary: true }); return }
+        if (backWhileReading && !(error instanceof OfflinePreviewRead) && failureOf(error, t).transient) { setAttempt((n) => n + 1); return }
         // The read already checked the holder afresh. A closed preview must not start another metadata read after sign-out.
         const offline = error instanceof OfflinePreviewRead ? error.holder : null
         setWaitingFor(offline)
         setRead(offline !== null ? { content: null, errorStatus: 'failed', error: holderText(offline) } : previewFailure(previewRefusal(error) ?? error, t))
       },
     )
-    return () => { live = false; clearTimeout(saying) }
+    return () => { live = false; clearTimeout(saying); stopBack() }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- source and the current record identify the bytes; attempt reads them again
   }, [readKey, resource, contentRevision, refusal, currentId, readingKind, readingFile.document, message?.id, message?.chat_id, t, attempt, refreshAttempt])
   const renewVideo = async (video: HTMLVideoElement) => {
