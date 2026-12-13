@@ -68,6 +68,61 @@ describe('FrontendPty history replay (#5872)', () => {
       .filter(([channel]) => channel === 'pty.sendInput')
       .map(([, , data]) => String(data));
 
+  it('reconnects a terminal on activation after a transient first subscription failure', async () => {
+    const { getFrontendPty } = await getPtyModule();
+    const { PtySession } = await import('@renderer/lib/pty/pty-session');
+    const { autorun } = await import('mobx');
+    const session = new PtySession('retry-on-activation');
+    const error = new Error('subscription temporarily unavailable');
+    const subscribe = vi.fn().mockRejectedValueOnce(error).mockResolvedValue({ success: true, data: subscribeData });
+    invoke.mockImplementation((channel: string) => channel === 'pty.subscribe' ? subscribe() : Promise.resolve({ success: true }));
+    let stop: (() => void) | undefined;
+    try {
+      await expect(session.connect()).rejects.toBe(error);
+      expect.soft(session.status).toBe('disconnected');
+      expect.soft(getFrontendPty(session.ptySessionId) === undefined).toBe(true);
+      expect(subscribe).toHaveBeenCalledOnce();
+      // Reading status when a terminal is shown starts the session's normal lazy connection.
+      stop = autorun(() => { void session.status; });
+      await session.connect();
+      expect(subscribe).toHaveBeenCalledTimes(2);
+      expect(session.status).toBe('ready');
+      expect(getFrontendPty(session.ptySessionId)).toBe(session.pty);
+      await session.connect();
+      expect(subscribe).toHaveBeenCalledTimes(2);
+    } finally {
+      stop?.();
+      session.destroy();
+    }
+  });
+
+  it('leaves a replacement terminal alone if a disposed subscription rejects late', async () => {
+    const { getFrontendPty } = await getPtyModule();
+    const { PtySession } = await import('@renderer/lib/pty/pty-session');
+    const old = new PtySession('replaced');
+    const current = new PtySession(old.ptySessionId);
+    let rejectOld: ((error: Error) => void) | undefined;
+    invoke.mockImplementation((channel: string) => {
+      if (channel !== 'pty.subscribe') return Promise.resolve({ success: true });
+      if (rejectOld) return Promise.resolve({ success: true, data: subscribeData });
+      return new Promise((_, reject) => { rejectOld = reject; });
+    });
+    try {
+      const connecting = old.connect();
+      await until('first subscription pending', () => rejectOld !== undefined);
+      old.destroy();
+      await current.connect();
+      const error = new Error('old subscription ended');
+      rejectOld?.(error);
+      await expect(connecting).rejects.toBe(error);
+      expect(current.status).toBe('ready');
+      expect(getFrontendPty(current.ptySessionId)).toBe(current.pty);
+    } finally {
+      old.destroy();
+      current.destroy();
+    }
+  });
+
   it('does not recreate a data listener when a closed view receives its pending subscription', async () => {
     let reply!: (value: unknown) => void;
     invoke.mockImplementation((channel: string) => channel === 'pty.subscribe'

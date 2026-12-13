@@ -79,7 +79,13 @@ export class PtySession {
         this.pty = pty;
         this.status = 'connecting';
       });
-      await pty.connect();
+      try {
+        await pty.connect();
+      } catch (error) {
+        // A half-connected terminal would make the next activation skip connect().
+        if (this.pty === pty) this.dispose();
+        throw error;
+      }
       if (version !== this.version || this.pty !== pty) return;
       this.hasSeenBackendStart = true;
       runInAction(() => {
