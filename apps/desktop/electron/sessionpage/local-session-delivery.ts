@@ -1,13 +1,13 @@
 import type { SessionpageDeliveryTarget } from './session-injection'
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents'
 
-export type LocalSessionMessage = {
+type LocalSessionMessage = {
   id: string
   text: string
   kind?: 'ordinary' | 'session-direct'
 }
 
-export type LocalSessionSender = (
+type LocalSessionSender = (
   message: LocalSessionMessage,
   beforeAdmission?: () => void,
 ) => Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }>
@@ -22,7 +22,7 @@ export type LocalSessionBinding = {
   isTurnInFlight?: () => boolean
 }
 
-export type OfflineLocalSessionBinding = {
+type OfflineLocalSessionBinding = {
   sessionId: string
   providerId: string
 }
