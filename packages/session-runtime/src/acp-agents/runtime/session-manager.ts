@@ -8,6 +8,7 @@ import os from 'node:os';
 import type {
   CreateTerminalRequest,
   CreateTerminalResponse,
+  ForkSessionResponse,
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk';
 import type {
@@ -125,6 +126,7 @@ type StartupOpening = {
   startupNotices: StartupNotice[];
   initialQueueAdmitted: boolean;
   neverRanMissing: unknown;
+  forkReply?: ForkSessionResponse;
 };
 
 type StartupResult = Result<{ providerSessionId: string }, AcpStartSessionError>;
@@ -466,6 +468,8 @@ export class SessionManager implements InboundRouter {
         return acpErr.authRequired(toSerializedError(e));
       }
       return acpErr.initializeFailed(toSerializedError(e));
+    } finally {
+      this.providerRoutes.endOpening(connection);
     }
   }
 
@@ -659,10 +663,12 @@ export class SessionManager implements InboundRouter {
     }
     let neverRan = false;
     try {
+      this.providerRoutes.beginOpening(connection);
       const forked = await connection.agent.unstable_forkSession(
         buildForkSessionRequest(this.deps, input, persistentForkSource, false, connection)
       );
       loadProviderSessionId = forked.sessionId;
+      opening.forkReply = forked;
       this.deps.logger.info('session/acp-fork: session forked', {
         sessionId: input.sessionId,
         sourceProviderSessionId: persistentForkSource,
@@ -708,6 +714,7 @@ export class SessionManager implements InboundRouter {
     let response: Awaited<ReturnType<NonNullable<typeof connection.agent.unstable_forkSession>>>;
     const request = buildForkSessionRequest(this.deps, input, sourceProviderSessionId, true, connection);
     try {
+      this.providerRoutes.beginOpening(connection);
       response = await connection.agent.unstable_forkSession(request);
     } catch (e) {
       if (isAuthRequiredError(e)) throw e;
@@ -728,9 +735,8 @@ export class SessionManager implements InboundRouter {
       forkedProviderSessionId: response.sessionId,
       connectionKey: connection.key,
     });
-    record.cell.setAcpSessionId(response.sessionId);
     // 路由必须在**拿到 sessionId 的那一刻**就登记 —— 见下面 newSession 分支的说明。
-    this.providerRoutes.registerRoute(connection.key, response.sessionId, input.sessionId);
+    this.providerRoutes.registerOpening(connection, response.sessionId, record);
     await observeMetadata(response);
     if (response.availableCommands) record.providerCommands = response.availableCommands;
     const latest = record.cell.orderedConfig(response);
@@ -759,13 +765,18 @@ export class SessionManager implements InboundRouter {
   ): Promise<StartupResult | null> {
     const { input, record, acquired, observeMetadata, startupNotices } = opening;
     const connection = acquired.value;
-    record.cell.setAcpSessionId(loadProviderSessionId);
     this.providerRoutes.addLoading(connection.key, input.sessionId);
-    this.providerRoutes.registerRoute(connection.key, loadProviderSessionId, input.sessionId);
     // #5381 重放窗口开:这期间提交的回合是**重放回来的**,不是刚发生的。窗口由这里开合,
     // ❌ 不去问状态机——`endReplay()` 先切 phase 后发变更,那一刻问 phase 会把最后一回合报错。
     record.replaying = true;
     record.cell.beginReplay();
+    // Replay resets the transcript. Seed the fork's reports afterwards, before a
+    // history-only load, so any later table in the load still takes precedence.
+    this.providerRoutes.registerOpening(connection, loadProviderSessionId, record);
+    if (opening.forkReply) {
+      const latest = record.cell.orderedConfig(opening.forkReply);
+      if (latest) record.cell.applySessionMeta(latest);
+    }
     // #980 不重放(宿主说不要,或这一家只会 resume)⇒ 补投去重的那份「agent 收到过什么」由宿主从记录里读好
     // 带进来,没带 = 读不出来;回合序号从宿主给的库尾接着数。
     if (input.replayHistory === false || !reattach.replays) {
@@ -880,6 +891,7 @@ export class SessionManager implements InboundRouter {
     let response: Awaited<ReturnType<typeof connection.agent.newSession>>;
     const request = this.buildFreshSessionRequest(input, connection, forkMeta);
     try {
+      this.providerRoutes.beginOpening(connection);
       response = await connection.agent.newSession(request);
     } catch (e) {
       if (isAuthRequiredError(e)) throw e;
@@ -907,7 +919,6 @@ export class SessionManager implements InboundRouter {
         )
       );
     }
-    record.cell.setAcpSessionId(response.sessionId);
     // #5143 —— **拿到 sessionId 的那一刻就登记路由**,不能等模型/档位/初始队列都摆完。
     //
     // agent 完全可以在 `newSession` 一返回就推通知(`claude-agent-acp` 就是这么干的:
@@ -919,7 +930,7 @@ export class SessionManager implements InboundRouter {
     // ⚠️ 这不是给 claude 打补丁:**中间每一次 await 都是一扇窗**,今天漏的是命令表,
     //    换个推得快的 agent 就是别的东西。codex 那条腿之所以没露馅,只是因为它先
     //    `await` 了一次 `skills/list` 往返、恰好错开了窗口 —— 那是运气,不是设计。
-    this.providerRoutes.registerRoute(connection.key, response.sessionId, input.sessionId);
+    this.providerRoutes.registerOpening(connection, response.sessionId, record);
     this.deps.logger.info('session/acp-fork: runtime child registered', {
       providerId: input.providerId,
       sessionId: input.sessionId,
@@ -1441,6 +1452,7 @@ export class SessionManager implements InboundRouter {
   ): void {
     const sessionId = this.providerRoutes.resolveSessionForProviderSession(connection.key, params.sessionId);
     if (!sessionId) {
+      if (this.providerRoutes.holdConfig(connection, params.sessionId, event)) return;
       // #5143 的第二半:**根因是登记太晚,而它能藏一整天是因为这里太安静。**
       // 一条本该到达的会话通知被丢掉,产品只留一行 warn ⇒ 症状("命令表是空的")与原因
       // 之间隔着一整条链,只能靠人倒推。路由登记提前之后,走到这里就**不再是正常时序**,
