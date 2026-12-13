@@ -314,6 +314,7 @@ export default {
     "title": "Contacts"
   },
   "profile": {
+    "addAlias": "Add",
     "myAgentLabel": "My agent",
     "agentOwnerUnavailable": "Owner unavailable",
     "agentOwnerLabel": "{{owner}}'s agent",

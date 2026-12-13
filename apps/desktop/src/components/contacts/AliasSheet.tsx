@@ -7,9 +7,9 @@ import { messageForUser } from '../../lib/userFacingError'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { isImeComposing } from '@/lib/ime'
 
-// The same editor serves private contact and group display overrides on every shell.
-export function AliasSheet({ name, alias, avatarUrl, seed, group = false, onSave, onClose }: {
-  name: string; alias?: string | null; avatarUrl?: string | null; seed: string; group?: boolean
+// The private contact alias editor of the contact row menu, on every shell.
+export function AliasSheet({ name, alias, avatarUrl, seed, onSave, onClose }: {
+  name: string; alias?: string | null; avatarUrl?: string | null; seed: string
   onSave: (alias: string) => Promise<void>; onClose: () => void
 }) {
   const { t } = useTranslation('contacts')
@@ -17,7 +17,7 @@ export function AliasSheet({ name, alias, avatarUrl, seed, group = false, onSave
     value={alias?.trim() ?? ''} onSave={onSave} onClose={onClose} allowEmpty maxLength={80} ids={aliasIds}
     heading={(
       <div className="flex items-center gap-3">
-        <Avatar name={name} avatarUrl={avatarUrl} seed={seed} variant={group ? 'group' : undefined} size="md" />
+        <Avatar name={name} avatarUrl={avatarUrl} seed={seed} size="md" />
         <div className="min-w-0">
           <div className="truncate text-[length:var(--font-title)] leading-[var(--lh-title)] font-semibold text-[var(--fg)]">{name}</div>
           <div className="text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">{t('contextMenu.setAlias')}</div>
