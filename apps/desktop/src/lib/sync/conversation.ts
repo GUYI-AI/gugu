@@ -140,6 +140,10 @@ function left(base: Base | null, read: number): { unread: Unread; exact: boolean
   return { unread: { first_unread, calls, first_call, latest_call }, exact: read < first_unread.seq || (calls === 0 && !base.preview_mine) }
 }
 
+const unreadByMe = (base: Base | null, m: TailMessage, read: number): boolean => !m.mine && m.seq > read && uncounted(base, m)
+/** A call of a send not counted yet: with calls in the base, it may be a later file of one of them. */
+const ofAnotherSend = (m: TailMessage, sends: ReadonlySet<string>): boolean => !!m.call && m.send_group_id !== null && !sends.has(m.send_group_id)
+
 /** One more message of the others' that I have not read. Files sent at once are one call, as the server counts them:
  * `sends` holds the sends already counted. */
 function counted(unread: Unread, m: TailMessage, sends: Set<string>): Unread {
@@ -170,17 +174,22 @@ export function lineOf(c: Pick<Conversation, 'base' | 'tail' | 'seat' | 'mine'>)
   const read = readTo(c)
   const rest = left(base, read)
   let unread = rest.unread, preview = base?.preview ?? null, latest = base?.latest_seq ?? 0
-  // A send the base already counted (its latest call) is not counted again for its files that came after it.
+  // A send the base already counted (its latest call) is not counted again for its files that came after it. A file of
+  // another send, while the base still counts calls, may belong to one of them (a whisper, a direct message, an older
+  // send): the row cannot tell, so it is counted and read again.
   const sends = new Set<string>()
   const counting = unread.latest_call?.send_group_id
   if (typeof counting === 'string') sends.add(counting)
+  let unsure = false
   for (const m of tail) {
     latest = Math.max(latest, m.seq)
     if (!m.whisper && m.preview && m.seq > (preview?.seq ?? 0)) preview = m.preview
-    if (!m.mine && m.seq > read && uncounted(base, m)) unread = counted(unread, m, sends)
+    if (!unreadByMe(base, m, read)) continue
+    unsure ||= rest.unread.calls > 0 && ofAnotherSend(m, sends)
+    unread = counted(unread, m, sends)
   }
   const known = readByServer(c), short = base?.short_at ?? null
-  return { ...unread, preview, latest_seq: latest, exact: left(base, known).exact && (short === null || known <= short) }
+  return { ...unread, preview, latest_seq: latest, exact: !unsure && left(base, known).exact && (short === null || known <= short) }
 }
 
 /** A tail this long is taken into the base: an older row cannot replace it any more. */

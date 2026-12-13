@@ -1,0 +1,105 @@
+// Calls per send (cold review Q1231): files sent at once count once, as `my_list` counts them. Its matrix, moved here as it
+// was except where said: where the row cannot tell whether a late file belongs to a send the whole read already counted
+// (a whisper, a direct message, an older send), it is marked inexact and read again instead of asserting a count; the
+// mixed-addressing case is left out.
+import {it,expect} from 'vitest'
+import {createCellTable} from '../../../../../apps/desktop/src/lib/sync/cells'
+import {lineOf} from '../../../../../apps/desktop/src/lib/sync/conversation'
+import {readMyList} from '../../../../../apps/desktop/src/lib/sync/listAnswers'
+import {readUserEvent,readHeadEvent} from '../../../../../apps/desktop/src/lib/sync/listEvents'
+import {rowOf} from '../../../../../apps/desktop/src/lib/sync/listView'
+import {chatLineCalls} from '../../../../../apps/desktop/src/lib/messages/chatLineUnread'
+const me='viewer', at='2026-12-01T00:00:00Z', A='f59f8029-5d28-464a-b7ca-e0382b953ffa', B='eb28a2a1-d17d-40b2-a41e-f90f58ffeb07'
+type Kind='personal'|'whisper'|'peer'|'everyone'|'other'|'self'
+const m=(seq:number,sg:string|null=A,kind:Kind='personal',id='room')=>({seq,sg,kind,id})
+type M=ReturnType<typeof m>
+const pos=(v:M)=>({message_id:v.id+'-'+v.seq,seq:v.seq})
+const preview=(v:M)=>({id:pos(v).message_id,seq:v.seq,created_at:at,content_type:'attachment',sender_user_id:v.kind==='self'?me:'ann',preview:'file',...(v.sg?{send_group_id:v.sg,send_group_size:6}:{})})
+// Minimal projection of list_details_of and list_lines (the inlined preview and separate call differ).
+function raw(id:string,all:M[],read=0,head=0) {
+ const own=all.filter(v=>v.id===id),latest=own.at(-1)?.seq??0
+ const unseen=own.filter(v=>v.seq>read&&v.kind!=='self')
+ const calls=unseen.filter(v=>v.kind!=='other')
+ const explicit=calls.filter(v=>v.kind!=='peer'),last=explicit.at(-1)
+ const visible=own.filter(v=>v.kind!=='whisper').at(-1)
+ const n=(forAll:boolean)=>new Set(calls.filter(v=>(v.kind==='everyone')===forAll).map(v=>v.sg??pos(v).message_id)).size
+ const first=explicit[0]?.kind==='everyone'&&explicit[0].sg?own.find(v=>v.sg===explicit[0].sg):explicit[0]
+ const separate=last&&{message_id:pos(last).message_id,seq:last.seq,created_at:at,content_type:'attachment',sender_user_id:'ann',preview:'file',...(last.sg?{send_group_size:6}:{})}
+ return {id,kind:id==='dm'?'dm':id==='room'?'group':'topic',status:'active',created_at:at,source_chat_id:id.startsWith('topic')?'room':null,peer_user_id:id==='dm'?'ann':null,
+ list_v:'2',version:2,notification_level:'all',settings_version:0,native_personal_activity_revision:'0',latest_seq:latest,head_seq:head,last_read_seq:read,
+ calls:n(true)+n(false),first_unread:unseen.length?pos(unseen[0]):null,first_call:first&&pos(first),
+ ...(visible?{preview:preview(visible)}:{}),...(last&&visible===last?{latest_call_is_preview:true}:last?{latest_call:separate}:{})}
+}
+const [one,two,three,four,five,six]=[1,2,3,4,5,6].map(i=>m(i)),batch=[one,two,three,four,five,six]
+function check(name:string,base:M[],tail:M[],read=0,here=0){
+ it(name,()=>{
+ const all=[...new Map([...base,...tail].map(v=>[v.id+'-'+v.seq,v])).values()].sort((a,b)=>a.seq-b.seq)
+ const ids=[...new Set(['room',...all.map(v=>v.id)])]
+ const group=(v:M)=>v.id!=='dm'&&v.kind!=='whisper'
+ const seq=(v:M)=>all.filter(group).indexOf(v)+1
+ const start=base.filter(group).length
+ const table=createCellTable(me)
+ table.write([{kind:'stood',channel:'user:viewer'},{kind:'stood',channel:'chat:room:head'}])
+ const begin=ids.map(id=>raw(id,base,read,start))
+ const readRows=(rows:unknown[])=>table.write([{kind:'read',asked:null,sent:table.send(),rows:readMyList({complete:true,people:[],personal_state_observed_revision:'0',rows}).rows}])
+ readRows(begin)
+ for(const v of tail) {
+ const p=preview(v)
+ const packet=group(v)?readHeadEvent('room','head',{chat_id:'room',topic_id:v.id==='room'?null:v.id,seq:v.seq,message_id:p.id,sender_user_id:p.sender_user_id,head_seq:seq(v),preview:p,calls:v.kind==='other'?[]:[v.kind==='everyone'?'*':me]},me):readUserEvent('call',{chat_id:v.id,row:{...p,is_whisper:v.kind==='whisper'},preview:p,reason:v.kind==='peer'?'peer':'named'},me)
+ table.write(packet.changes)
+ }
+ if(here)table.write([{kind:'read-here',id:'room',seq:here}])
+ const actual=ids.map(id=>rowOf(table.get(id)!,()=>null,new Map())!)
+ const snapshots=ids.map(id=>{const line=lineOf(table.get(id)!);return {calls:line.calls,first:line.first_call?.seq,latest:line.latest_call?.seq,exact:line.exact}})
+ const full=ids.map(id=>raw(id,all,Math.max(here,read),all.filter(group).length))
+ const expected=full.map(r=>r.calls)
+ const lines=Object.fromEntries(chatLineCalls(actual))
+ // An inexact row is owed: it is read again by id.
+ const owed=table.owed()
+ ids.forEach((id,i)=>{ if(!snapshots[i]!.exact) expect(owed,id).toContain(id) })
+ readRows(full)
+ const settled=ids.map(id=>lineOf(table.get(id)!).calls)
+ const bucket=actual.map(v=>v.calls)
+ expect(settled).toEqual(expected)
+ // A count the row calls exact is the server's; one it cannot tell is marked inexact, read again, and right after that read.
+ ids.forEach((id,i)=>{ if(snapshots[i]!.exact) expect(bucket[i],id).toBe(expected[i]) })
+ if(ids.every((id,i)=>id==='dm'||snapshots[i]!.exact)) expect(lines.room).toBe(expected.reduce((sum,v,i)=>sum+(ids[i]!=='dm'?v:0),0))
+ })
+}
+check('01 one push send',[],batch)
+for(let i=1;i<=5;i++)check('02 split at '+i,batch.slice(0,i),batch.slice(i))
+check('03 earlier send', [m(1,B)],batch.slice(1))
+check('04 distinct ungrouped',[],[m(1,null),m(2,null)])
+check('05 out of order + replay',[],[three,one,four,two,one,six,five])
+check('06 all whisper',[],batch.map(x=>m(x.seq,A,'whisper')))
+check('07 split whisper',batch.slice(0,3).map(x=>m(x.seq,A,'whisper')),batch.slice(3).map(x=>m(x.seq,A,'whisper')))
+check('08 split ordinary DM',batch.slice(0,3).map(x=>m(x.seq,A,'peer','dm')),batch.slice(3).map(x=>m(x.seq,A,'peer','dm')))
+check('09 public preview no longer call',[one,two,m(3,null,'other')],[four,five,six])
+check('10 separate calls interleaved',[one,two,m(3,B)],[four,five,six])
+check('11 topic rollup',[one],[two,m(1,B,'personal','topicA'),m(2,B,'personal','topicA'),m(1,null,'personal','topicB')])
+check('12 read 3 push only',[],batch,0,3)
+check('13 read all',[],batch,0,6)
+check('14 read 3 split',batch.slice(0,3),batch.slice(3),0,3)
+check('15 read 3 base',batch,[],3)
+check('16 everyone read 3',[],batch.map(v=>m(v.seq,A,'everyone')),0,3)
+// 17 (one named file and one @everyone file in the same send) is left out: one send uses one addressing mode.
+check('18 self and non-call',[],[m(1,A,'self'),m(2,B,'other'),three,four])
+check('19 control: prior call in same chat',[m(1,B),m(2,null,'other')],[three,four])
+check('20 everyone only',[],batch.map(v=>m(v.seq,A,'everyone')))
+check('21 split after public preview changed', [one,two,m(3,null,'other')],[four])
+check('22 split DM one later', [m(1,A,'peer','dm')],[m(2,A,'peer','dm')])
+check('23 split whisper one later',[m(1,A,'whisper')],[m(2,A,'whisper')])
+check('24 split whisper different group',[m(1,B,'whisper')],[m(2,A,'whisper')])
+check('25 split DM different group',[m(1,B,'peer','dm')],[m(2,A,'peer','dm')])
+check('26 independent topic same identifier',[one],[m(1,A,'personal','topicA')])
+check('27 all peer DM',[],batch.map(v=>m(v.seq,A,'peer','dm')))
+check('28 everyone split',batch.slice(0,3).map(v=>m(v.seq,A,'everyone')),batch.slice(3).map(v=>m(v.seq,A,'everyone')))
+check('29 local read across intact base',batch,[],0,3)
+it('30 indistinguishable whisper split requires more information',()=>{
+ const a=raw('room',[m(1,A,'whisper')])
+ const b=raw('room',[m(1,B,'whisper')])
+ expect(a).toEqual(b)
+ const last=m(2,A,'whisper')
+ expect(raw('room',[m(1,A,'whisper'),last]).calls).toBe(1)
+ expect(raw('room',[m(1,B,'whisper'),last]).calls).toBe(2)
+})
