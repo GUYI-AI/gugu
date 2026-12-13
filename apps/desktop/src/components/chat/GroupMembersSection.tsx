@@ -76,7 +76,7 @@ export function GroupMembersSection({
   const mobileShell = useMobileShell()
   const { page, push, pop, canPop, attachScroll } = useSettingsPages(chatId, initialPage)
 
-  const ownSettings = useGroupChatSettings(settingsState ? null : chatId, groupRoleRevision(snapshot))
+  const ownSettings = useGroupChatSettings(settingsState ? null : chatId, groupRoleRevision(snapshot, currentUserId))
   const { settings, error: settingsError, retryRead, setError: setSettingsError, update, setAvatarUrl } = settingsState ?? ownSettings
   // A shared hook outlives this panel: opening the panel reads again (ownSettings has just read on its own mount).
   const reloadShared = settingsState?.reload
