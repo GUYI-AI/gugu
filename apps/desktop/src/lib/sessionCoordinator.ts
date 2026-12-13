@@ -335,9 +335,10 @@ export class SessionCoordinator {
     if (current.access_token !== rejected) return current.access_token
     // 刚换来的证又被拒:再换也不会好(比如服务端时钟/签名配置本身错了),交回常规的降级重试,别换证风暴。
     if (this.recoveredAccessTokens.has(rejected)) return null
-    // A pass refused while another one's recovery is in flight is the pass that recovery is handing out (its identity read
-    // can be answered before the recovery returns): spent like a recovered one, whatever the timing.
-    if (this.recovering !== null && this.recovering !== rejected) return null
+    // Another pass of the same person refused while one's recovery is in flight is the pass that recovery is handing out (its
+    // identity read can be answered before the recovery returns): spent like a recovered one, whatever the timing. Someone
+    // else's pass (signed in meanwhile) is no business of that recovery.
+    if (this.recovering !== null && this.recovering !== rejected && subjectOf(this.recovering) === subjectOf(rejected)) return null
     this.recovering = rejected
     let next: string | null
     try { next = await this.renewedFrom(rejected, true) } finally { if (this.recovering === rejected) this.recovering = null }

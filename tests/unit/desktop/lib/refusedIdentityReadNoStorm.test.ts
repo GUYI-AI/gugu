@@ -12,13 +12,16 @@ let stop = () => {}
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW); vi.stubGlobal('fetch', async () => { throw new Error('no network here') }) })
 afterEach(() => { stop(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
-function session(serial: number) {
-  return { user: { id: 'a', email: 'a@example.test', app_metadata: {} }, expires_at: Date.now() / 1000 + 3600, expires_in: 3600,
-    access_token: `head.${btoa(JSON.stringify({ sub: 'a' }))}.${serial}`, refresh_token: `refresh-${serial}`, token_type: 'bearer' } as never
+function session(serial: number, id = 'a') {
+  return { user: { id, email: `${id}@example.test`, app_metadata: {} }, expires_at: Date.now() / 1000 + 3600, expires_in: 3600,
+    access_token: `head.${btoa(JSON.stringify({ sub: id }))}.${serial}`, refresh_token: `${id}:${serial}`, token_type: 'bearer' } as never
 }
 
-/** `refusals`: identity checks refused before one is answered; `misses`: identity reads that find no row before one does. */
-function start({ refusals = 0, misses = 0 }) {
+/**
+ * `refusals`: identity checks refused before one is answered; `misses`: identity reads that find no row before one does;
+ * `renewalMs`: how long a renewal takes.
+ */
+function start({ refusals = 0, misses = 0, renewalMs = 0 }) {
   const count = { renewals: 0, checks: 0, reads: 0 }
   const first = session(0)
   const coordinator = new SessionCoordinator({
@@ -28,7 +31,11 @@ function start({ refusals = 0, misses = 0 }) {
       if (count.checks <= refusals) return { data: { user: null }, error: { code: 'bad_jwt' } } as never
       return { data: { user: coordinator.getSnapshot().session!.user }, error: null } as never
     },
-    refreshSession: async () => ({ data: { session: session(++count.renewals) }, error: null }) as never,
+    refreshSession: async ({ refresh_token }) => {
+      const serial = ++count.renewals
+      await new Promise(resolve => setTimeout(resolve, renewalMs))
+      return { data: { session: session(serial, refresh_token.split(':')[0]) }, error: null } as never
+    },
     restoreSession: async () => ({ data: { session: first }, error: null }) as never,
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) as never,
     subscribeResume: () => () => {},
@@ -65,4 +72,29 @@ it('refused once, then the read finds no row: one read now, the next one on the 
   expect(count.reads).toBe(1)
   await vi.advanceTimersByTimeAsync(10_000)
   expect(coordinator.getSnapshot().user?.nickname).toBe('A')
+})
+
+it('a recovery for one person in flight, another signs in and their pass is refused: that pass gets its own renewal', async () => {
+  const { coordinator } = start({ renewalMs: 3_000 })
+  await vi.advanceTimersByTimeAsync(100)
+  const recoveringA = coordinator.recoverRejectedAccessToken(coordinator.getSnapshot().session!.access_token)
+  await vi.advanceTimersByTimeAsync(100)
+  await coordinator.acceptInteractiveSession(coordinator.beginInteractiveLogin(), session(7, 'b'))
+  const b = coordinator.getSnapshot().session!.access_token
+  const recoveringB = coordinator.recoverRejectedAccessToken(b)
+  await vi.advanceTimersByTimeAsync(10_000)
+  await recoveringA
+  const renewed = await recoveringB
+  expect({ renewed: renewed !== null && renewed !== b, who: coordinator.getSnapshot().session?.user.id }).toEqual({ renewed: true, who: 'b' })
+})
+
+it('signed out while a recovery is in flight: the recovery hands out nothing, and stays signed out', async () => {
+  const { coordinator, count } = start({ renewalMs: 3_000 })
+  await vi.advanceTimersByTimeAsync(100)
+  const recovering = coordinator.recoverRejectedAccessToken(coordinator.getSnapshot().session!.access_token)
+  await vi.advanceTimersByTimeAsync(100)
+  await coordinator.logout()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect({ handedOut: await recovering, status: coordinator.getSnapshot().status, session: coordinator.getSnapshot().session, renewals: count.renewals })
+    .toEqual({ handedOut: null, status: 'anonymous', session: null, renewals: 1 })
 })
