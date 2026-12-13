@@ -88,6 +88,7 @@ export async function openFold(request: FoldRequest, options: {
   // A fold goes on from the checkpoint in that checkpoint's generation of stored turns; any other generation means it
   // could not, and read both sources whole. Say so: a checkpoint nothing goes on from makes every open read everything.
   if (checkpoint && fold.generation !== checkpoint.stored.generation) {
+    failure ??= fold.notResumed;
     options.warn?.(`checkpoint not resumed, the record was read whole: generation ${checkpoint.stored.generation}`
       + ` (${checkpoint.stored.count} stored turns)${failure ? `: ${failure instanceof Error ? failure.message : String(failure)}` : ''}`);
   }

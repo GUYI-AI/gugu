@@ -159,6 +159,8 @@ export class TurnFold {
   private writing = new Map<number, Promise<TimelineSegment>>();
   private writes: Promise<void> = Promise.resolve();
   private segments = new Map<number, TimelineSegment>();
+  /** Why the checkpoint begun from could not be gone on from, when its store had lost its turns. */
+  notResumed: unknown = null;
   private listeners = new Set<(change: FoldChange) => void>();
   private suspended = false;
   private pending: FoldChange | null = null;
@@ -410,6 +412,17 @@ export class TurnFold {
     // A record that cannot be read on, or a journal without its cursor, is read from the start, and so is all of it.
     if (!checkpoint.resume && this.record.resumePoint) return false;
     if (!!this.journalSource !== !!checkpoint.journalResume) return false;
+    // Its store must still hold its turns (a generation is removed whole): the newest segment is read, and kept.
+    const { generation, count } = checkpoint.stored;
+    if (count > 0) {
+      const newest = count / TIMELINE_SEGMENT_TURNS - 1;
+      try { this.segments.set(newest, await this.deps.turnStore!.read(generation, newest)); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        this.notResumed = error;
+        return false;
+      }
+    }
     this.load(checkpoint);
     return true;
   }
@@ -556,8 +569,8 @@ export class TurnFold {
       this.writing = new Map();
       this.segments = new Map();
       // Read again, the record is as first read: a journal turn leaves only once the record has gone past it.
-      if (!this.suspended && this.record.catchUp) {
-        const record = this.record;
+      const record = this.record;
+      if (!this.suspended && record.catchUp) {
         this.reading = true;
         void record.catchUp().catch((error: unknown) => this.deps.onError?.(error)).finally(() => {
           if (record !== this.record || this.disposed) return;

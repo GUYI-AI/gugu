@@ -1,6 +1,4 @@
-import type { AgentState } from '@gugu/session-core/acp/models/agents';
-import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
-import type { ToolImage } from '@gugu/session-core/acp/models/turns/tool-calls';
+import type { AgentState, TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
 import {
   learnable,
   type FoldChange,
@@ -12,6 +10,7 @@ import {
 import type { HostTurnEnds } from '@gugu/session-core/session-record/host-turn-end';
 import type { FeedCall, FeedPush, FoldMessage } from './fold-protocol';
 
+type ToolImage = NonNullable<Awaited<ReturnType<TurnFeed['readToolImage']>>>;
 type Link = { post(message: FoldMessage): void; call(feed: number, call: FeedCall): Promise<unknown> };
 
 /**

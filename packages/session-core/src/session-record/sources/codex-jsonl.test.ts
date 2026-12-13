@@ -314,7 +314,7 @@ describe('codex rollout 记录源', () => {
     const archive = await pendingArchive;
     expect(archive).not.toBeNull();
     const reopened = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), {
-      sessionId: 'native-parent', archive: archive!,
+      sessionId: 'native-parent', checkpoint: archive!,
     });
     disposers.push(() => reopened.dispose());
     expect(reopened.getSnapshot().turns).toEqual(snapshot.turns);

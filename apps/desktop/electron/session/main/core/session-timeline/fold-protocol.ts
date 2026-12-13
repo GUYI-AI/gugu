@@ -1,4 +1,4 @@
-import type { AgentState } from '@gugu/session-core/acp/models/agents';
+import type { AgentState } from '@gugu/session-core/acp';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { FoldChange, RecordLineageNode, Settlement } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
