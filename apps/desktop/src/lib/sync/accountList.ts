@@ -132,21 +132,10 @@ export function createAccountList(at: {
     for (const id of ids) if (!held[id]) owed.add(id)
     readOwed()
   }
-  /**
-   * @@@people-said - people an event carries (a roster seat, a row of my list), read by the server at a time that has no place
-   * among the people reads. One I do not hold is stored as of its arrival: a read asked before loses to it, one asked after
-   * wins. One I hold who looks other is not written (the event may be older than what a read stored): it is read by id.
-   */
-  function heard(rows: readonly Identity[]): Promise<void> {
-    const held = imSelectors.identitiesById(repository.snapshot())
-    for (const row of rows) {
-      const was = held[row.id]
-      if (was && (was.display_name !== row.display_name || was.avatar !== row.avatar)) owed.add(row.id)
-    }
-    readOwed()
-    const fresh = rows.filter(row => !held[row.id])
-    return fresh.length ? people(fresh) : Promise.resolve()
-  }
+  /** @@@people-said - people an event carries (a roster seat, a row of my list): the repository stores the ones I do not hold
+   * and names the ones to read again by id (held and other, or an earlier-asked answer that says other). */
+  const heard = (rows: readonly Identity[]): Promise<void> => repository.putSaid(rows)
+  const stopContradicted = repository.onContradicted((ids) => { for (const id of ids) owed.add(id); readOwed() })
 
   // ── What I read ──────────────────────────────────────────────────────────
 
@@ -391,7 +380,7 @@ export function createAccountList(at: {
       requests.done(PEOPLE)
       clearChatRemovalFacts()
       forgetArchivedGroups()
-      for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop]) stop()
+      for (const stop of [...stops, stopContradicted, accountLog.stop, rosters.stop, list.stop, view.stop]) stop()
     },
   }
 }

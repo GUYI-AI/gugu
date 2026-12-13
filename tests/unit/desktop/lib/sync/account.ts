@@ -112,9 +112,11 @@ export async function supabaseMock() {
   } }) }) })
   const users = (table: string) => ({ select: () => ({ in: (_column: string, ids: string[]) => ({ abortSignal: async () => {
     asked.push({ name: table, ids })
-    if (backend.peopleGate) await backend.peopleGate
-    return backend.refuses ? refused : { data: ids.map(id => ({ id, avatar: backend.avatars.get(id), display_name: backend.people.get(id) ?? id, ...(backend.myAgents.has(id) ? { type: 'agent', owner_user_id: ME } : { type: 'human' }),
+    // As the server had them when asked; a gate holds back only the answer.
+    const answer = backend.refuses ? refused : { data: ids.map(id => ({ id, avatar: backend.avatars.get(id), display_name: backend.people.get(id) ?? id, ...(backend.myAgents.has(id) ? { type: 'agent', owner_user_id: ME } : { type: 'human' }),
       bio: null, agent_public: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, updated_at: null })), error: null }
+    if (backend.peopleGate) await backend.peopleGate
+    return answer
   } }) }) })
   return {
     identityDb: { from: users }, chatDb: { rpc, from },

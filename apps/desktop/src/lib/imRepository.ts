@@ -89,6 +89,8 @@ type Listener<T> = (value: T, snapshot: ImRepositorySnapshot) => void
 export interface ImRepositoryTransaction {
   clear(): void
   putIdentity(value: unknown, sent?: PeopleAsk): void
+  /** A person an event carries, as of `at`: stored only when not held; held and other, or later contradicted, is read again. */
+  putSaid(value: unknown, at: PeopleAsk): void
   putChat(value: Conversation, alias: string | null): void
   putRoster(value: StoredRoster): void
   delete(store: ImStoreName, key: IDBValidKey): void
@@ -100,6 +102,10 @@ export interface AccountImRepository {
   transaction<T>(mutate: (transaction: ImRepositoryTransaction) => T | Promise<T>): Promise<T>
   /** `sent`: askPeople's, from when these rows were asked for; without it they are as of now (what I just saved). */
   putIdentities(rows: readonly unknown[], sent?: PeopleAsk): Promise<void>
+  /** People an event carries (a roster seat, a row of my list); `at` is taken at the call, before the write queue. */
+  putSaid(rows: readonly unknown[], at?: PeopleAsk): Promise<void>
+  /** Hears the people to read again by id: an event and a read disagree, and neither is known to be the later. */
+  onContradicted(listener: (ids: readonly string[]) => void): () => void
   subscribe<T>(selector: Selector<T>, listener: Listener<T>): () => void
   reset(): Promise<void>
   close(): void
@@ -229,6 +235,14 @@ function createAccountRepository(
   let writeChain = Promise.resolve()
   /** When what each identity and profile cell holds was asked for. */
   const asOf = { identity: new Map<string, number>(), profile: new Map<string, number>() }
+  /**
+   * @@@people-said - what an event (a roster seat, a row of my list) last said of each person, and when it came. The server read
+   * it at a time that has no place among the people reads. One I do not hold is stored as of its arrival; one I hold who looks
+   * other is not written but read again by id; an answer asked before it that says other is read again too. Kept until a read
+   * asked after it is stored.
+   */
+  const said = new Map<string, Said>()
+  const contradictedListeners = new Set<(ids: readonly string[]) => void>()
   type Subscription = { selector: Selector<unknown>; listener: Listener<unknown>; selected?: { value: unknown } }
   const subscriptions = new Set<Subscription>()
 
@@ -261,13 +275,15 @@ function createAccountRepository(
       const run = writeChain.then(async () => {
         recordImTransaction()
         const operations: LocalImDbOperation[] = []
-        const transaction = createTransaction(accountId, operations, current, asOf)
+        const contradicted = new Set<string>()
+        const transaction = createTransaction(accountId, operations, current, asOf, { said, contradicted })
         const result = await mutate(transaction)
         validateOperations(accountId, operations)
         const applied = applyOperations(current, operations)
         await adapter.commit(applied.operations)
         current = applied.snapshot
         publish()
+        if (contradicted.size) for (const listener of contradictedListeners) listener([...contradicted])
         return result
       })
       writeChain = run.then(() => undefined, () => undefined)
@@ -275,6 +291,13 @@ function createAccountRepository(
     },
     putIdentities(rows, sent) {
       return this.transaction((transaction) => { for (const row of rows) transaction.putIdentity(row, sent) })
+    },
+    putSaid(rows, at = askPeople()) {
+      return this.transaction((transaction) => { for (const row of rows) transaction.putSaid(row, at) })
+    },
+    onContradicted(listener) {
+      contradictedListeners.add(listener)
+      return () => { contradictedListeners.delete(listener) }
     },
     subscribe<T>(selector: Selector<T>, listener: Listener<T>) {
       ensureOpen()
@@ -297,6 +320,7 @@ function createAccountRepository(
       if (closed) return
       closed = true
       subscriptions.clear()
+      contradictedListeners.clear()
       void writeChain.finally(() => {
         const drains = accountDrains.get(accountId); drains?.delete(closeAndDrain)
         if (!drains?.size) accountDrains.delete(accountId)
@@ -319,8 +343,12 @@ function profileFields(value: unknown): Profile | null {
   return profileFromRow(value)
 }
 
+type Said = { identity: Identity; at: number }
+const saysOther = (a: Identity, b: Identity) => a.display_name !== b.display_name || a.avatar !== b.avatar
+
 function createTransaction(accountId: string, operations: LocalImDbOperation[], stored: ImRepositorySnapshot,
-  asOf: Readonly<Record<'identity' | 'profile', Map<string, number>>>): ImRepositoryTransaction {
+  asOf: Readonly<Record<'identity' | 'profile', Map<string, number>>>,
+  people: { said: Map<string, Said>; contradicted: Set<string> }): ImRepositoryTransaction {
   const isNewest = (cells: Map<string, number>, id: string, sent: number): boolean => {
     if ((cells.get(id) ?? 0) > sent) return false
     cells.set(id, sent)
@@ -329,6 +357,21 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
   const put = (store: ImStoreName, value: LocalImRow) => operations.push({ type: 'put', store, value })
   const removed = new Set<string>()
   let cleared = false
+  /** The identity cell, and the profile cell when the value carries one (a full read; people[] carries none). A cell equal to
+   * the stored one is not written: it stays the object it was. False: the person is removed and this row is not. */
+  const write = (identity: Identity, value: unknown, sent: number): boolean => {
+    const profile = profileFields(value)
+    const previous = imSelectors.identitiesById(stored)[identity.id]
+    // Removal is terminal on the server (a removed identity is immutable), so a row without
+    // removed_at is an older observation and cannot bring a removed identity back.
+    if (!identity.removed_at && (previous?.removed_at || removed.has(identity.id))) return false
+    if (identity.removed_at) removed.add(identity.id)
+    const storedIdentity = identityCells(stored.identity, undefined).get(identity.id)
+    if (isNewest(asOf.identity, identity.id, sent) && (cleared || replaceEqualDeep(storedIdentity, identity) !== storedIdentity)) put('identity', { accountId, id: identity.id, value: identity })
+    const storedProfile = profileCells(stored.profile, undefined).get(identity.id)
+    if (profile && isNewest(asOf.profile, identity.id, sent) && (cleared || replaceEqualDeep(storedProfile, profile) !== storedProfile)) put('profile', { accountId, id: identity.id, value: profile })
+    return true
+  }
   return {
     clear: () => {
       cleared = true
@@ -337,19 +380,20 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
       for (const row of stored.outbox) put('outbox', row)
     },
     putIdentity: (value, sent = askPeople()) => {
-      // The identity cell, and the profile cell when the value carries one (a full read; people[] carries none). A cell
-      // equal to the stored one is not written: it stays the object it was.
       const identity = identityFromRow(value)
-      const profile = profileFields(value)
-      const previous = imSelectors.identitiesById(stored)[identity.id]
-      // Removal is terminal on the server (a removed identity is immutable), so a row without
-      // removed_at is an older observation and cannot bring a removed identity back.
-      if (!identity.removed_at && (previous?.removed_at || removed.has(identity.id))) return
-      if (identity.removed_at) removed.add(identity.id)
-      const storedIdentity = identityCells(stored.identity, undefined).get(identity.id)
-      if (isNewest(asOf.identity, identity.id, sent) && (cleared || replaceEqualDeep(storedIdentity, identity) !== storedIdentity)) put('identity', { accountId, id: identity.id, value: identity })
-      const storedProfile = profileCells(stored.profile, undefined).get(identity.id)
-      if (profile && isNewest(asOf.profile, identity.id, sent) && (cleared || replaceEqualDeep(storedProfile, profile) !== storedProfile)) put('profile', { accountId, id: identity.id, value: profile })
+      if (!write(identity, value, sent)) return
+      // @@@people-said - an answer asked before an event that says other: either may be the later, so the server is asked again.
+      const heard = people.said.get(identity.id)
+      if (heard && heard.at > sent && saysOther(heard.identity, identity)) people.contradicted.add(identity.id)
+      if (heard && heard.at < sent) people.said.delete(identity.id)
+    },
+    putSaid: (value, at) => {
+      const identity = identityFromRow(value)
+      if (removed.has(identity.id) || imSelectors.identitiesById(stored)[identity.id]?.removed_at) return
+      people.said.set(identity.id, { identity, at })
+      const held = identityCells(stored.identity, undefined).get(identity.id)
+      if (!held) write(identity, value, at)
+      else if (saysOther(held, identity)) people.contradicted.add(identity.id)
     },
     putChat: (value, alias) => put('chat', { accountId, id: nonEmpty(value.id, 'chat.id'), value, alias }),
     putRoster: (value) => put('roster', { accountId, id: nonEmpty(value.chat_id, 'roster.chat_id'), value }),
