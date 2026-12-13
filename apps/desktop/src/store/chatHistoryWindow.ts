@@ -116,6 +116,15 @@ export class ChatHistoryWindow {
     return following
   }
 
+  /**
+   * The tail moved on across a hole (@@@contiguous-window). At the tail, what it left behind goes, so the new stretch is
+   * not drawn joined to it; a reader keeps the stretch it reads, and the new tail is newer than it, to page to.
+   */
+  leaveBehind = (ids: ReadonlySet<string>): void => {
+    if (this.isFollowingTail()) this.update(rows => rows.filter(row => !ids.has(row.id)))
+    else if (!this.state.hasNewer) this.commit(this.state.messages, { hasNewer: true })
+  }
+
   isFollowingTail = (): boolean => this.followingTail && !this.state.hasNewer && this.state.loading === null
 
   private commit(messages: MessageItem[], fields: Partial<HistoryWindow>): void {

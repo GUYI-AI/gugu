@@ -1,7 +1,7 @@
 import { chatDb } from '../supabase'
 
-/** How many stops one ask brings (gugu-supabase #645 allows 1..99). */
-export const NEXT_CALLS_BATCH = 20
+/** How many calls one ask brings: the most gugu-supabase #645 allows. */
+export const NEXT_CALLS_BATCH = 99
 
 /**
  * The seqs of my next calls in `chatId` after `after`, at most NEXT_CALLS_BATCH, ascending: the same calls first_call is

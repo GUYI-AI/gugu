@@ -329,7 +329,17 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     windows(chatIds: readonly string[], limit: number): MessageItem[] {
       requireLimit(limit)
       chatIds.forEach(requireId)
-      return folded(store.latest(chatIds, limit))
+      // @@@contiguous-window - a window is the newest covered range: an older range, or a row stored with no range
+      // around it (a jump's single read, a copy of a call or whisper that came before the conversation was read), is
+      // history with a hole between, and shown with the tail it would read as joined (no older page asked across the
+      // hole, a stop in it placed by the rows around it). Above the range only my own sends: a confirmed send is stored
+      // before its event covers it. A conversation with no range has no hole to leave out: its rows are what it has.
+      const tail = new Map(chatIds.map(chatId => [chatId, store.ranges(chatId, '').reduce<SeqRange | null>((top, range) =>
+        !top || range.toSeq > top.toSeq ? range : top, null)]))
+      return folded(store.latest(chatIds, limit).filter((row) => {
+        const range = tail.get(row.chat_id)
+        return !range || (row.seq > range.toSeq ? !!row.is_mine : row.seq >= range.fromSeq)
+      }))
     },
     coverage(chatId: string): ImMessageCoverage {
       requireId(chatId)

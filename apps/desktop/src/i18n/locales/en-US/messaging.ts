@@ -765,6 +765,7 @@ export default {
       "renamed": "Renamed"
     },
     "settings": {
+      "operationFailed": "Could not complete this action. Try again.",
       "notLoaded": "Group settings are still loading. Try again in a moment.",
       "manage": "Group management",
       "qrCode": "QR code",

@@ -6,6 +6,9 @@ import { trimToMessageWindow } from './chatMessageWindow'
 export type ConversationSnapshot = {
   messageWindow: HistoryWindow
   openSettled: boolean
+  /** An open has answered for this observation (a retry's too): its snapshot holds the conversation, and what comes after
+   * lands live. A failed open settles without it. */
+  openCovered: boolean
   loading: boolean
   memberReadSeqs: Record<string, number>
   /** Where members joined, for those the server knows it of: a message at or below it is from before they came. */
@@ -52,6 +55,14 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     else { super.set(chatId, trimToMessageWindow(next)); this.publish(chatId) }
     for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.update(apply)
     return this
+  }
+  /** Rows the tail left behind across a hole (@@@contiguous-window). Unlike a deletion, a reader keeps what it reads. */
+  leaveBehind(chatId: string, ids: readonly string[]): void {
+    const behind = new Set(ids)
+    const history = this.getHistory(chatId)
+    if (history) history.leaveBehind(behind)
+    else if (this.rows(chatId).some(row => behind.has(row.id))) { super.set(chatId, this.rows(chatId).filter(row => !behind.has(row.id))); this.publish(chatId) }
+    for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.leaveBehind(behind)
   }
   establishTail(chatId: string, rows: MessageItem[]): void {
     this.history(chatId).establishTail(rows)
@@ -123,7 +134,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
       this.publish(chatId)
     })
     this.histories.set(chatId, { window, stop, receipts: new Set(), peopleRead: new Set(), view: {
-      messageWindow: window.getSnapshot(), openSettled: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {}, memberJoinSeqs: {},
+      messageWindow: window.getSnapshot(), openSettled: false, openCovered: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {}, memberJoinSeqs: {},
       activeThreadRootId: null, threadMessages: [], loadingThread: false,
     } })
     super.set(chatId, window.getSnapshot().messages)

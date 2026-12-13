@@ -1,96 +1,77 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import {
-  currentCallStop, needsServerCalls, passCallStop, remainingCallStops, startCallStops, withLiveCalls, withServerCalls,
-} from '../../../../apps/desktop/src/lib/messages/callStopCursor'
+import { callStops, callStopsAhead, startCallStops, takeCallStop, withLiveCalls } from '../../../../apps/desktop/src/lib/messages/callStopCursor'
 import { liveCallsOf } from '../../../../apps/desktop/src/lib/messages/liveCalls'
 import type { ChannelMessage } from '../../../../apps/desktop/src/lib/channelMessageRow'
 
-describe('the pill steps through one opening\'s calls in order', () => {
-  it('starts at the first call, asks the server once it is passed, and each pass moves to the next', () => {
-    let cursor = startCallStops('c', 5, 30)
-    expect([currentCallStop(cursor), remainingCallStops(cursor), needsServerCalls(cursor)]).toEqual([5, 30, false])
-    cursor = passCallStop(cursor, 5)
-    expect([currentCallStop(cursor), remainingCallStops(cursor), needsServerCalls(cursor), cursor.asked]).toEqual([undefined, 29, true, 5])
-    cursor = withServerCalls(cursor, [7, 9], 2)
-    expect([currentCallStop(cursor), remainingCallStops(cursor), needsServerCalls(cursor), cursor.asked]).toEqual([7, 29, false, 9])
-    cursor = passCallStop(passCallStop(cursor, 7), 9)
-    expect(needsServerCalls(cursor)).toBe(true)
-    cursor = withServerCalls(cursor, [12], 2)
-    // Fewer than a batch: the server holds no more, and the count is what is known.
-    expect([currentCallStop(cursor), remainingCallStops(cursor), needsServerCalls(cursor)]).toEqual([12, 1, false])
-    cursor = passCallStop(cursor, 12)
-    expect([currentCallStop(cursor), remainingCallStops(cursor), needsServerCalls(cursor)]).toEqual([undefined, 0, false])
+const world = vi.hoisted(() => ({ asked: [] as number[], calls: [] as number[] }))
+vi.mock('../../../../apps/desktop/src/lib/replica', () => ({ replica: (definition: object) => definition }))
+vi.mock('../../../../apps/desktop/src/lib/messages/nextCalls', () => ({
+  NEXT_CALLS_BATCH: 2,
+  readNextCalls: async (_chatId: string, after: number) => { world.asked.push(after); return world.calls.filter(seq => seq > after).slice(0, 2) },
+}))
+const { openingCalls } = await import('../../../../apps/desktop/src/lib/messages/openingCalls')
+const readOpening = (openingCalls as unknown as { read: (owner: string, chatId: string, readThrough: number, generation: number) => Promise<number[]> }).read
+
+describe('the pill counts only the server\'s calls of the opening and the calls landing since', () => {
+  it('draws no count until the server answers, then exactly its calls', () => {
+    const cursor = startCallStops('c', 6, 40)
+    expect(callStops(cursor, undefined)).toBeNull()
+    expect(callStops(cursor, [7, 21])).toEqual([7, 21])
   })
 
-  it('does not count a possible next page as a call, including at an exact batch boundary', () => {
-    const first = passCallStop(startCallStops('c', 5, 1), 5)
-    expect(remainingCallStops(first)).toBe(0)
-    expect(remainingCallStops(withLiveCalls(first, [{ chatId: 'c', seq: 20 }]))).toBe(1)
-    const page = withServerCalls(passCallStop(startCallStops('c', 5, 3), 5), [7, 9], 2)
-    expect(remainingCallStops(passCallStop(page, 9))).toBe(0)
+  it('an opening with no call (or dismissed) needs no answer: only the calls landing since', () => {
+    const cursor = startCallStops('c', null)
+    expect(callStops(cursor, undefined)).toEqual([])
+    expect(callStops(withLiveCalls(cursor, [{ chatId: 'c', seq: 50 }]), undefined)).toEqual([50])
+    expect(callStops(null, undefined)).toEqual([])
   })
 
-  it('keeps the next page reachable after the last known stop and before newer live calls', () => {
-    let cursor = withServerCalls(passCallStop(startCallStops('c', 5, 4), 5), [7, 9], 2)
-    cursor = passCallStop(passCallStop(cursor, 7), 9)
-    expect([remainingCallStops(cursor), needsServerCalls(cursor)]).toEqual([1, true])
-    cursor = withLiveCalls(cursor, [{ chatId: 'c', seq: 50 }])
-    expect(needsServerCalls(cursor)).toBe(true)
-    cursor = withServerCalls(cursor, [12, 50], 2)
-    expect([currentCallStop(cursor), remainingCallStops(cursor)]).toEqual([12, 2])
-    expect(currentCallStop(passCallStop(cursor, 12))).toBe(50)
+  it('a call seen or reached is taken out once, in any order, whether or not the server named it yet', () => {
+    let cursor = startCallStops('c', 6, 40)
+    cursor = takeCallStop(takeCallStop(cursor, 42), 41)
+    expect(callStops(cursor, undefined)).toBeNull()
+    expect(callStops(cursor, [7, 21, 41, 42])).toEqual([7, 21])
+    expect(takeCallStop(cursor, 41)).toBe(cursor)
+    expect(callStops(takeCallStop(cursor, 7), [7, 21, 41, 42])).toEqual([21])
   })
 
-  it('looks past the same album and unrelated rows, without committing a preview ahead of the page', () => {
-    const cursor = withLiveCalls(passCallStop(startCallStops('c', 7, 3), 7), [{ chatId: 'c', seq: 41 }])
+  it('a call landing is one stop with the server\'s answer, whichever comes first; another chat\'s is not', () => {
+    const cursor = withLiveCalls(startCallStops('c', 6, 40), [{ chatId: 'c', seq: 42 }, { chatId: 'c', seq: 41 }, { chatId: 'other', seq: 43 }])
+    expect(callStops(cursor, [7, 21, 41])).toEqual([7, 21, 41, 42])
+    expect(withLiveCalls(cursor, [{ chatId: 'c', seq: 41 }])).toBe(cursor)
+    expect(withLiveCalls(takeCallStop(cursor, 44), [{ chatId: 'c', seq: 44 }]).live).toEqual([42, 41])
+  })
+
+  it('the files of one send landing are one stop', () => {
+    const cursor = withLiveCalls(startCallStops('c', null), [{ chatId: 'c', seq: 8, album: 's:g' }, { chatId: 'c', seq: 9, album: 's:g' }])
+    expect(callStops(cursor, undefined)).toEqual([8])
+  })
+
+  it('until the answer, every loaded call past the read position is watched (a send of files once), so one seen meanwhile is not counted', () => {
+    const cursor = withLiveCalls(startCallStops('c', 6, 40), [{ chatId: 'c', seq: 45 }])
     const call = (seq: number, attrs: Partial<MessageItem> = {}) => ({ chat_id: 'c', seq, to_user_ids: ['me'], ...attrs } as MessageItem)
     const album = { content_type: 'attachment', send_group_size: 2, send_group_id: 'g', sender_user_id: 's' } as const
-    const rows = [call(7, album), call(8, album), call(9, { chat_id: 'other' }), call(10, { thread_root_id: 'r' }),
-      call(12, { to_user_ids: [] }), call(32)]
-    expect(currentCallStop(cursor, rows, 'me')).toBe(32)
-    expect(needsServerCalls(cursor)).toBe(true)
-    expect(currentCallStop(withServerCalls(cursor, [21, 32], 20), rows, 'me')).toBe(21)
-    expect(currentCallStop(withServerCalls(cursor, [], 20), rows, 'me')).toBe(41)
+    const rows = [call(5), call(6), call(7, album), call(8, album), call(9, { chat_id: 'other' }), call(10, { thread_root_id: 'r' }),
+      call(12, { to_user_ids: [] }), call(21), call(41)]
+    expect(callStopsAhead(cursor, undefined, rows, 'me')).toEqual([7, 21, 41, 45])
+    expect(callStopsAhead(takeCallStop(cursor, 41), undefined, rows, 'me')).toEqual([7, 21, 45])
+    expect(callStopsAhead(takeCallStop(cursor, 41), [7, 21, 41], rows, 'me')).toEqual([7, 21, 45])
   })
 
-  it('an empty answer ends it, whatever the list counted', () => {
-    const cursor = withServerCalls(passCallStop(startCallStops('c', 5, 40), 5), [], 20)
-    expect([remainingCallStops(cursor), needsServerCalls(cursor)]).toEqual([0, false])
-  })
+})
 
-  it('passing a stop already behind the cursor, or not a stop, changes nothing', () => {
-    const cursor = passCallStop(withServerCalls(startCallStops('c', 5), [7], 20), 7)
-    expect(passCallStop(cursor, 5)).toBe(cursor)
-    expect(passCallStop(cursor, 6)).toBe(cursor)
-  })
-
-  it('calls landing while open join in order, once each; another chat\'s do not', () => {
-    const cursor = passCallStop(withServerCalls(startCallStops('c', 5), [7], 20), 5)
-    const after = withLiveCalls(cursor, [{ chatId: 'c', seq: 12 }, { chatId: 'other', seq: 13 }, { chatId: 'c', seq: 7 }, { chatId: 'c', seq: 12 }])
-    expect(after.seqs).toEqual([5, 7, 12])
-    expect([currentCallStop(after), remainingCallStops(after)]).toEqual([7, 2])
-    expect(withLiveCalls(after, [{ chatId: 'other', seq: 20 }])).toBe(after)
-  })
-
-  it('a landed call past what the server answered waits for the server\'s calls before it', () => {
-    let cursor = withLiveCalls(passCallStop(startCallStops('c', 5, 3), 5), [{ chatId: 'c', seq: 50 }])
-    expect([currentCallStop(cursor), needsServerCalls(cursor)]).toEqual([50, true])
-    cursor = withServerCalls(cursor, [8, 50], 20)
-    expect([currentCallStop(cursor), needsServerCalls(cursor), cursor.seqs]).toEqual([8, false, [5, 8, 50]])
-  })
-
-  it('the files of one send are one stop', () => {
-    const after = withLiveCalls(startCallStops('c', null), [{ chatId: 'c', seq: 20, album: 'u:g' }, { chatId: 'c', seq: 21, album: 'u:g' }])
-    expect(after.seqs).toEqual([20])
-    expect(withLiveCalls(after, [{ chatId: 'c', seq: 22, album: 'u:g' }]).seqs).toEqual([20])
-  })
-
-  it('no opening, or an opening with no call, has no stops and asks nothing', () => {
-    expect([currentCallStop(null), remainingCallStops(null)]).toEqual([undefined, 0])
-    const none = startCallStops('c', null)
-    expect([remainingCallStops(none), needsServerCalls(none)]).toEqual([0, false])
+describe('the server\'s answer for an opening', () => {
+  it('reads every call past the read position, page by page to a short one, whatever was read before', async () => {
+    world.calls = [7, 21, 41, 42, 60]
+    world.asked = []
+    expect(await readOpening('me', 'c', 6, 40)).toEqual([7, 21, 41, 42, 60])
+    expect(world.asked).toEqual([6, 21, 42])
+    world.calls = [7, 21, 41]
+    world.asked = []
+    expect(await readOpening('me', 'c', 6, 40)).toEqual([7, 21, 41])
+    expect(world.asked).toEqual([6, 21])
   })
 })
 

@@ -32,7 +32,7 @@ import { writeRead } from '@/lib/readWriter'
 vi.mock('@/lib/readWriter',async orig=>({...await orig<object>(),writeRead:vi.fn(async()=>{})}))
 const who = 'user-1'
 const call = {message_id: 'm7', seq: 7}
-const listed = (calls: number) => chat({id:'group',kind:'group',name:'Group',next_message_seq:calls===1?21:41,first_call:call,first_unread:call,calls})
+const listed = (calls: number) => chat({id:'group',kind:'group',name:'Group',next_message_seq:calls===1?21:41,first_call:call,first_unread:call,calls,last_read_seq:call.seq-1})
 const rows = (second:number) => Array.from({length:40}, (_,i) => message({id:'m'+(i+1),seq:i+1, chat_id:'group', sender_user_id:'sender',
   created_at:'2026-11-19T08:00:00Z',content:'Message '+(i+1)+'. '+('A long line in a busy group. '.repeat(i%4+1)),to_user_ids: [7,second].includes(i+1)?[who]:[]}))
 let harness: ReturnType<typeof createReactHarness>
@@ -74,17 +74,17 @@ async function open(width:number, count:number, second:number, race=false, leave
   // This fixture ends off the tail. Keep its saved position out of other tests' default group viewport.
   function Content(){
     const base=useChatStore()
-    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group')}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="q889-project" mobile={width===375}/></div></ChatStoreProvider>
+    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group'),unreadOpening:nav.openingFor('group')}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="q889-project" mobile={width===375}/></div></ChatStoreProvider>
   }
   const list = rows(second)
-  const show = async (entry?: CapturedUnreadEntry | null) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages:list, setFollowingTail:follow, unreadEntry:entry??null,jumpToUnreadEntry:vi.fn()}})
+  const show = async (entry?: CapturedUnreadEntry | null) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages:list, setFollowingTail:follow, unreadEntry:entry??null,unreadOpening:entry?{chatId:'group',generation:entry.generation,readThrough:entry.locator.message_seq-1}:null,jumpToUnreadEntry:vi.fn()}})
   await show()
   await act(async()=>nav.beginChatOpen('group'))
   const entry=nav!.entryFor('group')!
   expect(entry.calls).toBe(count)
-  vi.mocked(readNextCalls).mockImplementation(async(_,after) => [second].filter(n=>n>after))
+  vi.mocked(readNextCalls).mockImplementation(async(_,after) => [7,second].filter(n=>n>after))
   if(race){
-    // The open response already includes the queued event. Only the refreshed list can update the count.
+    // The open response already includes the queued event: only the server's calls of the opening hold it.
     const announced=vi.fn()
     cleanups.push(watchLiveCalls(announced))
     const events = new Map<string,(data:unknown)=>void>()
@@ -125,7 +125,7 @@ async function open(width:number, count:number, second:number, race=false, leave
   expect(bp.setChats).toHaveBeenCalledOnce()
   expect(projected.calls).toBe(leaveTail?2:0)
   expect(projected.first_call?.seq??null).toBe(leaveTail?7:null)
-  expect(projected.last_read_seq).toBe(leaveTail?0:40)
+  expect(projected.last_read_seq).toBe(leaveTail?6:40)
   expect(vi.mocked(writeRead).mock.calls.length).toBe(leaveTail?0:1)
   await show(entry)
   await settled()
@@ -139,6 +139,6 @@ it.each([[1100,false],[375,false],[1100,true],[375,true]] as const)('open snapsh
   expect(sees(21)).toBe(false)
   expect(pill()).not.toBeNull()
   await clickTo(21)
-  expect(readNextCalls).toHaveBeenCalledWith('group',7)
+  expect(readNextCalls).toHaveBeenCalledWith('group',6)
   expect(pill()).toBeNull()
 })
