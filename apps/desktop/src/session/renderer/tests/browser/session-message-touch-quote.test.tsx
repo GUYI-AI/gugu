@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createChatContext, createChatState, createChatView, buildChatTheme, DEFAULT_CONFIG } from '@gugu/session-chat-ui';
+import { createChatContext, createChatState, createChatView, buildChatTheme, DEFAULT_CONFIG, type ChatAttachment } from '@gugu/session-chat-ui';
 import type { AcpChatStore } from '../../features/sessions/acp/acp-chat-store';
 import { useSessionMessageQuotes } from '../../features/sessions/acp/use-session-message-quotes';
 import { getSessionQuote } from '../../features/sessions/acp/session-quote-draft';
@@ -28,7 +28,7 @@ vi.mock('@/platform', () => ({ platform: { writeClipboardText: vi.fn() } }));
 let harness: ReturnType<typeof createReactHarness>;
 afterEach(() => { vi.useRealTimers(); harness?.cleanup(); document.getSelection()?.removeAllRanges(); });
 
-async function mountMessage(phone = true) {
+async function mountMessage(phone = true, shown: { text?: string; attachments?: ChatAttachment[] } = {}) {
   const store = { sessionId: 'task-a', setDraftText: vi.fn(), chatState: { transcript: { state: { committedTurns: [] } } } } as unknown as AcpChatStore;
   function Harness() {
     const parent = useRef<HTMLDivElement>(null);
@@ -36,8 +36,8 @@ async function mountMessage(phone = true) {
     useEffect(() => {
       const context = createChatContext({ locale: () => 'en-US', theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 48, agentConversation: true }) });
       const state = createChatState(context);
-      state.transcript.history.seed([{ id: 'turn', seq: 1, initiator: 'user', items: [{ kind: 'message', id: 'source', role: 'user', seq: 0, text: 'Original message words' }] }]);
-      const view = createChatView({ context, state, parent: parent.current!, commands: { onMessageTextMount: quotes.onMessageTextMount } });
+      state.transcript.history.seed([{ id: 'turn', seq: 1, initiator: 'user', items: [{ kind: 'message', id: 'source', role: 'user', seq: 0, text: shown.text ?? 'Original message words', ...(shown.attachments ? { attachments: shown.attachments } : {}) }] }]);
+      const view = createChatView({ context, state, parent: parent.current!, commands: { onMessageTextMount: quotes.onMessageTextMount, resolveAttachment: async (one: { id: string }) => shown.attachments?.find(each => each.id === one.id)?.dataUrl ?? null } });
       return () => view.dispose();
     }, [quotes.onMessageTextMount]);
     return <div ref={parent} style={{ width: 390, height: 500 }} />;
@@ -150,6 +150,42 @@ it.each(['before', 'after'] as const)('handles an Android context menu arriving 
     bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
     await vi.advanceTimersByTimeAsync(501);
     expect(capture).toHaveBeenCalledOnce();
+  } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
+});
+
+// @@@menu-target: what an Android hold pressed, whatever Android does under the hold before its own contextmenu.
+it('keeps a held link the link when Android selects under the hold before its contextmenu', async () => {
+  vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+  const { bubble } = await mountMessage(true, { text: 'Original message words [web](https://example.com/)' });
+  const link = bubble.querySelector<HTMLAnchorElement>('a[href]')!;
+  const capture = vi.fn((event: Event) => (event as CustomEvent<RendererMessageMenu>).detail);
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+  try {
+    touch(link, 'pointerdown');
+    const range = document.createRange();
+    range.selectNodeContents(link);
+    document.getSelection()!.addRange(range);
+    link.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    expect(capture).toHaveBeenCalledOnce();
+    expect(capture.mock.results[0]!.value).toMatchObject({ about: 'link', onCopyLink: expect.any(Function), onOpenLinkSystem: expect.any(Function) });
+  } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
+});
+
+// @@@message-menu-file: a task's own upload opens its menu from the hold itself, once, with or without Android's contextmenu.
+it.each([false, true])('opens a held upload\'s file menu from the hold (Android contextmenu after it: %s)', async native => {
+  const picture: ChatAttachment = { id: 'upload-1', name: 'photo.png', kind: 'image', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' };
+  const { bubble } = await mountMessage(true, { attachments: [picture] });
+  const chip = bubble.ownerDocument.querySelector<HTMLElement>('[data-message-file="upload-1"]')!;
+  const capture = vi.fn((event: Event) => (event as CustomEvent<RendererMessageMenu>).detail);
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+  try {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    touch(chip, 'pointerdown');
+    await vi.advanceTimersByTimeAsync(501);
+    if (native) chip.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    expect(capture).toHaveBeenCalledOnce();
+    expect(capture.mock.results[0]!.value).toMatchObject({ about: 'image', onDownload: expect.any(Function) });
+    expect(capture.mock.results[0]!.value.onForward).toBeUndefined();
   } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
 });
 

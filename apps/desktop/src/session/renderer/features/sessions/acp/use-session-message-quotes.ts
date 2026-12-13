@@ -105,9 +105,13 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
     };
     const { root, itemId } = target;
     const menuRoot = target.menuRoot ?? root;
-    // The selection as a right press began (@@@menu-target), before menu focus or row recycling can change it.
+    // The selection as a right press began (@@@menu-target), before menu focus or row recycling can change it; a touch on
+    // a link or a file too, before Android selects under the hold. A touch on the words leaves their selection to Android.
     let pressed: PressedSelection | null = null;
-    const press = (event: PointerEvent) => { if (event.button === 2) pressed = pressedSelection(root); };
+    const press = (event: PointerEvent) => {
+      const named = event.pointerType === 'touch' && isDom(event.target, 'Element') && !!event.target.closest('a[href],[data-message-file]');
+      pressed = event.button === 2 || named ? pressedSelection(root) : null;
+    };
     const editable = (message: ReturnType<Target['message']>, acts: SessionMessageActions) =>
       message.role === 'user' && !message.guguDelivery && acts.canEdit?.(itemId);
     const messageFiles = (message: ReturnType<Target['message']>, sessionId: string, clicked: Element | null, selection: string | undefined) => {
@@ -119,11 +123,12 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const quotedFiles = selection !== undefined ? [] : file ? [file] : readFileLinkLines(message.text).files.map(linkedFileAttachment);
       return { carried, file, quotedFiles };
     };
-    const open = (event: MouseEvent) => {
+    // `on`: what was pressed — the event's target, or what a hold held (the hold's menu event is made, not delivered).
+    const open = (event: MouseEvent, on: EventTarget | null) => {
       const { store: current, actions: acts, translate: translateCurrent } = latest.current;
       if (!current) return;
-      const clicked = isDom(event.target, 'Element') ? event.target : null;
-      const menu = messageMenuTarget(event.target, pressed ?? pressedSelection(root));
+      const clicked = isDom(on, 'Element') ? on : null;
+      const menu = messageMenuTarget(on, pressed ?? pressedSelection(root));
       pressed = null;
       if (!menu || (menu.kind !== 'selection' && clicked?.closest('input,textarea,[contenteditable]'))) return;
       const selection = menu.kind === 'selection' ? menu.text : undefined, at = menu.kind === 'selection' ? menu.at : null;
@@ -182,11 +187,12 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
     };
     // The message's bubble, and the strip of its own files above it.
     const roots = target.files ? [menuRoot, target.files] : [menuRoot];
-    for (const element of roots) { element.addEventListener('pointerdown', press, true); element.addEventListener('contextmenu', open); }
-    const unbindTouch = bindMessageQuoteTouchMenu(menuRoot, root, ({ x, y }) => {
-      open(new MouseEvent('contextmenu', { clientX: x, clientY: y }));
-    });
-    return () => { for (const element of roots) { element.removeEventListener('pointerdown', press, true); element.removeEventListener('contextmenu', open); } unbindTouch(); };
+    const menuAt = (event: MouseEvent) => open(event, event.target);
+    for (const element of roots) { element.addEventListener('pointerdown', press, true); element.addEventListener('contextmenu', menuAt); }
+    const unbindTouch = bindMessageQuoteTouchMenu(menuRoot, root, ({ x, y }, held) => {
+      open(new MouseEvent('contextmenu', { clientX: x, clientY: y }), held);
+    }, target.files);
+    return () => { for (const element of roots) { element.removeEventListener('pointerdown', press, true); element.removeEventListener('contextmenu', menuAt); } unbindTouch(); };
   }, [editor]);
   return { onMessageTextMount, restorePrompt };
 }

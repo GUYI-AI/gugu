@@ -1,36 +1,48 @@
 import { isDom } from '@shared/dom-realm'
 import { longPressGesture } from '@/lib/longPress';
-/** Bubble padding offers the whole-message menu; its text keeps native selection. The one long press (`longPressGesture`). */
-export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement, open: (at: { x: number; y: number }) => void): () => void {
+/**
+ * Bubble padding offers the whole-message menu; its text keeps native selection. A file on the strip above the bubble
+ * offers its own menu (@@@message-menu-file). The one long press (`longPressGesture`), told what was held.
+ */
+export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement, open: (at: { x: number; y: number }, held: Element | null) => void, files?: HTMLElement): () => void {
+  let held: Element | null = null;
   const gesture = longPressGesture((at) => {
     bubble.ownerDocument.getSelection()?.removeAllRanges();
-    open(at);
-  }, (target) => isDom(target, 'Node') && !text.contains(target)
-    && !(isDom(target, 'Element') && target.closest('a,button,input,textarea,[contenteditable],img')));
+    open(at, held);
+  }, (target) => {
+    held = isDom(target, 'Element') ? target : null;
+    if (held && files?.contains(held)) return !!held.closest('[data-message-file]');
+    return isDom(target, 'Node') && !text.contains(target) && !held?.closest('a,button,input,textarea,[contenteditable],img');
+  });
   const context = (event: MouseEvent) => {
-    // Android may deliver its contextmenu before our hold timer. Claim a padding
+    // Android may deliver its contextmenu before our hold timer. Claim a padding or file
     // hold once; a hold starting in the text still belongs to native selection.
     if (!gesture.claim()) return;
     event.preventDefault(); event.stopImmediatePropagation();
   };
+  const hosts = files ? [bubble, files] : [bubble];
   const pointers = ['pointerup', 'pointercancel', 'pointerleave'] as const;
-  bubble.addEventListener('pointerdown', gesture.down);
-  bubble.addEventListener('pointermove', gesture.move);
-  bubble.addEventListener('contextmenu', context, true);
-  for (const type of pointers) bubble.addEventListener(type, gesture.clear);
-  bubble.addEventListener('click', gesture.click, true);
-  bubble.addEventListener('touchstart', gesture.touchStart, { passive: true });
-  bubble.addEventListener('touchend', gesture.touchEnd, { passive: false });
+  for (const host of hosts) {
+    host.addEventListener('pointerdown', gesture.down);
+    host.addEventListener('pointermove', gesture.move);
+    host.addEventListener('contextmenu', context, true);
+    for (const type of pointers) host.addEventListener(type, gesture.clear);
+    host.addEventListener('click', gesture.click, true);
+    host.addEventListener('touchstart', gesture.touchStart, { passive: true });
+    host.addEventListener('touchend', gesture.touchEnd, { passive: false });
+  }
   bubble.ownerDocument.addEventListener('scroll', gesture.clear, true);
   return () => {
     gesture.clear();
-    bubble.removeEventListener('pointerdown', gesture.down);
-    bubble.removeEventListener('pointermove', gesture.move);
-    bubble.removeEventListener('contextmenu', context, true);
-    for (const type of pointers) bubble.removeEventListener(type, gesture.clear);
-    bubble.removeEventListener('click', gesture.click, true);
-    bubble.removeEventListener('touchstart', gesture.touchStart);
-    bubble.removeEventListener('touchend', gesture.touchEnd);
+    for (const host of hosts) {
+      host.removeEventListener('pointerdown', gesture.down);
+      host.removeEventListener('pointermove', gesture.move);
+      host.removeEventListener('contextmenu', context, true);
+      for (const type of pointers) host.removeEventListener(type, gesture.clear);
+      host.removeEventListener('click', gesture.click, true);
+      host.removeEventListener('touchstart', gesture.touchStart);
+      host.removeEventListener('touchend', gesture.touchEnd);
+    }
     bubble.ownerDocument.removeEventListener('scroll', gesture.clear, true);
   };
 }
