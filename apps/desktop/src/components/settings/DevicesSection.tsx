@@ -67,6 +67,12 @@ import { AwaitingNetwork } from '@/components/connection/LinkDown'
 const log = rendererLogger('devices')
 
 const DEVICE_LIST_CLASS = 'gg-settings-device-list'
+const DEVICE_LIST_PRESENTATION = {
+  phone: { search: 'min-w-0 flex-1 rounded-full border-transparent bg-[var(--muted)]', filter: 'pill', page: 'gap-3' },
+  desktop: { search: 'min-w-0 flex-1', filter: 'underline', page: undefined },
+} as const
+
+const deviceListPresentation = (mobile: boolean) => DEVICE_LIST_PRESENTATION[mobile ? 'phone' : 'desktop']
 
 export function DevicesSection({
   onUpgrade,
@@ -75,7 +81,7 @@ export function DevicesSection({
   onUpgrade?: () => void
 } = {}) {
   const { t } = useTranslation('settings')
-  const mobile = useMobileShell()
+  const presentation = deviceListPresentation(useMobileShell())
   const { toast } = useToast()
   const { devices: deviceRows, phones, loading, error, refresh, rename } = useDevicesStore()
   const cloudComputer = useCloudComputer()
@@ -227,7 +233,7 @@ export function DevicesSection({
     {(showTools || (canAddServer && !addingServer)) && (
       <div className="gg-device-tools" data-testid="settings-devices-tools">
         {showTools && <SearchField
-          className={cn("min-w-0 flex-1", mobile && "rounded-full border-transparent bg-[var(--muted)]")}
+          className={presentation.search}
           value={query}
           placeholder={t('devices.search')}
           onChange={(e) => setQuery(e.currentTarget.value)}
@@ -238,11 +244,11 @@ export function DevicesSection({
         {canAddServer && !addingServer && <AddServerButton defaultOpen={addMenuFromIntent} onPick={setAddingServer} />}
       </div>
     )}
-    {showTools && <SegmentedTabs items={filterItems} value={filter} onChange={setFilter} variant={mobile ? "pill" : "underline"} ariaLabel={t('devices.filter.label')} />}
+    {showTools && <SegmentedTabs items={filterItems} value={filter} onChange={setFilter} variant={presentation.filter} ariaLabel={t('devices.filter.label')} />}
   </>
 
   return (
-    <SettingsPage data-testid={AUTOMATION_TEST_IDS.settingsDevicesPane} className={mobile ? "gap-3" : undefined}>
+    <SettingsPage data-testid={AUTOMATION_TEST_IDS.settingsDevicesPane} className={presentation.page}>
       {addingServer && (
         <AddServerPanel
           key={relogin?.deviceId ?? 'add'}

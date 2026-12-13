@@ -35,6 +35,17 @@ function PrimaryButton({ disabled, loading, label }: { disabled: boolean; loadin
     {loading ? <LoadingIndicator size="inline" ariaLabel={label} /> : label}
   </Button>
 }
+function loginFormError({ askingEmail, showExpiry, error, sendError, expiryMessage }: {
+  askingEmail: boolean; showExpiry: boolean; error: string; sendError: string | null | undefined; expiryMessage: string
+}) {
+  if (!askingEmail) return sendError || error
+  return error || (showExpiry ? expiryMessage : '')
+}
+
+function showPhoneLoginExpiry(mobile: boolean, status: string, registering: boolean) {
+  return mobile && status === 'expired' && !registering
+}
+
 export function LoginPage() {
   const mobile = useMobileShell()
   const { status: authStatus } = useAuth()
@@ -138,8 +149,10 @@ export function LoginPage() {
   // AnimatePresence needs the keyed step forms as direct children so it can animate the outgoing form.
   const form = () => {
     const askingEmail = step === 'email'
-    const expired = mobile && authStatus === 'expired' && !registering
-    const formError = askingEmail ? error || (expired ? t('auth.sessionExpired') : '') : otpSend.error || error
+    const formError = loginFormError({
+      askingEmail, showExpiry: showPhoneLoginExpiry(mobile, authStatus, registering),
+      error, sendError: otpSend.error, expiryMessage: t('auth.sessionExpired'),
+    })
     const disabled = otpBlocked || (askingEmail ? !email : otpSend.phase !== 'sent' || otpCode.length !== 6)
     // Our validation uses the app language. Native bubbles can use the OS language and cover the submit button.
     return <motion.form key={step} {...stepMotion(reduceMotion, askingEmail ? -10 : 10)} onSubmit={askingEmail ? handleRequestOtp : handleVerifyOtp} noValidate={askingEmail} className="gugu-auth-form">
