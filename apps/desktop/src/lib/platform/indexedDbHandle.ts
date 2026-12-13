@@ -1,23 +1,51 @@
-/** Own a reusable handle, including the browser's unexpected-close lifecycle. */
+// @@@idb-connection-lost - WebKit's storage process can go away under an open connection (iOS reclaims it while the
+// app is in the background). The connection is dead from then on, and WebKit does not always deliver `close`: what the
+// page sees is `transaction()` throwing InvalidStateError (the connection is closing), or a request or transaction
+// failing with this UnknownError. Any of these ends the connection; other request errors (an expired transaction, a
+// constraint) do not.
+const SERVER_LOST = 'Connection to Indexed Database server lost'
+const isServerLost = (error: unknown) => error instanceof Error && error.name === 'UnknownError' && error.message.includes(SERVER_LOST)
+
+/** Own a reusable handle, including the browser's lost-connection lifecycle. */
 export function createIndexedDbHandle(open: () => Promise<IDBDatabase>) {
-  let current: IDBDatabase | null = null
+  let current: { db: IDBDatabase; view: IDBDatabase } | null = null
   let opening: Promise<IDBDatabase> | null = null
   let disposed = false
   const disposedError = new Error('IndexedDB handle was closed by its owner')
 
+  // A lost connection is not usable again. Only the next operation opens a new one; the interrupted operation keeps
+  // its original failure and is not replayed (a write may have committed before the loss).
+  const watch = (db: IDBDatabase): IDBDatabase => {
+    const lost = () => { if (current?.db === db) current = null }
+    db.addEventListener('close', lost)
+    // Request errors and aborts bubble to the connection; WebKit also fires its own error at the connection on loss.
+    db.addEventListener('error', event => { if (event.target === db || isServerLost((event.target as IDBRequest).error)) lost() })
+    db.addEventListener('abort', event => { if (isServerLost((event.target as IDBTransaction).error)) lost() })
+    const transaction: IDBDatabase['transaction'] = (...args) => {
+      try { return db.transaction(...args) } catch (error) {
+        // The handle never hands out a connection in an upgrade, so InvalidStateError here means it is closing.
+        if (error instanceof Error && error.name === 'InvalidStateError' || isServerLost(error)) lost()
+        throw error
+      }
+    }
+    return new Proxy(db, {
+      get: (target, key) => {
+        if (key === 'transaction') return transaction
+        const value: unknown = Reflect.get(target, key, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+  }
+
   return {
     get(): Promise<IDBDatabase> {
       if (disposed) return Promise.reject(disposedError)
-      if (current) return Promise.resolve(current)
+      if (current) return Promise.resolve(current.view)
       if (!opening) {
         const attempt = open().then(db => {
           if (disposed) { db.close(); throw disposedError }
-          current = db
-          // A forced close (e.g. browser storage I/O failure) does not make a saved
-          // IDBDatabase usable again. Only the next operation opens a new handle;
-          // the interrupted operation keeps its original failure and is not replayed.
-          db.addEventListener('close', () => { if (current === db) current = null }, { once: true })
-          return db
+          current = { db, view: watch(db) }
+          return current.view
         })
         opening = attempt
         const settled = () => { if (opening === attempt) opening = null }
@@ -27,7 +55,7 @@ export function createIndexedDbHandle(open: () => Promise<IDBDatabase>) {
     },
     close() {
       disposed = true
-      current?.close()
+      current?.db.close()
       current = null
     },
   }
