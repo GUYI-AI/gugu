@@ -6,11 +6,7 @@ type NodeRecord = {
   devIno?: DevIno;
 };
 
-export type Tombstone = {
-  id: NodeId;
-  node: FileNode;
-  devIno?: DevIno;
-};
+export type Tombstone = NodeRecord & { id: NodeId };
 
 export class NodeIdAssigner {
   private nextId = 1;

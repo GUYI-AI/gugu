@@ -1,17 +1,12 @@
 import type { DirectoryEntry, TreeDirectoryReader } from './directory-reader';
-import type { DirectoryPreviewSegment } from './models/tree';
-
-type DirectoryProbe = {
-  childCount: number;
-  singleChildDirectoryChain: DirectoryPreviewSegment[];
-};
+import type { DirectoryPreview, DirectoryPreviewSegment } from './models/tree';
 
 const MAX_COMPACT_CHAIN_DEPTH = 64;
 
 export async function probeDirectoryWithReader(
   reader: TreeDirectoryReader,
   dirPath: string
-): Promise<DirectoryProbe> {
+): Promise<DirectoryPreview> {
   const children = await readProbeChildren(reader, dirPath);
   if (!children) return { childCount: 0, singleChildDirectoryChain: [] };
 
