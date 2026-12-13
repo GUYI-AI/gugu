@@ -512,10 +512,16 @@ async function cachedFilePath(directory: string, sha256: string): Promise<string
 function fileCacheBudget(directory: string, maxBytes: number, held: ReadonlyMap<string, number>) {
   /** One sha's copy: its size once (its names are links to the same bytes), and when it was last read. */
   const copyOf = async (name: string) => {
-    const names = (await readdir(join(directory, name)).catch(() => [] as string[])).filter(file => !file.endsWith('.part'))
-    const files = await Promise.all(names.map(file => stat(join(directory, name, file)).catch(() => null)))
+    const dir = join(directory, name)
+    // A reader can release and stamp this copy before the listing returns. Sample both clocks afterwards.
+    const entries = await readdir(dir).catch(() => [] as string[])
+    const [folder, ...files] = await Promise.all([
+      stat(dir).catch(() => null),
+      ...entries.filter(file => !file.endsWith('.part')).map(file => stat(join(dir, file)).catch(() => null)),
+    ])
     const file = files.find(info => info?.isFile())
-    return file ? { size: file.size, readAt: Math.max(...files.map(info => info?.atimeMs ?? 0)) } : null
+    // Existing copies may still have their most recent access recorded only on the file.
+    return file ? { size: file.size, readAt: Math.max(folder?.mtimeMs ?? 0, ...files.map(info => info?.atimeMs ?? 0)) } : null
   }
   const trim = async () => {
     await requireAgentFileTreeAccess(directory)
@@ -576,11 +582,12 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
           if (path) budget.wrote((await stat(path)).size)
         }
         if (!path) { release(sha256); return null }
-        // Stamp access on handout and disposal. Keep mtime fixed for openAsBlob.
-        // The copy used longest ago is the first to go. Its use is stamped here, as it is handed out and again as it is
-        // let go: a system may or may not move the access time on the reads in between, and the order must not depend
-        // on which. (Not the modification time: the Blob below refuses to read a file whose modification time moved.)
-        const copy = path, used = async () => utimes(copy, new Date(), (await stat(copy)).mtime)
+        // Some filesystems coalesce atime-only updates within a second. Stamp the copy's own
+        // directory on handout and release; changing the file's mtime would invalidate open blobs.
+        const dir = dirname(path), used = () => {
+          const now = new Date()
+          return utimes(dir, now, now)
+        }
         await used()
         const blob = await openAsBlob(path)
         let disposed = false

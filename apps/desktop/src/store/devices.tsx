@@ -12,11 +12,11 @@ import { useChatStore } from './chatContext'
 import { DevicesContext } from './devicesContext'
 import { publishDirectoryDevices } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { readDeviceRevision } from '../lib/accountRevisionCoordinator'
-import type { AccountRevisionOperation } from '../lib/accountRevisionRuntime'
+import { readDeviceRevision, type AccountRevisionOperation } from '../lib/account/accountEvents'
 import { cachedDevicesAccount, devicesModel, readCachedDevices } from './devicesCache'
 import { replica, useReplica } from '../lib/replica'
 import { myMounts } from '../lib/groups/groupMounts'
+import { refreshStrictly } from '../lib/contactsReplicas'
 import { verifySshVersionOnHeartbeat } from '../lib/sshLinkChannel'
 import { withSshLinkOnline } from '../lib/sshLinkOnline'
 import { useSshLinkProblems, useSshMachineIds } from '../hooks/useSshLinkProblems'
@@ -47,7 +47,6 @@ const sshVersionReports = replica({
   },
   fresh: Infinity,
   keep: 0,
-  refreshOnFocus: true,
   refreshEvery: 30_000,
 })
 
@@ -103,14 +102,11 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     const cache = devicesModel.at()
     const changed = new Set<string>()
     const removed = new Set<string>()
-    let mounts = false
     for (const operation of operations) {
       const key = readDeviceRevision(operation.payload)
       if (key.removed) removed.add(key.deviceId)
       else if (key.row) changed.add(key.deviceId)
-      if (key.mounts || key.removed) mounts = true
     }
-    if (mounts) void myMounts.reread().catch(() => undefined)
     if (changed.size === 0 && removed.size === 0) return
     let listed: Device[]
     try {
@@ -119,7 +115,8 @@ export function DevicesProvider({ children, active = true }: { children: React.R
       // 与整读同一条:本机还没认出自己时不算失败,认出那一刻会整读一次(上面)。
       if (isLocalDeviceUnidentified(err)) return
       if (!isLifecycleCancellation(err)) devicesLog.error({ err: err instanceof Error ? err.message : String((err as { message?: unknown } | null)?.message ?? err) }, 'read changed devices failed')
-      throw err
+      // 这几台单独读不到:整份再读一次,还读不到由日志的重试钟接着读。
+      return refreshStrictly(devicesModel)
     }
     // 那几台此刻的样子(没读回来的 = 已经不在了);其余各台原样。
     const fresh = listed.filter((row) => changed.has(row.device_id))
@@ -141,16 +138,10 @@ export function DevicesProvider({ children, active = true }: { children: React.R
       // 别的电脑每 30 秒一次的心跳摘要 ❌ —— 忙账号六七台机器,每次心跳都多一发管家请求。
       const cloudDeviceId = knownCloudDeviceId()
       const known = new Set(readCachedDevices().map((row) => row.device_id))
-      if (operations.some((operation) => {
-        const key = readDeviceRevision(operation.payload)
-        return key.removed || key.deviceId === cloudDeviceId || !known.has(key.deviceId)
-      })) void cloudComputer.refresh()
-      return applyDeviceRevisions(operations)
-    }, () => {
-      // Skipped revisions: every device, the cloud computer's, and this account's folder mounts, read again as the mount reads them.
-      void cloudComputer.refresh()
-      void myMounts.reread().catch(() => undefined)
-      return devicesModel.refresh()
+      const keys = operations.map((operation) => readDeviceRevision(operation.payload))
+      if (keys.some((key) => key.removed || key.deviceId === cloudDeviceId || !known.has(key.deviceId))) void cloudComputer.refresh()
+      const mounts = keys.some((key) => key.mounts || key.removed)
+      return Promise.all([applyDeviceRevisions(operations), mounts ? refreshStrictly(myMounts) : undefined]).then(() => undefined)
     })
   }, [userId, applyDeviceRevisions, subscribeAccountRevision])
 

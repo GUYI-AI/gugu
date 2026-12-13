@@ -21,6 +21,7 @@ export const devicesModel = replica({
   // Kept current by its push (DevicesProvider's account-revision feed, a durable cursor that also covers the time before it
   // listened): one more surface showing the machines is no reason to read them again.
   fresh: Infinity,
+  toldBy: 'log',
   // The snapshot keeps each machine's card (name, kind, online, version: what the first frame lists), not what grows with
   // the machine's use: its action list (~280 B per action, a Mac registers dozens), its session digest (up to
   // DEVICE_SESSION_DIGEST_LIMIT rows). Those read as "not read yet" until the read that follows at once.

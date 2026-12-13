@@ -149,7 +149,6 @@ const enUSCoreMessages = {
   'globalSearch.noneForFilters': 'No messages match these filters',
   'globalSearch.noStarred': 'No starred messages yet. Star one from its menu.',
   'globalSearch.signedOut': 'Sign in to search messages.',
-  'globalSearch.offline': 'Offline: messages are searched once the network is back.',
   'globalSearch.emptyFor': 'Nothing found for “{text}”',
   'globalSearch.indexingTasks': 'Indexing…',
   'globalSearch.indexingTasksProgress': 'Indexing {percent}%',
@@ -1217,6 +1216,7 @@ const enUSCoreMessages = {
   'transcript.sessionNotice.effortNotOffered': 'This model does not offer {effort}.',
   'transcript.sessionNotice.modelLeaksToolMarkers':
     '{running} may show raw tool-call markers in its replies. The tools still run; another model avoids them',
+  'transcript.sessionNotice.fullAccessUnavailable': 'OpenCode did not confirm Full access. This session now asks for approval.',
   'transcript.sessionNotice.autoReviewUnavailable':
     'This model does not support Auto (AI review), so this session runs under another permission. Choose a permission',
   'transcript.sessionNotice.changePermission': 'Change permission',
@@ -1561,7 +1561,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'globalSearch.noneForFilters': '没有符合这些条件的消息',
   'globalSearch.noStarred': '还没有收藏的消息，在消息菜单里点「收藏」',
   'globalSearch.signedOut': '登录后才能搜消息。',
-  'globalSearch.offline': '没有网络:联网后再搜消息。',
   'globalSearch.emptyFor': '没有找到「{text}」',
   'globalSearch.indexingTasks': '索引中',
   'globalSearch.indexingTasksProgress': '索引中 {percent}%',
@@ -2565,6 +2564,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.sessionNotice.effortUnavailable': '此模型不支持所选推理档位，当前使用的是 {running}',
   'transcript.sessionNotice.effortNotOffered': '此模型不提供「{effort}」这一档。',
   'transcript.sessionNotice.modelLeaksToolMarkers': '{running} 的回复中可能出现工具调用标记。工具照常执行，更换模型可避免此问题',
+  'transcript.sessionNotice.fullAccessUnavailable': 'OpenCode 未确认「完全访问」，本次会话已改为「每次询问」。',
   'transcript.sessionNotice.autoReviewUnavailable': '这个模型不支持 Auto（AI 审查），本会话暂用其他权限档。请换一个权限档',
   'transcript.sessionNotice.changePermission': '更换权限',
   'transcript.sessionNotice.historyReverted': '已退回 {count} 轮',
