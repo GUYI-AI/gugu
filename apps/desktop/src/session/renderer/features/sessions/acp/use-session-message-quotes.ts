@@ -46,13 +46,15 @@ type SessionMessageActions = {
 /**
  * A task's own attachment as a menu's file (@@@message-menu-file): its bytes are read where its thumbnail reads them
  * (`resolveAttachment`). A path attachment is read only as a picture: a file there has nothing to read, so no Download.
- * Its name is the label its author wrote, so its type is its path's, or its inline bytes'.
+ * Its name is a label ("Image 1"), so its type is its inline bytes', its path's, or, for one its strip draws as a picture
+ * (no kind, or `image`), a picture's.
  */
 function attachmentMenuFile(attachment: ChatAttachment | undefined, commands: ChatCommands | undefined): MenuFile | null {
   if (!attachment) return null;
   const resolve = commands?.resolveAttachment, path = pathAttachmentTarget(attachment.id);
   const readable = resolve && (attachment.kind !== 'file' || !path);
-  const mimeType = resolveAttachmentMimeType(path ?? '', /^data:([^;,]+)/.exec(attachment.dataUrl ?? '')?.[1]);
+  const declared = /^data:([^;,]+)/.exec(attachment.dataUrl ?? '')?.[1] ?? (attachment.kind === 'file' ? undefined : 'image/*');
+  const mimeType = resolveAttachmentMimeType(path ?? '', declared);
   return { fileName: attachment.name, mimeType, ...(readable ? { read: async () => {
     const url = attachment.dataUrl ?? await resolve(attachment);
     if (!url) throw new Error('The attachment cannot be read');

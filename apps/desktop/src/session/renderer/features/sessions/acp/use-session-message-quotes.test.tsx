@@ -190,8 +190,9 @@ it('offers Finder for a linked file only when its task runs on this computer', a
 // it), no Quote or Forward (they carry the message's words, not its upload).
 it.each([
   { id: 'attachment-1', name: 'photo.png' },
-  // Its name is the label its author wrote: its type is its path's.
+  // Its name is the label its author wrote: its type is its path's, or the picture its strip draws.
   { id: 'path:/Users/me/photo.png', name: 'photo' },
+  { id: 'attachment-2', name: 'Image 1' },
 ])("offers a task attachment's file rows from the strip above the bubble: $name", async ({ id, name }) => {
   const strip = document.createElement('div');
   const chip = document.createElement('button');
