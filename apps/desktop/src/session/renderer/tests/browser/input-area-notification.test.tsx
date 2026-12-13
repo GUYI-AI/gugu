@@ -21,6 +21,7 @@ import { ChatStoreProvider, useDraftAttachmentsStore, useDraftMentionsStore, use
 import { chatStore, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { writeComposer } from '../../../../../../../tests/support/composerEditor'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { answerRest } from '../../../../../../../tests/support/answerRest'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -30,8 +31,7 @@ import '@/mobile/phone-look.css'
 
 const members = Array.from({ length: 7 }, (_, i) => ({ id: `notification-agent-${i}`, name: `Agent ${i}`, type: 'agent' as const }))
 const agents: GroupAgentItem[] = members.map(member => ({ id: member.id, type: 'agent', role: 'member', account_status: 'active',
-  listen_mode: 'active', client: null, model_source: null, tools: [], permission_scope: null,
-  current_task_id: null, current_task_title: null, last_action: null, last_active_at: null }))
+  listen_mode: 'active', }))
 let harness: ReturnType<typeof createReactHarness>
 let preferences: ReturnType<typeof readDevicePreferences>
 const send = vi.fn<ChatMessageComposerProps['onSend']>(async () => {})
@@ -47,6 +47,7 @@ vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await origina
     return { user_id: userId, scope, config: account.row, version: account.writes.length }
   } }))
 
+answerRest({ contact_overrides: () => [], 'rpc/get_agent_presence_batch': () => ({ results: {} }) })
 // Presentation fixture: the backend contract tests compare these IDs with recorded calls and wakes.
 const audienceRpc = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase', async original => ({

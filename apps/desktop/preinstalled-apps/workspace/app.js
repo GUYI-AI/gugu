@@ -2809,6 +2809,8 @@ function startRename(li, entry) {
     await refreshList()
   }
   input.onkeydown = (event) => {
+    if (event.key === 'Escape') event.stopPropagation()
+    if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter') finish(true)
     if (event.key === 'Escape') finish(false)
   }
@@ -2892,6 +2894,7 @@ function startCreate(kind) {
   }
   input.onkeydown = (event) => {
     event.stopPropagation()
+    if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Enter') void finish(true)
     if (event.key === 'Escape') void finish(false)
   }

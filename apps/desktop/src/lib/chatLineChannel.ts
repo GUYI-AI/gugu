@@ -4,31 +4,27 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { announceLiveCalls, liveCallsOf } from './messages/liveCalls'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { advanceMemberReadSeq } from '@gugu/core/shared/ui/messageState'
+import { advanceMemberReadSeq, mergeMemberReadSeqs } from '@gugu/core/shared/ui/messageState'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
-import { chatService } from './chat'
 import { UI_EVENTS } from './uiEvents'
-import { rendererLogger } from './log'
 import { markLatestThreadRead } from './chatUnreadLocator'
 import { ingestMessages } from './messageIngest'
 import { messageWindow } from './messageWindows'
-import { subscribePrivateTopic, unsubscribePrivateTopic, type PrivateTopicHandle } from './realtimeChannel'
+import * as channels from './connection'
+import { requests } from './connection/clock'
+import { link } from './connection/link'
 import { announceMessageGone } from './messageGone'
-import { attachConversationChannel, channelMessageWrite, type NumberedEvent, type RoomKind } from './conversationChannel'
+import { attachConversationChannel, channelMessageWrite, type ConversationConnection, type NumberedEvent, type RoomKind } from './conversationChannel'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
-import type { TopicPort } from './listChannels'
 import { userChannel } from './chatChannelNames'
-import { announceRoomChange } from './roomChanges'
-import { reconcileMemberReadSeqs } from '../store/chatRealtimeMutations'
-import { watchRendererRevisionReconcile } from './accountRevisionReconcile'
-
-const log = rendererLogger('chat/line')
+import { announceRoomChange, lineShown } from './roomChanges'
 
 /** 一条线的「对端读到哪了」水位表(per-OTHER-member last_read_seq)。容器见 hooks/the conversation owner。 */
 type MemberReadSeqsStore = {
   /** 表现在属于哪条 chat(#1529:同会话单调 merge,换会话整体替换)。 */
   memberReadSeqsChatRef: { current: string | null }
-  setMemberReadSeqs: Dispatch<SetStateAction<Record<string, number>>>
+  /** Only an open (reader null) supplies the recipient set. A read names one member. */
+  setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, reader: string | null) => void
   /** 事件时刻读表的真值 —— 成员进出要问「这个人在不在分母里」,❌ 不能等下一次渲染。 */
   readMemberReadSeqs: () => Record<string, number>
 }
@@ -45,23 +41,33 @@ type ChatLine = MemberReadSeqsStore & {
   open: () => Promise<OpenedConversation>
   /** The line could not be kept current (a read failed, or a payload broke the contract). */
   failed: (error: unknown) => void
+  /** Its channel stands and everything before that is here (@@@current). */
+  current: () => void
 }
 
-const privateTopics: TopicPort<PrivateTopicHandle> = { subscribe: subscribePrivateTopic, unsubscribe: unsubscribePrivateTopic }
+const connection: ConversationConnection = { ...channels, link, clock: requests }
 
-export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = privateTopics as TopicPort<unknown>): () => void {
+/** How far each other member has read, as an open says it: who sits in it, and no one further back than already seen. */
+function takeReads(line: ChatLine, reads: Record<string, number>): void {
+  const { [line.userId]: _mine, ...others } = reads
+  const sameChat = line.memberReadSeqsChatRef.current === line.chatId
+  line.memberReadSeqsChatRef.current = line.chatId
+  line.setMemberReadSeqs(prev => sameChat ? mergeMemberReadSeqs(prev, others) : others, null)
+}
+
+export function attachChatLine(line: ChatLine, at: ConversationConnection = connection): () => void {
   const { chatId, userId } = line
-  const readMembers = () => chatService.getOtherMembersReadSeqs(chatId, userId)
-    .then(seqs => reconcileMemberReadSeqs(chatId, seqs, line))
+  const unshown = lineShown(userId, chatId)
   // The newest seq this line has had since it first opened: a call landing above it is new while the conversation is open
   // (@@@live-calls); an edit of an older message is not.
   let openedAt: number | null = null
-  const channel = attachConversationChannel(chatId, userId, topics, {
+  const channel = attachConversationChannel(chatId, userId, at, {
     open: async () => {
       const opened = await line.open()
       openedAt ??= opened.latestSeq
-      const others = Object.fromEntries(Object.entries(opened.reads).filter(([member]) => member !== userId))
-      reconcileMemberReadSeqs(chatId, others, line)
+      takeReads(line, opened.reads)
+      // The version it is as of: who shows the roster reads it unless it holds that version.
+      announceRoomChange(userId, chatId, 'roster', opened.room.roster)
       return opened
     },
     land: async span => {
@@ -73,30 +79,28 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
       openedAt = Math.max(floor, ...rows.map(row => row.seq))
     },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
-    read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq)),
-    room: (kind: RoomKind) => {
-      // Who is in the conversation decides whose read rings count; every kind is read again by the surfaces showing it.
-      if (kind === 'roster') void readMembers().catch((error: unknown) => log.error({ chatId, error: String(error) }, 'roster re-read failed'))
-      announceRoomChange(userId, chatId, kind)
+    read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq), member),
+    room: (kind: RoomKind, v: number) => {
+      // Who sits in it decides whose read rings count, and how far a new one has read only the open says.
+      if (kind === 'roster') channel.reopen()
+      announceRoomChange(userId, chatId, kind, v)
     },
     failed: line.failed,
-    // Offline, the read could only fail; the network coming back wakes it again.
-    wake: listener => watchRendererRevisionReconcile(() => { if (navigator.onLine) listener() }),
+    current: line.current,
   })
   // My own view of this conversation changed (I hid messages for myself or cleared it, on any device): user: says row
   // without a seq. The open compares view_v and reads the conversation anew (@@@view-v). A row with a seq is a public
   // deletion, which the conversation's channel has carried already.
-  const mine = topics.subscribe(userChannel(userId), 'row', (payload) => {
+  const stopMine = at.listen(userChannel(userId), 'row', (payload) => {
     const raw = payload as { chat_id?: unknown; seq?: unknown } | null
     if (raw?.chat_id === chatId && raw.seq === undefined) channel.reopen()
-  }, { onSubscribed: () => undefined })
-  const invalidateMembers = (event: Event) => {
+  })
+  const memberChanged = (event: Event) => {
     const id = (event as CustomEvent<{ id: string | null }>).detail.id
-    if (id !== null && !(id in line.readMemberReadSeqs())) return
-    void readMembers().catch(error => log.error({ error }, 'Member identity invalidation failed'))
+    if (id === null || id in line.readMemberReadSeqs()) channel.reopen()
   }
-  window.addEventListener(UI_EVENTS.identityInvalidated, invalidateMembers)
-  return () => { window.removeEventListener(UI_EVENTS.identityInvalidated, invalidateMembers); topics.unsubscribe(mine); channel.stop() }
+  window.addEventListener(UI_EVENTS.identityInvalidated, memberChanged)
+  return () => { window.removeEventListener(UI_EVENTS.identityInvalidated, memberChanged); stopMine(); channel.stop(); unshown() }
 }
 
 /**
@@ -107,7 +111,7 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
 async function land(line: ChatLine, span: { from: number; to: number; events: readonly NumberedEvent[] }): Promise<void> {
   const { chatId, userId } = line
   const messages = span.events.flatMap(event => event.kind === 'message' ? [event.message] : [])
-  await ingestMessages(userId, { writes: messages.map(channelMessageWrite), revisions: [], channel: { chatId, from: span.from, to: span.to } })
+  await ingestMessages(userId, { writes: messages.map(channelMessageWrite), channel: { chatId, from: span.from, to: span.to } })
   for (const message of messages) if (!message.message || message.message.retracted_at) announceMessageGone(chatId, message.seq)
   const root = line.threadRootId()
   const held = [...messageWindow(userId, chatId) ?? [], ...root ? messageWindow(userId, chatId, root) ?? [] : []]

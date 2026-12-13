@@ -1,3 +1,5 @@
+import { joinedChat } from './mentionOpeningConnection'
+import { account } from './mentionOpeningAccount'
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -20,11 +22,13 @@ import { attachChatLine } from '@/lib/chatLineChannel'
 import { conversationOpened, heldConversationEv, readConversationEvent } from '@/lib/conversationChannel'
 vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 20, readNextCalls: vi.fn() }))
 
-import { createChatListProjectionLedger, useChatProjectionBinding } from '@/store/chatListProjection'
+import { createAccountList } from '@/lib/sync/accountList'
+import { createAccountListeners } from '@/lib/account/accountLog'
+import { requests } from '@/lib/connection/clock'
+import { openImRepository } from '@/lib/imRepository'
 import { useReportChatOnScreen, isChatOnScreen } from '@/lib/onScreenChat'
 import { maxMainlineSeq } from '@/store/chatMessageWindow'
 import { writeRead } from '@/lib/readWriter'
-vi.mock('@/lib/chatSnapshotPublication',async orig=>({...await orig<object>(),publishChatSnapshot:vi.fn(async()=>{})}))
 vi.mock('@/lib/readWriter',async orig=>({...await orig<object>(),writeRead:vi.fn(async()=>{})}))
 const who = 'user-1'
 const call = {message_id: 'm7', seq: 7}
@@ -49,18 +53,22 @@ async function open(width:number, count:number, second:number, race=false, leave
   harness=createReactHarness()
   let nav: ReturnType<typeof useChatUnreadStreamNavigation>
   const chatsRef={current:[listed(count)]}
-  const deps={user:{id:who}, chatsRef, activeChatIdRef:{current:'group'},isChatOpen:()=>true,getMessageSnapshotEpoch:()=>1,setActiveChatId:vi.fn(),loadChats:vi.fn(),cancelChatOpenRef:{current:vi.fn()}}
-  let binding: ReturnType<typeof useChatProjectionBinding>
+  const deps={saw:vi.fn(),user:{id:who}, chatsRef, activeChatIdRef:{current:'group'},isChatOpen:()=>true,getMessageSnapshotEpoch:()=>1,setActiveChatId:vi.fn(),loadChats:vi.fn(),cancelChatOpenRef:{current:vi.fn()}}
   const follow=vi.fn()
-  const repo={accountId:who}
-  const bp={ledger:createChatListProjectionLedger(), repositoryRef:{current:repo}, getRepository:async()=>repo,
-    chatsRef,activeChatIdRef:deps.activeChatIdRef,requestSeqRef:{current:0},notifications:{chatMessages:false,sound:false},
+  const bp={
     canAcknowledge:()=>follow.mock.calls.at(-1)?.[0]===true && !nav.ownsChat('group'),
-    visibleSeqOf:()=>maxMainlineSeq(list), setChats:vi.fn(),onActiveRevoked:vi.fn(),conversations:{}}
+    setChats:vi.fn((rows:typeof chatsRef.current)=>{chatsRef.current=rows})}
+  account.latest=20
+  const repository=await openImRepository(who)
+  const binding=createAccountList({repository,listeners:createAccountListeners(requests),publish:bp.setChats,load:vi.fn(),
+    removed:vi.fn(),unreadable:vi.fn(),alerts:()=>({chatMessages:false,chatSound:false}),
+    atEnd:bp.canAcknowledge,newest:()=>maxMainlineSeq(list)})
+  cleanups.push(()=>{binding.stop();void repository.close()})
+  await binding.refresh()
+  bp.setChats.mockClear()
   function Navigation({visible}:{visible:boolean}){
     nav=useChatUnreadStreamNavigation(deps)
     useReportChatOnScreen(visible?'group':null)
-    binding=useChatProjectionBinding(bp as never)
     return visible?<Content/>:null
   }
   // This fixture ends off the tail. Keep its saved position out of other tests' default group viewport.
@@ -80,17 +88,15 @@ async function open(width:number, count:number, second:number, race=false, leave
     const announced=vi.fn()
     cleanups.push(watchLiveCalls(announced))
     const events = new Map<string,(data:unknown)=>void>()
-    const joins: (()=>void)[]=[]
     const failed=vi.fn()
-    const detach=attachChatLine({userId:who,chatId:'group',threadRootId:()=>null,memberReadSeqsChatRef:{current:'group'},readMemberReadSeqs:()=>({}),setMemberReadSeqs:vi.fn(),setThreadMessages:vi.fn(),noteCommittedMessages:vi.fn(),failed,
+    const detach=attachChatLine({current:vi.fn(),userId:who,chatId:'group',threadRootId:()=>null,memberReadSeqsChatRef:{current:'group'},readMemberReadSeqs:()=>({}),setMemberReadSeqs:vi.fn(),setThreadMessages:vi.fn(),noteCommittedMessages:vi.fn(),failed,
       open:async()=>({ev:40,latestSeq:40,viewV:1,room:{roster:1,settings:1,tasks:1,announcements:1},reads:{}})},
-      {subscribe:(topic,name,cb,o)=>{events.set(topic+'|'+name,cb);joins.push(o.onSubscribed);return name},unsubscribe:()=>{}})
+      joinedChat(events))
     cleanups.push(detach)
     const raw={ev:second,row:{...list[second-1],ev:second,deliveries:[],delivery_blocks:[],deleted_at:null,is_whisper:false,thread_root_id:null}}
     const event=readConversationEvent('group','message',raw,who)
     if(event.kind!=='message')throw Error('unexpected event')
     expect(liveCallsOf([event.message],who)).toEqual([{chatId:'group',seq:second}])
-    for(const join of joins)join()
     events.get('chat:group|message')!(raw)
     await conversationOpened(who,'group')
     expect(failed).not.toHaveBeenCalled()
@@ -114,7 +120,7 @@ async function open(width:number, count:number, second:number, race=false, leave
   }
   expect(sees(second)).toBe(false)
   vi.mocked(writeRead).mockClear()
-  await act(async()=>{await binding!.publish([listed(2)],{} as never,{requestSeq:1,notify:false})})
+  await act(async()=>{account.latest=40;await binding.refresh()})
   const projected=chatsRef.current[0]!
   expect(bp.setChats).toHaveBeenCalledOnce()
   expect(projected.calls).toBe(leaveTail?2:0)

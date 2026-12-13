@@ -15,7 +15,10 @@ import { rendererLogger } from '../../lib/log'
 import { requeueErroredDeviceCommand } from '../../lib/supabase'
 import { platform } from '../../platform'
 import { useTranslation } from 'react-i18next'
-import { useContactsStore } from '../../store/contactsContext'
+import { isMyAgentInUse, useContact } from '../../hooks/useContact'
+import { useAuth } from '../../store/auth'
+import { useChatStore } from '../../store/chatContext'
+import { contactOf } from '../../store/sharedGroupAgents'
 import { AgentSettingsModal } from '../agentsettings/AgentSettingsModal'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
@@ -58,28 +61,29 @@ function AgentTurnFailureSlot({ chatId, threadRootId, profiles }: AgentTurnFailu
 export function AgentFailureSlotHost() {
   const slots = readShellSlots()
   const entries = useSyncExternalStore((listener) => slots?.subscribeSlots(listener) ?? (() => undefined), () => slots?.getSlots() ?? NO_SLOTS)
-  const { contacts } = useContactsStore()
-  return <>{[...entries].flatMap(([key, element]) => {
-    if (!key.startsWith(AGENT_FAILURE_SLOT_PREFIX)) return []
-    const contact = contacts.find((entry) => entry.id === key.slice(AGENT_FAILURE_SLOT_PREFIX.length))
-    if (!contact) return []
-    const profiles = { [contact.id]: { displayName: contact.alias?.trim() || contact.display_name, avatar: contact.avatar ?? null } }
-    return [createPortal(<AgentFailureNotice scope="any-chat" profiles={profiles} />, element, key)]
-  })}</>
+  return <>{[...entries].flatMap(([key, element]) => key.startsWith(AGENT_FAILURE_SLOT_PREFIX)
+    ? [createPortal(<AgentPageFailureNotice agentId={key.slice(AGENT_FAILURE_SLOT_PREFIX.length)} />, element, key)] : [])}</>
+}
+function AgentPageFailureNotice({ agentId }: { agentId: string }) {
+  const contact = useContact(agentId)
+  if (!contact) return null
+  return <AgentFailureNotice scope="any-chat" profiles={{ [contact.id]: { displayName: contact.alias?.trim() || contact.display_name, avatar: contact.avatar ?? null } }} />
 }
 const NO_SLOTS: ReadonlyMap<string, HTMLElement> = new Map()
 
 function AgentFailureNotice({ scope, profiles }: { scope: StoredFailureScope; profiles: AgentTurnFailureSlotProps['profiles'] }) {
   const { t } = useTranslation('messaging')
-  const { contacts } = useContactsStore()
-  const stored = useStoredAgentTurnFailure(scope, contacts.filter((contact) => contact.type === 'agent' && profiles[contact.id] && profiles[contact.id]?.membership !== 'former').map((contact) => contact.id))
+  const me = useAuth().user?.id ?? null
+  const { identitiesById, profilesById } = useChatStore('identitiesById', 'profilesById')
+  const mine = (id: string) => isMyAgentInUse(identitiesById[id], profilesById[id], me)
+  const stored = useStoredAgentTurnFailure(scope, Object.keys(profiles).filter((id) => profiles[id] && profiles[id].membership !== 'former' && mine(id)))
   const failure = stored.failure
   const [modelOpen, setModelOpen] = useState(false)
   const displayName = failure ? profiles[failure.agentUserId]?.displayName ?? t('agent.fallbackName') : ''
   // 个人助理的 agent 设置只剩形象:它的模型在 App 资料页,换模型直接开到那一屏。
   if (!failure) return null
   const profile = profiles[failure.agentUserId]
-  const contact = contacts.find((entry) => entry.id === failure.agentUserId)
+  const contact = mine(failure.agentUserId) ? contactOf(identitiesById[failure.agentUserId]!, profilesById[failure.agentUserId], undefined, me) : undefined
   const dismiss = () => stored.dismiss(failure.commandId)
   const openModel = !contact ? undefined : () => setModelOpen(true)
   return (

@@ -2,15 +2,15 @@ import type { ChatItem } from '@gugu/core/shared/types/chat';
 import { HERE_ALL, type EnablePlace } from './host-actions';
 import type { ExtensionManifest } from './manifest';
 
-/** A chat as the chat list holds it, as much as 「给哪些 agent」 draws: main reads these columns, the phone has them. */
-export type PlaceChat = Pick<ChatItem, 'id' | 'kind' | 'status' | 'name' | 'avatar' | 'member_user_ids' | 'last_message_at' | 'source_chat_id' | 'peer_user_id'>;
-/** Who a member is, as the identity directory says; `agentOf`: the person an agent belongs to. */
-export type PlaceIdentity = { display_name: string; avatar?: string | null; agentOf?: string | null };
+/** A chat as the chat list holds it, as much as 「给哪些 agent」 draws. */
+export type PlaceChat = Pick<ChatItem, 'id' | 'kind' | 'status' | 'name' | 'avatar' | 'last_message_at' | 'source_chat_id' | 'peer_user_id'>;
+/** Who a member is, as the identity cell says; `owner_user_id`: the person an agent belongs to. */
+export type PlaceIdentity = { type: 'human' | 'agent'; display_name: string; avatar?: string | null; owner_user_id?: string | null };
 
 /**
  * D-30 (主人 10-02 方案 A, 125 10-06 the fifth): the places an App's agent tools can be given at, drawn as the chat list
- * draws them — the one answer for main (the desktop) and the phone (its chat list):
- * - this computer's agents (all of them) first when `here` (only the desktop has them);
+ * draws them, from the chat list's own cells (its rows, identities and rosters):
+ * - this computer's agents (all of them) first;
  * - the person's own agents, each by its private chat with them (`me`'s agents), shown as the agent: its face, its name;
  * - each active group: its picture and members' faces, how many are in it, when it last spoke, and the names of the
  *   topics grown out of it (`source_chat_id`), so a topic's name finds it.
@@ -18,21 +18,20 @@ export type PlaceIdentity = { display_name: string; avatar?: string | null; agen
 export function placesOfChats(
   chats: readonly PlaceChat[],
   identities: Readonly<Record<string, PlaceIdentity | undefined>>,
-  options: { me: string; enabled: ReadonlySet<string>; here?: boolean },
+  rosters: Readonly<Record<string, readonly string[] | undefined>>,
+  options: { me: string; enabled: ReadonlySet<string> },
 ): EnablePlace[] {
   const topics = new Map<string, string[]>();
   for (const chat of chats) {
     if (chat.kind === 'topic' && chat.source_chat_id) topics.set(chat.source_chat_id, [...(topics.get(chat.source_chat_id) ?? []), chat.name]);
   }
-  const here: EnablePlace[] = options.here
-    ? [{ id: HERE_ALL, kind: 'here' as const, enabled: options.enabled.has(HERE_ALL) }]
-    : [];
+  const here: EnablePlace = { id: HERE_ALL, kind: 'here', enabled: options.enabled.has(HERE_ALL) };
   const active = chats.filter((chat) => chat.status === 'active');
   const agents = active.flatMap((chat): EnablePlace[] => {
     if (chat.kind !== 'dm') return [];
-    const peer = chat.peer_user_id ?? (chat.member_user_ids ?? []).find((id) => id !== options.me);
+    const peer = chat.peer_user_id;
     const who = peer ? identities[peer] : undefined;
-    if (!peer || !who || who.agentOf !== options.me) return [];
+    if (!peer || !who || who.type !== 'agent' || who.owner_user_id !== options.me) return [];
     return [{ id: chat.id, kind: 'agent', agentId: peer, name: who.display_name, avatar: who.avatar ?? null, enabled: options.enabled.has(chat.id), lastAt: chat.last_message_at ?? null }];
   });
   const groups = active
@@ -43,11 +42,11 @@ export function placesOfChats(
       name: chat.name,
       enabled: options.enabled.has(chat.id),
       avatar: chat.avatar ?? null,
-      memberCount: chat.member_user_ids?.length ?? 0,
+      memberCount: rosters[chat.id]?.length ?? 0,
       lastAt: chat.last_message_at ?? null,
       topics: topics.get(chat.id) ?? [],
     }));
-  return [...here, ...agents, ...groups];
+  return [here, ...agents, ...groups];
 }
 
 /** One place switched on or off. */

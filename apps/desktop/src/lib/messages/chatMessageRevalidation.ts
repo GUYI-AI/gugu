@@ -10,7 +10,7 @@ import { ingestMessages } from '../messageIngest'
 
 /** Server overlay facts land on the stored rows inside the store's write queue, merged by the store's own rules. */
 export async function persistMessagePatches(userId: string, patches: { chatId: string; id: string; fields: Partial<MessageItem> }[]): Promise<void> {
-  if (patches.length) await ingestMessages(userId, { writes: patches.map(patch => ({ type: 'patch', ...patch })), revisions: [] })
+  if (patches.length) await ingestMessages(userId, { writes: patches.map(patch => ({ type: 'patch', ...patch })) })
 }
 
 // @@@reaction-read-order - reactions are last-writer-wins and a change only invalidates (the revision names the message,
