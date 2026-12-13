@@ -40,7 +40,7 @@ function hasOldSessions(providerId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, providerId)).limit(1).all().length > 0;
 }
 
-const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean>; carried: string[] }>('agent-home-upgrade');
+const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean>; carriedFromHarnessHome: string[] }>('agent-home-upgrade');
 let upgradeProfile: boolean | undefined;
 let firstInstallProfile = false;
 let upgradeStartedAt = 0;
@@ -172,10 +172,12 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
  * `historyClosure`) are carried once from the person's root into Gugu's: earlier versions ran a harness in either root
  * depending on its import marker (regressed in #4365). Per session, by its primary file: missing or identical is added,
  * Gugu's copy that the person's append-only transcript extends is brought up to date, any other difference keeps
- * Gugu's copy. The person's root is never written.
+ * Gugu's copy. The person's root is never written. The record key changed once (`carried` → `carriedFromHarnessHome`) when
+ * the person's root began to follow the harness's own home rule (`harnessOsHome`): a carry that looked in USERPROFILE on
+ * Windows found nothing and was recorded, so it runs again from the right root; the per-session rules keep it idempotent.
  */
 async function carryGuguChats(home: AgentHome): Promise<void> {
-  if (!home.historySession || (await upgradeState.get('carried'))?.includes(home.providerId)) return;
+  if (!home.historySession || (await upgradeState.get('carriedFromHarnessHome'))?.includes(home.providerId)) return;
   const recorded = db.select({ id: sessions.providerSessionId }).from(sessions).where(eq(sessions.provider, home.providerId)).all()
     .flatMap(({ id }) => id ? [id] : []);
   if (recorded.length) {
@@ -200,8 +202,8 @@ async function carryGuguChats(home: AgentHome): Promise<void> {
 let carriedWrites: Promise<void> = Promise.resolve();
 function recordCarried(providerId: string): Promise<void> {
   carriedWrites = carriedWrites.catch(() => undefined).then(async () => {
-    const carried = await upgradeState.get('carried') ?? [];
-    if (!carried.includes(providerId)) await upgradeState.setOrThrow('carried', [...carried, providerId]);
+    const carried = await upgradeState.get('carriedFromHarnessHome') ?? [];
+    if (!carried.includes(providerId)) await upgradeState.setOrThrow('carriedFromHarnessHome', [...carried, providerId]);
   });
   return carriedWrites;
 }

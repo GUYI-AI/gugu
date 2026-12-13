@@ -40,6 +40,8 @@ export interface AgentConfigRoot {
   injectEnv?: boolean;
   /** 用户默认那份的位置,**相对 OS home**(如 `.kimi-code`)。❌ 不写绝对路径。 */
   userPath: string;
+  /** Which OS home `userPath` hangs off; the same field as `NativeHome.osHome`. */
+  osHome?: NativeOsHome;
   /**
    * 分家时**不带过来**的条目 —— 相对配置根,**必答**,❌ 无默认。
    *
@@ -112,8 +114,17 @@ export interface NativeHome {
   envVar: string;
   /** 相对 OS home,如 `.codex`。 */
   userPath: string;
+  /** Which OS home `userPath` hangs off when `envVar` is unset; see `NativeOsHome`. */
+  osHome?: NativeOsHome;
   evidence: string;
 }
+
+/**
+ * The OS home a harness's own default root hangs off. Absent = HOME / USERPROFILE (what Node's `os.homedir()` and
+ * most harnesses read). `'profile'` = the account's profile folder, which on Windows ignores USERPROFILE (Rust
+ * `dirs::home_dir`, e.g. Codex). Resolved only by `harnessOsHome` (helpers), ❌ each caller its own guess.
+ */
+export type NativeOsHome = 'profile';
 
 /**
  * #1800 这一家**自己**读技能(`<目录>/<名字>/SKILL.md`)的那几处 —— 新建任务的技能选择器、市场「技能」页的项目只读组、

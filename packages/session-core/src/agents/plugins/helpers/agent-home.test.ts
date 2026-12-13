@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { createAgentHomeProvisioner, resolveAgentHome } from './agent-home';
+import { createAgentHomeProvisioner, harnessOsHome, nativeHomeRoots, resolveAgentHome } from './agent-home';
 import { importAgentHome } from './agent-home-import';
 import type { AgentConfigRoot } from '../capabilities/session-bundle';
 
@@ -34,4 +34,21 @@ it('uses the managed home at once, whether or not the user root has configuratio
   expect((await provision())?.configRoot).toBe(home.configRoot);
   await importAgentHome(home, { groups: new Set(['settings']) });
   expect((await provision())?.configRoot).toBe(home.configRoot);
+});
+
+it('finds a profile harness\'s default root in the Windows profile folder, not USERPROFILE', () => {
+  const profile = () => 'C:\\Users\\person';
+  expect(harnessOsHome({ osHome: 'profile' }, 'D:\\moved', 'win32', profile)).toBe('C:\\Users\\person');
+  expect(harnessOsHome({ osHome: 'profile' }, '/home/person', 'linux', profile)).toBe('/home/person');
+  expect(harnessOsHome({}, 'D:\\moved', 'win32', profile)).toBe('D:\\moved');
+});
+
+it('takes the profile rule in both readers of a harness\'s own root, and an exported variable still wins', () => {
+  const codexLike = { ...spec, osHome: 'profile' as const };
+  const osHomeDir = join(tmpdir(), 'home-from-env');
+  const expected = join(harnessOsHome(codexLike, osHomeDir), '.test');
+  expect(nativeHomeRoots(codexLike, {}, osHomeDir)).toEqual([expected]);
+  expect(resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root', configRoot: codexLike,
+    guguHome: join(tmpdir(), 'gugu'), osHomeDir, sourceEnv: {} })!.userConfigRoot).toBe(expected);
+  expect(nativeHomeRoots(codexLike, { TEST_HOME: '/moved' }, osHomeDir)[0]).toBe('/moved');
 });

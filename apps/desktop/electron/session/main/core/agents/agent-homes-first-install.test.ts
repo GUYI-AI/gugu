@@ -168,12 +168,25 @@ it('carries Gugu\'s own chats once, by their recorded ids, after an import that 
   await state.prepare!('codex');
   expect(state.importHome).toHaveBeenCalledTimes(1);
   expect(state.append).toHaveBeenCalledTimes(2);
-  expect(state.kv.get('carried')).toEqual(['claude', 'codex']);
+  expect(state.kv.get('carriedFromHarnessHome')).toEqual(['claude', 'codex']);
   vi.resetModules();
   const restarted = await import('./agent-homes');
   restarted.initializeAgentHomeUpgrade(true);
   await state.prepare!('claude');
   expect(state.append).toHaveBeenCalledTimes(2);
+});
+
+it('carries again for a profile recorded under the old key, whose carry looked in USERPROFILE', async () => {
+  state.kv.set('inventory', { codex: false, claude: false });
+  state.kv.set('carried', ['codex']);
+  state.recorded = ['Thread-A'];
+  state.planHistory.mockResolvedValue({ paths: ['thread-a/record.jsonl'], issues: [], skipped: [], sessions: 1, sessionBytes: 5 });
+  state.append.mockResolvedValue({ added: ['thread-a/record.jsonl'], preserved: [], extended: [] });
+  const api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('codex');
+  expect(state.append).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'codex' }), ['thread-a/record.jsonl'], expect.objectContaining({ extend: true }));
+  expect(state.kv.get('carriedFromHarnessHome')).toEqual(['codex']);
 });
 
 it('still carries Gugu\'s chats when the upgrade import fails, and reports the import failure', async () => {

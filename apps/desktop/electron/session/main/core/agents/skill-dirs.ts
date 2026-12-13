@@ -17,7 +17,7 @@ type HarnessSkillDirs = { dirs: HarnessSkillDir[]; builtIn: string[] };
 
 /** The config root this harness reads in a session: Gugu's managed one when it manages it, else the person's own. */
 function harnessConfigRoot(bundle: SessionBundleDescriptor, env: Record<string, string | undefined>, osHome = homedir()): string | null {
-  if (bundle.configRoot) return env[bundle.configRoot.envVar]?.trim() || join(osHome, bundle.configRoot.userPath);
+  if (bundle.configRoot) return nativeHomeRoots(bundle.configRoot, env, osHome)[0] ?? null;
   if (bundle.nativeHome) return nativeHomeRoots(bundle.nativeHome, env, osHome)[0] ?? null;
   if (bundle.acpConfigRoot) {
     const root = env[bundle.acpConfigRoot.envVar]?.trim()

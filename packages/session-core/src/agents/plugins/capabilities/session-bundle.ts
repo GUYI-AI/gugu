@@ -23,6 +23,7 @@ export type {
   AgentInjectionMode,
   HarnessSkills,
   NativeHome,
+  NativeOsHome,
   ShellEnv,
 } from './session-bundle-agent-home';
 export type { HarnessSelfUpdateControl, HarnessSessionChannelKind } from './session-bundle-self-update';
@@ -258,6 +259,7 @@ const agentConfigRootSchema = z
           !path.split(/[/\\]/).includes('..'),
         { message: 'configRoot.userPath 必须是 home 相对路径,❌ 绝对路径、❌ `..`' }
       ),
+    osHome: z.literal('profile').optional(),
     evidence: z.string().min(1),
     importGroups: z.array(z.object({
       id: z.enum(['settings', 'hooks', 'mcp', 'rules', 'skills', 'agents', 'models']),
@@ -569,7 +571,7 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
   /** ⚠️ 同上:少了这一条,`configRoot` 会被 zod 静默剥掉,独立 home 会**静默**退回用户那份。 */
   configRoot: agentConfigRootSchema.optional(),
   /** ⚠️ 同上:少了这一条,`nativeHome` 会被 zod 静默剥掉,读记录的宿主就找不到这一家的配置根。 */
-  nativeHome: z.object({ envVar: z.string().min(1), userPath: z.string().min(1), evidence: z.string().min(1) }).strict().optional(),
+  nativeHome: z.object({ envVar: z.string().min(1), userPath: z.string().min(1), osHome: z.literal('profile').optional(), evidence: z.string().min(1) }).strict().optional(),
   /** ⚠️ 同上:少了这一条,`skills` 会被 zod 静默剥掉,技能目录就只剩各处自己猜。 */
   skills: z.object({
     configRoot: z.array(z.string().min(1).refine((path) => !path.startsWith('/') && !path.split('/').includes('..'))).optional(),

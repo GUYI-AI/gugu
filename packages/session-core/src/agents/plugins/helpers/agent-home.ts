@@ -1,7 +1,8 @@
 import { promises as fs } from 'node:fs';
+import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { agentHomeSegments, type ResolvedAgentHome } from '../capabilities/config-root';
-import type { AgentInjectionMode, AgentConfigRoot, NativeHome } from '../capabilities/session-bundle';
+import type { AgentInjectionMode, AgentConfigRoot, NativeHome, NativeOsHome } from '../capabilities/session-bundle';
 import type { PluginFs } from '../../runtime/fs';
 import type { AgentHomeProvisioner } from '../plugin-host';
 import { createLocalPluginFs } from './local-plugin-fs';
@@ -42,6 +43,21 @@ export function createAgentHomeProvisioner(
 }
 
 /**
+ * @@@harness-os-home - The OS home a harness's own default root hangs off, as the harness itself finds it. `osHomeDir`
+ * is Node's `os.homedir()` (HOME / USERPROFILE). A `'profile'` harness on Windows takes the account's profile folder
+ * instead (Codex: `dirs::home_dir` = the Profile known folder, which ignores USERPROFILE); `os.userInfo().homedir` reads
+ * that same folder from the account. Elsewhere both read HOME, so `osHomeDir` stands.
+ */
+export function harnessOsHome(
+  spec: { osHome?: NativeOsHome },
+  osHomeDir: string,
+  platform: NodeJS.Platform = process.platform,
+  profileDir: () => string = () => userInfo().homedir
+): string {
+  return spec.osHome === 'profile' && platform === 'win32' ? profileDir() : osHomeDir;
+}
+
+/**
  * 原生配置根的候选:环境变量那份在前、默认那份在后,去重。覆盖不是替换 —— 挪过家的机器上默认目录里
  * 还留着旧会话,扫记录的读者扫全部;只问「现在用哪一份」的读者取第一个。
  */
@@ -51,7 +67,7 @@ export function nativeHomeRoots(
   osHomeDir: string
 ): string[] {
   const roots: string[] = [];
-  for (const root of [env[nativeHome.envVar]?.trim(), join(osHomeDir, nativeHome.userPath)]) {
+  for (const root of [env[nativeHome.envVar]?.trim(), join(harnessOsHome(nativeHome, osHomeDir), nativeHome.userPath)]) {
     if (root && !roots.includes(root)) roots.push(root);
   }
   return roots;
@@ -115,7 +131,7 @@ export function resolveAgentHome(input: {
     envVar: spec.envVar,
     shadowHome,
     configRoot: join(input.guguHome, ...segments),
-    userConfigRoot: moved || join(input.osHomeDir, spec.userPath),
+    userConfigRoot: moved || join(harnessOsHome(spec, input.osHomeDir), spec.userPath),
     osHomeDir: input.osHomeDir,
     carryExclusions: spec.carryExclusions.map((entry) => entry.path),
     importGroups: spec.importGroups.map((group) => ({ ...group, paths: group.paths.map((entry) => {

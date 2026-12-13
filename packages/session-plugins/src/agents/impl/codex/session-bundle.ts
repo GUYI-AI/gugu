@@ -163,7 +163,8 @@ export const CODEX_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
 const CODEX_NATIVE_HOME = {
   envVar: 'CODEX_HOME',
   userPath: '.codex',
-  evidence: 'openai/codex codex-rs find_codex_home:CODEX_HOME,否则 ~/.codex',
+  osHome: 'profile',
+  evidence: 'openai/codex codex-rs/utils/home-dir find_codex_home:CODEX_HOME,否则 dirs::home_dir()/.codex(Windows 上是 Profile 已知文件夹,不读 USERPROFILE)',
 } as const satisfies NativeHome;
 
 /**
