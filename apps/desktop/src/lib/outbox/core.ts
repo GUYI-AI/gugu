@@ -436,15 +436,17 @@ export function createOutbox(deps: {
 
   /**
    * Take a confirmed write's row off the disk. Ids come back (a stream's read, a reaction taken back and given again): a
-   * newer write under the same id owns its row from the moment it is queued, so the removal goes only while none is, and
-   * in the one order of disk writes (persist), behind whatever that newer write already queued.
+   * newer write under the same id owns its row once it is queued, so the removal goes only while none is (one being
+   * enqueued is waited for), and in the one order of disk writes (persist).
    */
   function removeConfirmed(owner: string, id: string, gen: number): void {
     const key = `removed:${id}`
-    const newer = () => items.has(id) || enqueuing.has(id)
-    if (!current(gen) || newer()) { backoff.done(key); return }
+    // An enqueue of the id is out: whether its row replaced this one is known only once it settles (a refused one did not).
+    const turn = enqueuing.get(id)
+    if (turn) { void turn.catch(() => undefined).then(() => removeConfirmed(owner, id, gen)); return }
+    if (!current(gen) || items.has(id)) { backoff.done(key); return }
     persist(owner, [], [id]).then(() => backoff.done(key), () => {
-      if (current(gen) && !newer()) backoff.failed(key, () => removeConfirmed(owner, id, gen))
+      if (current(gen)) backoff.failed(key, () => removeConfirmed(owner, id, gen))
     })
   }
 

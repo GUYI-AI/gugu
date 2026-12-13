@@ -706,6 +706,36 @@ describe('what reaches only me on user:', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('a conversation given up on recovers on its own traffic once the store is back, one open at a time and not on the clock', async () => {
+    vi.useFakeTimers()
+    try {
+      const r = rig()
+      r.subscribed(); await vi.advanceTimersByTimeAsync(0)
+      const bus = topicBus()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const lost = () => new Error('Connection to Indexed Database server lost. Refresh the page to try again')
+      const stop = attachMyCopies(B, bus.listen, async () => { throw lost() })
+      const opens = r.ports.open.getMockImplementation()!
+      r.ports.open.mockImplementation(async () => { throw lost() })
+      bus.emit(`user:${B}`, 'call', { chat_id: CHAT, ev: 4, row: row(3, 4, { is_whisper: true, to_user_ids: [B] }), reason: 'named', preview: {} })
+      await vi.advanceTimersByTimeAsync(600_000)
+      const given = r.ports.open.mock.calls.length
+      // Still gone: its traffic tries an open, at most one per 30 s, and nothing runs on the clock in between.
+      for (let seq = 7; seq < 12; seq++) { r.emit('message', message(seq, seq - 1)); await vi.advanceTimersByTimeAsync(1_000) }
+      expect(r.ports.open.mock.calls.length).toBe(given + 1)
+      await vi.advanceTimersByTimeAsync(600_000)
+      expect(r.ports.open.mock.calls.length).toBe(given + 1)
+      // Back: the next message it hears opens it, as of everything said since, and it is current again.
+      r.ports.open.mockImplementation(async () => ({ ...(await opens()), ev: 11 }))
+      r.emit('message', message(12, 11))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(r.ports.open.mock.calls.length).toBe(given + 2)
+      expect(heldConversationEv(B, CHAT)).toBe(11)
+      stop()
+      r.stop()
+    } finally { vi.useRealTimers() }
+  })
+
   it('listens on user: for call and sent only', async () => {
     const bus = topicBus()
     const ingest = vi.fn(async () => [])

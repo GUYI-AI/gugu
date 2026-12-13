@@ -256,3 +256,30 @@ it('a refused write settles the already waiting caller even if saving failed als
     expect(results).toEqual(['target refused'])
   } finally { vi.useRealTimers() }
 })
+
+it('a removal that waited on a newer enqueue of the same id still lands when that enqueue is refused', async () => {
+  vi.useFakeTimers()
+  try {
+    const storage = memoryStorage()
+    const id = 'read:main:room'
+    let removalsRefused = 1
+    const newer = Promise.withResolvers<void>()
+    storage.beforeWrite = async (puts, removes) => {
+      if (removes.length && removalsRefused > 0) { removalsRefused -= 1; throw storageLost() }
+      if (puts.some((row) => row.payload === 7)) { await newer.promise; throw storageLost() }
+    }
+    box = createOutbox({ storage, account: fakeAccount('me') })
+    await box.loaded()
+    box.register({ name: 'position', lane: () => id, merge: (before: number, next: number) => Math.max(before, next), async send() {} })
+    await box.enqueue('position', 6, { id })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(storage.rows.get('me/' + id)?.payload).toBe(6) // confirmed, its removal refused
+    const queued = box.enqueue('position', 7, { id })
+    queued.catch(() => undefined)
+    await vi.advanceTimersByTimeAsync(5_000) // the removal's turn comes while 7 is still being written
+    newer.resolve() // and 7 is refused
+    await expect(queued).rejects.toThrow('server lost')
+    await vi.advanceTimersByTimeAsync(70_000)
+    expect(storage.rows.has('me/' + id)).toBe(false)
+  } finally { vi.useRealTimers() }
+})

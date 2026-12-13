@@ -157,6 +157,8 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   let stopped = false
   /** Opens left on the clock for a conversation whose copies the store would not take (`refused` with `most`); null: no limit. */
   let rereads: number | null = null
+  /** When its own traffic last had it opened while given up (rereads 0). */
+  let triedOnTraffic = -Infinity
   let held: number | null = null
   /** @@@behind: the newest message seq its reads and events brought, the newest its list knows of, the one its wait is for. */
   let landedSeq = -1, wanted = -1, armedFor = -1
@@ -347,6 +349,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
 
   const onEvent = (name: string, payload: unknown) => {
     if (stopped) return
+    onTraffic()
     let event: ConversationEvent
     try { event = readConversationEvent(chatId, name, payload, viewerId) } catch (error) {
       log.error({ chatId, event: name, error: String(error) }, 'conversation channel event rejected')
@@ -421,6 +424,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   }
   const behind = (seq: number) => {
     if (stopped || seq <= Math.max(landedSeq, wanted)) return
+    onTraffic()
     wanted = seq
     if (behindTimer === null) arm()
   }
@@ -438,6 +442,13 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   const resume = () => {
     if (rereads !== 0) return
     rereads = null
+    void read()
+  }
+  // Given up on, it still hears its own messages: each is a chance the store is back. One open for them, at most once a
+  // clock's longest step, and none while nothing comes (the clock stays still).
+  const onTraffic = () => {
+    if (rereads !== 0 || Date.now() - triedOnTraffic < TRAFFIC_TRY_MS) return
+    triedOnTraffic = Date.now()
     void read()
   }
   const key = `${viewerId}:${chatId}`
@@ -499,6 +510,8 @@ export function readMyCopy(event: string, payload: unknown, viewerId: string): I
 
 /** Opens on the clock for a conversation a copy of which the store would not take, before it waits to be resumed. */
 export const COPY_REREADS = 3
+/** How often a conversation given up on may be opened by its own traffic: the retry clock's longest step (READ_STEPS_MS). */
+const TRAFFIC_TRY_MS = 30_000
 
 export function attachMyCopies(viewerId: string, listen: Channels['listen'],
   ingest: (writes: ImMessageWrite[]) => Promise<unknown>): () => void {
