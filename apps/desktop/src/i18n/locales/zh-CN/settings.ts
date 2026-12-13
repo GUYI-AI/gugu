@@ -494,7 +494,7 @@ export default {
       "back": "设备",
       "managePermissions": "前往权限设置",
       "thisTitle": "这台电脑能做的事",
-      "thisNote": "仅这台电脑上的智能体可使用已授权能力。",
+      "thisNote": "仅这台电脑上的智能体可使用已授权能力；性能读数也可由你名下其它设备上的智能体读取。",
       "connected": "已授权",
       "available": "可用",
       "connect": "连接",

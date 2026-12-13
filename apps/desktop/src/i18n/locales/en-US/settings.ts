@@ -494,7 +494,7 @@ export default {
       "back": "Devices",
       "managePermissions": "Manage permissions",
       "thisTitle": "What this computer can do",
-      "thisNote": "Only agents on this computer can use authorized tools.",
+      "thisNote": "Only agents on this computer can use authorized tools; performance readings can also be read by agents on your other devices.",
       "connected": "Connected",
       "available": "Available",
       "connect": "Connect",
