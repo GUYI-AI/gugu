@@ -48,22 +48,33 @@ describe('0071 session prompt receipts', () => {
       INSERT INTO projects (id, name, path) VALUES ('p', 'P', '/p');
       INSERT INTO sessions (id, project_id) VALUES ('live', 'p'), ('deleted-on-old-build', 'p');
       INSERT INTO kv (key, value) VALUES ('native-prompt:live:d1', '{"text":"before"}'),
-        ('native-prompt-turn:live:d1', '[{"turn":"t7","opened":true}]');
+        ('native-prompt:live:d2', 'null'),
+        ('native-prompt:live:d3', '{"text":"same"}'),
+        ('native-prompt-turn:live:d1', '[{"turn":"t7","opened":true}]'),
+        ('session-context-sent:live:provider-1', 'digest-before');
     `);
     await initializeDatabase(sql);
     // The previous build runs: a newer receipt for 'live', one for a session it then permanently deletes.
     sql.exec(`
       INSERT INTO kv (key, value) VALUES ('native-prompt:live:d1', '{"text":"after rollback"}'),
+        ('native-prompt:live:d2', '{"text":"known later"}'),
+        ('native-prompt:live:d3', '"same"'),
         ('native-prompt-turn:live:d1', '[{"turn":"t8","opened":true}]'),
+        ('session-context-sent:live:provider-1', 'digest-after'),
         ('native-prompt-turn-id:deleted-on-old-build:m1', '{}');
       DELETE FROM sessions WHERE id = 'deleted-on-old-build';
     `);
     await initializeDatabase(sql);
-    // A value: the later write wins. The turns the same prompt was sent in: both, first kept first (❌ [t8] alone would
-    // fold the two turns' replies into one).
-    expect(sql.prepare('SELECT session_id, kind, key, value FROM session_prompt_receipts ORDER BY session_id, kind').all()).toEqual([
-      { session_id: 'live', kind: 'prompt', key: 'd1', value: '{"text":"after rollback"}' },
-      { session_id: 'live', kind: 'turns', key: 'd1', value: '[{"turn":"t7","opened":true},{"turn":"t8","opened":true}]' },
+    // Kept by the rules this build keeps them by: two different originals of one digest are unknown (❌ the later one on
+    // both turns), unknown stays unknown, the same original (an older build's bare words) stays; the turns of one prompt
+    // are both lists, first kept first (❌ [t8] alone folds two turns' replies into one); the context last sent is an
+    // assignment, the later write.
+    expect(sql.prepare('SELECT kind, key, value FROM session_prompt_receipts ORDER BY kind, key').all()).toEqual([
+      { kind: 'context-sent', key: 'provider-1', value: 'digest-after' },
+      { kind: 'prompt', key: 'd1', value: 'null' },
+      { kind: 'prompt', key: 'd2', value: 'null' },
+      { kind: 'prompt', key: 'd3', value: '{"text":"same"}' },
+      { kind: 'turns', key: 'd1', value: '[{"turn":"t7","opened":true},{"turn":"t8","opened":true}]' },
     ]);
     expect(sql.prepare("SELECT count(*) AS n FROM kv WHERE key >= 'native-prompt' AND key < 'native-promptz'").get()).toEqual({ n: 0 });
     // A start with nothing to adopt leaves kv as it is.
