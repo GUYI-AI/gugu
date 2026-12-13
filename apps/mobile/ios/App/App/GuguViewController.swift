@@ -7,7 +7,7 @@ final class GuguViewController: CAPBridgeViewController {
     private var normalBackground: UIColor?
     private var textScaleScript: WKUserScript?
     private var documentPin: NSKeyValueObservation?
-    private var lastPicture: UIView?
+    private(set) var lastPicture: UIView?
     override var preferredStatusBarStyle: UIStatusBarStyle {
         imageViewerActive ? .lightContent : super.preferredStatusBarStyle
     }
