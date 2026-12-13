@@ -63,13 +63,13 @@ const press = async (...keys: string[]) => { for (const key of keys) await userE
  * one that takes width where a mouse is; the test browser hides every scrollbar, so the list reports the client width
  * such a bar leaves, and the press lands in that strip.
  */
-const onAgentScrollbar = (button: 'left' | 'right' = 'left') => {
-  const list = $('[data-inner-sidebar-section="agents"]');
+const onAgentScrollbar = (button: 'left' | 'right' = 'left', within: ParentNode = screen) => {
+  const list = within.querySelector<HTMLElement>('[data-inner-sidebar-section="agents"]')!;
   list.style.cssText += ';height:100px;overflow-y:scroll';
   const box = list.getBoundingClientRect();
   Object.defineProperty(list, 'clientWidth', { configurable: true, get: () => box.width - 8 });
   expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
-  list.dispatchEvent(new PointerEvent('pointerdown', {
+  list.dispatchEvent(new (list.ownerDocument.defaultView as typeof window).PointerEvent('pointerdown', {
     bubbles: true, cancelable: true, composed: true, isPrimary: true, pointerType: 'mouse',
     button: button === 'left' ? 0 : 2, buttons: button === 'left' ? 1 : 2, clientX: box.right - 4, clientY: box.top + 50,
   }));
@@ -646,6 +646,69 @@ describe('back to the message box', () => {
       await press('y');
       expect(at()).toBe('prompt-editor');
       expect(composer().textContent).toBe('xy');
+    });
+  });
+
+  describe('in a popped-out window, Escape over a chat whose latest page is read slowly', () => {
+    /** The screen in its own window's document; Escape has left its box and waits for g3–g4 behind "back to latest". */
+    const poppedOut = () => {
+      const frame = screen.appendChild(document.createElement('iframe'));
+      frame.style.cssText = 'width:900px;height:500px';
+      const doc = frame.contentDocument!;
+      const view = doc.defaultView as typeof window;
+      doc.body.innerHTML = SCREEN;
+      const stop = bridgeHotkeys(doc);
+      const box = doc.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!;
+      const list = doc.createElement('div');
+      list.dataset.unreadStreamSurface = 'main';
+      list.style.cssText = 'height:200px;overflow:auto';
+      const row = (id: string) => {
+        const line = doc.createElement('div');
+        line.dataset.msgId = id;
+        line.innerHTML = `<div data-message-bubble>${id}</div>`;
+        return line;
+      };
+      list.append(row('g1'), row('g2'));
+      const notice = doc.createElement('div');
+      notice.dataset.testid = 'chat-tail-notice';
+      notice.textContent = 'Back to latest';
+      doc.querySelector('[data-screen-block] [data-pane-content]')!.replaceChildren(list, notice, box);
+      box.focus();
+      box.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      const release = () => {
+        notice.remove();
+        list.append(row('g3'), row('g4'));
+        list.scrollTop = list.scrollHeight;
+      };
+      return { doc, view, box, release, close: () => { stop(); frame.remove(); } };
+    };
+    const lands = async ({ doc, box, release, close }: ReturnType<typeof poppedOut>) => {
+      try {
+        release();
+        await until('the newest message takes the keyboard', () => doc.activeElement?.getAttribute('data-msg-id'), (id) => id === 'g4');
+        expect(box.textContent).toBe('');
+      } finally {
+        close();
+      }
+    };
+
+    it('a drag on another list\'s scrollbar there leaves the handoff in place', async () => {
+      const popped = poppedOut();
+      onAgentScrollbar('left', popped.doc);
+      await lands(popped);
+    });
+
+    it('a press on a sidebar\'s resize handle there leaves the handoff in place', async () => {
+      const popped = poppedOut();
+      const handle = popped.doc.querySelector('[data-region="inner-sidebar"]')!.appendChild(popped.doc.createElement('div'));
+      handle.dataset.panelResizeHandle = '';
+      handle.style.cssText = 'height:40px;width:4px';
+      const box = handle.getBoundingClientRect();
+      handle.dispatchEvent(new popped.view.PointerEvent('pointerdown', {
+        bubbles: true, cancelable: true, composed: true, isPrimary: true, pointerType: 'mouse', button: 0, buttons: 1,
+        clientX: box.left + 2, clientY: box.top + 20,
+      }));
+      await lands(popped);
     });
   });
 

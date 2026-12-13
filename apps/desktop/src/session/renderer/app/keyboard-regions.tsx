@@ -246,7 +246,7 @@ function untouched(doc: Document, own?: Element): { quiet: () => boolean; done: 
  */
 function onChrome(event: PointerEvent): boolean {
   const target = event.target;
-  if (event.button !== 0 || !(target instanceof Element)) return false;
+  if (event.button !== 0 || !isDom(target, 'Element')) return false;
   if (target.closest('[data-panel-resize-handle]')) return true;
   const scrolls = target.scrollHeight > target.clientHeight || target.scrollWidth > target.clientWidth;
   const box = target.getBoundingClientRect();
