@@ -407,11 +407,14 @@ export async function saveFileHandle(file: FileHandle, directory: string, name =
 /** Save into this machine's file store (`fileStoreDirectory`). */
 export const saveToFileStore = (file: FileHandle, guguHome: string, name = file.revision.file_name) => saveFileHandle(file, fileStoreDirectory(guguHome), name, true)
 
+export type PublishFile = (partial: string) => Promise<void>
+
 /**
  * The one way a file is written where someone says: `fill` makes it under a private name beside `path`; it is then given
- * `mode`, synced and renamed into place. A write that fails leaves nothing at `path` and no private name behind.
+ * `mode`, synced and renamed into place for an explicit save. An external open publishes the staged bytes itself
+ * under an exclusively acquired name instead. In either case a failed write removes the private file.
  */
-export async function writeFileAt(path: string, mode: number, fill: (partial: string) => Promise<void>): Promise<void> {
+export async function writeFileAt(path: string, mode: number, fill: (partial: string) => Promise<void>, publish?: PublishFile): Promise<void> {
   const target = dirname(path), partial = privateFilePart(target)
   let createdDirectory: string | undefined
   try {
@@ -422,7 +425,9 @@ export async function writeFileAt(path: string, mode: number, fill: (partial: st
     await chmod(partial, mode)
     const written = await open(partial, 'r+')
     try { await written.sync() } finally { await written.close() }
-    await requireAgentFileAccess(path); await rename(partial, path)
+    await requireAgentFileAccess(path)
+    if (publish) { await publish(partial); await rm(partial) }
+    else await rename(partial, path)
   } catch (error) {
     await rm(partial, { force: true })
     if (createdDirectory === target) await rmdir(target).catch(failure => { if (!['ENOENT', 'ENOTEMPTY'].includes(failure.code)) throw failure }); throw error
@@ -456,7 +461,7 @@ export async function writeFileHandle(file: FileHandle, path: string, mode = 0o6
   finally { await file.dispose() }
 }
 /** Bytes already verified (this machine's copy of a file), written the same way. */
-export async function writeFileBytes(bytes: Pick<FileBytes, 'size' | 'read'>, path: string, mode: number): Promise<void> {
+export async function writeFileBytes(bytes: Pick<FileBytes, 'size' | 'read'>, path: string, mode: number, publish?: PublishFile): Promise<void> {
   await writeFileAt(path, mode, async partial => {
     const output = await open(partial, 'wx', mode)
     try {
@@ -464,7 +469,7 @@ export async function writeFileBytes(bytes: Pick<FileBytes, 'size' | 'read'>, pa
         await output.writeFile(await bytes.read(offset, Math.min(FILE_CHUNK_BYTES, bytes.size - offset)))
       }
     } finally { await output.close() }
-  })
+  }, publish)
 }
 
 async function completeCopyPaths(directory: string, sha256: string): Promise<string[]> {
@@ -611,22 +616,34 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
  * hashes it again. One that no longer holds its sha (changed, moved or deleted) is no copy: a reader then reads it from where
  * else it is kept, and an upload still owing those bytes fails, saying so (`FileOriginChangedError`).
  */
-const originOf = (guguHome: string, sha256: string) => join(guguHome, 'file-origins', sha256)
+// External opens and uploads (including other processes) must never retire each other's records.
+type Origin = 'file-origins' | 'file-opened-paths'
+function originOf(home: string, sha: string, kind: Origin) {
+  if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error('Invalid stored file SHA-256')
+  return requireAgentFileAccess(join(home, kind, sha))
+}
 class FileOriginChangedError extends Error {
   readonly code = 'original_changed'
   constructor(readonly path: string) { super(`The original file changed or was removed before its upload finished: ${path}`) }
 }
-export async function recordFileOrigin(guguHome: string, sha256: string, path: string): Promise<void> {
-  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('Invalid stored file SHA-256')
-  const record = await requireAgentFileAccess(originOf(guguHome, sha256)), part = `${record}.${randomUUID()}.part`
+export async function recordFileOrigin(guguHome: string, sha256: string, path: string, kind: Origin = 'file-origins'): Promise<void> {
+  const record = await originOf(guguHome, sha256, kind), part = `${record}.${randomUUID()}.part`
   await mkdir(dirname(record), { recursive: true, mode: 0o700 })
-  await writeFile(part, JSON.stringify({ path }), { mode: 0o600 }); await rename(part, record)
+  try { await writeFile(part, JSON.stringify({ path }), { mode: 0o600 }); await rename(part, record) }
+  catch (error) { await rm(part, { force: true }); throw error }
 }
-/** Where the origin of `sha256` was recorded, unchecked: whether it still holds those bytes is the reader's to ask. */
-export async function fileOriginPath(guguHome: string, sha256: string): Promise<string | null> {
-  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('Invalid stored file SHA-256')
-  const text = await readFile(await requireAgentFileAccess(originOf(guguHome, sha256)), 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error })
+export async function forgetOpenedOrigin(home: string, sha: string, path: string) {
+  const record = await originOf(home, sha, 'file-opened-paths')
+  if (await readOrigin(record) === path) await rm(record, { force: true })
+}
+async function readOrigin(record: string): Promise<string | null> {
+  const text = await readFile(record, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error })
   return text === null ? null : (JSON.parse(text) as { path: string }).path
+}
+/** Unchecked location. Old external copies shared the upload index, so a reopen still checks its receipt. */
+export async function fileOriginPath(home: string, sha: string, first: Origin = 'file-origins') {
+  return await readOrigin(await originOf(home, sha, first))
+    ?? readOrigin(await originOf(home, sha, first === 'file-origins' ? 'file-opened-paths' : 'file-origins'))
 }
 /**
  * This machine's bytes of `sha256` and where they are: the store's copy, else the original it sent. `strict`: an original
