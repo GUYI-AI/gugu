@@ -44,7 +44,7 @@ import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '
 import { replyFailureResetLine, turnFailureDetailLine } from '../../shared/replyFailure'
 import { turnFailureMarker } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
-import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
+import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, inboxReceiptEra, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
 import { annotatedMessageText, annotationPromptText } from '../../shared/turnAnnotations'
 import { annotationsFromRow } from '../../cloud/messageItem'
@@ -1201,12 +1201,12 @@ const transient = (error: unknown): boolean => {
  * `retryInboxReceipt`). Any other refusal is not retried.
  */
 export async function markInboxRowsRead(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps, again: () => void): Promise<void> {
-  const debt = owed('read', agentUserId, sources)
+  const debt = owed('read', agentUserId, sources), era = inboxReceiptEra()
   try {
     await settleAccepted(agentUserId, sources, deps)
     clearInboxReceiptRetry(debt)
   } catch (error) {
-    if (transient(error)) retryInboxReceipt(debt, error, again)
+    if (transient(error)) retryInboxReceipt(debt, error, again, era)
     throw error
   }
 }
@@ -1232,11 +1232,11 @@ export async function discloseInboxRowsFailed(agentUserId: string, sources: read
   // removed by the archive may not mark its inbox) was logged and must not stop the unit from settling; one that failed
   // on the network or a 5xx is said again (bounded), since no pull will ever bring the chance back.
   const said = await discloseBatchFailure(agentUserId, sources, deps, undefined, 'outcomeUnknown')
-  const debt = owed('closed', agentUserId, sources)
+  const debt = owed('closed', agentUserId, sources), era = inboxReceiptEra()
   const close = (): Promise<void> => closeInboxRows(agentUserId, sources, deps, 'unknown').then(() => clearInboxReceiptRetry(debt), (error: unknown) => {
     if (isSqliteBusy(error)) throw error
     log.error({ agentUserId, err: error instanceof Error ? error.message : String(error) }, 'inbox rows with an unknown outcome could not be closed')
-    if (transient(error)) retryInboxReceipt(debt, error, () => void close())
+    if (transient(error)) retryInboxReceipt(debt, error, () => void close(), era)
   })
   await close()
   return said

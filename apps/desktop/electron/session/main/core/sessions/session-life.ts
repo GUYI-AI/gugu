@@ -2,6 +2,7 @@ import { heldRows, hydrateLife, OUTCOME_UNKNOWN, shouldStartAfterOutage, shouldS
 import { STAGES } from '@gugu/core/local/session-life/types';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
+import { forgetInboxReceiptDebts } from '@gugu/core/local/agent/inboxRetry';
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
 import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { toSerializedError } from '@gugu/session-shared/result';
@@ -375,6 +376,8 @@ export class SessionLife {
   private async leave(): Promise<void> {
     const ownerUserId = this.account;
     if (ownerUserId === null) return;
+    // What this account's rows still owe the cloud is said again by its next sign-in's sweep, not by timers left running.
+    forgetInboxReceiptDebts();
     this.leaving = true;
     try {
       // A side chat exists only for this account's run: every open one ends (an unsent one too, or the next account

@@ -11,6 +11,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { errorDetail } from '@gugu/session-shared'
+import { forgetInboxReceiptDebts } from '@gugu/core/local/agent/inboxRetry'
 import {
   __pullOnceUnguardedForTests,
   kickAgentInboxPull,
@@ -478,6 +479,37 @@ describe('an enqueuing host (session-life)', () => {
         await vi.advanceTimersByTimeAsync(1_000)
         await vi.waitFor(() => expect(cloud.readRows.has(`${row(2).id}:${AGENT}`)).toBe(true))
         expect(said.get(row(2).id)).toBe(2)
+      } finally { vi.useRealTimers() }
+    })
+
+    it('a debt that ran out before a sign-out has its full count again after it, and a reply from before it schedules nothing', async () => {
+      vi.useFakeTimers()
+      try {
+        const cloud = cloudWith(1)
+        let said = 0, fail = true
+        let release: (() => void) | undefined
+        const { deps } = makeDeps(cloud, { markRead: async (input) => {
+          said += 1
+          if (release === undefined && said === 8) await new Promise<void>(resolve => { release = resolve })
+          if (fail) throw failing(503)
+          await cloud.markRead(input)
+        } })
+        const source = [{ row: row(1) }] as never
+        const say = (): void => void markInboxRowsRead(AGENT, source, deps, say).catch(() => undefined)
+        say()
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(said).toBe(1 + 5)
+        forgetInboxReceiptDebts()
+        // The next sign-in's sweep says it; it fails once and is said again after a second.
+        say()
+        await vi.advanceTimersByTimeAsync(1_000)
+        await vi.waitFor(() => expect(said).toBe(8))
+        // That one is still in flight when the account signs out: its failure, arriving later, schedules nothing.
+        forgetInboxReceiptDebts()
+        release!()
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(said).toBe(8)
+        fail = false
       } finally { vi.useRealTimers() }
     })
 
