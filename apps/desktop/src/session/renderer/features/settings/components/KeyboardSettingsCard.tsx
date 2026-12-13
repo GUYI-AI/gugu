@@ -29,22 +29,33 @@ const TERMINAL_SHORTCUTS: ReadonlySet<CommandId> = new Set<CommandId>(['session.
 
 const NO_OVERRIDES: AppSettings['keyboard'] = {};
 
+const MODIFIER_WORDS = new Set(['mod', 'meta', 'cmd', 'command', 'control', 'ctrl', 'alt', 'option', 'shift']);
+const MODIFIER_CAPS = new Set(['⌘', '⌃', '⌥', '⇧']);
+
+/** Taken one by one from `pool`: every item of `wanted` is there (a multiset subset). */
+function within<T>(wanted: readonly T[], pool: readonly T[]): boolean {
+  const left = [...pool];
+  return wanted.every((item) => {
+    const at = left.indexOf(item);
+    if (at < 0) return false;
+    left.splice(at, 1);
+    return true;
+  });
+}
+
 /**
- * A key typed into the search, in any order of its parts: as the keycaps write it (⌘⇧N finds ⇧⌘N) or as text
- * (shift+mod+n). Only the key's own parts count: a lone "+" or space finds nothing.
+ * A key typed into the search, its parts in any order: as the keycaps write it (⌘⇧N finds ⇧⌘N) or as text
+ * (shift+mod+n). Modifiers alone find every key that has them; once the key itself is typed the modifiers must be
+ * exactly these (⌘N does not find ⇧⌘N). A lone "+" or space is no key.
  */
 function keyMatches(hotkey: Hotkey, needle: string): boolean {
   const parts = needle.toLowerCase().split(/[\s+]+/).filter(Boolean);
   if (parts.length === 0) return false;
+  const exact = (typed: readonly string[], key: readonly string[], modifier: (part: string) => boolean) =>
+    within(typed, key) && (typed.every(modifier) || within(key.filter(modifier), typed.filter(modifier)));
   const words = hotkey.toLowerCase().split('+');
-  if (parts.every((part) => words.includes(part))) return true;
-  const caps = [...formatHotkeyText(hotkey).toLowerCase()];
-  return [...parts.join('')].every((char) => {
-    const at = caps.indexOf(char);
-    if (at < 0) return false;
-    caps.splice(at, 1);
-    return true;
-  });
+  if (exact(parts, words, (word) => MODIFIER_WORDS.has(word))) return true;
+  return exact([...parts.join('')], [...formatHotkeyText(hotkey).toLowerCase()], (char) => MODIFIER_CAPS.has(char));
 }
 
 const KeyboardSettingsCard: React.FC = () => {

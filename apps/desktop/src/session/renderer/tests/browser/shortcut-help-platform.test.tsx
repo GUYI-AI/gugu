@@ -69,6 +69,15 @@ it('finds a shortcut by its name, or by its key as the keycaps write it', async 
   expect(rowIds(container)).toEqual(['app.newGroupChat']);
   await userEvent.fill(search, 'shift+mod+n');
   expect(rowIds(container)).toEqual(['app.newGroupChat']);
+  // The key itself typed: exactly these modifiers (⌘N is New agent, not also New group chat).
+  await userEvent.fill(search, formatHotkeyText('Mod+N'));
+  expect(rowIds(container)).toEqual(['app.newSession']);
+  await userEvent.fill(search, 'mod+n');
+  expect(rowIds(container)).toEqual(['app.newSession']);
+  // Modifiers alone: every key that has them.
+  await userEvent.fill(search, formatHotkeyText('Mod+Shift+N').replace(/n$/i, ''));
+  expect(rowIds(container)).toContain('app.newGroupChat');
+  expect(rowIds(container)).not.toContain('app.newSession');
   // A lone "+" is no key: it finds only text that has one ("Open the + menu of the focused pane").
   await userEvent.fill(search, '+');
   expect(rowIds(container)).toEqual(['session.openAddMenu']);
