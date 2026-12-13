@@ -71,4 +71,16 @@ describe('imageSize: the size a sent picture carries on its message', () => {
     expect(await imageSize(svg('width="50%" viewBox="0 0 30 90.4"'))).toEqual({ width: 30, height: 90 })
     expect(await imageSize(svg(''))).toBeUndefined()
   })
+
+  it('knows an .svg by its name whatever type it comes with', async () => {
+    const body = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect/></svg>'
+    for (const type of ['', 'application/octet-stream', 'image/svg+xml; charset=utf-8'])
+      expect(await imageSize(new File([body], 'diagram.svg', { type }))).toEqual({ width: 400, height: 200 })
+  })
+
+  it('a file that cannot be read has no size: the send goes on without one', async () => {
+    const unreadable = new File(['<svg viewBox="0 0 400 200"/>'], 'gone.svg', { type: 'image/svg+xml' })
+    unreadable.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) }) as unknown as Blob
+    await expect(imageSize(unreadable)).resolves.toBeUndefined()
+  })
 })

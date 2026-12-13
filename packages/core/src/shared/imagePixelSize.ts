@@ -71,22 +71,27 @@ function exifOrientation(b: Uint8Array, view: DataView, at: number, end: number)
 /**
  * An SVG's size as its root tag states it: width and height in px, else its viewBox's, a missing one of the two taken
  * from the viewBox's shape. One with only a viewBox has no size of its own and, laid out by its pixels alone, is drawn
- * 0×0, so its message must carry this. Null: neither says.
+ * 0×0, so its message must carry this. Null: neither says, or a zero or negative size (nothing is drawn). The root tag
+ * is the first <svg after the leading declarations and comments (not a sample tag inside one), its values may span lines
+ * and hold a >. gugu-supabase blob-sniff svgSize reads by the same rules and the same case table: change both.
  */
 export function svgPixelSize(b: Uint8Array): PixelSize | null {
-  const root = /<svg\b[^>]*>/i.exec(new TextDecoder().decode(b.subarray(0, 4096)))?.[0] ?? ''
-  const attribute = (name: string) => new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`).exec(root)?.[2]?.trim() ?? ''
-  const length = (name: string) => { const value = attribute(name); return /^(\d*\.)?\d+(px)?$/.test(value) ? parseFloat(value) : undefined }
-  const [boxWidth = 0, boxHeight = 0] = attribute('viewBox').split(/[\s,]+/).map(Number).slice(2)
+  const head = new TextDecoder().decode(b.subarray(0, 4096))
+  const tag = /^<svg((?:[^>"']|"[^"]*"|'[^']*')*)>/i.exec(head.slice(SVG_PRELUDE.exec(head)![0].length))?.[1] ?? ''
+  const attributes = new Map([...tag.matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(m => [m[1]!, (m[2] ?? m[3]!).trim()]))
+  // One with a unit (%, em…) is relative and counts as unstated; a plain number is its size, zero and negative too.
+  const length = (name: string) => { const value = attributes.get(name) ?? ''; return /^[-+]?(\d*\.)?\d+(px)?$/.test(value) ? parseFloat(value) : undefined }
+  const [boxWidth = 0, boxHeight = 0] = (attributes.get('viewBox') ?? '').split(/[\s,]+/).map(Number).slice(2)
   const ratio = boxWidth > 0 && boxHeight > 0 ? boxWidth / boxHeight : undefined
   let width = length('width'), height = length('height')
   if (ratio && width === undefined && height === undefined) [width, height] = [boxWidth, boxHeight]
   else if (ratio && width !== undefined && height === undefined) height = width / ratio
   else if (ratio && width === undefined && height !== undefined) width = height * ratio
-  if (!width || !height) return null
+  if (width === undefined || height === undefined || width <= 0 || height <= 0) return null
   // Any size is valid SVG (1e12 too): scaled to SVG_MAX_SIDE on its long edge, its shape kept. The attachments service
   // reads the same first 4 KiB by the same rule (gugu-supabase blob-sniff svgSize), so sender and record agree.
   const scale = Math.min(1, SVG_MAX_SIDE / Math.max(width, height))
   return size(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)))
 }
 const SVG_MAX_SIDE = 16384
+const SVG_PRELUDE = /^\uFEFF?\s*(?:<\?xml[^>]*\?>\s*)?(?:(?:<!--[\s\S]*?-->|<!DOCTYPE[^>]*>)\s*)*/i

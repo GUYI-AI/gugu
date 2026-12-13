@@ -70,6 +70,16 @@ describe('svgPixelSize', () => {
     expect(svgPixelSize(new TextEncoder().encode('not a picture'))).toBeNull()
     expect(svgPixelSize(svg('width="0" height="10"'))).toBeNull()
     expect(svgPixelSize(svg('viewBox="0 0 -400 200"'))).toBeNull()
+    expect(svgPixelSize(svg('width="-100" viewBox="0 0 400 200"'))).toBeNull()
+    expect(svgPixelSize(svg('width="10" height="-1"'))).toBeNull()
+  })
+
+  // The same table as gugu-supabase attachmentsDirect's SVG settle case: the root tag as an XML parser reads it.
+  it('reads the root tag whole: values over lines or holding a >, none from another value or a sample tag in a comment', () => {
+    expect(svgPixelSize(svg('\n  width="120"\n  viewBox="0 0\n    400 200"'))).toEqual({ width: 120, height: 60 })
+    expect(svgPixelSize(svg('aria-label="Revenue > Forecast" viewBox="0 0 400 200"'))).toEqual({ width: 400, height: 200 })
+    expect(svgPixelSize(svg(`data-note=' width="10" height="10"' viewBox="0 0 400 200"`))).toEqual({ width: 400, height: 200 })
+    expect(svgPixelSize(new TextEncoder().encode('<!-- e.g. <svg width="10" height="10"> -->\n<svg viewBox="0 0 400 200"><rect/></svg>'))).toEqual({ width: 400, height: 200 })
   })
 
   it('keeps a huge size\'s shape at a size a record holds', () => {
