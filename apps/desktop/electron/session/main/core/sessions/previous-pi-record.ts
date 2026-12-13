@@ -1,5 +1,7 @@
-import { open, realpath, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
+import { readJsonlLines } from '@gugu/core/local/jsonl.mjs';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import { PI_AGENT_DIR_LEAF, piAgentDir } from '@gugu/session-plugins/agents/pi-agent-dir';
 import type { SessionRow } from './orchestration/types';
@@ -25,20 +27,22 @@ async function validatePiRecord(file: string, root: string, sessionId: string, e
   try {
     if (!(await stat(file)).isFile()) return null;
     if (await realpath(file) !== join(await realpath(root), basename(dirname(file)), basename(file))) return null;
-    const handle = await open(file, 'r');
-    try {
-      const { buffer, bytesRead } = await handle.read(Buffer.alloc(64 * 1024));
-      const [header, ...lines] = buffer.toString('utf8', 0, bytesRead).split('\n');
-      const record = JSON.parse(header);
-      if (record.type !== 'session' || !record.id || typeof record.id !== 'string' || record.id === sessionId
-        || !basename(file).endsWith(`_${record.id}.jsonl`)) return null;
-      if (expected !== undefined && record.id !== expected) return null;
-      for (const line of lines) {
-        if (!line) continue;
-        const entry = JSON.parse(line);
-        if (entry.type === 'message' && entry.message?.role === 'user' && typeof entry.id === 'string' && entry.id && entry.message.content) return file;
+    let header = true;
+    for await (const line of readJsonlLines(createReadStream(file))) {
+      if (!header && !line) continue;
+      const entry = JSON.parse(line);
+      if (header) {
+        if (!matchesHeader(entry, file, sessionId, expected)) return null;
+        header = false;
+        continue;
       }
-    } finally { await handle.close(); }
+      if (entry.type === 'message' && entry.message?.role === 'user' && typeof entry.id === 'string' && entry.id && entry.message.content) return file;
+    }
   } catch { return null; } // Missing, unreadable or undecodable is not evidence of resumability.
   return null;
+}
+
+function matchesHeader(entry: { type?: string; id?: unknown }, file: string, sessionId: string, expected?: string) {
+  return entry.type === 'session' && typeof entry.id === 'string' && entry.id !== '' && entry.id !== sessionId
+    && basename(file).endsWith(`_${entry.id}.jsonl`) && (expected === undefined || entry.id === expected);
 }

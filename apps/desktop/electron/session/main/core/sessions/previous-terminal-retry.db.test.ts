@@ -14,11 +14,14 @@ import type { Gen, StageName, StageOut } from '@gugu/core/local/session-life/typ
 import { openFixture } from '@tooling/utils/db';
 import type { AppDb } from '@main/db/client';
 import { expect, it, vi } from 'vitest';
+import { sessions } from '@main/db/schema';
 import { makeTmuxSessionName } from '@main/core/pty/tmux-session-name';
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import { createSessionpagePlatformHooks } from '../../../../sessionpage/sessionpage-platform-hooks';
 import * as platform from '../../../../sessionpage/sessionpage-platform-model';
 import { hydrateSession } from './hydrateSession';
+import { resolveAgentSessionCommandArgs } from './resolve-agent-session-command';
+import { mapSessionRowToSession } from './utils';
 import { SessionLife } from './session-life';
 import { lifeStore } from './session-pending';
 import { forgetSessionProcess, recordSessionProcess } from './session-process';
@@ -47,32 +50,56 @@ vi.mock('../../../../sessionpage/sessionpage-platform-model', async (load) => ({
   platformModelForSession: vi.fn(), platformRelaySessionsRestored: vi.fn(),
 }));
 
-it.for(['qwen', 'pi-placeholder', 'pi-missing', 'pi-damaged', 'pi-record', 'pi-bound', 'pi-old-view'])(
-  'keeps a stopped legacy %s terminal down through passive hydration until one explicit retry', async (scenario, { onTestFinished }) => {
+const record = (id: string, bird: string) => [
+  { type: 'session', version: 3, id, cwd: '/repo' },
+  { type: 'message', id: 'a', parentId: null, message: { role: 'user', content: bird } },
+].map(row => JSON.stringify(row)).join('\n') + '\n';
+
+function piSource(scenario: string, boundary: string | undefined) {
+  let source = scenario === 'pi-damaged' ? record('wrong', 'owl') : record('first', 'parrot');
+  if (boundary) {
+    // Count the closing brace of the first user object, not the following LF.
+    const block = 64 * 1024;
+    const pad = boundary === 'utf8' ? block - 1 - source.indexOf('parrot')
+      : Number(boundary) - Buffer.byteLength(record('first', '').trimEnd());
+    source = record('first', 'a'.repeat(pad) + (boundary === 'utf8' ? '鸽' : ''));
+    if (boundary === 'utf8') expect(Buffer.from(source).indexOf('鸽')).toBe(block - 1);
+    else expect(Buffer.byteLength(source.trimEnd())).toBe(Number(boundary));
+  }
+  if (scenario === 'pi-no-user') source = source.replace('"user"', '"assistant"');
+  if (scenario === 'pi-incomplete') source = source.slice(0, -2);
+  if (scenario === 'pi-valid-before-truncation') source += '{"type":';
+  return source;
+}
+
+it.for([
+  'qwen', 'pi-placeholder', 'pi-missing', 'pi-damaged', 'pi-record', 'pi-bound', 'pi-old-view',
+  'pi-no-user', 'pi-incomplete', 'pi-valid-before-truncation',
+  ...['pi-bound', 'pi-old-view'].flatMap(path => ['65536', '65537', 'utf8'].map(size => path + '/' + size)),
+])(
+  'keeps a stopped legacy %s terminal down through passive hydration until one explicit retry', async (input, { onTestFinished }) => {
+  const [scenario, boundary] = input.split('/');
   const fixture = await openFixture('empty');
   mocks.db = fixture.db;
   onTestFinished(() => { fixture.close(); mocks.db = undefined; mocks.life = undefined; });
   fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime,provider) VALUES ('s','p','S','pty','qwen')");
   vi.clearAllMocks();
+  mocks.settled.mockReset();
   const home = await mkdtemp(join(tmpdir(), 'previous-pi-'));
   vi.stubEnv('GUGU_HOME', home);
   onTestFinished(async () => { vi.unstubAllEnvs(); await rm(home, { recursive: true, force: true }); });
   const providerId = scenario === 'qwen' ? 'qwen' : 'pi';
   const dir = join(piAgentDir('tui', home), 'sessions', '--repo--');
   await mkdir(dir, { recursive: true });
-  const record = (id: string, bird: string) => [
-    { type: 'session', version: 3, id, cwd: '/repo' },
-    { type: 'message', id: 'a', parentId: null, message: { role: 'user', content: bird } },
-  ].map(row => JSON.stringify(row)).join('\n') + '\n';
   const first = join(dir, 'one_first.jsonl');
   const later = join(dir, 'two_second.jsonl');
-  if (scenario !== 'pi-missing') await writeFile(first, scenario === 'pi-damaged' ? record('wrong', 'owl') : record('first', 'parrot'));
+  const source = piSource(scenario, boundary);
+  if (scenario !== 'pi-missing') await writeFile(first, source);
   await writeFile(later, record('second', 'UNKNOWN'));
   const recorded = scenario === 'pi-old-view' ? join(home, 'runtime-sessions', 'pi-agent', 'removed', 'sessions', '--repo--', 'one_first.jsonl')
     : scenario === 'pi-placeholder' || scenario === 'pi-record' ? 's' : first;
-  if (providerId === 'pi') fixture.sqlite.prepare("UPDATE sessions SET provider='pi', provider_session_id=? WHERE id='s'").run(recorded);
-  if (scenario === 'pi-record') fixture.sqlite.prepare("UPDATE sessions SET config=? WHERE id='s'").run(
-    JSON.stringify({ version: '1', type: 'pty', nativeRecord: { providerSessionId: 'first', path: first } }));
+  if (providerId === 'pi') fixture.sqlite.prepare("UPDATE sessions SET provider='pi', provider_session_id=?, config=? WHERE id='s'").run(
+    recorded, JSON.stringify({ version: '1', type: 'pty', agentDisplayName: 'Pi', ...(scenario === 'pi-record' && { nativeRecord: { providerSessionId: 'first', path: first } }) }));
   let pane = makeTmuxSessionName(makePtySessionId('p', 's', 's'));
   mocks.exec.mockImplementation(async (_command, args) => {
     if (args[0] === 'kill-session') pane = '';
@@ -163,7 +190,8 @@ it.for(['qwen', 'pi-placeholder', 'pi-missing', 'pi-damaged', 'pi-record', 'pi-b
   });
   await clickStop('stop');
   await owner.quiescent('s');
-  const needsConsent = ['pi-placeholder', 'pi-missing', 'pi-damaged'].includes(scenario);
+  const needsConsent = ['pi-placeholder', 'pi-missing', 'pi-damaged', 'pi-no-user', 'pi-incomplete'].includes(scenario);
+  if (!needsConsent) expect(view.textContent).not.toContain('lose the previous context');
   if (needsConsent) {
     expect(pane).not.toBe('');
     expect(view.textContent).toContain('lose the previous context');
@@ -180,7 +208,9 @@ it.for(['qwen', 'pi-placeholder', 'pi-missing', 'pi-damaged', 'pi-record', 'pi-b
   if (providerId === 'pi') {
     expect(fixture.sqlite.prepare("SELECT provider_session_id FROM sessions WHERE id='s'").get())
       .toEqual({ provider_session_id: needsConsent ? 's' : first });
-    if (scenario !== 'pi-missing' && scenario !== 'pi-damaged') expect(await readFile(first, 'utf8')).toBe(record('first', 'parrot'));
+    const session = mapSessionRowToSession(fixture.db.select().from(sessions).get()!);
+    expect(resolveAgentSessionCommandArgs(session, true)).toEqual({ cliSessionId: needsConsent ? 's' : first, isResuming: !needsConsent });
+    if (scenario !== 'pi-missing') expect(await readFile(first, 'utf8')).toBe(source);
     expect(await readFile(later, 'utf8')).toBe(record('second', 'UNKNOWN'));
   }
   expect(counts()).toEqual([0, 0, 0]);
