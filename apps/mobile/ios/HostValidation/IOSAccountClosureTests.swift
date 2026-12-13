@@ -75,7 +75,8 @@ final class IOSAccountClosureTests: XCTestCase {
         XCTAssertThrowsError(try native.eraseLocal(uncaptured))
     }
 }
-// The page's theme, not the device's, colours the native strips behind the status bar and the home indicator.
+// The page's theme, not the device's, colours the native strips behind the status bar and the home indicator, and the
+// status bar's text.
 @MainActor
 final class IOSShellThemeTests: XCTestCase {
     func testStripsTakeThePagesTheme() async throws {
@@ -95,6 +96,8 @@ final class IOSShellThemeTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 16_000_000)
             }
             XCTAssertEqual(controller.traitCollection.userInterfaceStyle, style)
+            // Named, not `.default`: the system's text colour leaked into the cold-start cross-fade (@@@ios-status-bar-style).
+            XCTAssertEqual(controller.preferredStatusBarStyle, style == .dark ? .lightContent : .darkContent)
             var white: CGFloat = -1
             XCTAssertTrue(try XCTUnwrap(controller.view.backgroundColor).resolvedColor(with: controller.traitCollection).getWhite(&white, alpha: nil))
             XCTAssertEqual(white, level, accuracy: 0.001)
