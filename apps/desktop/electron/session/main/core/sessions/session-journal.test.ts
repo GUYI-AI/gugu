@@ -167,9 +167,14 @@ const exchange = (id: string, startedAt: number, said: string, reply: string, op
   id: `S:${id}`, referenceId: id, seq: 0, initiator: 'user', startedAt, ...(openedAt !== startedAt ? { openedAt } : {}),
   endedAt: openedAt + 100, outcome: { kind: 'done' },
   items: [
-    { kind: 'message', id: `S:${id}:user`, seq: 0, role: 'user', text: said },
+    { kind: 'message', id: `msg-${id}`, seq: 0, role: 'user', text: said, _meta: { guguClientMessageId: `msg-${id}` } },
     { kind: 'message', id: `S:${id}:reply`, seq: 1, role: 'assistant', text: reply },
   ],
+} as TranscriptTurn);
+/** The stand-in a held message is drawn as until its turn runs: its send time only, and the same message. */
+const heldStandIn = (id: string, sentAt: number, said: string): TranscriptTurn => ({
+  id: `pending:msg-${id}:turn`, seq: 0, initiator: 'user', startedAt: sentAt,
+  items: [{ kind: 'message', id: `msg-${id}`, seq: 0, role: 'user', text: said, _meta: { guguClientMessageId: `msg-${id}` }, at: sentAt }],
 } as TranscriptTurn);
 const restartLine = (engine: string, at: number) => ({ id: `restart@${engine}`, at, turn: {
   id: `restart@${engine}`, seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
@@ -205,14 +210,16 @@ it.each([
 });
 
 // Two restarts on a build before this one: the second copied the first's wrong order (by send time) into the journal,
-// ahead of its own line. Each line still goes back above the first message its session received, however many there were.
+// ahead of its own line, with the stand-ins of the messages held each time. Each line still goes back above the first
+// message its session received, however many there were, and each message is drawn once.
 it.each([
   { case: 'sent after the old turn', firstSent: 5000 },
   { case: 'sent before the old turn began', firstSent: 500 },
 ])('puts every restart line back in place after two restarts on an earlier build ($case)', async ({ firstSent }) => {
   const first = exchange('new-1', firstSent, 'first', 'A1-OK', 9100);
   expect(await drawnFromJournal([
-    copied(exchange('old-1', 1000, 'round 1', 'R1')), copied(first), copied(restartLine('old-thread', 9000).turn as TranscriptTurn),
+    copied(exchange('old-1', 1000, 'round 1', 'R1')), copied(heldStandIn('new-1', firstSent, 'first')), copied(first),
+    copied(restartLine('old-thread', 9000).turn as TranscriptTurn), copied(heldStandIn('new-2', 14000, 'second')),
     restartLine('middle-thread', 15000), line(exchange('new-2', 14000, 'second', 'A2-OK', 15100), true),
   ])).toEqual(['round 1', 'R1', 'context-reset', 'first', 'A1-OK', 'context-reset', 'second', 'A2-OK']);
 });
