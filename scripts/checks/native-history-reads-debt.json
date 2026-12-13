@@ -22,13 +22,5 @@
   [
     "packages/session-core/src/session-record/sources/tail-reader.ts:read-loop-to-eof:12bd3a4059030766c9f35fd8f9a70e136f9cb3e0b70b9cfef7ce4233abb30505",
     1
-  ],
-  [
-    "packages/session-core/src/session-record/sources/zstd-frames.ts:read-loop-to-eof:3d84b8d49e034d33fb782084efd743d40888460dc820c473d59dcc2c376918f6",
-    1
-  ],
-  [
-    "apps/desktop/electron/session/main/core/session-timeline/archive-store.ts:readFile:19015d28c7e6858957b9f2e190dcc553f91ce723940e7d8f8669557f3523aa2a",
-    1
   ]
 ]
