@@ -66,3 +66,23 @@ it.each([[true, true, true], [false, true, true], [true, false, true], [true, tr
   createInView({ onScreen: () => onScreen, atEnd: () => atEnd, isCurrent: () => current, newest: () => 7, saw })('g')
   expect(saw.mock.calls).toEqual(onScreen && atEnd && current ? [['g', 7, true]] : [])
 })
+
+it('a read position whose hand-over failed is handed over again on its own, its highest seq once', async () => {
+  vi.useFakeTimers()
+  try {
+    const at = setup()
+    // The phone's storage was gone: the read position could not be queued.
+    at.sendRead.mockRejectedValueOnce(new Error('Connection to Indexed Database server lost. Refresh the page to try again'))
+    at.writes.saw('g', 2)
+    expect(at.unread('g')).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(0)
+    // Seeing the same message again reads nothing new.
+    at.writes.saw('g', 2)
+    expect(at.sendRead).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(at.sendRead.mock.calls.map(([id, seq]) => [id, seq])).toEqual([['g', 2], ['g', 2]])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(at.sendRead).toHaveBeenCalledTimes(2)
+    at.writes.stop()
+  } finally { vi.useRealTimers() }
+})

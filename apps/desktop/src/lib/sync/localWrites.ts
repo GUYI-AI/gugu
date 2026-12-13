@@ -3,6 +3,7 @@
  * and shows at once; the server's word replaces it when it is as new (@@@mine), so no older answer undoes it.
  */
 import { readsWholeChat } from '@gugu/core/shared/ui/chatModels'
+import { createClock } from '../connection/clock'
 import { rendererLogger } from '../log'
 import type { CellTable } from './cells'
 import { lineOf, readTo, type Setting } from './conversation'
@@ -18,12 +19,28 @@ export function createLocalWrites(at: {
 }) {
   const { table } = at
 
+  // A read position read here but not yet handed to the one that keeps it (its queue could not be written: the phone's
+  // storage was gone). Seeing the same message again does not read it again, so it is handed over again on its own.
+  const unsent = new Map<string, number>()
+  const retry = createClock(() => true)
+  function send(id: string): void {
+    const seq = unsent.get(id)
+    if (seq === undefined) return
+    at.sendRead(id, seq).then(() => {
+      if (unsent.get(id) === seq) { unsent.delete(id); retry.done(id) }
+    }, (error: unknown) => {
+      log.error({ chatId: id, error: String(error) }, 'my read position was not sent')
+      retry.failed(id, () => send(id))
+    })
+  }
+
   /** What I read is a fact: it stays read here, whether or not the server could be told yet. */
   function read(id: string, seq: number): void {
     const c = table.get(id)
     if (!c || seq <= readTo(c)) return
     table.write([{ kind: 'read-here', id, seq }])
-    void at.sendRead(id, seq).catch((error: unknown) => log.error({ chatId: id, error: String(error) }, 'my read position was not sent'))
+    unsent.set(id, Math.max(unsent.get(id) ?? 0, seq))
+    send(id)
   }
   const readsWhole = (id: string): boolean => {
     const kind = table.get(id)?.chat?.value.kind
@@ -50,5 +67,6 @@ export function createLocalWrites(at: {
       const c = table.get(id)
       if (c) read(id, toEnd ? Math.max(seq, lineOf(c).latest_seq) : seq)
     },
+    stop: retry.clear,
   }
 }

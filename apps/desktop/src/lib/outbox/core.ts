@@ -347,7 +347,10 @@ export function createOutbox(deps: {
         await attempt(item, kind, gen)
       }
     } catch (error) {
+      // Its own disk write failed (the storage connection was lost): the lane goes again on the clock, not only when
+      // something else happens to pump it. The row keeps its id, so a write the target already took is not taken twice.
       log.error({ error: String(error), lane }, 'outbox lane stopped')
+      if (current(gen)) backoff.failed(`lane:${lane}`, pump)
     } finally {
       if (current(gen)) busy.delete(lane)
     }
@@ -433,6 +436,8 @@ export function createOutbox(deps: {
   /** Recovery: everything waiting goes now, every unreachable failure goes again. */
   function recover(kind?: string, matches?: (item: OutboxItem) => boolean): void {
     if (!account) return
+    // Rows that never loaded (the storage was gone): load them first; a load that succeeds pumps them.
+    if (loadFailed) { void currentLoad().catch(() => undefined); return }
     const due: OutboxItem[] = []
     for (const item of items.values()) {
       if (kind && item.kind !== kind || matches && !matches(item)) continue

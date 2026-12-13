@@ -553,6 +553,22 @@ describe('what reaches only me on user:', () => {
     r.stop()
   })
 
+  it('a copy the store could not take leaves the open conversation it names not current: opened again on its clock', async () => {
+    const r = rig()
+    r.subscribed(); await settle()
+    const bus = topicBus()
+    const ingest = vi.fn(async () => { throw new Error('Connection to Indexed Database server lost. Refresh the page to try again') })
+    const stop = attachMyCopies(B, bus.listen, ingest)
+    bus.emit(`user:${B}`, 'call', { chat_id: CHAT, ev: 4, row: row(3, 4, { is_whisper: true, to_user_ids: [B] }), reason: 'named', preview: {} })
+    await settle()
+    expect(ingest).toHaveBeenCalledTimes(1)
+    expect(heldConversationEv(B, CHAT)).toBeNull()
+    await new Promise(resolve => setTimeout(resolve, 1_100)) // the clock's first step
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    stop()
+    r.stop()
+  })
+
   it('listens on user: for call and sent only', async () => {
     const bus = topicBus()
     const ingest = vi.fn(async () => [])

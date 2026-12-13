@@ -376,7 +376,7 @@ export function createAccountList(at: {
       requests.done(PEOPLE)
       clearChatRemovalFacts()
       forgetArchivedGroups()
-      for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop]) stop()
+      for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop, writes.stop]) stop()
     },
   }
 }

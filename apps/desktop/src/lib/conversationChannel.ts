@@ -438,7 +438,14 @@ export function attachMyCopies(viewerId: string, listen: Channels['listen'],
       if (typeof chatId === 'string') refuseConversation(viewerId, chatId, error)
       return
     }
-    if (writes.length) void ingest(writes).catch((error: unknown) => log.error({ event: name, error: String(error) }, 'user channel copy not stored'))
+    // A copy the store could not take (its storage was gone) is not there either: the conversation it names is read again,
+    // as a refused copy's is.
+    if (writes.length) void ingest(writes).catch((error: unknown) => {
+      log.error({ event: name, error: String(error) }, 'user channel copy not stored')
+      for (const chatId of new Set(writes.map(write => write.type === 'put' ? write.message.chat_id : (write as { chatId: string }).chatId))) {
+        refuseConversation(viewerId, chatId, error)
+      }
+    })
   }))
   return () => { for (const stop of stops) stop() }
 }

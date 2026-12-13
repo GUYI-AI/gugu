@@ -101,3 +101,34 @@ it('a reader woken by the sign-out waits on the new account\'s load', async () =
   stop()
   expect(await during).toBeNull()
 })
+
+it('a write whose "sending" could not be saved goes again on its own, with the same id', async () => {
+  vi.useFakeTimers()
+  try {
+    const storage = memoryStorage()
+    const sent: string[] = []
+    box = createOutbox({ storage, account: fakeAccount('me') })
+    await box.loaded()
+    let refuse = false
+    storage.beforeWrite = async (puts) => { if (refuse && puts.some((item) => item.state === 'sending')) { refuse = false; throw new Error('Connection to Indexed Database server lost. Refresh the page to try again') } }
+    refuse = true
+    box.register({ name: 'note', lane: () => 'notes', async send(item) { sent.push(item.id) } })
+    await box.enqueue('note', {}, { id: 'n1' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toEqual([])
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(sent).toEqual(['n1'])
+    expect(box.items()).toEqual([])
+  } finally { vi.useRealTimers() }
+})
+
+it('a kick after a failed load loads the rows, and they go', async () => {
+  const { storage, lists } = scripted(async (call) => call === 1 ? Promise.reject(new Error('lost')) : [row('old', 1, 'queued')])
+  const sent: string[] = []
+  box = createOutbox({ storage, account: fakeAccount('me') })
+  box.register({ name: 'note', lane: () => 'notes', async send(item) { sent.push(item.id) } })
+  await expect(box.loaded()).rejects.toThrow('lost')
+  box.kick()
+  await vi.waitFor(() => expect(sent).toEqual(['old']))
+  expect(lists()).toBe(2)
+})
