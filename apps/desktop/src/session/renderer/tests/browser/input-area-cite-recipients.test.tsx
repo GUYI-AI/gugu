@@ -8,6 +8,8 @@ import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { ComposerLinkNames } from '@/components/chat/ComposerLinkNames'
 import { chatFileMetadata } from '@/lib/fileMetadataReplica'
 import { ChatStoreProvider, useChatStore, useTextDraftStore, useDraftMentionsStore, useDraftAttachmentsStore } from '@/store/chatContext'
+import { readChatDrafts, writeChatDraft } from '@/store/chatDraftStorage'
+import { readComposer, writeComposer } from '../../../../../../../tests/support/composerEditor'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -64,7 +66,13 @@ beforeEach(async () => {
   document.body.appendChild(host)
   root = createRoot(host)
 })
-afterEach(() => { root.unmount(); host.remove(); vi.restoreAllMocks(); publishRendererSession('SIGNED_OUT', null) })
+afterEach(() => {
+  root.unmount()
+  for (const chatId of ['cite-room', 'draft-room-b', 'draft-room-b-roundtrip']) writeChatDraft('cite-me', chatId, { text: '', mentions: [] })
+  host.remove()
+  vi.restoreAllMocks()
+  publishRendererSession('SIGNED_OUT', null)
+})
 
 it('pasting a deleted file link leaves the displayed recipients and wire recipients unchanged', async () => {
   editors.failFiles = true
@@ -221,8 +229,8 @@ it('uses the published startup identity and never borrows its file authors after
 
 function StatefulDrafts({ children }: { children: ReactNode }) {
   const base = useChatStore()
-  const text = useTextDraftStore()
-  const mentions = useDraftMentionsStore()
+  const text = useTextDraftStore('cite-me')
+  const mentions = useDraftMentionsStore('cite-me')
   const attachments = useDraftAttachmentsStore()
   return <ChatStoreProvider value={{ ...base, ...text, ...mentions, ...attachments }}>{children}</ChatStoreProvider>
 }
@@ -241,10 +249,11 @@ async function beginDelayedFileSend() {
   const input = page.getByTestId('chat-composer')
   await until('the A file cite has rendered', () => input.elements().length === 1 && input.element().querySelector('[data-mention-id]') !== null)
   await appendDraftWords(input, 'context')
+  const submitted = readComposer(input.element()).trim()
   await page.getByRole('button', { name: 'Send message', exact: true }).click()
   await until('the file authors request is pending', () => editors.actors.length > 0)
   expect(onSend).not.toHaveBeenCalled()
-  return { input, release: read.resolve }
+  return { input, submitted, release: read.resolve }
 }
 
 async function appendDraftWords(input: ReturnType<typeof page.getByTestId>, text: string) {
@@ -270,12 +279,73 @@ it('preserves new A words after A to B to A during a delayed file send', async (
   switchDraftRoom('draft-room-b-roundtrip')
   await until('B starts empty', () => input.element().textContent?.trim() === '')
   switchDraftRoom('cite-room')
-  await until('the A draft restored before the new typing', () => input.element().closest('[data-draft-test-room]')?.getAttribute('data-draft-test-room') === 'cite-room'
-    && input.element().textContent?.includes('context') === true)
+  await until('back in A', () => input.element().closest('[data-draft-test-room]')?.getAttribute('data-draft-test-room') === 'cite-room')
+  expect(readComposer(input.element())).toBe('')
   await appendDraftWords(input, 'next thought')
   release()
   await until('the original draft was sent once', () => onSend.mock.calls.length === 1)
   expect(onSend.mock.calls[0]?.[0]).not.toContain('next thought')
   expect(onSend.mock.calls[0]?.[1]?.toUserIds).toEqual(['cite-agent'])
   expect(input.element().textContent?.trim()).toBe('next thought')
+})
+
+it.each([
+  { scenario: 'without edits', edits: [] },
+  { scenario: 'immediately after typing', edits: ['next'] },
+  { scenario: 'after deleting the new text', edits: ['next', ''] },
+])('reopens the unsent draft while the first file editor lookup is pending ($scenario)', async ({ edits }) => {
+  const { input, submitted, release } = await beginDelayedFileSend()
+  const old = input.element()
+  const expected = [submitted, edits.at(-1)].filter(Boolean).join('\n')
+  try {
+    for (const edit of edits) writeComposer(old, edit)
+    expect(readChatDrafts('cite-me').texts['cite-room']).toBe(expected)
+    root.unmount()
+    root = createRoot(host)
+    expect(old.isConnected).toBe(false)
+    const stored = readChatDrafts('cite-me').texts['cite-room']
+    switchDraftRoom('cite-room')
+    await until('a fresh store restores A from disk', () => input.elements().length === 1 && readComposer(input.element()).trim() === (stored ?? ''))
+    expect(input.element()).not.toBe(old)
+    expect(onSend).not.toHaveBeenCalled()
+    expect({ stored, editor: readComposer(input.element()).trim() }).toEqual({ stored: expected, editor: expected })
+  } finally { release() }
+  await until('the held submission settles', () => onSend.mock.calls.length === 1)
+})
+
+it('keeps a new draft starting with the same citation and words, even on disk', async () => {
+  const { input, submitted, release } = await beginDelayedFileSend()
+  const next = submitted + ' again'
+  writeComposer(input.element(), next)
+  expect(readChatDrafts('cite-me').texts['cite-room']).toContain(next)
+  release()
+  await until('A is sent', () => onSend.mock.calls.length === 1 && !!host.querySelector('[data-sending=false]'))
+  expect(onSend.mock.calls[0]?.[0]).toBe(submitted)
+  expect(readComposer(input.element())).toBe(next)
+  expect(readChatDrafts('cite-me').texts['cite-room']).toBe(next)
+})
+
+it('restores A exactly once after a failed author read and rejected enqueue, without touching B', async () => {
+  const { input, submitted, release } = await beginDelayedFileSend()
+  await appendDraftWords(input, 'only for A')
+  expect(readComposer(input.element())).toBe('only for A')
+  switchDraftRoom('draft-room-b')
+  await until('B starts empty', () => readComposer(input.element()) === '')
+  await appendDraftWords(input, 'only for B')
+  const writes = vi.spyOn(Storage.prototype, 'setItem')
+  editors.failFiles = true
+  onSend.mockRejectedValueOnce(new Error('enqueue refused'))
+  release()
+  await until('the rejected send settled', () => onSend.mock.calls.length === 1 && !!host.querySelector('[data-sending=false]'))
+  expect(onSend.mock.calls[0]).toMatchObject([submitted, { toUserIds: [] }])
+  expect(readComposer(input.element())).toBe('only for B')
+  const recovered = submitted + '\nonly for A'
+  expect(readChatDrafts('cite-me').texts).toMatchObject({ 'cite-room': recovered, 'draft-room-b': 'only for B' })
+  for (const [key, value] of writes.mock.calls) {
+    if (key === 'gugu.view-state:view:cite-me/cite-room/draft') expect(JSON.parse(value).value.text).toBe(recovered)
+  }
+  switchDraftRoom('cite-room')
+  await until('A has one original and the new words', () => readComposer(input.element()) === recovered)
+  switchDraftRoom('draft-room-b')
+  await until('B still has only its own draft', () => readComposer(input.element()) === 'only for B')
 })

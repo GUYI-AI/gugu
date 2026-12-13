@@ -91,9 +91,9 @@ beforeEach(async () => {
 });
 
 describe('an opened file\'s menu on this page', () => {
-  it('Comment where the page has a conversation and the file can be named; Copy alone otherwise', async () => {
+  it('Cite and Comment where Files has a conversation and the file can be named; Copy alone otherwise', async () => {
     await bind({ workspace: sessionWorkspace('bound-task') });
-    expect(await menuOf({ workspace: 'session:bound-task', id: 'docs/proof.md' })).toEqual(['copy', 'send']);
+    expect(await menuOf({ workspace: 'session:bound-task', id: 'docs/proof.md' })).toEqual(['copy', 'cite', 'send']);
     unbindAppSurface(7);
     await bind({ workspace: 'folder:dev-1//home/me/work', filePath: 'a.md' });
     expect(await menuOf({ workspace: 'folder:dev-1//home/me/work', id: 'a.md' })).toEqual(['copy']);

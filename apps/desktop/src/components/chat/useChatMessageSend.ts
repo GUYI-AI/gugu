@@ -33,7 +33,7 @@ type SendSubmission = {
 export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatDraftState, members: MentionCandidate[], annotationDraft: SessionAnnotations | undefined, inputRef: RefObject<HTMLElement | null>, mobile = false) {
   const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, onExitWhisper, groupMembers } = props
   const { attachments, mentionTargets } = draft
-  const { writeDraft } = useChatStore('writeDraft')
+  const { writeDraft, holdDraft } = useChatStore('writeDraft', 'holdDraft')
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
   const { toast } = useToast()
@@ -92,64 +92,60 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
         return []
       }
     }
-    const addressed = delivery.recipients(delivery.fileIds.length ? await readAuthors() : [])
-    const sendOptions = { toUserIds: addressed.wire, replyToMessageId, ...(isWhisper ? { isWhisper: true } : {}) }
-
-    const scope = JSON.stringify([currentUserId, chatId])
     const revision = draft.revisionOf(draftChatId)
-    const getSubmission = () => {
-      const annotationRevision = annotated.length ? annotated : undefined
-      const destination = JSON.stringify([!!sendOptions.isWhisper, replyToMessageId, [...sendOptions.toUserIds].sort()])
-      const previous = submissions.current.get(scope)
-      if (previous?.revision === revision && previous.annotations === annotationRevision && previous.destination === destination) return previous
-      const id = crypto.randomUUID()
-      const next = { id, revision, annotations: annotationRevision, destination, failure: messageFailureNotice(['im', currentUserId ?? 'signed-out', chatId ?? 'composer', id]) }
-      submissions.current.set(scope, next)
-      return next
-    }
-    const submission = getSubmission()
-    const attempt = submission.failure.begin()
-    let clearedRevision = revision
-    let filesOwned = false
+    const send = async (clearedRevision: object) => {
+      const addressed = delivery.recipients(delivery.fileIds.length ? await readAuthors() : [])
+      const sendOptions = { toUserIds: addressed.wire, replyToMessageId, ...(isWhisper ? { isWhisper: true } : {}) }
 
-    const afterSend = () => {
-      annotationDraft?.submitted(annotated)
-      if (attempt.succeeded() && submissions.current.get(scope) === submission) submissions.current.delete(scope)
-      // The outbox now holds the sent files and their previews.
-      revokeAttachmentPreviewUrls(attachments)
-      if (!mobile && isGroupChat && currentUserId && chatId && !whisperTarget) {
-        const first = firstMentionedUserId(typed, delivery.explicit, members)
-        if (first !== undefined) rememberGroupMention(currentUserId, chatId, first)
+      const scope = JSON.stringify([currentUserId, chatId])
+      const getSubmission = () => {
+        const annotationRevision = annotated.length ? annotated : undefined
+        const destination = JSON.stringify([!!sendOptions.isWhisper, replyToMessageId, [...sendOptions.toUserIds].sort()])
+        const previous = submissions.current.get(scope)
+        if (previous?.revision === revision && previous.annotations === annotationRevision && previous.destination === destination) return previous
+        const id = crypto.randomUUID()
+        const next = { id, revision, annotations: annotationRevision, destination, failure: messageFailureNotice(['im', currentUserId ?? 'signed-out', chatId ?? 'composer', id]) }
+        submissions.current.set(scope, next)
+        return next
       }
-      if (whisperTarget) onExitWhisper?.()
-    }
+      const submission = getSubmission()
+      const attempt = submission.failure.begin()
+      let filesOwned = false
 
-    const restore = (error: unknown) => {
-      const unchanged = draft.revisionOf(draftChatId) === clearedRevision
-      const reason = String((error as { message?: unknown } | null | undefined)?.message ?? error)
-      rendererLogger('chat/send').error({ chatId, error: reason }, 'message send failed')
-      // Conversation-owned files retry there. Restore only unsent files into the original chat.
-      const unsent = filesOwned ? [] : attachments
-      const mentions = sendOptions.toUserIds.length ? targets : []
-      if (activeChatIdRef.current === draftChatId) {
-        // Preserve edits made while sending; the restored draft reacquires the same files' previews.
-        writeDraft(chatId, { at: 'start', text: typed })
-        draft.setMentionTargets(current => [...mentions, ...current.filter(item => !mentions.some(mention => mention.userId === item.userId))])
-        draft.setAttachments(current => [...unsent.map(withPreviewUrl), ...current])
-      } else if (chatId) {
-        draft.persistTo(chatId, { text: typed, mentions, attachments: unsent })
+      const afterSend = () => {
+        annotationDraft?.submitted(annotated)
+        if (attempt.succeeded() && submissions.current.get(scope) === submission) submissions.current.delete(scope)
+        // The outbox now holds the sent files and their previews.
+        revokeAttachmentPreviewUrls(attachments)
+        if (!mobile && isGroupChat && currentUserId && chatId && !whisperTarget) {
+          const first = firstMentionedUserId(typed, delivery.explicit, members)
+          if (first !== undefined) rememberGroupMention(currentUserId, chatId, first)
+        }
+        if (whisperTarget) onExitWhisper?.()
       }
-      // The restored draft now owns its preview. Release the submission's holder.
-      revokeAttachmentPreviewUrls(attachments)
-      if (unchanged) submission.revision = draft.revisionOf(draftChatId)
-      attempt.failed(chatSendFailureNotice(unsent.map(attachment => attachment.file), error, t))
-    }
 
-    const send = async () => {
+      const restore = (error: unknown) => {
+        const unchanged = draft.revisionOf(draftChatId) === clearedRevision
+        const reason = String((error as { message?: unknown } | null | undefined)?.message ?? error)
+        rendererLogger('chat/send').error({ chatId, error: reason }, 'message send failed')
+        // Conversation-owned files retry there. Restore only unsent files into the original chat.
+        const unsent = filesOwned ? [] : attachments
+        const mentions = sendOptions.toUserIds.length ? targets : []
+        if (activeChatIdRef.current === draftChatId) {
+          // Preserve edits made while sending; the restored draft reacquires the same files' previews.
+          writeDraft(chatId, { at: 'start', text: typed })
+          draft.setMentionTargets(current => [...mentions, ...current.filter(item => !mentions.some(mention => mention.userId === item.userId))])
+          draft.setAttachments(current => [...unsent.map(withPreviewUrl), ...current])
+        } else if (chatId) {
+          draft.persistTo(chatId, { text: typed, mentions, attachments: unsent })
+        }
+        // The restored draft now owns its preview. Release the submission's holder.
+        revokeAttachmentPreviewUrls(attachments)
+        if (unchanged) submission.revision = draft.revisionOf(draftChatId)
+        attempt.failed(chatSendFailureNotice(unsent.map(attachment => attachment.file), error, t))
+      }
+
       try {
-        // Show text optimistically. The outbox awaits readiness and owns failed text retries.
-        draft.clear(typed)
-        clearedRevision = draft.revisionOf(draftChatId)
         onQuoteConsumed?.()
         scheduleComposerFocus('message-sent', { target: () => inputRef.current, mobileShell: mobile })
         if (delivery.route === 'attachments' && onSendAttachments) {
@@ -164,15 +160,27 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
           await onSend(content, { ...sendOptions, clientMessageId: submission.id, beforeDeliver: beforeSend, submittedAt, ...annotationFields })
         }
         afterSend()
+        return undefined
       } catch (error) {
-        restore(error)
-      } finally {
-        sendingRef.current = false
-        setSending(false)
+        return () => restore(error)
       }
     }
-    return send()
-  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft, resolvedLocale])
+    let release: ((accepted: boolean) => void) | undefined
+    let accepted = false
+    let rollback: (() => void) | undefined
+    try {
+      if (chatId && typed && delivery.fileIds.length) release = holdDraft(chatId, typed)
+      draft.clear(typed)
+      rollback = await send(draft.revisionOf(draftChatId))
+      accepted = !rollback
+    } finally {
+      sendingRef.current = false
+      setSending(false)
+      release?.(accepted)
+    }
+    // The recovery copy is already on disk. Stop prefixing writes before restoring the editor.
+    rollback?.()
+  }, [draft, planFor, beforeSend, chatId, draftChatId, currentUserId, attachments, members, isGroupChat, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, holdDraft, inputRef, mobile, annotationDraft, resolvedLocale])
 
   return { sending, handleSend, planFor }
 }

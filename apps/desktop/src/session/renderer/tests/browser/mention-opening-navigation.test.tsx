@@ -1,3 +1,4 @@
+import { joinedChat } from './mentionOpeningConnection'
 import { act, useSyncExternalStore } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -44,7 +45,7 @@ async function open(width:number, count:number, second:number, race=false) {
   harness=createReactHarness()
   let nav: ReturnType<typeof useChatUnreadStreamNavigation>
   const chatsRef={current:[listed(count)]}
-  const deps={user:{id:who}, chatsRef, activeChatIdRef:{current:'group'},isChatOpen:()=>true,getMessageSnapshotEpoch:()=>1,setActiveChatId:vi.fn(),loadChats:vi.fn(),cancelChatOpenRef:{current:vi.fn()}}
+  const deps={saw:vi.fn(),user:{id:who}, chatsRef, activeChatIdRef:{current:'group'},isChatOpen:()=>true,getMessageSnapshotEpoch:()=>1,setActiveChatId:vi.fn(),loadChats:vi.fn(),cancelChatOpenRef:{current:vi.fn()}}
   function Navigation({visible}:{visible:boolean}){nav=useChatUnreadStreamNavigation(deps);return visible?<Content/>:null}
   // This fixture ends off the tail. Keep its saved position out of other tests' default group viewport.
   function Content(){
@@ -63,17 +64,15 @@ async function open(width:number, count:number, second:number, race=false) {
     const announced=vi.fn()
     cleanups.push(watchLiveCalls(announced))
     const events = new Map<string,(data:unknown)=>void>()
-    const joins: (()=>void)[]=[]
     const failed=vi.fn()
-    const detach=attachChatLine({userId:who,chatId:'group',threadRootId:()=>null,memberReadSeqsChatRef:{current:'group'},readMemberReadSeqs:()=>({}),setMemberReadSeqs:vi.fn(),setThreadMessages:vi.fn(),noteCommittedMessages:vi.fn(),failed,
+    const detach=attachChatLine({current:vi.fn(),userId:who,chatId:'group',threadRootId:()=>null,memberReadSeqsChatRef:{current:'group'},readMemberReadSeqs:()=>({}),setMemberReadSeqs:vi.fn(),setThreadMessages:vi.fn(),noteCommittedMessages:vi.fn(),failed,
       open:async()=>({ev:40,latestSeq:40,viewV:1,room:{roster:1,settings:1,tasks:1,announcements:1},reads:{}})},
-      {subscribe:(topic,name,cb,o)=>{events.set(topic+'|'+name,cb);joins.push(o.onSubscribed);return name},unsubscribe:()=>{}})
+      joinedChat(events))
     cleanups.push(detach)
     const raw={ev:second,row:{...list[second-1],ev:second,deliveries:[],delivery_blocks:[],deleted_at:null,is_whisper:false,thread_root_id:null}}
     const event=readConversationEvent('group','message',raw,who)
     if(event.kind!=='message')throw Error('unexpected event')
     expect(liveCallsOf([event.message],who)).toEqual([{chatId:'group',seq:second}])
-    for(const join of joins)join()
     events.get('chat:group|message')!(raw)
     await conversationOpened(who,'group')
     expect(failed).not.toHaveBeenCalled()

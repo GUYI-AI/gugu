@@ -25,6 +25,8 @@ export type InputAdmissionPayload = {
   /** Display only (`PromptInput.pictureSizes`): not part of what was sent, so a replay is matched without it. */
   pictureSizes?: PromptInput['pictureSizes'];
   steerIfBusy?: true;
+  /** Only the host's rejection follow-up. Never copied from sessionSendInput. */
+  afterTurn?: true;
 };
 
 /** Keep the original attachment identities for old receipts while passing the agent its full prompt. */

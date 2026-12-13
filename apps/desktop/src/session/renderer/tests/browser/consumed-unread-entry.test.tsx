@@ -63,7 +63,7 @@ async function renderConversation(width: number, naturallySeen = false) {
     // The account's primary observer stays alive when a desktop portal closes. Its snapshot epoch does not change.
     const navigation = useChatUnreadStreamNavigation({ user: { id: 'reader' }, chatsRef, activeChatIdRef, cancelChatOpenRef,
       getMessageSnapshotEpoch: snapshotEpoch, isChatOpen: () => true, setActiveChatId: noop,
-      loadChats: async () => { chatsRef.current = [chat({ id: 'long-chat' })] } })
+      saw: () => { chatsRef.current = [chat({ id: 'long-chat' })] } })
     const { beginChatOpen, finishChatOpen } = navigation
     useEffect(() => {
       beginChatOpen('long-chat'); finishChatOpen('long-chat')

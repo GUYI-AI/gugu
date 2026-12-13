@@ -6,6 +6,8 @@ import {
   ROOM_KINDS, type NumberedEvent, type RoomVersions,
 } from './conversationChannel'
 import { ingestMessages, readMessageCoverage } from './messageIngest'
+import { askPeople, peopleFromRows, type Identity } from './displayIdentity'
+import { openedImRepository } from './imRepository'
 
 /**
  * @@@conversation-reads — the three reads of an open conversation (delivery contract §5): open_chat when it opens,
@@ -27,7 +29,7 @@ export type OpenedConversation = { ev: number; latestSeq: number; viewV: number;
 
 /** What open_chat answered, as the store writes it: every row it gave, the ranges it confirmed, the tail it read. */
 export function openedBatch(chatId: string, viewerId: string, answer: unknown, sent: readonly ImMessageRange[]):
-  { batch: ImMessageBatch; opened: OpenedConversation } {
+  { batch: ImMessageBatch; opened: OpenedConversation; people: Identity[] } {
   const what = 'open_chat answer'
   const raw = record(answer, what)
   const ev = count(raw, 'ev', what)
@@ -50,9 +52,10 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
   const tail: ImMessageRange[] = latest === null || latestSeq === 0 ? [] : [{ chatId, threadRootId: null,
     fromSeq: latest.length < OPEN_LATEST ? 1 : Math.min(...shown.map(message => message.seq), latestSeq), toSeq: latestSeq, ev }]
   return {
-    batch: { writes: [{ type: 'chatAccess', access: { chatId, viewV } }, ...[...changed, ...latest ?? []].map(channelMessageWrite)], revisions: [],
-      verified: sent.map(range => ({ ...range, ev })), ranges: tail },
+    batch: { writes: [{ type: 'chatAccess', access: { chatId, viewV } }, ...[...changed, ...latest ?? []].map(channelMessageWrite)],       verified: sent.map(range => ({ ...range, ev })), ranges: tail },
     opened: { ev, latestSeq, viewV, room, reads },
+    // Everyone the rows draw (senders, replied-to authors, addressees): their identity cells (@@@identity-cell).
+    people: peopleFromRows(rows(raw.people, `${what} people`)),
   }
 }
 
@@ -71,10 +74,13 @@ export async function openConversation(viewerId: string, chatId: string): Promis
 async function openWith(viewerId: string, chatId: string, ranges: readonly ImMessageRange[]): Promise<OpenedConversation> {
   const stored = [...ranges].sort((a, b) => b.toSeq - a.toSeq).slice(0, OPEN_RANGES)
   const tail = Math.max(0, ...stored.filter(range => !range.threadRootId).map(range => range.toSeq))
+  const sent = askPeople()
   const { data, error } = await chatDb.rpc('open_chat', { p_chat_id: chatId, p_tail_seq: tail,
     p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })) })
   if (error) throw new Error(error.message)
-  const { batch, opened } = openedBatch(chatId, viewerId, data, stored)
+  const { batch, opened, people } = openedBatch(chatId, viewerId, data, stored)
+  // The people first, so the rows paint with their names (a first open no longer waits for a second read).
+  if (people.length) await (await openedImRepository(viewerId)).putIdentities(people, sent)
   await ingestMessages(viewerId, batch)
   return opened
 }
@@ -103,5 +109,5 @@ export async function refreshStoredRange(viewerId: string, range: ImMessageRange
   const { data, error } = await chatDb.rpc('changed_in', { p_chat_id: range.chatId, p_from_seq: range.fromSeq, p_to_seq: range.toSeq, p_since_ev: range.ev })
   if (error) throw new Error(error.message)
   const changed = rows(data, 'changed_in answer').map(row => messageFromChannelRow(row, viewerId))
-  await ingestMessages(viewerId, { writes: changed.map(channelMessageWrite), revisions: [], verified: [{ ...range, ev }] })
+  await ingestMessages(viewerId, { writes: changed.map(channelMessageWrite), verified: [{ ...range, ev }] })
 }

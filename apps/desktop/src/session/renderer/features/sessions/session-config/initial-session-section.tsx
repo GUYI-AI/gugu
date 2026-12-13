@@ -1577,13 +1577,13 @@ function initialSessionModelActions({
       if (effortPicked && nextEffort) setPickedEffortOverride(nextEffort);
     },
     // 档名走词表 —— 插件那份是硬编码中文,原样摆出来英文壳里就漏中文(见 effort-options.ts)。
-    effortOptions: localizeEffortOptions(modelEfforts?.options ?? null, translate),
+    effortOptions: localizeEffortOptions(modelEfforts?.options ?? null, translate, providerId),
     effortOptionsForModel: (optionId) => {
       const selection = composerModelSelection(optionId);
       const resolved = selection.source === 'platform'
         ? effortsFor(null, selection.modelId)
         : effortsFor(selection.modelId, null);
-      return localizeEffortOptions(resolved?.options ?? null, translate);
+      return localizeEffortOptions(resolved?.options ?? null, translate, providerId);
     },
     setEffort: nextEffort => {
       setPickedEffortOverride(nextEffort || null);

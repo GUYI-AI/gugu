@@ -11,6 +11,7 @@ import { log } from '@renderer/utils/logger';
 const birthGroupJoin = replica<[string], SessionShellBirthGroupJoin | null>({
   name: 'session-birth-group-join',
   scope: 'account',
+  networkMode: 'always',
   // A shell without this capability has nothing pending to say.
   read: async (_owner, sessionId) => (await findSessionShellPort()?.birthGroupJoin(sessionId)) ?? null,
 });
