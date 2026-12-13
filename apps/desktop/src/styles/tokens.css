@@ -1494,7 +1494,6 @@ body.barcode-scanner-active #root {
    从 app-conversation.css(原 assistant-today.css)原样搬来(owner 10-28 批的 token 方案:颜色只在 tokens.css 里写),
    深色 → 浅色 → 手机纯色覆盖,最后是健康页调色。电脑的两套渐变保留。
    尺寸、形状、圆角仍在 app-conversation.css。助理自己的渐变 / 玻璃是它独有的视觉,保留原名、不并进通用角色。 */
-.ta-app,
 .ta-dialog,
 .ta-phone,
 [data-ta-menu],
@@ -1522,7 +1521,6 @@ body.barcode-scanner-active #root {
   --ta-muted: color-mix(in oklab, var(--fg) 80%, var(--muted-fg));
   --ta-faint: color-mix(in oklab, var(--fg) 62%, var(--muted-fg));
 }
-[data-theme='light'] .ta-app,
 [data-theme='light'] .ta-dialog,
 [data-theme='light'] .ta-phone,
 [data-theme='light'] [data-ta-menu],
@@ -1551,31 +1549,22 @@ body.barcode-scanner-active #root {
   --ta-faint: var(--faint-fg);
 }
 
-/* #1284 手机回到中性纯色;嵌套的助理/引导页会重新声明变量,要与外壳一起覆盖。电脑的 .ta-app 不在此范围。 */
+/* #1284 手机回到中性纯色，引导页的变量与外壳一起覆盖。 */
 [data-phone-shell],
 [data-phone-shell][data-ta-scope],
-[data-phone-shell] :is(.ta-app, .ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]),
+[data-phone-shell] :is(.ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]),
 :root[data-phone-root] :is(.ta-dialog, [data-ta-menu]),
 [data-theme='light'] [data-phone-shell],
 [data-theme='light'][data-phone-root] :is(.ta-dialog, [data-ta-menu]),
-[data-theme='light'] [data-phone-shell] :is(.ta-app, .ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]) {
+[data-theme='light'] [data-phone-shell] :is(.ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]) {
   --ta-app-bg: var(--bg);
   --ta-panel-bg: var(--bg);
   --ta-tint-wash: color-mix(in oklab, var(--fg) 4%, transparent);
 }
 [data-theme='light'] [data-phone-shell],
 [data-theme='light'][data-phone-root] :is(.ta-dialog, [data-ta-menu]),
-[data-theme='light'] [data-phone-shell] :is(.ta-app, .ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]) {
+[data-theme='light'] [data-phone-shell] :is(.ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]) {
   --ta-bubble-other: var(--muted);
-}
-
-.ta-app {
-}
-[data-theme='light'] .ta-app {
-}
-
-/* 语音笔记的说话人圆点:每位说话人一种颜色,是身份色,两套主题同值。 */
-:root {
 }
 
 /* ══════════════════════════════════════════════════════════════════════════

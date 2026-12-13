@@ -1,4 +1,4 @@
-import { subscribePrivateUserEventBus, unsubscribePrivateUserEventBus } from '../realtimeChannel'
+import { listenAccount } from '../connection'
 import { chatDb } from '../supabase'
 import { replica, useReplica } from '../replica'
 
@@ -6,18 +6,11 @@ export type StarMessage = { chat_id: string; seq: number; id: string }
 const PAGE = 100
 const beforeSeq = (seq: number) => Math.ceil(seq / PAGE) * PAGE + 1
 
-// One listener per account and model. A resubscription repairs hints missed while disconnected.
+// One listener per account and model.
 export function watchMessageStars(refresh: () => void) {
   return {
     start(owner: string) {
-      let subscribed = false
-      const handle = subscribePrivateUserEventBus(owner, 'star_changed', refresh, {
-        onSubscribed() {
-          if (subscribed) refresh()
-          subscribed = true
-        },
-      })
-      return () => unsubscribePrivateUserEventBus(handle)
+      return listenAccount(owner, 'star_changed', refresh)
     },
   }
 }
@@ -30,7 +23,7 @@ const starRange = replica({
   fresh: Infinity,
   keep: 5 * 60_000,
   watch: watchMessageStars(() => { void starRange.refresh() }),
-  refreshOnFocus: true,
+  toldBy: 'events',
   networkRead: async ({ postgrest }, _owner, chatId: string, before: number): Promise<string[]> => {
     const { data, error } = await postgrest(chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: '', p_before_seq: before,
       p_limit: PAGE, p_starred: true, p_with_topics: false }).select('id,seq').gt('seq', before - PAGE - 1))

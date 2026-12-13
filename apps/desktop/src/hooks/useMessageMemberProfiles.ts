@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { AgentDisplayStatus, ChatItem, GroupCollabSnapshot, MessageItem } from '@gugu/core/shared/types/chat'
 import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
-import type { DisplayIdentity } from '../lib/displayIdentity'
+import type { Identity } from '../lib/displayIdentity'
 import type { MemberProfileCardModel } from '../components/MemberProfileCard'
 import { buildMemberProfileMap, toIdentityProfile } from '../components/memberProfileModels'
 import { useStructurallyShared } from './useStructurallyShared'
@@ -16,7 +16,7 @@ export function useMessageMemberProfiles({ chat, userId, roster, agentStatuses, 
   userId: string | null | undefined
   roster: GroupCollabSnapshot | null
   agentStatuses: Record<string, AgentDisplayStatus>
-  identitiesById: Readonly<Record<string, DisplayIdentity>>
+  identitiesById: Readonly<Record<string, Identity>>
   messages: readonly MessageItem[]
 }): Record<string, MemberProfileCardModel> {
   return useStructurallyShared(useMemo((): Record<string, MemberProfileCardModel> => {

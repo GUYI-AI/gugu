@@ -208,7 +208,7 @@ export default {
     "backToList": "Back to chats",
     "conversationProfile": "View chat details",
     "downloadFailed": "Could not download the file",
-    "filePreview": { "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "File transfer paused. Reading will resume where it stopped…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
+    "filePreview": { "preparing": "Preparing preview…", "retrying": "Trying to read the file again…", "serviceUnavailable": "The file service is temporarily unavailable.", "interrupted": "The connection was interrupted. Check your network and try again.", "readAgain": "Read again", "close": "Close file preview", "download": "Download", "openExternal": "Open externally", "showInFolder": "Show in chat folder", "showInFolderFailed": "Could not show the file in the chat folder", "loading": "Reading file…", "stalled": "File transfer paused. Reading will resume where it stopped…", "rendering": "Rendering preview…", "renderFailed": "Could not render this file", "sheetTruncated": "This spreadsheet is too large, so only the first part is shown. Open it in an Office app to see everything.", "openInOffice": "Open in Office app", "previewLimits": "This document is too large or complex to preview safely.", "unsupported": "This file type cannot be previewed here. Download or open it externally.", "readFailed": "Could not read the file ({{status}})", "pdfControls": "PDF controls", "previousPage": "Previous page", "nextPage": "Next page", "zoomOut": "Zoom out", "zoomIn": "Zoom in", "zoom": "Zoom", "zoomReset": "Reset to 100%", "pageNumber": "Page number", "outline": "Outline", "fitWidth": "Fit width", "fitPage": "Fit page", "find": "Find", "findPrevious": "Previous match", "findNext": "Next match", "closeFind": "Close find" },
     "empty": {
       "chats": "Select a chat to start chatting",
       "contacts": "Select a contact to view details"
@@ -372,25 +372,8 @@ export default {
       "removeMemberFailed": "Could not remove this member. You may not have permission, or the member may have already left.",
       "setListenModeFailed": "Could not change the listen mode. The setting is unchanged."
     },
-    "groupAction": {
-      "channelOwner": "Channel owner",
-      "supervisorRoleMigrated": "Migrated the previous supervisor role",
-      "topicJoined": "Joined the topic",
-      "joined": "Joined the group chat",
-      "roleUpdated": "Group role updated"
-    },
     "runtimeOpen": {
       "opened": "Agent runtime window opened"
-    },
-    "scheduler": {
-      "paused": "Automatic assignment is paused until manually resumed",
-      "resumed": "Automatic assignment is on and queued tasks will be assigned again"
-    },
-    "taskAction": {
-      "cancelled": "Task cancelled",
-      "paused": "Task paused and waiting to re-enter the queue",
-      "retried": "Task returned to the execution queue",
-      "transferred": "Requested reassignment to another Agent"
     }
   },
   "common": {
@@ -623,9 +606,6 @@ export default {
       "undoFailed": "Could not undo. Listen modes are unchanged. Try Undo all again.",
       "undoing": "Undoing…",
       "undone": "Undone"
-    },
-    "collab": {
-      "loadTimeout": "Collaboration data took too long to load. Try again."
     },
     "renameTitle": "Rename group",
     "editName": "Edit group name",

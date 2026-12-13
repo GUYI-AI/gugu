@@ -94,7 +94,7 @@ async function readJsoncSource(file: string): Promise<Record<string, unknown>> {
   return parsed
 }
 
-async function atomicWrite(file: string, content: string, mode: number): Promise<void> {
+export async function atomicWrite(file: string, content: string, mode: number): Promise<void> {
   await mkdir(dirname(file), { recursive: true })
   const temp = `${file}.${randomUUID()}.tmp`
   try {
@@ -169,7 +169,7 @@ const overlayWrites = new Map<string, Promise<void>>()
  * 同一份文件的合并写排队:读—合并—改名不是一步,几条会话同时起、写同一份共用配置(Antigravity 的
  * `mcp_config.json`)时,后落盘的那份会丢掉先落盘的键。
  */
-function oneWriterAtATime(file: string, write: () => Promise<void>): Promise<void> {
+export function oneWriterAtATime(file: string, write: () => Promise<void>): Promise<void> {
   const next = (overlayWrites.get(file) ?? Promise.resolve()).catch(() => undefined).then(write)
   overlayWrites.set(file, next)
   return next.finally(() => {
@@ -336,6 +336,7 @@ export async function applySessionMaterialization(input: {
   cwd: string
   guguHome: string
   materialization: ApplicableSessionMaterialization
+  terminal?: { start: 'fresh' | 'reattach'; record(file: string): Promise<void> }
 }): Promise<{ unmountedSkills: UnmountedSkill[] }> {
   const unmountedSkills: UnmountedSkill[] = []
   const cwd = resolve(input.cwd)
@@ -369,7 +370,10 @@ export async function applySessionMaterialization(input: {
     const file = within(root, artifact.path, artifact.target === 'workspace'
       ? 'Session workspace artifact'
       : 'Session artifact')
-    await atomicWrite(file, artifact.content, artifact.mode)
+    const terminal = artifact.terminalOwned ? input.terminal : undefined
+    if (terminal) within(resolve(guguHome, 'runtime-sessions'), file, 'Terminal artifact')
+    if (terminal?.start !== 'reattach') await atomicWrite(file, artifact.content, artifact.mode)
+    if (terminal) await terminal.record(file)
   }
   await retireArtifacts(cwd, guguHome, input.materialization.retiredArtifacts ?? [])
   for (const merge of input.materialization.configMerges ?? []) {

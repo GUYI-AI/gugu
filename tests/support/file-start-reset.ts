@@ -1,4 +1,4 @@
-import { vi } from 'vitest'
+import { afterAll, vi } from 'vitest'
 import { populateGlobal } from 'vitest/environments'
 
 // @@@file-start-reset — test files share a worker (@@@shared-worker in vitest.config.ts) and start here from the state a
@@ -106,7 +106,7 @@ for (const [name, cancelName] of schedulers) {
 
 // Record the listeners repo code puts on window and document, for the next file to remove. vi.resetModules() below drops
 // the module instances that added them, but the window outlives them: a module that listens from its top level
-// (realtimeChannel's `online`) would keep one listener per file that loaded it, each calling into that file's mocks. What
+// (a window's `online`) would keep one listener per file that loaded it, each calling into that file's mocks. What
 // code under node_modules adds stays (Solid's click delegation on document). The window's functions are made anew per file
 // (populateGlobal above), so wrap them every time.
 if (jsdom) {
@@ -118,6 +118,13 @@ if (jsdom) {
       add.apply(target, args)
     }, { [tracked]: true as const })
   }
+}
+
+// react-query hears the window's online and offline, and lives as long as the worker: left offline by one file, it held
+// every read of the files after it. Put back by the file that did it, so that what waited is sent to its own mocks.
+if (jsdom) {
+  const { onlineManager } = await import('@tanstack/react-query')
+  afterAll(() => { onlineManager.setOnline(true) })
 }
 
 // The file's own module instances and mocks.

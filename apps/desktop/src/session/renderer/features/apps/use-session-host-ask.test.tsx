@@ -10,12 +10,13 @@ import { useHostAskBand, useSessionHostAsk } from './use-session-host-ask';
 
 const mocks = vi.hoisted(() => ({
   snapshot: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), respond: vi.fn(), toast: vi.fn(), sheet: vi.fn(),
-  machineId: null as string | null,
+  route: vi.fn(), restore: vi.fn(), machineId: null as string | null,
 }));
 vi.mock('@renderer/lib/ipc', () => ({
   events: { on: () => () => {} },
   rpc: { sessionTimeline: { sessionRespond: mocks.respond } },
-  rpcOn: () => ({ sessionTimeline: {
+  rpcOn: (owner: string | null) => ({ sessionTimeline: {
+    sessionRespond: (input: unknown) => { mocks.route(owner); return mocks.respond(input); },
     sessionSnapshot: mocks.snapshot, sessionSubscribe: mocks.subscribe, sessionUnsubscribe: mocks.unsubscribe,
   } }),
 }));
@@ -41,8 +42,8 @@ const ask: Settlement = {
 let root: Root;
 let container: HTMLDivElement;
 let band: ReturnType<typeof useHostAskBand>;
-function Probe({ held }: { held?: Readonly<Record<string, Settlement>> }) {
-  band = useHostAskBand('session-1', { status: 'needs_user', detail: 'approval' }, held);
+function Probe({ held, id = 'session-1' }: { id?: string; held?: Readonly<Record<string, Settlement>> }) {
+  band = useHostAskBand(id, { status: 'needs_user', detail: 'approval' }, held, note => mocks.restore(id, note));
   return null;
 }
 
@@ -67,6 +68,34 @@ afterEach(() => {
 });
 
 describe('session approval band response feedback', () => {
+  it('sends a desktop denial note with the exact host item', async () => {
+    mocks.respond.mockResolvedValue({ ok: true, value: { accepted: true, settlement: { ...ask, state: 'resolved' } } });
+    await act(async () => band!.resolve('decline', 'Try another way'));
+    expect(mocks.respond).toHaveBeenCalledExactlyOnceWith({
+      conversationId: 'session-1', itemId: 'ask-1', kind: 'permission', by: 'desktop', optionId: 'decline', note: 'Try another way',
+    });
+    expect(mocks.sheet).not.toHaveBeenCalled();
+  });
+
+  it('sends a whole ID-shaped note unchanged on the local ask channel', async () => {
+    const note = '22222222-2222-4222-8222-222222222222';
+    mocks.respond.mockResolvedValueOnce({ ok: true, value: { accepted: true } });
+    await act(async () => band!.resolve('decline', note));
+    expect(mocks.route).toHaveBeenCalledExactlyOnceWith(null);
+    expect(mocks.respond).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ conversationId: 'session-1', note }));
+  });
+
+  it.each(['note_not_sent', 'note_uncertain'])('only restores a rejected note, into its original session (%s)', async code => {
+    const reply = Promise.withResolvers<unknown>();
+    mocks.respond.mockReturnValueOnce(reply.promise);
+    const answer = band!.resolve('decline', '/clear');
+    await act(async () => root.render(<Probe id="session-2" />));
+    reply.resolve({ ok: false, error: { code, message: 'delivery failed' } });
+    await answer;
+    if (code === 'note_not_sent') expect(mocks.restore).toHaveBeenCalledExactlyOnceWith('session-1', '/clear');
+    else expect(mocks.restore).not.toHaveBeenCalled();
+  });
+
   it('shows the host message when the answer is refused', async () => {
     const code = 'host_ask_refused';
     const message = 'The host refused this install answer';
@@ -145,7 +174,7 @@ describe('an ask the page already follows', () => {
   it('shows the App install the feed holds before the status says it waits, and follows nothing more on the machine', async () => {
     let held: ReturnType<typeof useHostAskBand> = null;
     function HeldBand({ settlements }: { settlements: Record<string, Settlement> }) {
-      held = useHostAskBand('session-2', { status: 'working', detail: null }, settlements);
+      held = useHostAskBand('session-2', { status: 'working', detail: null }, settlements, mocks.restore);
       return null;
     }
     mocks.snapshot.mockClear();

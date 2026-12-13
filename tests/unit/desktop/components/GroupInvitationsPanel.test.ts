@@ -28,14 +28,12 @@ describe('group invitation owner consent', () => {
     expect(decideGroupInvitation).toHaveBeenCalledWith('invite-1', true)
     expect(refreshRequests).toHaveBeenCalledOnce()
   })
-  it('serializes the decision and refreshes chats before refreshing the request list', async () => {
+  it('serializes the decision, then reads the request list; the joined group comes by its own event', async () => {
     const order: string[] = []
     const decision = Promise.withResolvers<void>()
-    const refreshChats = vi.fn(async () => { order.push('chats') })
     const refreshRequests = vi.fn(async () => { order.push('requests') })
     vi.mocked(decideGroupInvitation).mockReturnValueOnce(decision.promise)
     await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
-      chat: { refreshChats },
       contacts: { groupInvitations: [invitation], refreshRequests },
     })
     const accept = harness.container.querySelector<HTMLButtonElement>('[data-testid="group-invitation-accept"]')!
@@ -46,7 +44,7 @@ describe('group invitation owner consent', () => {
     expect(reject.disabled).toBe(true)
     expect(order).toEqual([])
     await act(async () => decision.resolve())
-    expect(order).toEqual(['chats', 'requests'])
+    expect(order).toEqual(['requests'])
     expect(accept.disabled).toBe(false)
   })
   it('shows the inviter\'s own note, not the one written for them when they gave none', async () => {

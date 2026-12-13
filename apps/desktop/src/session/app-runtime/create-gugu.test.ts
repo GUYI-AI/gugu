@@ -796,22 +796,17 @@ describe('the host’s readers: clipboard, messages, chats, prompts, credentials
 });
 
 describe('gugu.bindings', () => {
-  it('passes get, list, read and the surface trio through coded, each where the host has it', async () => {
-    const onSurface = vi.fn((_listener: unknown) => () => undefined);
+  it('passes get, list and read through coded, each where the host has it', async () => {
     const { gugu, raw } = build({
-      host: { bindings: { get: vi.fn(async () => 'bound'), list: vi.fn<Spy>(), read: vi.fn<Spy>(), surface: vi.fn<Spy>(), setPanel: vi.fn<Spy>(), onSurface } },
+      host: { bindings: { get: vi.fn(async () => 'bound'), list: vi.fn<Spy>(), read: vi.fn<Spy>() } },
     });
-    expect(Object.keys(gugu.bindings)).toEqual(['get', 'list', 'read', 'surface', 'setPanel', 'onSurface']);
+    expect(Object.keys(gugu.bindings)).toEqual(['get', 'list', 'read']);
     expect(Object.isFrozen(gugu.bindings)).toBe(true);
     await expect(gugu.bindings.get('helper')).resolves.toBe('bound');
     raw.bindings.get.mockImplementationOnce(bridgeRefusal('not-found', 'no such binding'));
     expect(await refused(gugu.bindings.get('other'))).toEqual({ code: 'not-found', message: 'no such binding' });
-    expect(thrown(() => gugu.bindings.onSurface('not a function'))).toMatchObject({ code: 'invalid' });
-    const listener = vi.fn<Spy>();
-    expect(typeof gugu.bindings.onSurface(listener)).toBe('function');
-    expect(onSurface).toHaveBeenCalledWith(listener);
 
-    const partial = build({ host: { bindings: { get: vi.fn<Spy>(), surface: vi.fn<Spy>(), setPanel: vi.fn<Spy>() } } });
+    const partial = build({ host: { bindings: { get: vi.fn<Spy>() } } });
     expect(Object.keys(partial.gugu.bindings)).toEqual(['get']);
   });
 

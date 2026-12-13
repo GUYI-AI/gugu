@@ -143,7 +143,7 @@ export function Tool(props: ToolProps) {
             {props.item.inputSummary}
           </span>
         </Show>
-        {/* 右侧这一格只留**需要读者看一眼**的记号：出错、等授权。
+        {/* 右侧这一格只在出错时显示记号。
             「做完了」不画记号（#4981，owner 2026-09-05 拍板去掉绿勾）——
             上游两个 element 在这一格上说的不是一件事：`elements-tool-call` 是
             「a checkmark once it settles」，而 `elements-tool-timeline` 每一步只有

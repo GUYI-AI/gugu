@@ -3,11 +3,10 @@ import type { BridgeCaller } from './app-bridge-types';
 
 type BindingDispatchPorts = {
   thePage(caller: BridgeCaller): SurfaceBinding;
-  setPanel(page: SurfaceBinding, collapsed: boolean): Promise<unknown>;
   watchSchedules(caller: BridgeCaller, args: Record<string, unknown>): Promise<void>;
 };
 
-export function bindingDispatchHandlers({ thePage, setPanel, watchSchedules }: BindingDispatchPorts) {
+export function bindingDispatchHandlers({ thePage, watchSchedules }: BindingDispatchPorts) {
   return {
     async bindingsGet(caller: BridgeCaller, args: Record<string, unknown>) {
       const { appUnreadBinding } = await import('./app-unread-bindings');
@@ -23,21 +22,6 @@ export function bindingDispatchHandlers({ thePage, setPanel, watchSchedules }: B
       if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reads none of it'), { code: 'denied' });
       const { appBindingRead } = await import('./app-unread-bindings');
       return await appBindingRead(caller.extensionId, args);
-    },
-    async bindingsSurface(caller: BridgeCaller, args: Record<string, unknown>) {
-      // #1925 As its files (#1927): the binding is the person's, so a page an agent works hears nothing of it.
-      const page = thePage(caller);
-      if (page.operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works hears none of it'), { code: 'denied' });
-      const { appBindingSurface } = await import('./app-unread-bindings');
-      return await appBindingSurface(caller.extensionId, page, args);
-    },
-    async bindingsSurfacePanel(caller: BridgeCaller, args: Record<string, unknown>) {
-      const page = thePage(caller);
-      if (page.operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works hears none of it'), { code: 'denied' });
-      const { setBindingSurfacePanel } = await import('./app-unread-bindings');
-      return await setBindingSurfacePanel(caller.extensionId, page, args, async (collapsed) => {
-        await setPanel(page, collapsed);
-      });
     },
     async bindingsSchedules(caller: BridgeCaller, args: Record<string, unknown>) {
       // #1928 The person's own agent, by the person's grant: an agent working the page reaches none of it.
