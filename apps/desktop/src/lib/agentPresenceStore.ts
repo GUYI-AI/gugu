@@ -71,7 +71,7 @@ export type AgentPresenceState = {
   lastUpdatedAt: number
 }
 
-export type AgentPresenceListener = (state: AgentPresenceState) => void
+type AgentPresenceListener = (state: AgentPresenceState) => void
 
 // @@@3839 这个 store 持有的是**知识**,不是订阅。谁在看只决定两件事:谁会被通知,以及是否值得为这个
 // agent 花网络。观测过的 agent 不因视图卸载被遗忘 —— 展示态是 (payload, now) 的函数,而 payload 自带
