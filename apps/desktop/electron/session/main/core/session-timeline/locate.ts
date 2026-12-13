@@ -6,6 +6,7 @@ import { piAgentDir } from '@gugu/session-plugins/agents/pi-agent-dir';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
 import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
 import { codexRolloutPath, codexRolloutRoot } from '@gugu/core/local/codex-rollout-path';
+import { createLogger } from '../../../../foundation/lib/logger';
 
 /**
  * 会话行 → 「这份记录在哪」。**纯路径拼接**：不碰磁盘、不判存在 —— 存不存在归记录源，
@@ -203,5 +204,14 @@ function homesOf(row: RecordFormatRow, where: Where, managed: string | null): st
     const value = where.env[name]?.trim();
     return value ? join(value, sub) : null;
   });
-  return candidates([managed, ...fromEnv, ...row.defaults(where)]);
+  // A default that cannot be resolved (no profile folder for the account) costs only itself: the managed root and the
+  // exported variables are still looked in, and the miss is logged.
+  let defaults: string[] = [];
+  try {
+    defaults = row.defaults(where);
+  } catch (error) {
+    createLogger('session-timeline/locate').error({ format: row.format, error: error instanceof Error ? error.message : String(error) },
+      'Could not resolve this harness\'s default record root; looking only in the managed and exported roots');
+  }
+  return candidates([managed, ...fromEnv, ...defaults]);
 }

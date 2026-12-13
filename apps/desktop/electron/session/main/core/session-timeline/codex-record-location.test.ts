@@ -2,9 +2,21 @@ import { zstdCompressSync } from 'node:zlib';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createSessionRecordSource, createSessionTimeline } from '@gugu/session-core/session-record';
 import { locateSessionRecord } from './locate';
+
+// Codex's default root hangs off the account's profile folder on Windows (`harnessOsHome`, via `os.userInfo()`): keep it
+// on a fixture folder so no run reads the real user's ~/.codex.
+const profile = vi.hoisted(() => ({ unavailable: false, dir: '' }));
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>();
+  const userInfo = (() => {
+    if (profile.unavailable) throw new Error('no profile folder for this account');
+    return { ...os.userInfo(), homedir: profile.dir || `${os.tmpdir()}/gugu-test-no-profile` };
+  }) as unknown as typeof os.userInfo;
+  return { ...os, default: { ...os, userInfo }, userInfo };
+});
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
@@ -45,6 +57,8 @@ it.each([['0172', false], ['0173', false], ['0172', true], ['0173', true]])('col
   const dir = join(root, '.codex', 'sessions', '2026', '12', '03');
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, `rollout-2026-12-03T00-00-00-${providerSessionId}.jsonl${compressed ? '.zst' : ''}`), compressed ? zstdCompressSync(bytes) : bytes);
+  profile.dir = root;
+  cleanups.push(() => { profile.dir = ''; });
   const location = locateSessionRecord({ provider: 'codex', providerSessionId, env: {}, homeDir: root });
   if (!location.supported) throw new Error(location.reason);
   expect(location.locator.recordPath).toBeUndefined();
@@ -231,4 +245,19 @@ it('loads a subagent from a legacy store while the parent uses its reported file
   cleanups.push(() => timeline.dispose());
   expect(timeline.getSnapshot().turns.flatMap(turn => turn.items).find(item => item.kind === 'spawn-subagent-tool-call'))
     .toMatchObject({ agentStatus: 'completed', outputText: 'CHILD_RESULT', reasoningText: 'CHILD_THOUGHT' });
+});
+
+it('still looks in the managed root when the default root cannot be resolved (no profile folder on Windows)', () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  profile.unavailable = true;
+  try {
+    const location = locateSessionRecord({ provider: 'codex', providerSessionId: '019a0000-0000-7000-8000-000000000000',
+      managedConfigRoot: join(tmpdir(), 'managed-codex'), env: {}, homeDir: join(tmpdir(), 'moved-userprofile') });
+    expect(location.supported).toBe(true);
+    expect(JSON.stringify(location)).toContain(JSON.stringify(join(tmpdir(), 'managed-codex', 'sessions')).slice(1, -1));
+  } finally {
+    profile.unavailable = false;
+    Object.defineProperty(process, 'platform', platform);
+  }
 });

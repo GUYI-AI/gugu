@@ -1,7 +1,14 @@
 import { mkdtemp, mkdir, rm, writeFile, unlink, symlink, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+// Codex's default root hangs off the account's profile folder on Windows (`harnessOsHome`, via `os.userInfo()`): keep it
+// on a fixture folder so no run lists the real user's ~/.codex.
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>()
+  const userInfo = (() => ({ ...os.userInfo(), homedir: `${os.tmpdir()}/gugu-test-no-profile` })) as unknown as typeof os.userInfo
+  return { ...os, default: { ...os, userInfo }, userInfo }
+})
 import { createHostLocalSessionSource, transcriptScanOptions, type HostLocalSessionSource } from '../../../../apps/desktop/electron/sessionpage/local-session-source'
 
 const roots: string[] = []
