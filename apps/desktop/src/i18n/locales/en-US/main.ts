@@ -529,8 +529,11 @@ export default {
       "creating": "Creating the agent on the device",
       "loadingOptions": "Reading available options on this machine",
       "failed": "Could not create the agent",
-      "agentRuntimeMissing": "Gugu on the device is missing a component this agent needs. Update it and try again.",
       "failure": {
+        "agent-install-failed": "The device could not install the agent. Try again.",
+        "agent-runtime-missing": "Gugu on the device is missing a component this agent needs. Update it and try again.",
+        "machine-sign-in-required": "Sign in to the device over SSH from your computer, then try again.",
+        "machine-outdated": "The device is running an older version of Gugu. Update it and try again.",
         "model-service-unreachable": "The device cannot reach the Gugu model service. Check its network, or use the agent's own model.",
         "agent-signed-out": "This agent is not signed in on the device. Sign in and try again.",
         "agent-not-found": "The device does not have this agent. Choose another agent.",

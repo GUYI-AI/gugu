@@ -512,8 +512,11 @@ export default {
       "creating": "正在该设备上创建智能体",
       "loadingOptions": "正在读取此机器的可用选项",
       "failed": "智能体创建失败",
-      "agentRuntimeMissing": "该设备上的咕咕缺少此智能体所需的组件，请更新后重试。",
       "failure": {
+        "agent-install-failed": "该设备未能安装智能体，请重试。",
+        "agent-runtime-missing": "该设备上的咕咕缺少此智能体所需的组件，请更新后重试。",
+        "machine-sign-in-required": "请先在电脑上通过 SSH 登录该设备，然后重试。",
+        "machine-outdated": "该设备上的咕咕版本过旧，请更新后重试。",
         "model-service-unreachable": "该设备无法连接咕咕模型服务。请检查网络，或改用智能体自带模型。",
         "agent-signed-out": "此智能体在该设备上未登录，请登录后重试。",
         "agent-not-found": "该设备上没有此智能体，请选择其他智能体。",

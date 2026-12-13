@@ -419,7 +419,7 @@ function CreateOnMachine({
         // That machine's last-used set changed: the next new session there starts from it.
         void sessionCreateOptions.refresh(device.device_id)
         if (phone && !awaiting) {
-          if (!result.session?.supported || result.session.conversationId !== result.conversationId) throw Object.assign(new Error(tFlow('errors.taskRecordIncomplete')), { code: 'local_taskRecordIncomplete' })
+          if (!result.session?.supported || result.session.conversationId !== result.conversationId) throw Object.assign(new Error(tFlow('errors.sessionRecordIncomplete')), { code: 'local_taskRecordIncomplete' })
           forgetPhoneSessionCreate(ownerId!, device.device_id, request)
           if (page.active) setPhoneAttempt(null)
         }
@@ -448,9 +448,9 @@ function CreateOnMachine({
         const fallback = phone && code === 'host_call_timeout' ? tFlow('errors.createUnconfirmed')
           : code === 'local_signInToCreate' ? tFlow('errors.signInToCreate')
           : code === 'local_sendOriginalFirst' ? tFlow('errors.sendOriginalFirst')
-          : code === 'local_taskRecordIncomplete' ? tFlow('errors.taskRecordIncomplete')
-          : code === 'harness_install_failed' ? t('agentWatch.create.agentInstallFailed')
-          : code === 'harness_runtime_missing' ? t('agentWatch.create.agentRuntimeMissing')
+          : code === 'local_taskRecordIncomplete' ? tFlow('errors.sessionRecordIncomplete')
+          : code === 'harness_install_failed' ? t('agentWatch.create.failure.agent-install-failed')
+          : code === 'harness_runtime_missing' ? t('agentWatch.create.failure.agent-runtime-missing')
           : gugu ? guguReasonText(gugu, translateSessionMessage)
           : files.length ? t('agentWatch.composer.sendFailed') : t(`agentWatch.create.failure.${remoteFailureKind(code)}`)
         setCreateError(messageForUser(err, { fallback }))
@@ -538,7 +538,7 @@ function CreateOnMachine({
     <div className="gg-aw-create-blocker" role="status" data-testid="agent-watch-create-pending">
       <div>{tFlow('pendingCreation')}</div>
       <details>
-        <summary className="min-h-[var(--control-h-touch)] cursor-pointer py-3">{tFlow('originalTask')}</summary>
+        <summary className="min-h-[var(--control-h-touch)] cursor-pointer py-3">{tFlow('originalSession')}</summary>
         <div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words">{submittedAttempt.prompt}</div>
       </details>
     </div>

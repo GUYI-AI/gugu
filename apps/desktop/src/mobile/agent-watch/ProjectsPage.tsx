@@ -297,7 +297,7 @@ export const ProjectsPage = observer(function ProjectsPage({
           <div>{t('agentWatch.projects.empty')}</div>
           {hostCount === 0 && <div>{platform.capabilities?.phoneAgentHost ? tFlow('noHost') : t('agentWatch.projects.noMachines')}</div>}
           {hostCount === 0 ? <PhoneHostSetupEntry /> : onCreate ? (
-            <Button variant="secondary" size="lg" onClick={onCreate} data-testid="agent-watch-empty-create">{tFlow('createTask')}</Button>
+            <Button variant="secondary" size="lg" onClick={onCreate} data-testid="agent-watch-empty-create">{tFlow('createSession')}</Button>
           ) : null}
         </div>
       ) : null}
