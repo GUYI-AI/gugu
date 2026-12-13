@@ -148,7 +148,7 @@ function directExpressions(root: HTMLElement) {
 
 const expressions = () => page.getByTestId('chat-composer-expression-panel')
 const sharedPanel = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
-/** The signed tray rises over 250ms; its measured place is where that ends. */
+/** The tray rises over 250ms; its measured place is where that ends. */
 const traySettled = (root: HTMLElement) => waitForEntranceSettled(sharedPanel(root)!)
 const attachmentButton = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('[data-testid="chat-composer-attach-menu"]')!
 
@@ -242,14 +242,14 @@ it.each([{ signed: true, surface: 'ordinary phone group' }, { signed: false, sur
   await until('the group message avatar is positioned', () => (avatar()?.getBoundingClientRect().height ?? 0) > 0)
   const avatarTop = () => avatar()!.getBoundingClientRect().top
   const bubbleBottom = () => viewport.querySelector('[data-msg-id="synthetic-bubble"] [data-message-bubble]')!.getBoundingClientRect().bottom
-  const anchor = () => signed ? bubbleBottom() - avatarTop() : avatarTop()
+  const anchor = () => bubbleBottom() - avatarTop()
   const closed = { top: composerTop(), height: transcriptHeight(), avatarAnchor: anchor() }
 
   await openAttachments(root)
   const panel = sharedPanel(root)!
   await traySettled(root)
   const attachmentsBounds = panel.getBoundingClientRect()
-  expect(root.querySelector('[data-testid="chat-composer-attach-original"]') !== null).toBe(signed)
+  expect(root.querySelector('[data-testid="chat-composer-attach-original"]')).not.toBeNull()
   const open = { top: composerTop(), height: transcriptHeight() }
   expect(open.top).toBeLessThan(closed.top)
   expect(open.height).toBeLessThan(closed.height)
@@ -262,8 +262,7 @@ it.each([{ signed: true, surface: 'ordinary phone group' }, { signed: false, sur
   await expect.element(expressions()).toBeVisible()
   await expect.element(attachments()).not.toBeInTheDocument()
   expect(sharedPanel(root)).toBe(panel)
-  // The signed group's expressions take the keyboard slot; without photos its attachments are only the action row.
-  expect(panel.hasAttribute('data-phone-keyboard-slot')).toBe(signed)
+  // Expressions take the keyboard slot; without photos the attachments are only the action row.
   const taller = panel.getBoundingClientRect().height - attachmentsBounds.height
   expect(taller).toBeGreaterThan(0)
   expect(composerTop()).toBeCloseTo(open.top - taller, 0)
@@ -284,7 +283,7 @@ it.each([
   { width: 347, theme: 'dark' }, { width: 390, theme: 'dark' },
 ] as const)('covers the scrolled transcript behind its continuous dock at $width/$theme', async ({ width, theme }) => {
   const { root, viewport } = await renderGroup({ width, theme, scrollable: true })
-  const dock = root.querySelector<HTMLElement>('[data-signed-phone-group] [data-chat-bottom-dock]')!
+  const dock = root.querySelector<HTMLElement>('[data-phone-chat-surface] [data-chat-bottom-dock]')!
   const pageColor = document.createElement('span')
   pageColor.style.color = 'var(--bg)'
   dock.appendChild(pageColor)
@@ -335,38 +334,20 @@ it.each(['attachments', 'expressions'] as const)('dismisses %s with Escape throu
   expect(document.activeElement?.matches('[contenteditable]')).toBe(false)
 })
 
-function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement, signed: boolean, attachment: boolean) {
+function expectEdgeToEdgePanel(root: HTMLElement, panel: HTMLElement, attachment: boolean) {
   const viewport = root.getBoundingClientRect(), bounds = panel.getBoundingClientRect()
   expect.soft(viewport.width).toBe(390)
   expect.soft(bounds.left).toBeCloseTo(viewport.left, 2)
   expect.soft(bounds.right).toBeCloseTo(viewport.right, 2)
   expect.soft(bounds.bottom).toBeCloseTo(viewport.bottom, 2)
-  if (signed) {
-    expect.soft(panel.hasAttribute('data-phone-keyboard-slot')).toBe(true)
-    expect.soft(bounds.height).toBe(attachment ? 41 : 296)
-    expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(390)
-  } else {
-    // Embedded panels are content-sized up to their original keyboard cap. The larger emoji catalog scrolls there.
-    const scrollport = panel.firstElementChild as HTMLElement
-    const natural = scrollport.firstElementChild!.getBoundingClientRect().height + 1
-    const cap = Math.min(viewport.height * 0.44, 21 * parseFloat(getComputedStyle(document.documentElement).fontSize))
-    expect.soft(bounds.height).toBeCloseTo(Math.min(natural, cap), 1)
-    expect.soft(scrollport.getBoundingClientRect().width).toBe(366)
-    if (!attachment) {
-      expect.soft(scrollport.scrollHeight).toBeGreaterThan(scrollport.clientHeight)
-      const last = [...scrollport.querySelectorAll<HTMLElement>('[role="toolbar"] button')].at(-1)!
-      scrollport.scrollTop = scrollport.scrollHeight
-      expect.soft(scrollport.scrollTop).toBeGreaterThan(0)
-      expect.soft(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(scrollport.getBoundingClientRect().bottom + 1)
-      expect.soft(last.getBoundingClientRect().top).toBeGreaterThanOrEqual(scrollport.getBoundingClientRect().top - 1)
-    }
-  }
+  expect.soft(bounds.height).toBe(attachment ? 41 : 296)
+  expect.soft(panel.firstElementChild?.getBoundingClientRect().width).toBe(390)
 }
 
 it.each([
   { theme: 'light', signed: true }, { theme: 'dark', signed: true },
   { theme: 'light', signed: false }, { theme: 'dark', signed: false },
-] as const)('fits both $theme pickers and leaves keyboard controls unfilled (signed=$signed)', async ({ theme, signed }) => {
+] as const)('fits both $theme pickers and leaves keyboard controls unfilled (imPage=$signed)', async ({ theme, signed }) => {
   const { root } = await renderGroup({ theme, signed })
   for (const kind of ['attachments', 'expressions'] as const) {
     const attachment = kind === 'attachments'
@@ -374,9 +355,9 @@ it.each([
     await tapCenter(trigger)
     await expect.element(attachment ? attachments() : expressions()).toBeVisible()
     await traySettled(root)
-    expectEdgeToEdgePanel(root, sharedPanel(root)!, signed, attachment)
+    expectEdgeToEdgePanel(root, sharedPanel(root)!, attachment)
     expect(trigger.hasAttribute('data-phone-keyboard')).toBe(true)
-    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual([signed || attachment ? 44 : 40, 44])
+    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual([44, 44])
     await page.elementLocator(trigger).hover()
     await until('the toolbar hover transition is settled', () => trigger.getAnimations().every(animation => animation.playState !== 'running'))
     expect.soft(getComputedStyle(trigger).backgroundColor).toBe('rgba(0, 0, 0, 0)')
