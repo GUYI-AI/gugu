@@ -53,6 +53,14 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.update(apply)
     return this
   }
+  /** Rows the tail left behind across a hole (@@@contiguous-window). Unlike a deletion, a reader keeps what it reads. */
+  leaveBehind(chatId: string, ids: readonly string[]): void {
+    const behind = new Set(ids)
+    const history = this.getHistory(chatId)
+    if (history) history.leaveBehind(behind)
+    else if (this.rows(chatId).some(row => behind.has(row.id))) { super.set(chatId, this.rows(chatId).filter(row => !behind.has(row.id))); this.publish(chatId) }
+    for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.leaveBehind(behind)
+  }
   establishTail(chatId: string, rows: MessageItem[]): void {
     this.history(chatId).establishTail(rows)
     for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.establishTail(rows)

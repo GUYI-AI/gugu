@@ -15,9 +15,9 @@ const nextGeneration = (accountId: string) => generations.set(accountId, message
 const key = (chatId: string, root: string | null) => JSON.stringify([chatId, root])
 /**
  * One viewport cache per account; a rebind replaces the previous one. null rows = the conversation left. Rows only add
- * to the cache, so a deletion names its ids.
+ * to the cache, so a deletion names its ids, and so do rows the tail left behind across a hole (`behind`).
  */
-type Publish = (chatId: string, rows: MessageItem[] | null, deletedIds?: readonly string[]) => void
+type Publish = (chatId: string, rows: MessageItem[] | null, deletedIds?: readonly string[], behind?: readonly string[]) => void
 const publishers = new Map<string, Publish>()
 
 export function publishMessageWindows(accountId: string, publish: Publish): void {
@@ -31,7 +31,8 @@ export function initializeMessageWindows(accountId: string): void {
   accounts.set(accountId, new Map())
 }
 
-export function setMessageWindow(accountId: string, chatId: string, root: string | null, rows: readonly MessageItem[]): void {
+/** `acrossHole`: the store holds nothing joining this window to the one published before (@@@contiguous-window). */
+export function setMessageWindow(accountId: string, chatId: string, root: string | null, rows: readonly MessageItem[], acrossHole = false): void {
   const windows = accounts.get(accountId)
   if (!windows) return
   if (root) for (const [id, window] of windows) if (window.chatId === chatId && window.root && window.root !== root) windows.delete(id)
@@ -41,7 +42,12 @@ export function setMessageWindow(accountId: string, chatId: string, root: string
   const sorted = orderMessages(rows).slice(-MAX_WINDOW).map(row => { const old = shown.get(row.id); return old && shallowEqualMessage(old, row) ? old : row })
   windows.set(key(chatId, root), { chatId, root, rows: sorted })
   const unchanged = previous.length === sorted.length && sorted.every((row, index) => row === previous[index])
-  if (!root && !unchanged) publishers.get(accountId)?.(chatId, sorted)
+  if (root || unchanged) return
+  // @@@contiguous-window: the cache only adds what is published. Across a hole, what was published before is named as
+  // left behind, so it is not shown joined to the new stretch.
+  const kept = new Set(sorted.map(row => row.id))
+  const behind = acrossHole ? previous.filter(row => row.seq > 0 && !kept.has(row.id)).map(row => row.id) : []
+  publishers.get(accountId)?.(chatId, sorted, undefined, behind.length ? behind : undefined)
 }
 
 /** Null means the account is not open (logged out or not yet initialized). An empty window is still authoritative. */
@@ -60,7 +66,9 @@ export function acceptMessageWrites(accountId: string, writes: readonly ImMessag
       publishers.get(accountId)?.(write.chatId, null)
     } else if (write.type === 'put') {
       const row = write.message, root = row.thread_root_id ?? null, id = key(row.chat_id, root)
-      if (!root || windows.has(id)) {
+      // A main-stream row is read back with its window (@@@contiguous-window): it may be history the window leaves out.
+      if (!root) reads.set(id, { chatId: row.chat_id, root })
+      else if (windows.has(id)) {
         reads.set(id, { chatId: row.chat_id, root })
         setMessageWindow(accountId, row.chat_id, root, [...windows.get(id)?.rows.filter(value => value.id !== row.id) ?? [], row])
       }

@@ -84,3 +84,18 @@ it('keeps a newer edge open when an empty page arrives after another new row', a
   expect(after.messages.map(item => item.seq)).toEqual([3, 4])
   expect(after).toMatchObject({ hasNewer: true, latestSeen: 10, navigation: 'newer', loading: null })
 })
+
+// @@@contiguous-window: the tail moved on across a hole. At the tail the stretch left behind goes; a reader keeps it.
+it('drops a stretch the tail left behind at the tail, and keeps it for a reader with the tail newer than it', () => {
+  const stretch = Array.from({ length: 10 }, (_, i) => row(72 + i)), tail = Array.from({ length: 10 }, (_, i) => row(400 + i))
+  const behind = new Set(stretch.map(value => value.id))
+  const merge = (rows: MessageItem[]) => [...rows, ...tail]
+  const atTail = new ChatHistoryWindow(), reader = new ChatHistoryWindow()
+  atTail.reset(chatId, stretch)
+  reader.reset(chatId, stretch)
+  reader.setFollowingTail(false)
+  for (const window of [atTail, reader]) { window.leaveBehind(behind); window.update(merge) }
+  expect(atTail.getSnapshot().messages.map(item => item.seq)).toEqual(tail.map(value => value.seq))
+  expect(reader.getSnapshot().messages.map(item => item.seq)).toEqual(stretch.map(value => value.seq))
+  expect(reader.getSnapshot().hasNewer).toBe(true)
+})
