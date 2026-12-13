@@ -214,6 +214,8 @@ export class AcpChatStore {
   transcriptRevision = 0;
   isSettledSeed?: (text: string) => boolean;
   get hasPendingDraft(): boolean { return this._pendingDraftRev !== null; }
+  // The host can acknowledge a local edit before the device/account needed for its durable slot arrives.
+  draftAwaitingSlot = false;
   draftText = '';
   queuedEditDraft: { id: string; text: string } | null = null;
   queueEditPending = false;
@@ -1333,6 +1335,7 @@ export class AcpChatStore {
   setDraftText(text: string): void {
     this.renewDraftSubmission();
     if (text === this.draftText) return;
+    this.draftAwaitingSlot = true;
     this.draftText = text;
     this._draftRev += 1;
     this._pendingDraftRev = this._draftRev;

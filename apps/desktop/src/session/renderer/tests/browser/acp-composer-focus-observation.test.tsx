@@ -66,7 +66,7 @@ function closeChat() {
 afterEach(closeChat)
 
 /** The chat, mounted while the focus layer is nav, next to a file editor and a session row. */
-async function mountChat(project = 'project') {
+async function mountChat(project = 'project', bootstrapped = true) {
   machineRegistry.claimLocal(['project'])
   registerSessionLocaleResources()
   setLocalePreference('en-US')
@@ -74,7 +74,7 @@ async function mountChat(project = 'project') {
   store = new AcpChatStore('editor-focus', project)
   active.store = store
   const current = store
-  runInAction(() => {
+  if (bootstrapped) runInAction(() => {
     (current as unknown as { _bootstrapped: boolean })._bootstrapped = true
     current.historyLoading = false
   })
@@ -473,7 +473,41 @@ describe('one task draft across remounts and writers', () => {
     })
   }
 
-  it.each(['reopened', 'remounted', 'edited', 'rewritten', 'owner corrected', 'owner late', 'closed', 'hidden', 'late seed'])(
+  it.each(['account', 'device', 'device after sync', 'cleared', 'no edit'])('keeps edits made before binding over an earlier draft: %s', async late => {
+    account()
+    const own = sessionInputs()
+    const project = late === 'account' ? 'project' : 'restoring-project'
+    const device = late === 'account' ? null : remote
+    writeNativeOfflineDraft(device, id, 'saved earlier')
+    if (!device) Object.assign(own, { accountId: null, valid: () => false })
+    await mountChat(project, false)
+    expect(store!.draftText).toBe('')
+    if (late !== 'no edit') {
+      await editor().click()
+      await userEvent.keyboard('typed now')
+      if (late === 'cleared') await editor().fill('')
+      expect(store!.hasPendingDraft).toBe(true)
+      if (late === 'device after sync') {
+        const live = store! as unknown as { _applyDraftSnapshot(value: { rev: number; text: string }, kind: 'update'): void }
+        runInAction(() => live._applyDraftSnapshot({ rev: 100, text: 'typed now' }, 'update'))
+        expect(store!.hasPendingDraft).toBe(false)
+      }
+    }
+    if (device) machineRegistry.absorb(device, { conversationId: id, projectId: project })
+    else {
+      Object.assign(own, { accountId: 'composer-draft-test', valid: () => true })
+      flushSync(() => changed())
+    }
+    await frames(2)
+    const expected = late === 'cleared' ? '' : late === 'no edit' ? 'saved earlier' : 'typed now'
+    check(expected, device)
+    closeChat()
+    await mountChat(project)
+    await frames(2)
+    check(expected, device)
+  })
+
+  it.each(['reopened', 'remounted', 'edited', 'rewritten', 'owner corrected', 'owner late', 'owner after remount', 'owner after remount edited', 'closed', 'hidden', 'late seed'])(
     'projects the accepted version before and after reopening: %s', async action => {
       account()
       const device = action.startsWith('owner') ? remote : null
@@ -487,8 +521,19 @@ describe('one task draft across remounts and writers', () => {
       await userEvent.keyboard('{Enter}')
       await until('waiting for outbox acceptance', () => !!finish)
       if (device) {
-        machineRegistry.register(device, [id])
+        if (action.startsWith('owner after remount')) {
+          closeChat()
+          await mountChat()
+          await until('a new store restored the submitted draft', () => store!.draftText === 'first')
+          machineRegistry.absorb(device, { conversationId: id, projectId: 'project' })
+          expect(machineRegistry.sessionOwner(id, 'project')).toBeNull()
+        }
+        machineRegistry.absorb(device, { sessionId: id, projectId: 'project' })
         await until('the draft moved', () => readNativeOfflineDraft(device, id) === 'first')
+        if (action === 'owner after remount edited') {
+          await editor().fill('')
+          await editor().fill('first')
+        }
       } else if (action === 'remounted') {
         flushSync(() => root!.render(null))
         flushSync(() => renderChat(true))
@@ -514,7 +559,7 @@ describe('one task draft across remounts and writers', () => {
         const live = store! as unknown as { _applyDraftSnapshot(value: { rev: number; text: string }, kind: 'seed' | 'update'): void }
         runInAction(() => live._applyDraftSnapshot({ rev: 10, text: 'first' }, 'seed'))
       }
-      const expected = action === 'edited' ? 'second' : action === 'rewritten' ? 'first' : ''
+      const expected = action === 'edited' ? 'second' : action === 'rewritten' || action === 'owner after remount edited' ? 'first' : ''
       await frames(2)
       check(expected, device)
       flushSync(() => renderChat(false))

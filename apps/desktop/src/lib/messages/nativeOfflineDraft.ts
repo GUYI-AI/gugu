@@ -55,9 +55,27 @@ export function writeNativeOfflineDraft(deviceId: string | null, sessionId: stri
   for (const listener of [...listeners]) listener()
 }
 
+// Only moving an unchanged revision redirects its acceptance, even if a different pane moved it.
+// No list of sessions or copy of the draft text: the pointer dies with the snapshots.
+type Draft = NonNullable<ReturnType<typeof nativeDraftSnapshot>>
+const moved = new WeakMap<Draft, { device: string | null; version: string }>()
+export function moveNativeDraft(from: string | null, to: string | null, session: string, saved: Draft) {
+  if (!saved.text) return
+  const address = moved.get(saved) ?? { device: to, version: saved.version ?? crypto.randomUUID() }
+  writeNativeOfflineDraft(to, session, saved.text, address.version)
+  const next = nativeDraftSnapshot(to, session)
+  if (next?.version !== address.version) return
+  address.device = to
+  moved.set(saved, address)
+  moved.set(next, address)
+  writeNativeOfflineDraft(from, session, '')
+}
+
 // Legacy rows have no version field. The cache keeps the original object until the next edit.
-export function clearCapturedNativeDraft(account: string, device: string | null, session: string, version: string | object) {
-  const id = draftOf(account, device ?? 'local', session)
+export function clearCapturedNativeDraft(account: string, device: string | null, session: string, submitted: Draft | string) {
+  const address = typeof submitted === 'string' ? undefined : moved.get(submitted)
+  const version = address?.version ?? (typeof submitted === 'string' ? submitted : submitted.version ?? submitted)
+  const id = draftOf(account, (address ? address.device : device) ?? 'local', session)
   const current = readViewState<{ version: string; text: string }>(id)
   if (!current.text || (current.version ?? current) !== version) return false
   writeViewState({ ...id, persist: false }, { digest: nativePromptDigest(current.text) })

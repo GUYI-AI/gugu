@@ -1,12 +1,17 @@
 import { reaction, runInAction } from 'mobx';
 import type { RefObject } from 'react';
 import type { PromptEditorRef } from '@gugu/session-ui/react/components';
-import { clearCapturedNativeDraft, nativeDraftSnapshot, settledNativeSeed, subscribeNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
+import { clearCapturedNativeDraft, moveNativeDraft, nativeDraftSnapshot, settledNativeSeed, subscribeNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
 import { state as sessionInputs } from '@/lib/outbox/kinds/sessionInput';
 import type { AcpChatStore } from './acp-chat-store';
 
 type Binding = { account: string; machine: string | null; saved: ReturnType<typeof nativeDraftSnapshot> };
 const bindings = new WeakMap<AcpChatStore, Binding>();
+
+function projectText(store: AcpChatStore, text: string) {
+  if (text !== store.draftText) store.setDraftText(text);
+  store.draftAwaitingSlot = false;
+}
 
 /** The durable row is authoritative even while hidden. Only an edit, never showing a pane, publishes text. */
 export function keepComposerDraft(store: AcpChatStore, machine: string | null | undefined, account: string | null) {
@@ -19,13 +24,12 @@ export function keepComposerDraft(store: AcpChatStore, machine: string | null | 
   const saved = read();
   if (previous && previous.account !== account) {
     runInAction(() => { store.draftText = ''; });
-  } else if (previous && previous.machine !== machine && previous.saved?.text &&
+  } else if (previous && previous.machine !== machine && previous.saved &&
              previous.saved === nativeDraftSnapshot(previous.machine, id) && !saved) {
     // Changing the owner corrects the address, not the version the outbox is waiting for.
-    writeNativeOfflineDraft(machine, id, previous.saved.text, previous.saved.version);
-    writeNativeOfflineDraft(previous.machine, id, '');
-  } else if (!previous && !saved && store.draftText &&
-             (store.hasPendingDraft || !settledNativeSeed(machine, id)?.(store.draftText))) {
+    moveNativeDraft(previous.machine, machine, id, previous.saved);
+  } else if (store.draftAwaitingSlot ||
+             (!previous && !saved && store.draftText && !settledNativeSeed(machine, id)?.(store.draftText))) {
     writeNativeOfflineDraft(machine, id, store.draftText, store.draftSubmissionId);
   }
   const binding: Binding = { account, machine, saved: read() };
@@ -33,8 +37,7 @@ export function keepComposerDraft(store: AcpChatStore, machine: string | null | 
   const project = () => {
     binding.saved = read();
     store.isSettledSeed = settledNativeSeed(machine, id);
-    const text = binding.saved?.text ?? '';
-    if (text !== store.draftText) store.setDraftText(text);
+    projectText(store, binding.saved?.text ?? '');
   };
   project();
   const unsubscribe = subscribeNativeOfflineDraft(() => {
@@ -51,14 +54,15 @@ export function captureComposerDraft(store: AcpChatStore, editorRef: RefObject<P
   const editor = editorRef.current;
   const revision = store.draftSubmissionId;
   const binding = bindings.get(store);
-  const version = binding?.saved?.version ?? binding?.saved ?? revision;
+  const submitted = binding?.saved ?? revision;
   const account = binding?.account ?? sessionInputs().accountId;
   const id = store.runtimeSessionId;
   return () => {
     const current = bindings.get(store);
-    const target = current?.account === account ? current : binding;
-    if (target?.saved && !clearCapturedNativeDraft(target.account, target.machine, id, version)) return;
-    if (revision === store.draftSubmissionId && current?.account === binding?.account) store.setDraftText('');
+    const target = binding ?? (current?.account === account ? current : undefined);
+    if (target && (typeof submitted !== 'string' || target.saved) &&
+        !clearCapturedNativeDraft(target.account, target.machine, id, submitted)) return;
+    if (revision === store.draftSubmissionId && current?.account === binding?.account) projectText(store, '');
     if (editor && editorRef.current === editor && !store.draftText) editor.clear();
   };
 }

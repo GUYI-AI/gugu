@@ -44,7 +44,7 @@ export function useSessionConversationDraft(deviceId: string, sessionId: string,
     const own = sessionInputs()
     if (!account || own.accountId !== account || !own.valid()) return
     if (nativeOffline) {
-      if (kept) clearCapturedNativeDraft(account, deviceId, sessionId, kept.version ?? kept)
+      if (kept) clearCapturedNativeDraft(account, deviceId, sessionId, kept)
     } else writeDraft(chatId, { clearIf: submitted })
   }, [nativeOffline, account, deviceId, sessionId, chatId, writeDraft, kept])
   return nativeOffline && account ? {
