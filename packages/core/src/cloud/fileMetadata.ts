@@ -1,7 +1,7 @@
 import { fileRefKey, type FileContext, type FileRef } from '../shared/fileResolver'
 
 const FILE_METADATA_BATCH_MAX = 200
-type Entry = { context: FileContext; waiters: { resolve(value: unknown): void; reject(error: unknown): void }[] }
+type Entry = { context: FileContext; waiters: { resolve(value: unknown): void; reject(error: unknown): void; progress?: FileContext['progress'] }[] }
 
 /** Batch metadata, never permissions or bytes. Actor and cancellation scopes cannot borrow each other's results. */
 export function createFileMetadataLoader(load: (context: FileContext, refs: FileRef[]) => Promise<unknown>) {
@@ -18,8 +18,8 @@ export function createFileMetadataLoader(load: (context: FileContext, refs: File
         const chunk = group.slice(i, i + FILE_METADATA_BATCH_MAX)
         try {
           chunk[0]!.context.signal?.throwIfAborted()
-          // Every reader of the batch is told how its request goes (a retry: waiting on the line), not only the first.
-          const told = { ...chunk[0]!.context, progress: (...at: Parameters<NonNullable<FileContext['progress']>>) => { for (const entry of chunk) entry.context.progress?.(...at) } }
+          // Every reader of the batch, each that asked for the same file too, is told how its request goes (a retry: waiting on the line), not only the first.
+          const told = { ...chunk[0]!.context, progress: (...at: Parameters<NonNullable<FileContext['progress']>>) => { for (const entry of chunk) for (const waiter of entry.waiters) waiter.progress?.(...at) } }
           const answer = await load(told, chunk.map(entry => entry.context.ref)) as { files?: { ref: FileRef }[] }
           if (!Array.isArray(answer?.files) || answer.files.length !== chunk.length) throw new Error('Invalid file metadata batch')
           const byRef = new Map(answer.files.map(row => [fileRefKey(row.ref), row]))
@@ -40,6 +40,6 @@ export function createFileMetadataLoader(load: (context: FileContext, refs: File
     queues.set(context.signal, queue)
     const entry = queue.get(key) ?? { context, waiters: [] }
     queue.set(key, entry)
-    return new Promise((resolve, reject) => entry.waiters.push({ resolve, reject }))
+    return new Promise((resolve, reject) => entry.waiters.push({ resolve, reject, progress: context.progress }))
   }
 }
