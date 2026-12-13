@@ -174,9 +174,10 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
       if (!upload) continue;
       const file = await selectedScreenshot(upload.file);
       if (upload.placed) { fileOf.set(id, await holdTurnFile(file, { inFolder: upload.placed })); continue; }
+      // Keep the chip retryable if the shared folder lookup fails before the turn can take it.
+      folderChatId ??= (await (target.current ??= readArgs().to().catch((error: unknown) => { target.current = null; throw error; }))).chatId;
       upload.controller.abort();
       uploads.delete(id);
-      folderChatId ??= (await (target.current ??= readArgs().to().catch((error: unknown) => { target.current = null; throw error; }))).chatId;
       fileOf.set(id, await holdTurnFile(file, { folderChatId }));
     }
     return fileOf;
