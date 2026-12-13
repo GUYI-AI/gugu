@@ -179,7 +179,7 @@ describe('a Codex record not written yet', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const s = await setup(true);
     const { timeline, published, onError } = await awaitingTimeline(s, 'codex-quiet-first');
-    const first = timeline.getSnapshot();
+    const first = await timeline.getSnapshot();
     expect(first.turns).toEqual([]);
     await vi.advanceTimersByTimeAsync(500);
     await s.create(meta + turnLines('turn', 'Say hello.', 'Hello.'));
@@ -191,9 +191,9 @@ describe('a Codex record not written yet', () => {
       signal.throwIfAborted();
       return published.length || undefined;
     });
-    expect(texts(timeline.getSnapshot().turns)).toEqual(expected);
+    expect(texts((await timeline.getSnapshot()).turns)).toEqual(expected);
     expect(published).toContainEqual(expected);
-    expect(timeline.getSnapshot().cursor.epoch).toBe(first.cursor.epoch);
+    expect((await timeline.getSnapshot()).cursor.epoch).toBe(first.cursor.epoch);
     expect(onError).not.toHaveBeenCalled();
   });
 
@@ -206,7 +206,7 @@ describe('a Codex record not written yet', () => {
       if (hintWatched) await mkdir(dirname(s.file), { recursive: true });
       const { timeline, published, onError } = await awaitingTimeline(s, 'codex-off-date');
       expect(directoryDelivery.watches.some(w => w.root === dirname(s.file))).toBe(hintWatched);
-      expect(timeline.getSnapshot().turns).toEqual([]);
+      expect((await timeline.getSnapshot()).turns).toEqual([]);
       // A resumed thread's first visible segment can fall outside the UUID and today's hint windows.
       const day = join(s.root, '2026', '11', '27');
       await mkdir(day, { recursive: true });
@@ -217,7 +217,7 @@ describe('a Codex record not written yet', () => {
         signal.throwIfAborted();
         return published.length || undefined;
       });
-      expect(texts(timeline.getSnapshot().turns)).toEqual([['Hello?', 'Here.']]);
+      expect(texts((await timeline.getSnapshot()).turns)).toEqual([['Hello?', 'Here.']]);
       expect(onError).not.toHaveBeenCalled();
     });
 

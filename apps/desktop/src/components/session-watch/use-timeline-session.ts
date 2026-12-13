@@ -169,13 +169,22 @@ export function useTimelineSession(
     if (!reader || !enabled) return
     try {
       await reader.older(until)
-      if (stream.current === reader) clearOlderNotice()
+      // A page that came back short of turns the host let go (`olderLost`) is no recovery: its notice stays.
+      if (stream.current === reader && !timelineRef.current.olderLost) clearOlderNotice()
     } catch (err) {
       if (stream.current !== reader) return
       olderNotice.current ??= `timeline-older:${newLocalId()}`
       notify({ key: olderNotice.current, tier: 'error', title: translateSessionMessage('transcript.condition.historyFailed'), description: messageForUser(err) })
     }
   }, [enabled, clearOlderNotice])
+
+  // Turns above were let go by the host, its store having failed (`olderLost`): the history is missing, not ended, and
+  // says so as a failed older read does, until the session is opened again and a snapshot holds them.
+  useEffect(() => {
+    if (!timeline.olderLost) return
+    olderNotice.current ??= `timeline-older:${newLocalId()}`
+    notify({ key: olderNotice.current, tier: 'error', title: translateSessionMessage('transcript.condition.historyFailed') })
+  }, [timeline.olderLost])
 
   /*
    * 回显到了的那几句在**渲染时**就让位(派生,❌ 等下面那个 effect:那样记录里那一行与乐观那一行

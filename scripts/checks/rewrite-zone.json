@@ -1027,6 +1027,14 @@
       "why": "Wraps the adapter so decode first consults record-tree keepNode/markTurn and again() reports a fresh fork; the fold depends on it to ignore abandoned branches in the primary record."
     },
     {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.startupChecks",
+      "why": "Added on dev by #5607 after this rewrite branched: the timers of the bounded startup checks (250 ms, 1 s, 4 s) that look for a first rollout a missed directory event left unseen. The tail source reads the record the fold folds; nothing in this rewrite changes how a record is found."
+    },
+    {
+      "block": "packages/session-core/src/session-record/sources/jsonl-tail-source.ts#JsonlTailSource.clearStartupChecks",
+      "why": "Added on dev by #5607 with startupChecks: clears those timers once the record is found, on stop and on a restart. Unrelated to how the fold stores or holds turns."
+    },
+    {
       "block": "packages/session-core/src/session-record/sources/gugu-journal.ts#JournalLine",
       "why": "The journal line shape {id, at, turn, recorded}. session-journal.ts lineOf/appendLine writes it, and createGuguJournalSource decodes it into committed RecordEntry. The journal is the ACP primary source TurnFold folds."
     },
