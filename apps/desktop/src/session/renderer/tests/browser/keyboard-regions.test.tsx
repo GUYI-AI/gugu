@@ -656,6 +656,22 @@ describe('back to the message box', () => {
       expect(screen.querySelector('[data-keyboard-row]')).toBeNull();
     });
 
+    it('Tab away and Shift+Tab back to the held list keeps focus there, and the ring goes', async () => {
+      const topics = $('[data-inner-sidebar-section="topics"]');
+      topics.style.cssText += ';height:40px;overflow-y:auto';
+      topics.tabIndex = 0;
+      composer().focus();
+      await press('{Escape}');
+      expect(at()).toBe('m8');
+      const held = await onBar(topics, 'Tab');
+      expect(at()).toBe('t0');
+      await press('{Shift>}{Tab}{/Shift}');
+      expect(document.activeElement).toBe(topics);
+      await held.release(20);
+      expect(document.activeElement).toBe(topics);
+      expect(screen.querySelector('[data-keyboard-row]')).toBeNull();
+    });
+
     it('a click back on the message the keyboard left gives typing back to the box', async () => {
       composer().focus();
       await press('{Escape}', 'k');

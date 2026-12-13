@@ -167,7 +167,8 @@ function watch(doc: Document): void {
       if (pressing === now) pressing = null;
       const home = held.row ?? held.frame, at = focused(doc);
       if (lit.get() !== held || at === home) return;
-      if (at && at === now.passive && home.isConnected) home.focus({ preventScroll: true });
+      // A key while held is the person moving on their own: wherever it took focus, even back to where the press put it.
+      if (at && at === now.passive && keysPressed(doc) === keys && home.isConnected) home.focus({ preventScroll: true });
       else light(null);
     };
     doc.addEventListener('pointerup', through, true);
