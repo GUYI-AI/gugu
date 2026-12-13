@@ -1,4 +1,5 @@
 import { isDom } from '@shared/dom-realm'
+import type { MessageMenuAbout } from './messageActionItems'
 
 /**
  * @@@menu-target — what a message's menu is about, one answer for every message surface (a chat's bubble, a task's
@@ -52,4 +53,13 @@ export function messageMenuTarget(pressed: EventTarget | null, before: PressedSe
 export function dropPressSelection(root: HTMLElement, target: MessageMenuTarget): void {
   const selection = root.ownerDocument.getSelection()
   if (target.kind !== 'selection' && selection?.rangeCount && root.contains(selection.anchorNode)) selection.removeAllRanges()
+}
+
+/**
+ * Which rows a target's menu draws. A file's are what its bytes allow (`messageFileActions`), the message's when they are
+ * gone. Words that are only copied (a phone's: its own selection has its own bar) keep the message's menu.
+ */
+export function menuAbout(target: MessageMenuTarget, fileAbout: MessageMenuAbout | undefined, copyOnly: boolean): MessageMenuAbout {
+  if (target.kind === 'file') return fileAbout ?? 'message'
+  return copyOnly && target.kind === 'selection' ? 'message' : target.kind
 }

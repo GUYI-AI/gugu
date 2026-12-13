@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it } from 'vitest'
-import { dropPressSelection, messageMenuTarget, pressedSelection } from './messageMenuTarget'
+import { dropPressSelection, menuAbout, messageMenuTarget, pressedSelection } from './messageMenuTarget'
 
 // @@@menu-target: one answer, in every message surface, to what a menu is about.
 afterEach(() => { document.body.replaceChildren(); document.getSelection()?.removeAllRanges() })
@@ -54,4 +54,13 @@ it('a selection that runs out of the message is not its menu (the system keeps i
   range.setEnd(outside.firstChild!, 4)
   document.getSelection()!.addRange(range)
   expect(messageMenuTarget(root, pressedSelection(root))).toBeNull()
+})
+
+it('draws a file\'s rows from its bytes, the message\'s when they are gone, and keeps copy-only words on the message', () => {
+  const words = { kind: 'selection', text: 'hi', at: null } as const
+  expect(menuAbout({ kind: 'file', file: 'row-1' }, 'image', false)).toBe('image')
+  expect(menuAbout({ kind: 'file', file: 'row-1' }, undefined, false)).toBe('message')
+  expect(menuAbout(words, undefined, false)).toBe('selection')
+  expect(menuAbout(words, undefined, true)).toBe('message')
+  expect(menuAbout({ kind: 'link', link: document.createElement('a') }, undefined, true)).toBe('link')
 })

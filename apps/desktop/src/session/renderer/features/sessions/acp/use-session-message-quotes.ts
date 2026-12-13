@@ -20,7 +20,7 @@ import { openForward } from '@/components/chat/forwardToChats';
 import { bindMessageQuoteTouchMenu } from './message-quote-touch-menu';
 import { openCommentLine } from '../annotations/selection-line';
 import { messageLinkActions } from '@/components/chat/messageLink';
-import { dropPressSelection, messageMenuTarget, pressedSelection, type PressedSelection } from '@/components/chat/messageMenuTarget';
+import { dropPressSelection, menuAbout, messageMenuTarget, pressedSelection, type PressedSelection } from '@/components/chat/messageMenuTarget';
 import { sessionFilePlace } from '../stores/open-file-in-file-editor';
 import { isDom } from '@shared/dom-realm';
 
@@ -61,10 +61,8 @@ function attachmentMenuFile(attachment: ChatAttachment | undefined, commands: Ch
 function fileTargetRows(file: string, message: ReturnType<Target['message']>, sessionId: string, commands: ChatCommands | undefined,
   options: Omit<Parameters<typeof messageFileActions>[1], 'hasWords' | 'close'>) {
   const sent = (message.sentMessages ?? []).map(row => row.session_file ? { ...row, session_file: { ...row.session_file, session_id: sessionId } } : row);
-  const rows = messageFileActions(chatMenuFile(sent, file, false) ?? attachmentMenuFile(message.attachments?.find(one => one.id === file), commands),
+  return messageFileActions(chatMenuFile(sent, file, false) ?? attachmentMenuFile(message.attachments?.find(one => one.id === file), commands),
     { hasWords: !!message.text.trim(), close: () => {}, ...options });
-  // A file whose bytes are gone is the message's: its rows, not an empty file menu.
-  return { ...rows, about: rows.about ?? 'message' };
 }
 
 type TranscriptReader = { chatState: { transcript: { state: { committedTurns: readonly TranscriptTurn[]; activeTurnSnapshot?: TranscriptTurn | null } } } };
@@ -122,7 +120,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const { carried, file, quotedFiles } = messageFiles(message, current.sessionId, clicked, selection);
       const { about: fileAbout, copyAttachment, ...fileRows } = menu.kind === 'file'
         ? fileTargetRows(menu.file, message, current.sessionId, target.commands?.(), { mobile: !!acts.phone, ...latest.current.fileHandlers }) : {};
-      const about = fileAbout ?? menu.kind;
+      const about = menuAbout(menu, fileAbout, false);
       if (menu.kind !== 'file' && !text.trim() && !quotedFiles.length) return;
       const range = androidSelectionRange(root, selection !== undefined);
       // The range was let go after the press: the system keeps the event.
