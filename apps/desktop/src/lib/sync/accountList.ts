@@ -135,7 +135,7 @@ export function createAccountList(at: {
 
   // ── What I read ──────────────────────────────────────────────────────────
 
-  const writes = createLocalWrites({ table, commit: (id, set) => commitSeatSettings(id, viewerId, set), sendRead: (id, seq, answered) => writeRead(cloudReadTarget(id, null, seq), { answered }) })
+  const writes = createLocalWrites({ table, commit: (id, set) => commitSeatSettings(id, viewerId, set), sendRead: (id, seq, answered, queued) => writeRead(cloudReadTarget(id, null, seq), { answered, queued }) })
   const inView = createInView({ onScreen: isChatOnScreen, atEnd: id => writes.readsWhole(id) || at.atEnd(id), isCurrent: id => isConversationCurrent(viewerId, id), newest: at.newest, saw: writes.saw })
 
   // ── What is drawn and stored ─────────────────────────────────────────────

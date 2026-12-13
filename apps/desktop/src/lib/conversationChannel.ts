@@ -124,7 +124,7 @@ export type ConversationConnection = Pick<Channels, 'listen' | 'stands' | 'onSet
 
 type Attached = {
   held: () => number | null; isCurrent: () => boolean; opened: Promise<void>; roster: () => number | null
-  reopen: () => Promise<boolean> | undefined; refused: (error: unknown) => void; behind: (seq: number) => void
+  reopen: () => Promise<boolean> | undefined; refused: (error: unknown, most?: number) => void; resume: () => void; behind: (seq: number) => void
 }
 /** Each attached conversation, by viewer and chat. */
 const attached = new Map<string, Attached>()
@@ -142,7 +142,9 @@ export const reopenConversation = (viewerId: string, chatId: string): Promise<bo
 /** Its list knows a message as new as `seq` (@@@behind): a current conversation that has not landed it reads what it missed. */
 export const conversationBehind = (viewerId: string, chatId: string, seq: number): void => entryOf(viewerId, chatId)?.behind(seq)
 /** @@@refused-event — something about this conversation was outside the contract: an open one is no longer current. */
-export const refuseConversation = (viewerId: string, chatId: string, error: unknown): void => entryOf(viewerId, chatId)?.refused(error)
+export const refuseConversation = (viewerId: string, chatId: string, error: unknown, most?: number): void => entryOf(viewerId, chatId)?.refused(error, most)
+/** A conversation given up on (`refuseConversation` with `most`) is read again: what it lacked can be stored now. */
+const resumeConversation = (viewerId: string, chatId: string): void => entryOf(viewerId, chatId)?.resume()
 
 /**
  * Subscribe `chat:<id>` and keep the conversation as the server has it (SPEC §2.2). It is read when it is opened and when
@@ -153,6 +155,8 @@ export const refuseConversation = (viewerId: string, chatId: string, error: unkn
 export function attachConversationChannel(chatId: string, viewerId: string, at: ConversationConnection,
   ports: ConversationPorts): { stop: () => void; reopen: () => void } {
   let stopped = false
+  /** Opens left on the clock for a conversation whose copies the store would not take (`refused` with `most`); null: no limit. */
+  let rereads: number | null = null
   let held: number | null = null
   /** @@@behind: the newest message seq its reads and events brought, the newest its list knows of, the one its wait is for. */
   let landedSeq = -1, wanted = -1, armedFor = -1
@@ -192,7 +196,13 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       // An answer older than a roster already heard is no failure of the conversation: it is read again on the clock.
       if (error instanceof OlderAnswer) log.warn({ chatId, roster: error.message }, 'an open answered from before a roster it had heard')
       else ports.failed(error)
-      at.clock.failed(retryKey, () => void read())
+      if (rereads === 0) {
+        // Its copies are not stored and its opens fail too (the store is gone): no more opens on the clock until resumed.
+        at.clock.done(retryKey)
+        log.error({ chatId, error: String(error) }, 'conversation re-reads given up until a copy of it is stored')
+        return
+      }
+      at.clock.failed(retryKey, () => { if (rereads !== null) rereads -= 1; void read() })
     })
     return work
   }
@@ -376,6 +386,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       if (anew) { anew = false; pending.clear(); held = null }
       out = at.link.breaks()
       await catchUp().finally(() => { out = null })
+      rereads = null
       at.clock.done(retryKey)
       if (current !== run) return
       current = true
@@ -415,9 +426,22 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   }
   // @@@refused-event — what it carried is not in the store: the number held no longer says it is current. As a failed
   // read: the number is dropped and the conversation is opened again on the clock.
-  const refused = (error: unknown) => { void serial(() => Promise.reject(error)) }
+  // `most`: a copy of it the store would not take. It is read again on the clock at most that many times, however often
+  // copies are refused, until an open succeeds or it is resumed.
+  const refused = (error: unknown, most?: number) => {
+    if (most !== undefined) {
+      if (rereads === 0) return
+      rereads ??= most
+    }
+    void serial(() => Promise.reject(error))
+  }
+  const resume = () => {
+    if (rereads !== 0) return
+    rereads = null
+    void read()
+  }
   const key = `${viewerId}:${chatId}`
-  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused, behind,
+  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused, resume, behind,
     roster: () => seated, reopen: () => at.stands(topic)
     ? opened.then(() => held === null ? read().then(() => true) : false) : undefined }
   attached.set(key, entry)
@@ -473,15 +497,11 @@ export function readMyCopy(event: string, payload: unknown, viewerId: string): I
   return []
 }
 
-/**
- * Copies the store would not take, in a row for one conversation, that each have it read again. After that the store is
- * taken to be gone: the conversation is left be until the store takes a copy again, and is then read once more.
- */
+/** Opens on the clock for a conversation a copy of which the store would not take, before it waits to be resumed. */
 export const COPY_REREADS = 3
 
 export function attachMyCopies(viewerId: string, listen: Channels['listen'],
   ingest: (writes: ImMessageWrite[]) => Promise<unknown>): () => void {
-  const lost = new Map<string, { count: number; error: unknown }>()
   const stops = (['call', 'sent'] as const).map(name => listen(userChannel(viewerId), name, (payload) => {
     let writes: ImMessageWrite[]
     try { writes = readMyCopy(name, payload, viewerId) } catch (error) {
@@ -493,24 +513,12 @@ export function attachMyCopies(viewerId: string, listen: Channels['listen'],
       return
     }
     // A copy the store could not take (its storage was gone) is not there either: the conversation it names is read again,
-    // as a refused copy's is — COPY_REREADS times in a row at most, so a store that keeps refusing is not read against
-    // forever. A copy it takes says it is back: what was given up is read again then.
+    // as a refused copy's is, COPY_REREADS times at most while its opens fail too. A copy of it the store takes resumes it.
     if (!writes.length) return
     const chatIds = [...new Set(writes.map(write => write.type === 'put' ? write.message.chat_id : (write as { chatId: string }).chatId))]
-    void ingest(writes).then(() => {
-      for (const [chatId, { count, error }] of [...lost]) {
-        const givenUp = count > COPY_REREADS
-        if (givenUp || chatIds.includes(chatId)) lost.delete(chatId)
-        if (givenUp) refuseConversation(viewerId, chatId, error)
-      }
-    }, (error: unknown) => {
+    void ingest(writes).then(() => { for (const chatId of chatIds) resumeConversation(viewerId, chatId) }, (error: unknown) => {
       log.error({ event: name, error: String(error) }, 'user channel copy not stored')
-      for (const chatId of chatIds) {
-        const count = (lost.get(chatId)?.count ?? 0) + 1
-        lost.set(chatId, { count, error })
-        if (count <= COPY_REREADS) refuseConversation(viewerId, chatId, error)
-        else if (count === COPY_REREADS + 1) log.error({ chatId, error: String(error) }, 'user channel copy re-reads given up until the store takes a copy')
-      }
+      for (const chatId of chatIds) refuseConversation(viewerId, chatId, error, COPY_REREADS)
     })
   }))
   return () => { for (const stop of stops) stop() }

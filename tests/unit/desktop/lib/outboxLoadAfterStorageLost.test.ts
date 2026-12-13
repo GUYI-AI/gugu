@@ -178,3 +178,81 @@ it('a write the target took, whose removal could not be saved, settles at once a
     expect(sent).toEqual(['n1'])
   } finally { vi.useRealTimers() }
 })
+
+
+// Simulate the main stream's reusable id; keep the higher write unconfirmed.
+it('retiring an older confirmation never deletes the next durable intent under the same id', async () => {
+  vi.useFakeTimers()
+  try {
+    const storage = memoryStorage()
+    let failedOnce = false
+    storage.beforeWrite = async (_puts, removes) => {
+      if (!failedOnce && removes.length) { failedOnce = true; throw storageLost() }
+    }
+    const hold = Promise.withResolvers<void>()
+    const sent: number[] = []
+    const id = 'read:main:room'
+    box = createOutbox({ storage, account: fakeAccount('me') })
+    await box.loaded()
+    box.register({
+      name: 'position', lane: () => id,
+      merge: (before: number, next: number) => Math.max(before, next),
+      async send(item) {
+        sent.push(item.payload)
+        if (item.payload === 7) await hold.promise
+      },
+    })
+    await box.enqueue('position', 6, { id })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(failedOnce).toBe(true)
+    await box.enqueue('position', 7, { id })
+    await vi.advanceTimersByTimeAsync(799)
+    expect(sent).toEqual([6, 7])
+    expect(storage.rows.get('me/' + id)?.payload).toBe(7)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(box.get(id)?.payload).toBe(7)
+    expect(storage.rows.get('me/' + id)?.payload).toBe(7)
+    hold.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toEqual([6, 7])
+    expect(storage.rows.has('me/' + id)).toBe(false)
+  } finally { vi.useRealTimers() }
+})
+
+it('a refused write settles the already waiting caller even if saving failed also fails', async () => {
+  vi.useFakeTimers()
+  try {
+    const storage = memoryStorage()
+    const gate = Promise.withResolvers<void>()
+    let sends = 0, failedPuts = 0
+    storage.beforeWrite = async (puts) => {
+      if (puts.some(row => row.state === 'failed')) {
+        failedPuts++
+        throw storageLost()
+      }
+    }
+    box = createOutbox({ storage, account: fakeAccount('me') })
+    await box.loaded()
+    box.register({ name: 'note', lane: () => 'notes', async send() {
+      sends++
+      await gate.promise
+      throw Object.assign(new Error('target refused'), { status: 409 })
+    } })
+    await box.enqueue('note', {}, { id: 'n1' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sends).toBe(1)
+    const results: string[] = []
+    void box.settled('n1').then(() => { results.push('ok') }, (e: Error) => { results.push(e.message) })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(results).toEqual([])
+    gate.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(failedPuts).toBe(1)
+    expect(box.get('n1')?.state).toBe('failed')
+    expect(storage.rows.get('me/n1')?.state).toBe('sending')
+    expect(results).toEqual(['target refused'])
+    await vi.advanceTimersByTimeAsync(70_000)
+    expect(sends).toBe(1)
+    expect(results).toEqual(['target refused'])
+  } finally { vi.useRealTimers() }
+})

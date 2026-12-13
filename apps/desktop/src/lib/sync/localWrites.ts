@@ -14,8 +14,11 @@ export function createLocalWrites(at: {
   table: CellTable
   /** My seat's pin or mute; answers the settings version it committed. */
   commit: (id: string, set: Setting) => Promise<number>
-  /** My read position, through the one that keeps it until the server has it. */
-  sendRead: (id: string, seq: number, answered?: boolean) => Promise<unknown>
+  /**
+   * My read position, through the one that keeps it until the server has it. `queued`: called once it has it — a failure
+   * after that is the server's answer, and the one that keeps it goes on by itself.
+   */
+  sendRead: (id: string, seq: number, answered?: boolean, queued?: () => void) => Promise<unknown>
 }) {
   const { table } = at
 
@@ -30,15 +33,21 @@ export function createLocalWrites(at: {
   let stopped = false
   const handOver = (id: string, seq: number, answered?: boolean): Promise<unknown> => {
     out.set(id, seq)
-    const landed = () => { if (out.get(id) === seq) out.delete(id) }
-    return at.sendRead(id, seq, answered).then(() => {
-      landed()
+    let taken = false
+    const queued = () => {
+      if (taken) return
+      taken = true
+      if (out.get(id) === seq) out.delete(id)
       if (stopped) return
       if (unsent.get(id) === seq) { unsent.delete(id); retry.done(id) } else send(id)
-    }, (error: unknown) => {
-      landed()
+    }
+    return at.sendRead(id, seq, answered, queued).then(queued, (error: unknown) => {
       log.error({ chatId: id, error: String(error) }, 'my read position was not sent')
-      if (!stopped) retry.failed(id, () => send(id))
+      // Taken, then refused by the server: not handed over again (the one that keeps it decides what comes next).
+      if (!taken) {
+        if (out.get(id) === seq) out.delete(id)
+        if (!stopped) retry.failed(id, () => send(id))
+      }
       throw error
     })
   }

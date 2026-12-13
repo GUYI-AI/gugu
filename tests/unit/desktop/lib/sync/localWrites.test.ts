@@ -58,7 +58,7 @@ it('marked as read by hand: read here even when the server could not be told, an
   at.sendRead.mockRejectedValueOnce(new Error('offline'))
   await expect(at.writes.markRead('g', 3)).rejects.toThrow('offline')
   expect(at.unread('g')).toBeNull()
-  expect(at.sendRead).toHaveBeenCalledExactlyOnceWith('g', 3, true)
+  expect(at.sendRead).toHaveBeenCalledExactlyOnceWith('g', 3, true, expect.any(Function))
 })
 
 it.each([[true, true, true], [false, true, true], [true, false, true], [true, true, false]])('looked at %s, at its end %s, current %s: read only when all three', (onScreen, atEnd, current) => {
@@ -111,4 +111,17 @@ it('a read marked by hand that could not be handed over goes again when the same
   at.writes.saw('g', 3)
   expect(at.sendRead).toHaveBeenCalledTimes(2)
   at.writes.stop()
+})
+
+it('a read marked by hand that was queued and then refused by the server is not handed over again', async () => {
+  vi.useFakeTimers()
+  try {
+    const at = setup()
+    at.sendRead.mockImplementationOnce(async (_id, _seq, _answered, queued?: () => void) => { queued?.(); throw new Error('409 conflict') })
+    await expect(at.writes.markRead('g', 3)).rejects.toThrow('409')
+    at.writes.saw('g', 3)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(at.sendRead).toHaveBeenCalledTimes(1)
+    at.writes.stop()
+  } finally { vi.useRealTimers() }
 })
