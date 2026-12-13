@@ -1,8 +1,8 @@
 // Calls per send (cold reviews Q1231, Q1237): files sent at once count once, as `my_list` counts them, and a push never
 // reads the list. Its matrix, moved here as it was except where said. Where a file arrives after a whole read that named
 // only its latest call, the row cannot tell whether an earlier file of the same send was counted there (a whisper, a
-// direct message, an older send before another call): it counts it, one more than the server, until the next whole
-// read (`over`). The mixed-addressing case is left out.
+// direct message, an older send before another call): it counts it, over the server, until the next whole read
+// (`over`, per conversation; it adds up over several such sends).
 import {it,expect} from 'vitest'
 import {createCellTable} from '../../../../../apps/desktop/src/lib/sync/cells'
 import {lineOf} from '../../../../../apps/desktop/src/lib/sync/conversation'
@@ -10,7 +10,7 @@ import {readMyList} from '../../../../../apps/desktop/src/lib/sync/listAnswers'
 import {readUserEvent,readHeadEvent} from '../../../../../apps/desktop/src/lib/sync/listEvents'
 import {rowOf} from '../../../../../apps/desktop/src/lib/sync/listView'
 import {chatLineCalls} from '../../../../../apps/desktop/src/lib/messages/chatLineUnread'
-const me='viewer', at='2026-12-01T00:00:00Z', A='f59f8029-5d28-464a-b7ca-e0382b953ffa', B='eb28a2a1-d17d-40b2-a41e-f90f58ffeb07'
+const me='viewer', at='2026-12-01T00:00:00Z', A='f59f8029-5d28-464a-b7ca-e0382b953ffa', B='eb28a2a1-d17d-40b2-a41e-f90f58ffeb07', C='0c2e4b6a-9d3f-4e71-8a52-3b6f1d7c9e04'
 type Kind='personal'|'whisper'|'peer'|'everyone'|'other'|'self'
 const m=(seq:number,sg:string|null=A,kind:Kind='personal',id='room')=>({seq,sg,kind,id})
 type M=ReturnType<typeof m>
@@ -82,7 +82,9 @@ check('13 read all',[],batch,0,6)
 check('14 read 3 split',batch.slice(0,3),batch.slice(3),0,3)
 check('15 read 3 base',batch,[],3)
 check('16 everyone read 3',[],batch.map(v=>m(v.seq,A,'everyone')),0,3)
-// 17 (one named file and one @everyone file in the same send) is left out: one send uses one addressing mode.
+// 17: one named file and one @everyone file in the same send are one call here, two for the server (it counts personal
+// and everyone calls apart). A send uses one addressing mode; kept as a known error.
+check('17 mixed addressing',[one],[m(2,A,'everyone')],0,0,{room:-1})
 check('18 self and non-call',[],[m(1,A,'self'),m(2,B,'other'),three,four])
 check('19 control: prior call in same chat',[m(1,B),m(2,null,'other')],[three,four])
 check('20 everyone only',[],batch.map(v=>m(v.seq,A,'everyone')))
@@ -95,6 +97,24 @@ check('26 independent topic same identifier',[one],[m(1,A,'personal','topicA')])
 check('27 all peer DM',[],batch.map(v=>m(v.seq,A,'peer','dm')))
 check('28 everyone split',batch.slice(0,3).map(v=>m(v.seq,A,'everyone')),batch.slice(3).map(v=>m(v.seq,A,'everyone')))
 check('29 local read across intact base',batch,[],0,3)
+// Known errors kept as they are (cold review Q1247), so they do not grow: the base names one latest call, so of three
+// sends split across a whole read only the one it names is known (public 5 / 3; whispers and direct messages, which name
+// none, 6 / 3; dev showed 15 / 3); and a tail longer than it keeps folds into the base, losing an older send's identity.
+const split3=(kind:Kind,id='room')=>{
+ const groups=[A,B,C], base:M[]=[], tail:M[]=[]
+ groups.forEach((g,i)=>{ base.push(m(2*i+1,g,kind,id),m(2*i+2,g,kind,id)) })
+ groups.forEach((g,i)=>{ for(let k=0;k<4;k++) tail.push(m(7+4*i+k,g,kind,id)) })
+ return {base,tail}
+}
+check('31 three sends split across a whole read, public',split3('personal').base,split3('personal').tail,0,0,{room:2})
+check('31 three sends split across a whole read, whisper',split3('whisper').base,split3('whisper').tail,0,0,{room:3})
+check('31 three sends split across a whole read, direct',split3('peer','dm').base,split3('peer','dm').tail,0,0,{dm:3})
+{
+ const singles=(from:number,n:number)=>Array.from({length:n},(_,i)=>m(from+i,null))
+ const files=(from:number,n:number)=>Array.from({length:n},(_,i)=>m(from+i,A))
+ check('32 a fold loses an older send\'s identity',[m(1,null)],[...singles(2,29),...files(31,2),...singles(33,35),...files(68,4)],0,0,{room:1})
+}
+
 it('30 indistinguishable whisper split requires more information',()=>{
  const a=raw('room',[m(1,A,'whisper')])
  const b=raw('room',[m(1,B,'whisper')])
