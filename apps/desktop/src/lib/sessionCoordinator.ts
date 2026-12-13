@@ -127,9 +127,11 @@ export class SessionCoordinator {
   private resumeUnsubscribe: (() => void) | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private readonly recoveredAccessTokens = new Set<string>()
-  /** Reads of who I am, numbered as they start, and the latest that landed: one landing after a later one is stale. */
-  private identityReads = 0
-  private identityReadLanded = 0
+  /**
+   * Who I am, numbered by each read as it starts and by each local write of a read user (a saved profile): only the latest
+   * may land, fail or retry. An earlier read answering late neither shows its answer nor settles the latest one's retry.
+   */
+  private whoIAm = 0
   private refreshFlight: { accessToken: string; settled: Promise<void> } | null = null
   /** A session being stored before it is handed out (acceptSession); the last one started hands out the sign-in. */
   private accepting: Promise<void> | null = null
@@ -172,7 +174,12 @@ export class SessionCoordinator {
     void this.restore()
     return () => this.stop()
   }
-  updateUser = (user: AuthUser): void => { if (this.snapshot.session?.user.id === user.id) this.setSnapshot({ ...this.snapshot, user }) }
+  updateUser = (user: AuthUser): void => {
+    if (this.snapshot.session?.user.id !== user.id) return
+    // A placeholder written to (an avatar chosen before who I am is read) is still to be read: the read in flight stays the latest.
+    if (!user.identityPending) this.whoIAm += 1
+    this.setSnapshot({ ...this.snapshot, user })
+  }
   getAccessToken(): string | null { return this.snapshot.session?.access_token ?? null }
   /**
    * #5025 「还不知道是谁」与「没人登录」必须是两个答案。
@@ -560,14 +567,17 @@ export class SessionCoordinator {
    * the same person's pass (a new generation) does not drop it (❌ my name stayed empty in my menu for the whole run). The
    * read lands on the current session; only someone else signed in, or nobody, ends it. A pass renewed meanwhile makes the
    * old pass's refusal moot: the read goes again on the validate clock with the current one (❌ recover the old pass).
+   * Only the latest read (`whoIAm`) acts on its answer, whichever answers first.
    */
   private async runValidation(session: Session, work: Work): Promise<void> {
     const own = () => this.workIsCurrent(work)
-    const read = ++this.identityReads
+    const read = ++this.whoIAm
+    /** The session to land on while this is still the latest read of the same person signed in; null otherwise. */
+    const latest = () => read === this.whoIAm ? this.samePersonSignedIn(session) : null
     const retry = (error: Error) => { this.degrade(error); this.retryIdentityRead(session) }
     try {
       const { data, error } = await this.deps.getUser(session.access_token)
-      if (!this.samePersonSignedIn(session)) return
+      if (!latest()) return
       if (error) {
         if (!own()) { this.retryIdentityRead(session); return }
         if (isRejectedAccessToken(error) && await this.recoverRejectedAccessToken(session.access_token, true) !== null) return
@@ -581,15 +591,13 @@ export class SessionCoordinator {
       if (!data.user) { retry(new Error('Auth user response was empty without an expiry code')); return }
       if (data.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'USER_OWNER_DRIFT', this.snapshot.session); return }
       const user = await this.deps.hydrateUser(data.user, AbortSignal.timeout(PROFILE_TIMEOUT_MS))
-      const current = this.samePersonSignedIn(session)
+      const current = latest()
       if (!current) return
       if (!user) { retry(new Error('Canonical identity profile is unavailable')); return }
-      if (read < this.identityReadLanded) return
-      this.identityReadLanded = read
       this.resetRetry('validate')
       this.setSnapshot({ status: this.deps.getPersistedSessionState().warning ? 'degraded' : 'authenticated', session: current, user, error: this.deps.getPersistedSessionState().warning })
     } catch (error) {
-      if (!this.samePersonSignedIn(session)) return
+      if (!latest()) return
       retry(errorOf(error, 'User hydration failed'))
     }
   }

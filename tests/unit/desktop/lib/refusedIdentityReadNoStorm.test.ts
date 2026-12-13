@@ -2,7 +2,8 @@
 // The start's identity check is refused (bad_jwt) and the pass is renewed once. The renewal hands out a user still being
 // read (the placeholder): that read is the generation's only one, and a refusal of it gets no renewal of its own, it waits
 // on the validate backoff (#6723). Every answer here is immediate unless a case says otherwise, so nothing depends on which
-// await lands first. Who I am belongs to the person: a renewal of the same person's pass does not drop the read in flight.
+// await lands first. Who I am belongs to the person: a renewal of the same person's pass does not drop the read in flight,
+// and of two reads (or a read and a saved profile) only the latest decides what shows, whichever answers first.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SessionCoordinator } from '../../../../apps/desktop/src/lib/sessionCoordinator'
 
@@ -20,10 +21,13 @@ function session(serial: number, id = 'a') {
 
 /**
  * `refusals`: identity checks refused before one is answered; `misses`: identity reads that find no row before one does;
- * `renewalMs`, `checkMs`, `readMs`: how long a renewal, an identity check and an identity read take.
+ * `renewalMs`, `checkMs`, `readMs`: how long a renewal, an identity check and an identity read take; `answers`: per read, in
+ * the order they go out, how long it takes and whether it finds no row. A read answers with the name the server holds
+ * (`profile.name`) when it goes out.
  */
-function start({ refusals = 0, misses = 0, renewalMs = 0, checkMs = 0, readMs = 0 }) {
+function start({ refusals = 0, misses = 0, renewalMs = 0, checkMs = 0, readMs = 0, answers = [] as Array<{ ms?: number; miss?: boolean }> }) {
   const count = { renewals: 0, checks: 0, reads: 0 }
+  const profile = { name: 'A' }
   const first = session(0)
   const coordinator = new SessionCoordinator({
     getSession: async () => ({ data: { session: first }, error: null }),
@@ -43,8 +47,11 @@ function start({ refusals = 0, misses = 0, renewalMs = 0, checkMs = 0, readMs = 
     subscribeResume: () => () => {},
     hydrateUser: async (user) => {
       const read = ++count.reads
-      if (readMs) await new Promise(resolve => setTimeout(resolve, readMs))
-      return read <= misses ? null : { id: user.id, email: user.email ?? '', nickname: 'A', bio: null }
+      const answer = answers[read - 1] ?? {}
+      const nickname = profile.name
+      const ms = answer.ms ?? readMs
+      if (ms) await new Promise(resolve => setTimeout(resolve, ms))
+      return (answer.miss ?? read <= misses) ? null : { id: user.id, email: user.email ?? '', nickname, bio: null }
     },
     signOut: async () => ({ error: null }),
     publishSession: () => {},
@@ -56,8 +63,12 @@ function start({ refusals = 0, misses = 0, renewalMs = 0, checkMs = 0, readMs = 
     clearPersistedSession: async () => {},
   })
   stop = coordinator.start()
-  return { coordinator, count }
+  return { coordinator, count, profile }
 }
+
+/** The same person signs in again (a new sign-in, not a renewal): who they are is read again. */
+const signInAgain = (coordinator: SessionCoordinator, serial: number) =>
+  coordinator.acceptInteractiveSession(coordinator.beginInteractiveLogin(), session(serial))
 
 it('the identity check refused once: renewed once, and who I am is read once', async () => {
   const { coordinator, count } = start({ refusals: 1 })
@@ -131,4 +142,54 @@ it('a read that found no row waits on the clock; the same person\'s pass renewed
   void coordinator.refresh()
   await vi.advanceTimersByTimeAsync(5_000)
   expect({ reads: count.reads, nickname: coordinator.getSnapshot().user?.nickname }).toEqual({ reads: 2, nickname: 'A' })
+})
+
+it('an earlier read answers after a later one went out and found no row: it neither shows nor cancels the later one\'s retry', async () => {
+  const { coordinator, count, profile } = start({ answers: [{ ms: 600 }, { miss: true }] })
+  await vi.advanceTimersByTimeAsync(100)
+  profile.name = 'B'
+  void signInAgain(coordinator, 5)
+  await vi.advanceTimersByTimeAsync(700)
+  expect(coordinator.getSnapshot().user?.nickname).not.toBe('A')
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect({ nickname: coordinator.getSnapshot().user?.nickname, reads: count.reads }).toEqual({ nickname: 'B', reads: 3 })
+})
+
+it('the later read answers first: the earlier one answering after it does not bring the old name back', async () => {
+  const { coordinator, profile } = start({ answers: [{ ms: 600 }] })
+  await vi.advanceTimersByTimeAsync(100)
+  profile.name = 'B'
+  void signInAgain(coordinator, 5)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(coordinator.getSnapshot().user?.nickname).toBe('B')
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(coordinator.getSnapshot().user?.nickname).toBe('B')
+})
+
+it('a profile saved while an earlier read is out: the save stays, the read answering after it does not roll it back', async () => {
+  const { coordinator } = start({ answers: [{}, { ms: 3_000 }] })
+  await vi.advanceTimersByTimeAsync(10)
+  void signInAgain(coordinator, 5)
+  await vi.advanceTimersByTimeAsync(140)
+  coordinator.updateUser({ ...coordinator.getSnapshot().user!, nickname: 'Saved' })
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(coordinator.getSnapshot().user?.nickname).toBe('Saved')
+})
+
+it('an earlier read finds no row after a later one landed: nothing degrades, no read more', async () => {
+  const { coordinator, count } = start({ answers: [{ ms: 3_000, miss: true }] })
+  await vi.advanceTimersByTimeAsync(100)
+  void signInAgain(coordinator, 5)
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect({ status: coordinator.getSnapshot().status, nickname: coordinator.getSnapshot().user?.nickname, reads: count.reads })
+    .toEqual({ status: 'authenticated', nickname: 'A', reads: 2 })
+})
+
+it('an avatar chosen before who I am is read: the read still lands', async () => {
+  const { coordinator } = start({ readMs: 3_000 })
+  await vi.advanceTimersByTimeAsync(100)
+  coordinator.updateUser({ ...coordinator.getSnapshot().user!, avatarUrl: 'chosen.png' })
+  await vi.advanceTimersByTimeAsync(5_000)
+  const user = coordinator.getSnapshot().user
+  expect({ nickname: user?.nickname, pending: user?.identityPending ?? false }).toEqual({ nickname: 'A', pending: false })
 })
