@@ -7,7 +7,7 @@ import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/work
 
 export const COMMIT_PAGE_SIZE = 50;
 
-export type CommitRangeSource = 'pull-request' | 'branch';
+type CommitRangeSource = 'pull-request' | 'branch';
 
 /** The commits between two objects: named by their oids, so what it lists never changes (a new head is a new range). */
 export type CommitRange = {

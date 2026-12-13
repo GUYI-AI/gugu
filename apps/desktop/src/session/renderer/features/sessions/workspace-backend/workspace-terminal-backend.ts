@@ -11,7 +11,7 @@ import type { RemoteTerminalFiles } from '@renderer/lib/pty/pty-pane';
 export type WorkspaceTerminalRecord = { readonly data: { readonly name: string } };
 
 /** 按机器不同的终端外观:给 PtyPane 的那几项 + 盖在终端上的那一层(连接状态 / 提问卡片 / 传文件那一行)。 */
-export type WorkspaceTerminalChrome = {
+type WorkspaceTerminalChrome = {
   /** 本机路径在那台机器上不存在:拖进 / 粘贴进来的文件改成先传过去,写那边的路径。 */
   remoteFiles?: RemoteTerminalFiles;
   /** 盖在终端上的那一层;`focusTerminal` 把键盘还给终端(提问卡片收起之后)。 */
