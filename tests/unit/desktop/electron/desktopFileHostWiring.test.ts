@@ -146,6 +146,10 @@ describe('desktop file host wiring', () => {
     f.uploads.progress(progress)
     expect(f.liveWindow.webContents.send).toHaveBeenCalledExactlyOnceWith('attachments:progress', progress)
     expect(f.closedWindow.webContents.send).not.toHaveBeenCalled()
+    // Main's backend answering again tells the live windows their file reads may go again.
+    f.subscribeBackendRecovered.mock.calls[1]![0]()
+    expect(f.liveWindow.webContents.send).toHaveBeenLastCalledWith('files:back')
+    expect(f.closedWindow.webContents.send).not.toHaveBeenCalled()
     expect(f.quitHandlers).toHaveLength(1)
     f.quitHandlers[0]!()
     expect(f.attachmentUploads.dispose).toHaveBeenCalledOnce()
