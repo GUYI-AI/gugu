@@ -1,5 +1,5 @@
 import { join } from 'path'
-import { app, BrowserWindow, ipcMain, shell, webContents } from 'electron'
+import { app, BrowserWindow, ipcMain, net, shell, webContents } from 'electron'
 import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
@@ -7,6 +7,7 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { nodeImagePreview } from '@gugu/core/local/files/nodeImagePreview'
 import { egress } from '@gugu/core/shared/egress'
+import { setFileReadsOffline } from '@gugu/core/cloud/fileDownloadRetry'
 import type { BuildSocialBridgeDeps, DesktopGuguMcpHost } from '../acp-engine-utils'
 import { createAttachmentUploadHost } from '../attachmentUploadHost'
 import { createDesktopFileAccess, signedInFileRpc } from '../desktopFileAccess'
@@ -34,6 +35,8 @@ export function installDesktopFileHost({
   appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
 }) {
   const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
+  // @@@offline-now: main's file reads ask the system whether it is offline (net.isOnline), and spend no retries then.
+  setFileReadsOffline(() => !net.isOnline())
   const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot, downloads: join(app.getPath('downloads'), '咕咕'),
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,

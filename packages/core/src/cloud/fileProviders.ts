@@ -105,6 +105,7 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
           return bytes
         } catch (error) { if (!stop.signal.aborted) interrupted = isTransientFileReadError(error); throw error }
       }, stopping, async () => {
+        progress?.(received, size, true) // waiting on the line: said as stalled until the next bytes land
         await reset()
         if (!origin && lease?.origin_available === true) await (switching ??= sign(false, true).then(apply))
       })
@@ -205,14 +206,14 @@ export function cloudFileProviders(deps: {
     context.signal?.throwIfAborted()
     const endpoint = await deps.endpoint(context)
     context.signal?.throwIfAborted()
-    return attachmentRequest(endpoint, route, body, context.signal)
+    return attachmentRequest(endpoint, route, body, context.signal, () => context.progress?.(0, 0, true))
   }
   const download = async (context: FileContext, body: Record<string, unknown>) => {
     context.signal?.throwIfAborted()
     const endpoint = await deps.endpoint(context)
     context.signal?.throwIfAborted()
     const direct = body.origin === true || session.prefersOrigin(endpoint.supabaseUrl)
-    const lease = await attachmentRequest(endpoint, 'file-download', { ...body, ...(direct ? { origin: true } : {}) }, context.signal) as Download
+    const lease = await attachmentRequest(endpoint, 'file-download', { ...body, ...(direct ? { origin: true } : {}) }, context.signal, () => context.progress?.(0, 0, true)) as Download
     return { lease, direct, scope: endpoint.supabaseUrl }
   }
   const leaseRequest = (ref: FileContext['ref'], context: FileContext, lease: Download | undefined, renew: boolean, origin: boolean) => ({

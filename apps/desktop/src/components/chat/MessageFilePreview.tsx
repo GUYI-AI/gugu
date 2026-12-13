@@ -127,6 +127,8 @@ const previewErrorKey = {
 
 function unavailableReason(error: unknown, status: number | undefined, t: TFunction<'messaging'>) {
   if (status !== undefined && status >= 500 && status < 600) return t('chatArea.filePreview.serviceUnavailable')
+  // @@@offline-now: this computer is offline (its system says so): said as such, and read again once it is back.
+  if ((error as { code?: unknown } | null)?.code === 'OFFLINE') return t('chatArea.filePreview.offline')
   if (isTransientFileReadError(error)) return t('chatArea.filePreview.interrupted')
   return t(previewErrorKey.failed)
 }
@@ -309,11 +311,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         }).finally(() => { reading = false })
       } catch (error) {
         if (!live) throw error
-        // The backend's link is down: asking the resolver would wait out that line a second time, so what the read knew says
-        // where the file is. The link is up (a device link failed, a busy server): the resolver says it, at once.
-        const backendDown = isTransientFileReadError(error) && link.state() !== 'up'
-        const known: FileMetadata | undefined = backendDown ? readingFile.fileMetadata ?? metadata ?? { status: 'failed', sha256: null } : undefined
-        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId, known) : null
+        // Offline, the resolver answers at once (OFFLINE): asking it where the file is costs no second wait on the line.
+        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId) : null
         if (holder) throw new OfflinePreviewRead(holder, error)
         throw error
       }

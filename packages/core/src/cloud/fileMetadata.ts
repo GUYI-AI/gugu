@@ -18,7 +18,9 @@ export function createFileMetadataLoader(load: (context: FileContext, refs: File
         const chunk = group.slice(i, i + FILE_METADATA_BATCH_MAX)
         try {
           chunk[0]!.context.signal?.throwIfAborted()
-          const answer = await load(chunk[0]!.context, chunk.map(entry => entry.context.ref)) as { files?: { ref: FileRef }[] }
+          // Every reader of the batch is told how its request goes (a retry: waiting on the line), not only the first.
+          const told = { ...chunk[0]!.context, progress: (...at: Parameters<NonNullable<FileContext['progress']>>) => { for (const entry of chunk) entry.context.progress?.(...at) } }
+          const answer = await load(told, chunk.map(entry => entry.context.ref)) as { files?: { ref: FileRef }[] }
           if (!Array.isArray(answer?.files) || answer.files.length !== chunk.length) throw new Error('Invalid file metadata batch')
           const byRef = new Map(answer.files.map(row => [fileRefKey(row.ref), row]))
           if (byRef.size !== chunk.length || chunk.some(entry => !byRef.has(fileRefKey(entry.context.ref)))) throw new Error('File metadata references changed')

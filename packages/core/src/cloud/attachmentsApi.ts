@@ -98,7 +98,8 @@ export class AttachmentsError extends Error {
   }
 }
 
-async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+/** `retrying`: a file read's request is asked again (the line or a busy server failed it): its reader says it waits. */
+async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<string, unknown>, signal?: AbortSignal, retrying?: () => void): Promise<unknown> {
   signal?.throwIfAborted()
   const url = `${endpoint.supabaseUrl.replace(/\/+$/, '')}/functions/v1/attachments/${route}`
   const request = async () => {
@@ -123,7 +124,7 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
     return json
   }
   return route === 'file-download' || route === 'file-resolve'
-    ? retryFileDownload(() => ({ stage: route === 'file-download' ? 'signature' : 'metadata', url }), request, signal)
+    ? retryFileDownload(() => ({ stage: route === 'file-download' ? 'signature' : 'metadata', url }), request, signal, retrying && (async () => retrying()))
     : request()
 }
 

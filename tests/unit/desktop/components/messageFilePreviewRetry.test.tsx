@@ -15,7 +15,7 @@ vi.mock('@/lib/attachmentBytes', async (original) => ({
   ...await original<object>(),
   attachmentBytes: vi.fn(async () => { read.calls++; const held = read.hold; read.hold = null; if (held) await held; throw read.error }),
 }))
-const unreadableHolder = vi.hoisted(() => vi.fn(async (_itemId: string, _known?: unknown) => null))
+const unreadableHolder = vi.hoisted(() => vi.fn(async (_itemId: string) => null))
 vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, unreadableHolder }))
 vi.mock('@/components/preview/file-place', () => ({ useFilePlace: () => null }))
 
@@ -86,16 +86,13 @@ it('a chat file the line fails after the link already came back is read again at
   expect(read.calls).toBe(2)
 })
 
-it('where a file is kept is asked of the resolver while the backend is reachable, and judged without asking while it is down', async () => {
-  const dropped = () => Object.assign(new Error('The SSH connection to this machine is not available (unreachable)'), { code: 'NETWORK_ERROR' })
-  await act(async () => { link.os(true) })
-  await open(dropped())
-  expect(unreadableHolder).toHaveBeenLastCalledWith('f1', undefined)
-  harness.cleanup(); harness = createReactHarness(); unreadableHolder.mockClear()
-  await act(async () => { link.os(false) })
-  await open(dropped())
-  expect(unreadableHolder.mock.lastCall?.[1]).toBeDefined()
-  await act(async () => { link.os(true) })
+it('this computer offline is said as such, and read again when the link is back', async () => {
+  const text = await open(Object.assign(new Error('Attachment metadata failed on backend after 3ms (OFFLINE): offline'), { code: 'OFFLINE' }))
+  expect(read.calls).toBe(1)
+  expect(text).toContain('chatArea.filePreview.offline')
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.calls).toBe(2)
 })
 
 it('a link that came back and broke again during the read is not read again while it is still down', async () => {

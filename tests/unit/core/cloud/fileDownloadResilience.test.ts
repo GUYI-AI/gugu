@@ -412,3 +412,25 @@ it('counts a transfer that ran out of retries in another process (NETWORK_ERROR,
   expect(isTransientFileReadError(Object.assign(new Error('Attachment cdn failed (DOWNLOAD_ERROR): bad'), { code: 'DOWNLOAD_ERROR' }))).toBe(false)
   expect(isTransientFileReadError(new Error('File has no media preview'))).toBe(false)
 })
+
+// @@@offline-now: a system that says it is offline spends none of the retry window; a line up but not carrying spends it.
+it('says a dropped line at once while the system says it is offline, and retries it while it says online', async () => {
+  const { retryFileDownload, setFileReadsOffline, FileDownloadFailure } = await import('../../../../packages/core/src/cloud/fileDownloadRetry')
+  let offline = true
+  setFileReadsOffline(() => offline)
+  try {
+    const failing = vi.fn(async () => { throw network() })
+    const said = vi.fn(async () => undefined)
+    await expect(retryFileDownload(() => ({ stage: 'metadata', url: 'https://backend.example' }), failing, undefined, said)).rejects.toMatchObject({ code: 'OFFLINE' })
+    expect(failing).toHaveBeenCalledTimes(1)
+    expect(said).not.toHaveBeenCalled()
+    offline = false
+    let attempts = 0
+    const recovers = vi.fn(async () => { if (++attempts < 3) throw network(); return 'answer' })
+    const read = retryFileDownload(() => ({ stage: 'metadata', url: 'https://backend.example' }), recovers, undefined, said)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await expect(read).resolves.toBe('answer')
+    expect(said).toHaveBeenCalledTimes(2)
+    expect(FileDownloadFailure).toBeDefined()
+  } finally { setFileReadsOffline(() => false) }
+})

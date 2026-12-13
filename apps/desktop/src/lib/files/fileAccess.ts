@@ -2,6 +2,8 @@ import { anySignal } from '@gugu/core/shared/anySignal'
 import { cloudFileProviders, filePreviewCacheKey, requestFileUpload } from '@gugu/core/cloud/fileProviders'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { attachmentRequest } from '@gugu/core/cloud/attachmentsApi'
+import { setFileReadsOffline } from '@gugu/core/cloud/fileDownloadRetry'
+import { link } from '../connection/link'
 import { createCachedFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
 import { createFileResolver, fileReadError, parseFileMetadata, requireFileRange, snapshotBlob, FILE_CHUNK_BYTES, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileReadFailure, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentsEndpoint } from '../attachmentServer'
@@ -51,7 +53,10 @@ const chunks: FileChunkCache = {
   async put(id, index, bytes) { requireFileRange(FILE_CHUNK_BYTES, 0, bytes.length); await (await attachmentCache()).put(key(id, index), new Response(new Uint8Array(bytes), { headers: { [CHUNK_WRITTEN_AT]: String(Date.now()) } })) },
   async clear(id) { const cache = await attachmentCache(); await Promise.all((await cache.keys()).filter(request => request.url.startsWith(`${attachmentCacheOrigin}/chunks/${id}/`)).map(request => cache.delete(request))) },
 }
-const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal))
+// @@@offline-now: the page's file reads (the web, the phone, the window's own requests) are offline when its link is down.
+setFileReadsOffline(() => link.state() === 'down')
+const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal,
+  () => context.progress?.(0, 0, true)))
 /** A failure main hands back as a value (`fileReadFailure`) is the same error here (`fileReadError`): its kind survives IPC. */
 const native = async (op: string, context: FileContext, args = {}): Promise<unknown> => {
   if (!window.electronAPI) return null
