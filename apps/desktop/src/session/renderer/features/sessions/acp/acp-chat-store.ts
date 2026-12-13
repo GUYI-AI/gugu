@@ -2165,9 +2165,9 @@ export class AcpChatStore {
           this._syncMessageCount();
         })
       ),
-      session.draft.onChange((draft) =>
+      session.draft.onChange((draft, meta) =>
         runInAction(() => {
-          this._applyDraftSnapshot(draft);
+          this._applyDraftSnapshot(draft, meta.kind);
         })
       ),
       session.onDraftSyncReady(() => runInAction(() => this._resumeDraftSync(session)))
@@ -2208,11 +2208,12 @@ export class AcpChatStore {
     this._scheduleDraftWrite(this.draftText, this._draftRev);
   }
 
-  private _applyDraftSnapshot(draft: PromptDraft | null | undefined): void {
+  private _applyDraftSnapshot(draft: PromptDraft | null | undefined, kind: 'seed' | 'update' = 'seed'): void {
     if (draft === undefined) return;
     if (this._pendingDraftRev !== null && this.session && !this.session.canSyncDraft()) return;
     if (draft === null) {
-      if (this._pendingDraftRev === null) {
+      // A new host starts empty. Only a live clear, not its initial snapshot, can discard the local text.
+      if (kind === 'update' && this._pendingDraftRev === null) {
         this._draftRev += 1;
         this.draftText = '';
       }

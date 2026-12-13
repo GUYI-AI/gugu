@@ -36,6 +36,7 @@ type Internals = {
   _openHistory: (generation: number) => Promise<void>;
   _resetHistoryState: () => void;
   _takeRuntimePage: (page: unknown) => void;
+  _mountBootstrapSession: (session: unknown) => void;
   _subscribeLiveSession: (session: unknown) => void;
   _runBootstrap: (options?: unknown) => Promise<void>;
 };
@@ -300,6 +301,22 @@ function attachedStore() {
   });
   return { store, internals, session, disposed, boot };
 }
+
+it.each(['reconnect', 'reattach'])('an empty %s seed is not a user clearing an acknowledged draft', kind => {
+  const { store, session, internals } = attachedStore();
+  try {
+    store.setDraftText('not sent');
+    session.draft.push({ rev: 10, text: 'not sent' });
+    const next = kind === 'reattach' ? liveSession().session : session;
+    if (next === session) session.draft.push(null, { kind: 'seed' });
+    else internals._mountBootstrapSession(next);
+    expect(store.draftText).toBe('not sent');
+    next.draft.push(null);
+    expect(store.draftText).toBe('');
+  } finally {
+    store.dispose();
+  }
+});
 
 type Live = ReturnType<typeof liveSession>['session'];
 // A replica refused for good (#7327) also reads the timeline again, as reopening a stopped session does: a new start.
