@@ -255,6 +255,74 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     away(); stop()
   })
 
+  // A read out when a push lands: what it says of the agent is older than the push, what it says of this computer's
+  // holding is not (it was asked of this computer just now).
+  const readOut = async (id: string, holding: string) => {
+    const answer = Promise.withResolvers<ReturnType<typeof response>>()
+    rpc.mockImplementationOnce(() => answer.promise)
+    ipc.api!.invoke.mockImplementation(async (_channel: string, agents: Array<{ agentUserId: string }>) => Object.fromEntries(agents.map(agent => [agent.agentUserId, holding])))
+    bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(0) // its channel stood again: what is looked at is read
+    const ids = rpc.mock.calls.at(-1)![1].p_agent_user_ids as string[]
+    expect(ids).toContain(id)
+    return (value: unknown) => answer.resolve(response(Object.fromEntries(ids.map(other => [other, other === id ? value : snapshot(other)]))))
+  }
+  const holdingIpc = (holding: string) => ({ invoke: vi.fn(async (_channel: string, agents: Array<{ agentUserId: string }>) => Object.fromEntries(agents.map(agent => [agent.agentUserId, holding]))) })
+
+  it('a push lands while a read is out: its older state is dropped, the holding it read is kept', async () => {
+    ipc.api = { invoke: vi.fn(async () => ({ holding: 'held', control: 'unheld' })) }
+    const away = look(['holding', 'control']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const held = getAgentPresenceSnapshot('holding')!.status, unheld = getAgentPresenceSnapshot('control')!.status
+    expect(unheld, 'a cell read unheld shows otherwise').not.toBe(held)
+    const answer = await readOut('holding', 'unheld')
+    pushes(['holding'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Pushed'))
+    answer(snapshot('holding', '2026-11-27T02:00:00Z', 'Older read'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('holding')).toMatchObject({ status: unheld, payload: { modelName: 'Pushed' } })
+    away(); stop()
+  })
+
+  it('a pushed not_found is not undone by the older answer of a read that was out', async () => {
+    ipc.api = holdingIpc('held')
+    const away = look(['deleted']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const answer = await readOut('deleted', 'held')
+    pushes(['deleted'], () => ({ status: 'not_found' }))
+    answer(snapshot('deleted', '2026-11-27T02:00:00Z', 'Older read'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('deleted')?.error).toBe('Agent presence not found: deleted')
+    away(); stop()
+  })
+
+  it('a read that was out fails after a push landed: the pushed value stays drawn with no error, and the read goes again on the clock', async () => {
+    ipc.api = holdingIpc('held')
+    const away = look(['failing-out']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const failed = Promise.withResolvers<unknown>()
+    rpc.mockImplementationOnce(() => failed.promise)
+    bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(0)
+    const before = rpc.mock.calls.length
+    pushes(['failing-out'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Pushed'))
+    failed.resolve({ data: null, error: { message: 'Failed to fetch' } })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('failing-out')).toMatchObject({ error: null, payload: { modelName: 'Pushed' } })
+    await vi.advanceTimersByTimeAsync(1_100)
+    expect(rpc.mock.calls.length).toBeGreaterThan(before)
+    away(); stop()
+  })
+
+  it('a pushed removal is not undone by the older answer of a read that was out', async () => {
+    ipc.api = holdingIpc('held')
+    const away = look(['removed']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const answer = await readOut('removed', 'held')
+    pushes(['removed'], id => ({ status: 'presence', presence: { ...wirePresence(id, '2026-11-27T03:00:00Z'), account_status: 'removed' } }))
+    answer(snapshot('removed', '2026-11-27T02:00:00Z', 'Older read'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('removed')?.payload?.accountStatus).toBe('removed')
+    away(); stop()
+  })
+
   it('on a desktop, whether it holds the agent is asked by its read: a value from the same device asks nothing, one from another device reads once', async () => {
     ipc.api = { invoke: vi.fn(async (_channel: string, agents: Array<{ agentUserId: string }>) => Object.fromEntries(agents.map(agent => [agent.agentUserId, 'held']))) }
     const away = look(['moving']), stop = await listening()

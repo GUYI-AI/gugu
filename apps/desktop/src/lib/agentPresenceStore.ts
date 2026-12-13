@@ -95,6 +95,8 @@ type Entry = {
   // not fresh while a read is out stays not fresh after that read's answer.
   stale: number
   readOf: number
+  /** Pushes applied (@@@presence-pushed): a read asked before the last of them says nothing newer of the agent. */
+  told: number
   /** In the next batch, or out: one read at a time per cell. */
   reading: boolean
   /** 最后一次有人看它的时刻:没人看的按它排淘汰先后。 */
@@ -162,6 +164,7 @@ function presenceChanged({ ids, presences }: PresenceChange): void {
   for (const id of ids) {
     const entry = entries.get(id)
     if (!entry) continue
+    entry.told += 1
     const answer = answerFor(id, presences)
     if (typeof answer === 'string') { applyError(entry, answer); continue }
     // Whether this computer holds it is learned by its read (agent-status-feed:holding): one on a new device is read.
@@ -246,6 +249,11 @@ export function setLocalAgentStatus(agentUserId: string, local: LocalAgentStatus
   const bindingChanged = entry.local?.sessionId !== local?.sessionId
   entry.local = local
   if (bindingChanged && entry.holding !== null) noLongerFresh([entry])
+  reproject(entry)
+}
+
+/** What it shows after a local fact changed (its local row, whether this computer holds it). */
+function reproject(entry: Entry): void {
   const projected = projectState(entry.state, Date.now(), entry.local, entry.holding)
   if (projected === entry.state) return
   entry.state = projected
@@ -331,7 +339,7 @@ export function agentPresenceReadable(agentUserId: string): Readable<AgentPresen
 
 const newCell = (agentUserId: string): Entry => ({
   agentUserId, state: neverObservedAgentPresence(agentUserId), listeners: new Set(), holding: null,
-  stale: 1, readOf: 0, reading: false, seenAt: Date.now(), local: null,
+  stale: 1, readOf: 0, told: 0, reading: false, seenAt: Date.now(), local: null,
 })
 
 function ensureEntry(agentUserId: string): Entry {
@@ -465,7 +473,7 @@ function answerFor(agentUserId: string, results: Record<string, unknown> | null)
 }
 
 async function readPresence(due: readonly Entry[]): Promise<void> {
-  const asked = due.map(entry => ({ entry, stale: entry.stale })), owner = identity
+  const asked = due.map(entry => ({ entry, stale: entry.stale, told: entry.told })), owner = identity
   const ids = due.map(entry => entry.agentUserId)
   let answers: Map<Entry, AgentPresencePayload | string> | null = null
   let holdings: Record<string, DeviceCommandHolding> = {}, failure = ''
@@ -481,21 +489,27 @@ async function readPresence(due: readonly Entry[]): Promise<void> {
     answers = read
   } catch (error) { failure = errorMessage(error) }
   if (owner !== identity) return // asked for an account since left; its cells were made anew
-  for (const { entry, stale } of asked) {
+  for (const { entry, stale, told } of asked) {
     if (entries.get(entry.agentUserId) !== entry) continue
     entry.reading = false
+    // A push landed while it was out: what it says of the agent is older than that push (its error, its not_found too),
+    // but whether this computer holds the agent was asked of it just now (@@@presence-pushed).
+    const behind = entry.told !== told
     const answer = answers?.get(entry)
     if (answer === undefined) {
       requests.failed(retryKey(entry), () => want(entry, 1)) // those whose turn comes together go in one batch
-      applyError(entry, failure)
+      if (!behind) applyError(entry, failure)
       continue
     }
     requests.done(retryKey(entry))
     entry.readOf = stale
-    if (typeof answer === 'string') applyError(entry, answer) // an answer, not a retry
-    else if (shouldApplyAgentPresencePayload(entry.state.payload, answer)) {
+    if (typeof answer === 'string') { if (!behind) applyError(entry, answer) } // an answer, not a retry
+    else if (!behind && shouldApplyAgentPresencePayload(entry.state.payload, answer)) {
       entry.holding = holdings[answer.agentUserId] ?? null
       applyPayload(entry, answer)
+    } else if (entry.state.payload?.deviceId === answer.deviceId) {
+      entry.holding = holdings[answer.agentUserId] ?? null
+      reproject(entry)
     }
     want(entry) // changed while it was read
   }
