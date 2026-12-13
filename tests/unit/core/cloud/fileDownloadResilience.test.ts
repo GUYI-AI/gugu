@@ -441,7 +441,7 @@ it('counts a transfer that ran out of retries in another process (NETWORK_ERROR,
 })
 
 // @@@offline-now: a system that says it is offline spends none of the retry window; a line up but not carrying spends it.
-it('says a dropped line at once while the system says it is offline, and retries it while it says online', async () => {
+it('asks nothing while the system says it is offline, says a line that drops mid-read at once, and retries while online', async () => {
   const { retryFileDownload, setFileReadsOffline, FileDownloadFailure } = await import('../../../../packages/core/src/cloud/fileDownloadRetry')
   let offline = true
   setFileReadsOffline(() => offline)
@@ -449,7 +449,13 @@ it('says a dropped line at once while the system says it is offline, and retries
     const failing = vi.fn(async () => { throw network() })
     const said = vi.fn(async () => undefined)
     await expect(retryFileDownload(() => ({ stage: 'metadata', url: 'https://backend.example' }), failing, undefined, said)).rejects.toMatchObject({ code: 'OFFLINE' })
-    expect(failing).toHaveBeenCalledTimes(1)
+    expect(failing).not.toHaveBeenCalled()
+    expect(said).not.toHaveBeenCalled()
+    // Online when it was asked, offline when its line dropped: said at once, no retry.
+    offline = false
+    const drops = vi.fn(async () => { offline = true; throw network() })
+    await expect(retryFileDownload(() => ({ stage: 'metadata', url: 'https://backend.example' }), drops, undefined, said)).rejects.toMatchObject({ code: 'OFFLINE' })
+    expect(drops).toHaveBeenCalledTimes(1)
     expect(said).not.toHaveBeenCalled()
     offline = false
     let attempts = 0

@@ -58,6 +58,8 @@ export async function retryFileDownload<T>(hop: () => Hop, action: () => Promise
   for (let attempt = 0;; attempt++) {
     signal?.throwIfAborted()
     const target = hop()
+    // Offline already: nothing is asked of a line the system says is not there (a request then hangs until a deadline).
+    if (offlineNow()) throw new FileDownloadFailure(target.stage, target.url, Date.now() - started, Object.assign(new Error('offline'), { code: 'OFFLINE' }))
     try {
       const result = await action()
       signal?.throwIfAborted()
