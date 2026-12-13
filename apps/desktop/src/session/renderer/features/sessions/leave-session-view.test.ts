@@ -37,13 +37,21 @@ describe('leaving an archived agent: where the person lands', () => {
     expect(appState.navigation.viewParamsStore.chat).toEqual({ chatId: 'group' });
   });
 
-  it('an agent on its own screen (no group): to the empty screen, the state with no chat selected', () => {
+  it('an agent on its own screen: no chat selected, not the new-agent page', () => {
     screenLayout.show(session('agent'));
     viewing('agent');
     leaveSessionView('agent');
     expect(blocksOn()).toEqual([]);
-    expect(screenLayout.layout).toBeNull();
     expect(appState.navigation.currentViewId).toBe('screen');
+    expect(appState.navigation.pageViewId).toBe('screen');
+  });
+
+  it('returns to creation when leaving a failed new agent', () => {
+    screenLayout.show(session('agent'));
+    viewing('agent');
+    leaveSessionView('agent', 'new-session');
+    expect(blocksOn()).toEqual([]);
+    expect(appState.navigation.currentViewId).toBe('new-session');
   });
 
   it('a screen with other blocks: only its block goes and the screen stays', () => {

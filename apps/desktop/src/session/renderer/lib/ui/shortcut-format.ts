@@ -170,3 +170,38 @@ export function formatHotkeyText(hotkey: Hotkey, platform: Platform = detectPlat
   const text = keys.map((key) => formatShortcutKey(key, platform));
   return platform === 'mac' ? text.join('').replace('⌘⇧', '⇧⌘') : text.join('+');
 }
+
+/** What a person may type for one part of a key, by the modifier it names (`mod` is this platform's own). */
+const MODIFIER_NAMES: Record<string, CanonicalModifier | 'Mod'> = {
+  mod: 'Mod', ctrl: 'Control', control: 'Control', '⌃': 'Control', alt: 'Alt', option: 'Alt', opt: 'Alt', '⌥': 'Alt',
+  shift: 'Shift', '⇧': 'Shift', cmd: 'Meta', command: 'Meta', meta: 'Meta', win: 'Meta', windows: 'Meta', super: 'Meta', '⌘': 'Meta',
+};
+const MODIFIER_SYMBOLS = /[⌃⌥⇧⌘]/g;
+
+/**
+ * A key typed into a search (「⇧⌘N」, 「⌘⇧N」, 「Ctrl+Shift+N」, 「shift+mod+n」): its parts in any order, as the keycaps or
+ * the text write them. Modifiers alone find every key that has them; once the key itself is typed the modifiers must
+ * be exactly these (⌘N / Ctrl+N is not ⇧⌘N / Ctrl+Shift+N). Nothing else counts as a key: a lone 「+」 finds nothing.
+ */
+export function hotkeyMatchesQuery(hotkey: Hotkey, query: string, platform: Platform = detectPlatform()): boolean {
+  const typed: string[] = [];
+  for (const word of query.toLowerCase().split(/[\s+]+/)) {
+    typed.push(...(word.match(MODIFIER_SYMBOLS) ?? []));
+    const rest = word.replace(MODIFIER_SYMBOLS, '');
+    if (rest) typed.push(rest);
+  }
+  if (typed.length === 0) return false;
+  const mods = new Set<CanonicalModifier>();
+  const keys: string[] = [];
+  for (const part of typed) {
+    const name = MODIFIER_NAMES[part];
+    if (name) mods.add(name === 'Mod' ? (platform === 'mac' ? 'Meta' : 'Control') : name);
+    else keys.push(part);
+  }
+  const parsed = parseHotkey(hotkey, platform);
+  if (![...mods].every((mod) => parsed.modifiers.includes(mod))) return false;
+  if (keys.length === 0) return true;
+  const key = keys.join('');
+  return parsed.modifiers.length === mods.size
+    && (key === parsed.key.toLowerCase() || key === formatShortcutKey(parsed.key, platform).toLowerCase());
+}
