@@ -2040,6 +2040,17 @@ export function ChatRoot(props: ChatRootProps) {
       setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
     };
 
+    /**
+     * Following shows the new bottom. It keeps following while the clicked header stays in that view; when opening would
+     * put the header above its top, the row is pinned and read from its head. Closing only shrinks, so it keeps following.
+     */
+    const toggleFollowing = (id: string, anchorId: string, index: number) => {
+      const before = heightFrom(index), bottomTop = contentH() - viewHeight();
+      viewState().toggleCollapsed(id);
+      const grown = heightFrom(index) - before;
+      if (index >= 0 && grown > 0 && virt.top(index) + padTop() < bottomTop + grown) pinDisclosureRow(anchorId, index);
+    };
+
     const onClick = (e: Event) => {
       const target = e.target as HTMLElement;
       if (handleUserCardClick(target)) return;
@@ -2050,11 +2061,7 @@ export function ChatRoot(props: ChatRootProps) {
         const anchorId = collapseTarget.dataset.collapseAnchor ?? id;
         const idx = unitIndexOf(anchorId);
         if (anchor().kind === 'tail' && props.stickToBottom !== false) {
-          // Following shows the new bottom. It keeps following while the clicked header stays in that view; when the
-          // header would be above its top, the row is pinned and read from its head. Closing only shrinks, so it follows.
-          const before = heightFrom(idx), bottomTop = contentH() - viewHeight();
-          viewState().toggleCollapsed(id);
-          if (idx >= 0 && virt.top(idx) + padTop() < bottomTop + heightFrom(idx) - before) pinDisclosureRow(anchorId, idx);
+          toggleFollowing(id, anchorId, idx);
           return;
         }
         // Readers in history keep what they clicked. Pin the row through its height tween.

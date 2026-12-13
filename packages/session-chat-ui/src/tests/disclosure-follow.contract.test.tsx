@@ -22,7 +22,7 @@ const delivery = (id: string) => say(id, 'user',
 const done = (id: string, items: unknown[]): TranscriptTurn => ({ id, seq: 0, initiator: 'user', outcome: { kind: 'done' }, startedAt: Date.now() - 200_000, items } as TranscriptTurn);
 const shell = (id: string, command: string) => ({ kind: 'execute-tool-call', id, seq: 0, toolCallId: id, toolName: 'Bash', title: 'Run', command, status: 'done' });
 
-function mount({ commands = 3, received = 2, height = 520 } = {}) {
+function mount({ commands = 3, received = 2, height = 520, reply = 'All green.' } = {}) {
   const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', agentConversation: true, userGutter: 72 },
     actor: id => id === peer ? { id, type: 'agent', name: 'd3' } : null,
     selfIdentity: () => ({ userId: me, displayName: 'Owner', guguNumber: null }), chatName: () => 'gugu', chatKind: () => 'group' });
@@ -32,7 +32,7 @@ function mount({ commands = 3, received = 2, height = 520 } = {}) {
     done('work', [say('ask', 'user', 'Check the build'), say('plan', 'assistant', 'Checking.'),
       shell('sh-1', `grep -rn needle ${'packages/session-chat-ui/src/components/rows/'.repeat(6)}`),
       ...Array.from({ length: commands - 1 }, (_, i) => shell(`sh-${i + 2}`, `cat file-${i + 2}.txt`)),
-      say('reply', 'assistant', 'All green.')]),
+      say('reply', 'assistant', reply)]),
     done('incoming', Array.from({ length: received }, (_, i) => delivery(`in-${i + 1}`))),
   ]);
   state.session.setBackgroundTasks({ commands: [{ id: 'cmd', launchToolCallId: 'toolu_cmd', taskId: 'task-1', name: 'pnpm test' }], subagents: [] });
@@ -100,6 +100,19 @@ describe('disclosures while following the conversation', () => {
     expect(m.state.scroll.get().kind).toBe('anchor');
     expect(Math.abs(top() - before)).toBeLessThanOrEqual(1);
     expect(m.gap()).toBeGreaterThan(1);
+  });
+
+  it('keeps following when closing details whose header is already above the view', async () => {
+    const m = mount({ height: 300, reply: 'Long reply paragraph.\n\n'.repeat(12) });
+    const process = '[data-conversation-process="work:process"]';
+    m.state.viewState.setCollapsed('work:process', true);
+    await until('steps open', () => button(m.host, process)?.getAttribute('aria-expanded') === 'true');
+    await m.bottom();
+    // Above the view by more than closing takes away: the header stays above the new bottom view.
+    expect(button(m.host, process)!.getBoundingClientRect().top).toBeLessThan(m.outer().getBoundingClientRect().top - 120);
+    await click(m, process);
+    expect(m.state.scroll.get().kind).toBe('tail');
+    expect(m.gap()).toBeLessThanOrEqual(1);
   });
 
   it.each(disclosures)('keeps the %s where the reader clicked it in history', async (_, selector, opened) => {
