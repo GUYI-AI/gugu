@@ -108,6 +108,7 @@ function userFromSession(session: Session): AuthUser {
   const user = session.user
   return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true, accountKind: accountKindFromMetadata(user.app_metadata) }
 }
+function expired(session: Session): boolean { return (session.expires_at ?? Infinity) * 1_000 <= Date.now() }
 function sessionWork(generation: number, session: Session): Work {
   return { generation, userId: session.user.id, accessToken: session.access_token, refreshToken: session.refresh_token }
 }
@@ -324,7 +325,7 @@ export class SessionCoordinator {
     if (current.access_token !== rejected) return current.access_token
     // 刚换来的证又被拒:再换也不会好(比如服务端时钟/签名配置本身错了),交回常规的降级重试,别换证风暴。
     if (this.recoveredAccessTokens.has(rejected)) return null
-    const next = await this.renewedFrom(rejected)
+    const next = await this.renewedFrom(rejected, true)
     if (next === null) return null
     this.recoveredAccessTokens.add(next)
     if (validate && this.snapshot.session) await this.validateSession(this.snapshot.session, this.generation)
@@ -342,15 +343,20 @@ export class SessionCoordinator {
     if (!current || current.user.id !== subjectOf(sent)) return sent
     if (current.access_token !== sent) return current.access_token
     const renewing = this.restoreFlight?.accessToken === sent || this.refreshFlight?.accessToken === sent
-    if (!renewing && (current.expires_at ?? Infinity) * 1_000 > Date.now()) return sent
-    return this.renewedFrom(sent)
+    if (!renewing && !expired(current)) return sent
+    return this.renewedFrom(sent, false)
   }
 
-  /** This sign-in's pass after the one renewal of `sent` (joined if it is out, started if not); null if there is none now. */
-  private async renewedFrom(sent: string): Promise<string | null> {
+  /**
+   * This sign-in's pass after the one renewal of `sent` (joined if it is out, started if not); null if there is none now.
+   * `refused`: the server refused `sent`, so it is spent even if this machine's clock says it is live.
+   */
+  private async renewedFrom(sent: string, refused: boolean): Promise<string | null> {
     const owner = subjectOf(sent)
-    // The flight joined may end with this very pass: the start's restore handing back the stored session as it is. Then
-    // the next turn is a refresh of its own.
+    // The flight joined may end with this very pass: the start's restore handing back the stored session as it is. A live
+    // one nobody refused goes as it is; a refused or expired one gets the next turn, a refresh of its own. ❌ Refresh a
+    // live pass: that is one more /token, and its acceptance drops the start's identity read in flight (my name stayed
+    // empty in my menu).
     for (let turn = 0; turn < 2; turn += 1) {
       // 上一次刷新(或启动恢复)失败、重试已经排上(退避中):不另起一次 —— 刷新吃 429 时那会变成每个数据请求刷一次,
       // 绕过 1/2/5/10/30 s 的退避(#6723 的风暴)。等协调器自己的重试。
@@ -363,6 +369,7 @@ export class SessionCoordinator {
       const next = this.snapshot.session
       if (!next || next.user.id !== owner) return null
       if (next.access_token !== sent) return next.access_token
+      if (!refused && !expired(next)) return sent
     }
     return null
   }

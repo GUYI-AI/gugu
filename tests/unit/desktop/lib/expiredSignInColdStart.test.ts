@@ -144,3 +144,12 @@ it('started with an expired sign-in whose renewal is refused: the waiting reads 
     ended: answers.every(answer => /AbortError/.test(String((answer.error as { message?: string } | null)?.message))) })
     .toEqual({ renewals: 1, sent: 0, status: 'expired', settled: 3, ended: true })
 })
+
+it('started with a live sign-in and read during the restore: not renewed, and who I am is read', async () => {
+  refused = new Map()
+  const { chatDb, coordinator } = await start(LIVE)
+  const answers = await readAt(chatDb, [10])
+  const user = coordinator.getSnapshot().user
+  expect({ renewals: renewals(), errors: answers.filter(answer => answer.error).length, nickname: user?.nickname, pending: user?.identityPending ?? false })
+    .toEqual({ renewals: 0, errors: 0, nickname: 'A', pending: false })
+})
