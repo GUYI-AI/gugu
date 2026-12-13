@@ -2901,12 +2901,13 @@ async function localFileIntoFolder(label, args, deps, chatId) {
   // (publishHere, as a person's send from it is); only one it uploads may become a document (uploadedDocumentBytes).
   const documentBytes = replacement?.kind === 'document' ? await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES) : null
   const { target, size } = await uploadTarget(label, args)
-  // The type is the stored name's (file_name, else the path's): a file named x.mp4 from a path without that suffix is a video.
   const fileName = resolveUploadName(args)
   return {
     folderFile, documentBytes, target, size,
     fileName,
-    contentType: resolveAttachmentMimeType(fileName, args.mime_type),
+    // The type is the stored name's: a replacement keeps the name it has; a new file is named file_name, else the path's
+    // name. A file named x.mp4 from a path without that suffix is a video.
+    contentType: resolveAttachmentMimeType(replacement?.filename ?? fileName, args.mime_type),
     next: folderFile ? { itemId: folderFile.itemId, expectedAt: stamp } : undefined,
   }
 }

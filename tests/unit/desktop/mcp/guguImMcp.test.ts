@@ -2786,6 +2786,16 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
   })
 
+  // A replacement keeps its name, so its type is that name's: deck.pdf put back from a path without a suffix stays a PDF.
+  test('file_put with file: the type is the replaced file\'s name, not the path\'s', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-type-'))
+    const export_ = join(dir, 'export')
+    writeFileSync(export_, '%PDF-1.7')
+    await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: export_, file: `gugu-file://${W_FILE}`, stamp: '2026-06-18T00:00:00.000Z' }, h.deps)
+    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_FILE, content_type: 'application/pdf' }))
+  })
+
   test('file_put of a stored file: this machine reads it where it is afterwards (file-origins), never fetching it back', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-origin-'))
