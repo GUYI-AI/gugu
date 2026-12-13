@@ -266,9 +266,6 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     else setAttempt(n => n + 1)
   }
   useHolderBack(waitingFor, () => { setWaitingFor(null); setBesideOffline(null); setAttempt((n) => n + 1) })
-  // A read the line or a busy server failed is read again by itself once the link is back: no timer guesses when.
-  const failedOnTheLine = !!read?.error && read.transient === true && !waitingFor && openedFile.source.kind !== 'hosted'
-  useEffect(() => failedOnTheLine ? link.onReadAgain(() => setAttempt((n) => n + 1)) : undefined, [failedOnTheLine])
   const itemId = file.source.kind === 'item' ? file.source.itemId : null
   const at = useFilePlace(itemId)
   const hostedHtml = file.source.kind === 'hosted' ? file.source.registerHtml : undefined
@@ -296,10 +293,12 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     setSlow(false)
     const saying = setTimeout(() => { if (live) setSlow(true) }, READING_SAID_AFTER_MS)
     const source = readingFile.source
-    // The link may come back while the transfer is still spending its retries: a read the line then fails is read again
-    // at once, as it would be had it failed first (failedOnTheLine below).
-    let backWhileReading = false
-    const stopBack = source.kind === 'hosted' ? () => undefined : link.onReadAgain(() => { backWhileReading = true })
+    // @@@link-back - one listener for this read and what it says, from its start to the next read: no timer guesses when.
+    // A return while the transfer still spends its retries is marked (`backWhileReading`); once a failure the line caused is
+    // said (`waitingOnLine`), the next return reads it again. No moment between the two goes unheard.
+    let backWhileReading = false, waitingOnLine = false
+    const stopBack = source.kind === 'hosted' ? () => undefined
+      : link.onReadAgain(() => { if (!live) return; if (waitingOnLine) { waitingOnLine = false; setAttempt((n) => n + 1) } else backWhileReading = true })
     // A read that lands after the preview closed is released below; a failure then is not read again.
     if (refusal) { void shownRelease.current?.(); shownRelease.current = undefined; setRead(previewFailure(refusal, t)) }
     else if (readingKind !== 'unsupported' || readsUnknown) void readOnce(async () => {
@@ -350,7 +349,9 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         // The read already checked the holder afresh. A closed preview must not start another metadata read after sign-out.
         const offline = error instanceof OfflinePreviewRead ? error.holder : null
         setWaitingFor(offline)
-        setRead(offline !== null ? { content: null, errorStatus: 'failed', error: holderText(offline) } : previewFailure(previewRefusal(error) ?? error, t))
+        const failure = offline !== null ? { content: null, errorStatus: 'failed' as const, error: holderText(offline) } : previewFailure(previewRefusal(error) ?? error, t)
+        waitingOnLine = offline === null && failure.transient === true
+        setRead(failure)
       },
     )
     return () => { live = false; clearTimeout(saying); stopBack() }
