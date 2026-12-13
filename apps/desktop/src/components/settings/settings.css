@@ -385,15 +385,21 @@ div.gg-settings-identity {
   font-weight: var(--font-weight-semibold);
 }
 .gg-settings-nav-pane[data-mobile] .gg-settings-identity-id {
-  font-size: var(--font-body);
-  line-height: var(--lh-body);
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
 }
 /* 手机「我的」是开放分组:不套卡、行间不画线,铺在全线渐变上(v7.12,owner 10-26)。 */
 .gg-settings-nav-pane[data-mobile] .gg-settings-nav-caption {
   padding-inline: var(--spacing-lg);
 }
 .gg-settings-nav-pane[data-mobile] .gg-settings-nav-item {
-  min-height: var(--control-h-touch);
+  min-height: calc(var(--control-h-touch) + var(--spacing-sm));
+}
+.gg-settings-nav-pane[data-mobile] > .gg-settings-nav-header {
+  padding-inline: var(--spacing-md);
+}
+.gg-settings-nav-pane[data-mobile] div.gg-settings-nav-body {
+  padding-inline: var(--spacing-md);
 }
 .gg-settings-nav-pane[data-mobile] .gg-settings-nav-item .gg-list-row-leading svg {
   width: var(--icon-lg);

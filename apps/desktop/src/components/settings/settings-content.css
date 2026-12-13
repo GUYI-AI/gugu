@@ -115,3 +115,68 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   font-size: var(--font-body);
   line-height: var(--lh-body);
 }
+
+
+/* Phone settings keep the field surface flat. The enclosing section, not each row, supplies the divider. */
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] div.gg-settings-body {
+  padding-inline: 12px;
+}
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group > .gg-settings-card {
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] div.gg-settings-row {
+  padding-inline: 0;
+  border-top: 0;
+}
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group > .gg-section-label {
+  font-size: var(--font-caption);
+  line-height: var(--lh-caption);
+  font-weight: var(--font-weight-medium);
+  color: var(--muted-fg);
+}
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group + .gg-settings-group {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+[data-settings-section='account'] .gg-settings-detail[data-mobile] input.gg-settings-input[data-field='wide'] {
+  border-color: transparent;
+  border-radius: var(--radius-capsule);
+  background: var(--muted);
+  padding-inline: 16px;
+}
+[data-settings-section='account'] .gg-settings-detail[data-mobile] input#settings-account-bio {
+  border-radius: var(--radius-xl);
+}
+[data-settings-section='account'] .gg-settings-detail[data-mobile] div.gg-settings-row[data-settings-layout='field'] .gg-settings-row-title {
+  font-weight: var(--font-weight-semibold);
+}
+
+
+.gg-phone-file-label { display: none; }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-summary {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-totals {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--spacing-sm) var(--spacing-xs);
+}
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-label {
+  display: block;
+  font-size: var(--font-body);
+}
+[data-settings-section='files'] .gg-settings-detail[data-mobile] [data-testid='file-storage-total'] {
+  font: inherit;
+  font-size: var(--font-caption);
+  color: var(--muted-fg);
+}
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-count {
+  grid-column: 1 / -1;
+  margin-inline-start: 0;
+}

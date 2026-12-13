@@ -7,6 +7,7 @@ import { SquarePlus, Trash2 } from '@/lib/icons'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { Unknown } from '../ui/Unknown'
+import { useMobileShell } from '../../hooks/useMobileShell'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useAuth } from '../../store/auth'
@@ -51,6 +52,7 @@ function nextRunLabel(iso: string | null, enabled: boolean, t: TFunction<'agents
 }
 
 export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
+  const mobile = useMobileShell()
   const { t } = useTranslation('agents')
   const { user } = useAuth()
   const ownerUserId = user?.id ?? null
@@ -111,11 +113,11 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
 
   return (
     <div className={agentSettingsPaneClass(true)} data-pane="tasks">
-      <div className={asClass.tasksHead}>
+      <div className={mobile ? "mb-3 flex" : asClass.tasksHead}>
         {/* Not read yet: the count's place is a placeholder, ❌「（0）」. */}
-        <div className={asClass.tasksHeading}>{reading.state === 'value' ? t('settings.tasks.title', { count: reading.value.length }) : <>{t('settings.tasks.titleLabel')} <Unknown className="w-[2ch]" /></>}</div>
-        <Button size="sm" variant="primary" onClick={() => setShowForm((v) => !v)} data-testid="agent-task-add">
-          <SquarePlus size={13} />
+        {!mobile && <div className={asClass.tasksHeading}>{reading.state === 'value' ? t('settings.tasks.title', { count: reading.value.length }) : <>{t('settings.tasks.titleLabel')} <Unknown className="w-[2ch]" /></>}</div>}
+        <Button size="sm" variant={mobile ? "ghost" : "primary"} onClick={() => setShowForm((v) => !v)} data-testid="agent-task-add">
+          {!mobile && <SquarePlus size={13} />}
           {showForm ? t('common.collapse') : t('common.add')}
         </Button>
       </div>
@@ -169,8 +171,8 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
       {tasks === null ? (
         loading ? <div className={asClass.tasksLoading}>{t('settings.tasks.loading')}</div> : null
       ) : tasks.length === 0 ? (
-        <div className={asClass.tasksEmpty}>
-          <div className={asClass.tasksIconBox}>
+        <div className={mobile ? "text-[length:var(--font-caption)] text-[var(--muted-fg)]" : asClass.tasksEmpty}>
+          {!mobile && <div className={asClass.tasksIconBox}>
             <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24">
               <g fill="none" stroke="currentColor" strokeWidth="1.5">
                 <path d="M16 4.002c2.175.012 3.353.109 4.121.877C21 5.758 21 7.172 21 10v6c0 2.829 0 4.243-.879 5.122C19.243 22 17.828 22 15 22H9c-2.828 0-4.243 0-5.121-.878C3 20.242 3 18.829 3 16v-6c0-2.828 0-4.242.879-5.121c.768-.768 1.946-.865 4.121-.877" />
@@ -178,7 +180,7 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
                 <path d="M8 3.5A1.5 1.5 0 0 1 9.5 2h5A1.5 1.5 0 0 1 16 3.5v1A1.5 1.5 0 0 1 14.5 6h-5A1.5 1.5 0 0 1 8 4.5z" />
               </g>
             </svg>
-          </div>
+          </div>}
           <div>{t('settings.tasks.empty')}</div>
         </div>
       ) : (

@@ -99,6 +99,44 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(list().scrollTop).toBe(before);
   });
 
+  it('opens the real Me, Account and General settings at the D lane reference viewport', async () => {
+    await page.viewport(347, 754);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    const settingsUser = { ...user, nickname: 'settings-fixture', gugu_number: 104842 };
+    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, {
+      auth: { ...settingsUser, accountKind: 'team_member' },
+      contacts: {},
+    });
+    const capture = async (id: string) => {
+      if (!import.meta.env.VITE_PHONE_2694_D_CAPTURE) return;
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const { innerWidth, innerHeight, devicePixelRatio } = window;
+      console.info('phone-2694-D', { id, innerWidth, innerHeight, devicePixelRatio });
+      await page.screenshot({ path: `__screenshots__/phone-2694-D/${id}.png`, animations: 'disabled' });
+    };
+    await expect.element(page.getByTestId('phone-settings-me')).toBeVisible();
+    expect(page.getByTestId('phone-settings-me').element().querySelector('.gg-settings-nav-header button')).toBeNull();
+    await expect.element(page.getByTestId('settings-nav-team')).toBeVisible();
+    await capture('F54');
+
+    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: settingsUser, contacts: {} });
+    await page.getByTestId('settings-nav-account').click();
+    const account = page.getByTestId('phone-settings-account');
+    await expect.element(account).toBeVisible();
+    const name = account.element().querySelector<HTMLInputElement>('#settings-account-name')!;
+    expect(name.value).toBe('settings-fixture');
+    expect(name.getBoundingClientRect().width).toBeGreaterThan(300);
+    await capture('F55');
+
+    await userEvent.click(account.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!);
+    await page.getByTestId('settings-nav-general').click();
+    await expect.element(page.getByTestId('phone-settings-general')).toBeVisible();
+    await capture('F57');
+    page.getByTestId('settings-general-notifications').element().scrollIntoView({ block: 'start' });
+    await capture('F58');
+  });
+
   it.each([
     { side: 'right', align: 'start', x: 80, y: 80, width: 200, height: 700 },
     { side: 'left', align: 'end', x: 900, y: 80, width: 200, height: 700 },

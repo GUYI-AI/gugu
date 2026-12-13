@@ -7,6 +7,9 @@ import { Sheet } from './ui/Sheet'
 import { Button } from './ui/Button'
 import { Illustration } from './ui/Illustration'
 import { Switch } from './ui/Switch'
+import { useMobileShell } from '../hooks/useMobileShell'
+import { PhoneSheetHandle } from '../mobile/PhoneSheetHandle'
+import { X } from '@/lib/icons'
 import { platform } from '../platform'
 import { appVersion } from '../lib/appVersion'
 import { useReplica } from '../lib/replica'
@@ -42,6 +45,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
   attachments: FeedbackAttachments | 'failed' | null
   onClose: () => void
 }) {
+  const mobile = useMobileShell()
   const { t } = useTranslation('settings')
   const { user } = useAuth()
   const { toast } = useToast()
@@ -244,8 +248,9 @@ export function FeedbackModal({ context, attachments, onClose }: {
   )
 
   return (
-    <Sheet onClose={handleClose} desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
-      <div onPaste={handlePaste} style={{ position: 'relative', padding: '22px 22px 20px', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
+    <Sheet onClose={handleClose} mobileFitContent desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
+      <div onPaste={handlePaste} style={{ position: 'relative', padding: mobile ? '0 16px max(16px, env(safe-area-inset-bottom))' : '22px 22px 20px', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
+        {mobile && <PhoneSheetHandle onDismiss={handleClose} disabled={submitting} />}
         <button
           type="button"
           onClick={handleClose}
@@ -253,7 +258,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           aria-label={t('feedback.close')}
           style={{ position: 'absolute', top: 18, right: 18, border: 'none', background: 'transparent', color: 'var(--faint-fg)', cursor: 'pointer', padding: 0, display: 'grid', placeItems: 'center' }}
         >
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10" /><path strokeLinecap="round" d="m14.5 9.5l-5 5m0-5l5 5" /></g></svg>
+          {mobile ? <X size={20} /> : <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10" /><path strokeLinecap="round" d="m14.5 9.5l-5 5m0-5l5 5" /></g></svg>}
         </button>
 
         {submitted ? (
@@ -269,7 +274,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           </div>
         ) : (
         <>
-        <h3 style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
+        <h3 style={{ fontSize: mobile ? 'var(--font-title)' : 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
         {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--muted-fg)]">{context.summary}</div>}
 
         <div style={{ overflowY: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -294,17 +299,18 @@ export function FeedbackModal({ context, attachments, onClose }: {
         </div>
 
         {/* 底部:取消 / 提交 */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+        <div className={mobile ? "mt-3 flex flex-col items-stretch gap-2" : "flex justify-end gap-2.5"}>
           <Button
-            variant="secondary"
-            size="sm"
+            variant={mobile ? 'ghost' : 'secondary'}
+            size={mobile ? 'lg' : 'sm'}
             onClick={handleCancel}
           >
             {t('feedback.cancel')}
           </Button>
           <Button
             variant="primary"
-            size="sm"
+            size={mobile ? 'lg' : 'sm'}
+            className={mobile ? "rounded-full" : undefined}
             onClick={() => void handleSubmit()}
             disabled={submitting}
           >

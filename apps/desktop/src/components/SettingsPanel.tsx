@@ -183,7 +183,7 @@ export function SettingsPanel({
           <SettingsNav scrollRef={navShown ? attachBody : undefined} activeSection={activeSection} sections={sections} mobile={mobile} user={user} onSelect={selectSection} onBack={mobile && onClose ? () => onClose() : undefined} />
         )}
         {(!mobile || mobilePane === 'detail') && (
-          <Pane paneRole="detail" mobile={mobile} className="gg-settings-detail">
+          <Pane paneRole="detail" mobile={mobile} className="gg-settings-detail" data-testid={mobile ? `phone-settings-${activeSection}` : undefined}>
             {<PaneHeader
               mobile={mobile}
               title={detailPage?.title ?? sectionTitle}

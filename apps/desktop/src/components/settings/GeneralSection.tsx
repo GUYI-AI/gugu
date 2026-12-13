@@ -190,6 +190,7 @@ function NotificationSettingsGroup({ devicePreferences }: {
   return (
     <SettingsGroup
       title={t('settings.general.notifications')}
+      data-testid="settings-general-notifications"
       note={t('settings.general.notificationsScope')}
       footer={notificationTest && <NotificationTestFeedback
         problem={androidProblem}

@@ -92,10 +92,11 @@ export function FileStorageDashboard() {
     <div className="gg-usage" data-testid="file-storage-dashboard">
       <SessionUiTheme theme={theme} skin>
       <section data-testid="file-storage-usage">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
+        <div className="gg-phone-file-summary flex flex-wrap items-end justify-between gap-4">
+          <div className="gg-phone-file-totals min-w-0">
+            <span className="gg-phone-file-label">{t('fileStorage.dashboard.title')}</span>
             <span className="text-[length:var(--font-heading)] leading-7 font-semibold text-[var(--fg)]" data-testid="file-storage-total">{size(overview.total_bytes)}</span>
-            <span className="ml-[6px] text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('fileStorage.dashboard.total', { count: overview.count })}</span>
+            <span className="gg-phone-file-count ml-[6px] text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('fileStorage.dashboard.total', { count: overview.count })}</span>
           </div>
           <Popover.Root open={cleaning} onOpenChange={(open) => { setCleaning(open); if (open) setPicked(true) }}>
             <Popover.Trigger disabled={!canClean}
@@ -205,8 +206,8 @@ export function FileStorageDashboard() {
                   <span className="truncate">{file.file_name ?? classLabel(file.class)}</span>
                 </span></td>
                 <td data-field="group" className="text-[var(--muted-fg)]">{groupName(file.chat_id)}</td>
-                <td className="text-right tabular-nums">{size(file.bytes)}</td>
-                <td className={left <= 2 ? 'text-right tabular-nums text-[var(--warn-fg)]' : 'text-right tabular-nums'}>
+                <td data-field="size" className="text-right tabular-nums">{size(file.bytes)}</td>
+                <td data-field="expires" className={left <= 2 ? 'text-right tabular-nums text-[var(--warn-fg)]' : 'text-right tabular-nums'}>
                   {left === 0 ? t('fileStorage.dashboard.today') : t('fileStorage.dashboard.daysLeft', { count: left })}
                 </td>
               </tr>
