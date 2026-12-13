@@ -10,7 +10,7 @@ import { nativePersonalPublicationChannel } from '../../session/shared/core/sess
 import { readAliasChange, readIdentityRemoval, readRevisionResourceKey, type AccountRevisionOperation } from '../account/accountEvents'
 import { followAccountEvents } from '../account/followAccountEvents'
 import { createAccountLog, headOf, PAGE, type AccountListeners } from '../account/accountLog'
-import type { Identity } from '../account/displayIdentity'
+import type { Identity, PeopleAsk } from '../account/displayIdentity'
 import { readPeopleInto } from '../account/readPeopleInto'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
 import { ownedAgents, placeOwnedAgents } from '../ownedAgents'
@@ -103,7 +103,7 @@ export function createAccountList(at: {
   const claim = createAlertClaims()
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
   const table = createCellTable(viewerId, group => behind(group))
-  const people = (rows: Identity[], sent?: number): Promise<void> => repository.putIdentities(rows, sent)
+  const people = (rows: Identity[], sent?: PeopleAsk): Promise<void> => repository.putIdentities(rows, sent)
 
   // ── Who is read by id ────────────────────────────────────────────────────
 

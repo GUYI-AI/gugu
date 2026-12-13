@@ -41,9 +41,11 @@ export const profileFromRow = (value: unknown): Profile => profileSchema.parse(v
 /** A full read's row: both cells must be in it. */
 export const displayIdentityFromRow = (value: unknown): DisplayIdentity => ({ ...profileSchema.parse(value), ...identitySchema.parse(value) })
 
+/** askPeople's number: no other count (a cell table's `send()`) orders people, or a later read reads as older and is dropped. */
+export type PeopleAsk = number & { readonly peopleAsk: unique symbol }
 let asks = 0
 /**
  * @@@people-read-order — taken when a read of people goes out and stored with its answer (imRepository's `putIdentities`):
  * of two answers about a person the one asked for later stays, whichever comes first. Their rows carry nothing that tells.
  */
-export const askPeople = (): number => asks += 1
+export const askPeople = (): PeopleAsk => (asks += 1) as PeopleAsk

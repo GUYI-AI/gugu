@@ -13,7 +13,7 @@ import { headChannel, userChannel } from '../chatChannelNames'
 import type { ChannelState, Channels } from '../connection/channels'
 import type { Clock } from '../connection/clock'
 import type { Link } from '../connection/link'
-import { askPeople, type Identity } from '../account/displayIdentity'
+import { askPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
 import { rendererLogger } from '../log'
 import { announceRoomChange } from '../roomChanges'
 import { cacheFate } from './access'
@@ -49,7 +49,7 @@ export type ListReadPorts = {
     topicsOf: (group: string) => Promise<readonly string[]>
   }
   /** People an answer or an event brought: stored before the rows that name them are drawn. */
-  people: (rows: Identity[], sent?: number) => Promise<void>
+  people: (rows: Identity[], sent?: PeopleAsk) => Promise<void>
   /** Named without their person (@@@unnamed). */
   unnamed: (ids: readonly string[]) => void
   /** The whole list is being read, came (with the account log's number it is as of), or could not be read. */

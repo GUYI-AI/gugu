@@ -380,6 +380,31 @@ describe('who sits in a room', () => {
     expect(rosterVersion('me', 'g1')).toBe(4) // the stored roster, and the version owed past it
   })
 
+  // @@@people-read-order: a seat event's person is as of now in the people reads' own count, so the next read of them wins.
+  it('one a seat event brought in renames: the read the account log starts replaces their name and face', async () => {
+    const { askPeople } = await import('../../../../../apps/desktop/src/lib/account/displayIdentity')
+    const identity = (id: string) => imSelectors.identitiesById(at!.repository.snapshot())[id]
+    seats(1, 'me', 'ann')
+    await start(); await wait(1_000)
+    const stop = lookAtRosters(['g1'])
+    try {
+      await rosterCell('me', 'g1')
+      const put = vi.spyOn(at!.repository, 'putIdentities')
+      const before = askPeople()
+      push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v: 2, seats: [{ user_id: 'bob', type: 'agent', left: false, role: 'member', listen_mode: null, last_read_seq: 0, joined_seq: 1,
+        joined_at: '2026-12-13T05:00:09+00:00', person: { display_name: 'Codex 1', avatar: null } }] } }])
+      await wait(500)
+      expect(identity('bob')).toMatchObject({ display_name: 'Codex 1', avatar: null })
+      const stamp = put.mock.calls.find(([rows]) => rows.some(row => (row as { id: string }).id === 'bob'))![1]!
+      expect(stamp).toBeGreaterThan(before)
+      expect(stamp).toBeLessThan(askPeople())
+      backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
+      logs('agent_changed', { agent_user_id: 'bob' })
+      await wait(1_000)
+      expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+    } finally { stop() }
+  })
+
   describe('the account\'s roster version never goes down (@@@roster-floor-kept)', () => {
     const restart = async (): Promise<void> => { await at!.stop(); at = null; await start(); await wait(1_000) }
     const heard = async (v: number): Promise<void> => { push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v } }]); await wait(200) }

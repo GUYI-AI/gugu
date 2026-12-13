@@ -4,7 +4,7 @@ import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import type { CreateTopicInput } from './topics'
 import type { DiskFile } from './attachmentsEndpoint'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { askPeople, identityFromRow, profileFromRow, type Identity, type Profile } from './displayIdentity'
+import { askPeople, identityFromRow, profileFromRow, type Identity, type PeopleAsk, type Profile } from './displayIdentity'
 import { recordImTransaction } from './perfCounters'
 import { clearMessageWindows } from './messageWindows'
 import type { Conversation } from './sync/conversation'
@@ -88,7 +88,7 @@ type Listener<T> = (value: T, snapshot: ImRepositorySnapshot) => void
 
 export interface ImRepositoryTransaction {
   clear(): void
-  putIdentity(value: unknown, sent?: number): void
+  putIdentity(value: unknown, sent?: PeopleAsk): void
   putChat(value: Conversation, alias: string | null): void
   putRoster(value: StoredRoster): void
   delete(store: ImStoreName, key: IDBValidKey): void
@@ -99,7 +99,7 @@ export interface AccountImRepository {
   snapshot(): ImRepositorySnapshot
   transaction<T>(mutate: (transaction: ImRepositoryTransaction) => T | Promise<T>): Promise<T>
   /** `sent`: askPeople's, from when these rows were asked for; without it they are as of now (what I just saved). */
-  putIdentities(rows: readonly unknown[], sent?: number): Promise<void>
+  putIdentities(rows: readonly unknown[], sent?: PeopleAsk): Promise<void>
   subscribe<T>(selector: Selector<T>, listener: Listener<T>): () => void
   reset(): Promise<void>
   close(): void
