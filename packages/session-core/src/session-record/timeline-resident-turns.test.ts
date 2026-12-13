@@ -4,13 +4,13 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
-import type { SessionRecordSource, SessionTimeline, TimelineArchive, TimelineSegment, TimelineTurnStore } from './index';
+import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
 import { createSessionTimeline } from './index';
 import { createCodexJsonlSource } from './sources/codex-jsonl';
 import { createGuguJournalSource } from './sources/gugu-journal';
 
 // @@@resident-turns: a long record's settled turns leave memory for the turn store, and every reader still sees the
-// timeline a whole read in memory shows: the same turns, ids and seqs, however often it was archived and restored.
+// timeline a whole read in memory shows: the same turns, ids and seqs, however often it was checkpointed and read on.
 
 const THREAD_ID = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
 const START = Date.UTC(2026, 5, 18, 7, 0, 0);
@@ -74,20 +74,22 @@ function journal(starts: readonly number[]): SessionRecordSource {
   };
 }
 
-async function open(root: string, options: { store?: TimelineTurnStore; archive?: TimelineArchive | null; journal?: SessionRecordSource }) {
-  const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), {
+async function open(root: string, options: { store?: TimelineTurnStore; checkpoint?: FoldCheckpoint | null; journal?: SessionRecordSource }) {
+  const record = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+  const timeline = await createSessionTimeline(record(), {
     sessionId: 'long', newEpoch: () => 'e',
-    ...(options.store ? { turnStore: options.store } : {}),
-    ...(options.archive ? { archive: options.archive } : {}),
+    // A test journal starts again as it is (it holds its turns, not a file).
+    ...(options.store ? { turnStore: options.store, reopen: () => ({ source: record(), journal: options.journal ?? null }) } : {}),
+    ...(options.checkpoint ? { checkpoint: options.checkpoint } : {}),
     ...(options.journal ? { journal: options.journal } : {}),
   });
   disposers.push(() => timeline.dispose());
   return timeline;
 }
 
-/** As the fold thread does: read on from the archive, hand over the next one, stop. */
-async function fold(root: string, store: TimelineTurnStore, archive: TimelineArchive | null): Promise<TimelineArchive> {
-  const timeline = await open(root, { store, archive });
+/** As the fold thread does: read on from the checkpoint, hand over the next one, stop. */
+async function fold(root: string, store: TimelineTurnStore, checkpoint: FoldCheckpoint | null): Promise<FoldCheckpoint> {
+  const timeline = await open(root, { store, checkpoint });
   const next = await timeline.archive!();
   timeline.dispose();
   expect(next).not.toBeNull();
@@ -114,7 +116,7 @@ async function scrolledBack(timeline: SessionTimeline, limit: number): Promise<T
   return turns;
 }
 
-it('reads a long record in segments across archive round trips as one whole read in memory shows it', async () => {
+it('reads a long record in segments across checkpoint round trips as one whole read in memory shows it', async () => {
   const { root, file } = await stage(100);
   const store = memoryStore();
   const first = await fold(root, store, null);
@@ -123,14 +125,14 @@ it('reads a long record in segments across archive round trips as one whole read
   expect(second.stored.generation).toBe(first.stored.generation);
   await appendFile(file, turnLines(230, 300));
   const third = await fold(root, store, second);
-  // The archive holds the resident turns only; the rest are whole segments in the store.
+  // The checkpoint holds the resident turns only; the rest are whole segments in the store.
   expect(third.stored.count).toBeGreaterThanOrEqual(192);
   expect(third.stored.count % 64).toBe(0);
   expect(third.parser.transcript.committed.length).toBeLessThan(64 * 2);
 
   const notes = [START - 30_000, START + 10 * 60_000 + 30_000, START + 150 * 60_000 + 30_000, START + 299 * 60_000 + 30_000];
   const whole = await open(root, { journal: journal(notes) });
-  const stored = await open(root, { store, archive: third, journal: journal(notes) });
+  const stored = await open(root, { store, checkpoint: third, journal: journal(notes) });
   const expected = whole.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns;
   expect(expected).toHaveLength(304);
 
@@ -163,7 +165,9 @@ it('shows an undelivered message where it was sent, in a whole read and by pagin
   stored.syncInserts(failed);
   const expected = whole.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns;
   expect(expected.flatMap((turn, index) => (turn.id.startsWith('pending:') ? [[index, turn.id]] : []))).toEqual([[11, 'pending:failed-10:turn'], [301, 'pending:failed-299:turn']]);
-  expect(expected.map((turn) => turn.seq)).toEqual(expected.map((_, index) => index));
+  // Each stands between two places (the last after them all): every other turn keeps its place.
+  expect(expected.filter((turn) => !turn.id.startsWith('pending:')).map((turn) => turn.seq)).toEqual(Array.from({ length: 300 }, (_, index) => index));
+  expect(expected.map((turn) => turn.seq)).toEqual([...expected.map((turn) => turn.seq)].sort((a, b) => a - b));
   expect(await allPages(stored)).toEqual(expected);
   expect(await scrolledBack(stored, 20)).toEqual(expected);
 });
@@ -173,22 +177,22 @@ it('drains as it reads: a record read cold with a store holds the same turns', a
   const store = memoryStore();
   const whole = await open(root, {});
   const stored = await open(root, { store });
-  const archive = await stored.archive!();
-  expect(archive!.stored.count).toBeGreaterThan(0);
-  expect(store.segments.size).toBe(archive!.stored.count / 64);
+  const checkpoint = await stored.archive!();
+  expect(checkpoint!.stored.count).toBeGreaterThan(0);
+  expect(store.segments.size).toBe(checkpoint!.stored.count / 64);
   expect(await allPages(stored)).toEqual(whole.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns);
 });
 
 it('remembers an echo in the next native segment in either read order and after a reopen', async () => {
   const { root } = await stage(300);
   const store = memoryStore();
-  const archive = await fold(root, store, null);
+  const checkpoint = await fold(root, store, null);
   const whole = await open(root, {});
   const expected = whole.getSnapshot({ limit: 500 }).turns;
   const echoed = expected[64]!.items.find(item => item.kind === 'message' && item.role === 'user')!;
   const failed = [{ place: null, insert: { id: echoed.id, text: 'not the same words', sentAt: START + 63 * 60_000 + 30_000, undelivered: true as const } }];
   for (const reverse of [false, true]) {
-    const stored = await open(root, { store, archive });
+    const stored = await open(root, { store, checkpoint });
     stored.syncInserts(failed);
     const read = reverse ? (tl: SessionTimeline) => scrolledBack(tl, 20) : allPages;
     expect((await read(stored)).map(row => row.id)).toEqual(expected.map(row => row.id));
@@ -215,6 +219,8 @@ it('a journal echo stands for a pending input across the resident cut and after 
   expect(copies(await allPages(timeline))).toEqual(['held']);
   expect(copies(await scrolledBack(timeline, 50))).toEqual(['held']);
   sink.onReset('source_replaced');
+  // Turns are stored: the fold reads both again (`refold`), and the journal sends nothing yet.
+  await timeline.catchUp();
   expect(copies(await allPages(timeline))).toEqual(['pending:failed-next-page:turn']);
   write();
   expect(copies(await allPages(timeline))).toEqual(['held']);
@@ -223,11 +229,11 @@ it('a journal echo stands for a pending input across the resident cut and after 
 it('retires a visible placeholder as an older segment first supplies its message', async () => {
   const { root } = await stage(300);
   const store = memoryStore();
-  const archive = await fold(root, store, null);
+  const checkpoint = await fold(root, store, null);
   const whole = await open(root, {});
   const history = whole.getSnapshot({ limit: 500 }).turns;
   const id = history[5]!.items.find(item => item.kind === 'message' && item.role === 'user')!.id;
-  const timeline = await open(root, { store, archive });
+  const timeline = await open(root, { store, checkpoint });
   const inputs = [{ place: null, insert: { id, text: 'delayed', sentAt: START + 291 * 60_000, undelivered: true as const } }];
   timeline.syncInserts(inputs);
   const placeholder = 'pending:' + id + ':turn';
@@ -299,9 +305,10 @@ async function expectPagedJournal(records: number, count: number, startAt: (inde
   const expected = await allPages(whole);
   expect(expected).toHaveLength(records + count);
   expect(expected.filter((turn) => turn.id.startsWith('note-')).every((turn) => JSON.stringify(turn).includes('x'.repeat(20_000)))).toBe(true);
-  const kept = (stored as unknown as { journalWhole: Map<string, TranscriptTurn> }).journalWhole;
-  expect(kept.size).toBeGreaterThan(0);
-  expect(kept.size).toBeLessThan(64 * 2);
+  // The journal turns the fold holds whole (`TurnFold.journal`), its skeletons aside.
+  const heldWhole = () => (stored as unknown as { feed: { journal: { whole: boolean }[] } }).feed.journal.filter((one) => one.whole).length;
+  expect(heldWhole()).toBeGreaterThan(0);
+  expect(heldWhole()).toBeLessThan(64 * 2);
   const { cursor: _a, ...wholeSnapshot } = whole.getSnapshot();
   const { cursor: _b, ...storedSnapshot } = stored.getSnapshot();
   expect(storedSnapshot).toEqual(wholeSnapshot);
@@ -310,8 +317,8 @@ async function expectPagedJournal(records: number, count: number, startAt: (inde
   expect(await scrolledBack(stored, 20)).toEqual(expected);
   expect(await scrolledBack(whole, 20)).toEqual(expected);
   // Older turns were read back for those reads, and did not stay.
-  expect(read.length).toBeGreaterThanOrEqual(count - kept.size);
-  expect(kept.size).toBeLessThan(64 * 2);
+  expect(read.length).toBeGreaterThanOrEqual(count - heldWhole());
+  expect(heldWhole()).toBeLessThan(64 * 2);
 }
 
 it('pages a long journal: only its resident turns stay whole, and every reader sees what a whole journal shows', async () => {

@@ -12,7 +12,7 @@ import type { ToolImage, ToolNode } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import { messageReferenceId } from '../acp/models/turns/message-reference';
 import { RECENT_ACTION_MAX_ENTRIES, RECENT_ACTION_WINDOW_MS } from '../acp/recent-actions';
-import { findItem, forEachAction, PENDING_RESOLUTION, toolNameIn, TurnFold, type FoldChange, type FoldCheckpoint, type RecentAction } from './turn-fold';
+import { findItem, forEachAction, PENDING_RESOLUTION, toolNameIn, TurnFold, type FoldChange, type FoldCheckpoint, type RecentAction, type TurnFoldDeps } from './turn-fold';
 import type {
   PendingRequest,
   RecordCursor,
@@ -76,6 +76,10 @@ export interface TurnFeed {
   checkpoint?(): Promise<FoldCheckpoint | null>;
   /** The host's PTY engine ends changed: the fold ends its turns by them. */
   hostEndsChanged?(): void;
+  /** The journal holds the line `key` (`gugu:` and the line id its host writes a runtime turn under, `journalLineId`), not stored yet. */
+  journaled(key: string): boolean;
+  /** The runtime's turn: what its person sent, and the agent's ids for its prompts, name the record's copies (`HostPrompts.learn`). */
+  learn?(turn: TranscriptTurn): void;
   dispose(): void;
 }
 
@@ -106,6 +110,8 @@ export type SessionTimelineDeps = {
   promptTurns?: PromptTurnReceipts;
   /** Where settled turns go (@@@resident-turns); without one every turn stays in memory. */
   turnStore?: TimelineTurnStore;
+  /** The record and journal as new sources, for folding again once one starts over (`TurnFoldDeps.reopen`); required with a store. */
+  reopen?: TurnFoldDeps['reopen'];
   /** Settled turns leave the fold's memory once this many are held (`RESIDENT_TURNS`). */
   residentTurns?: number;
 };
@@ -152,6 +158,7 @@ export async function createSessionTimeline(source: SessionRecordSource, deps: S
     sessionId: deps.sessionId,
     ...(deps.journal ? { journal: deps.journal } : {}),
     ...(deps.turnStore ? { turnStore: deps.turnStore } : {}),
+    ...(deps.reopen ? { reopen: deps.reopen } : {}),
     ...(deps.hostTurnEnds ? { hostTurnEnds: () => deps.hostTurnEnds!.read() } : {}),
     ...(deps.hostPrompts ? { hostPrompts: deps.hostPrompts } : {}),
     ...(deps.promptTurns ? { promptTurns: deps.promptTurns } : {}),
@@ -244,6 +251,8 @@ class RecordTimeline implements SessionTimeline {
   private standalone: Placeholder[] = [];
   /** The undelivered inserts, oldest first: each drawn among the turns where it was sent (`placeholders`). */
   private undelivered: Placeholder[] = [];
+  /** The same, by the id of the turn each is drawn as. */
+  private undeliveredTurns = new Map<string, Placeholder>();
   private liveReply: SessionLiveReply | null = null;
   /** The runtime's turn in progress (`syncActiveTurn`): live like the rest of the side channels, never stored. */
   private runtimeTurn: TranscriptTurn | null = null;
@@ -439,7 +448,10 @@ class RecordTimeline implements SessionTimeline {
   /** A stored segment as shown: the messages that were not delivered among its turns where they were sent. */
   private async storedPage(segment: number): Promise<TranscriptTurn[]> {
     const { turns } = await this.feed.segment(segment);
+    const revision = this.echoes.revision;
     this.echoes.read(segment * TIMELINE_SEGMENT_TURNS, (segment + 1) * TIMELINE_SEGMENT_TURNS, turns, (seq) => seq);
+    // A message this segment holds retires its placeholder from the tail too: the readers following it are told.
+    if (this.echoes.revision !== revision) { this.needsPublish = true; this.publish(); }
     const ends = this.feed.segmentEnds();
     const own = this.undelivered.filter((input) => this.placeholderSegment(input, ends) === segment);
     return placeAmong(turns, own.map((input) => this.ownInsertTurn(input)), segment * TIMELINE_SEGMENT_TURNS);
@@ -572,6 +584,7 @@ class RecordTimeline implements SessionTimeline {
     this.echoes.sync(own);
     if (failed.length !== this.undelivered.length || failed.some((input, index) => this.undelivered[index] !== input)) {
       this.undelivered = failed;
+      this.undeliveredTurns = new Map(failed.map((input) => [this.ownInsertTurn(input).id, input]));
       this.knownSeq.clear();
     }
     this.drawn = null;
@@ -612,6 +625,7 @@ class RecordTimeline implements SessionTimeline {
     }
     this.runtimeTurn = turn;
     if (moved && this.runtimeState) this.runtimeDirty = true;
+    if (turn) this.feed.learn?.(turn);
     // @@@runtime-wakes-record - a turn starting, ending or getting a new item is when its record changes: the first
     // file of a record not written yet (`awaiting`), another file it goes on in, a child's. The runtime says so itself,
     // so finding those never rests on a directory notification alone.
@@ -732,8 +746,7 @@ class RecordTimeline implements SessionTimeline {
   /** The runtime's turns: the ones it let go of that the journal lacks yet, then the one it runs. */
   private liveTurns(): DrawnTurn[] {
     const runtime = this.runtimeTurn;
-    const tail = this.feed.tail();
-    if (this.heldTurns.length > 0) this.heldTurns = this.heldTurns.filter((held) => !(runtime && tookOver(runtime, held.turn)) && !journaled(held.turn, tail));
+    if (this.heldTurns.length > 0) this.heldTurns = this.heldTurns.filter((held) => !(runtime && tookOver(runtime, held.turn)) && !this.feed.journaled(`gugu:${held.turn.id}@${held.turn.startedAt ?? 0}`));
     return [...this.heldTurns, ...(runtime ? [{ turn: runtime, before: this.endedBeforeRuntime }] : [])];
   }
 
@@ -744,11 +757,15 @@ class RecordTimeline implements SessionTimeline {
     // An insert that came while nothing ran is a turn of its own until the agent's turn that took it has it. It stands
     // after the turns that had ended by then, before the turn that runs now. It is nobody's copy, and nothing is its.
     const own = this.standalone.filter(input => !this.echoes.has(input.id)).map(input => this.ownInsertTurn(input));
-    const drawn = withDrawnTurns(tail, live.map((one) => ({ ...one, turn: this.withInsertsOf(this.withRecordedPictures(one.turn)) })));
+    // An undelivered message is nobody's copy: the runtime's turns replace their copies among the others only.
+    const pending = this.undeliveredTurns;
+    const others = pending.size ? tail.filter((turn) => !pending.has(turn.id)) : tail;
+    const drawn = withDrawnTurns(others, live.map((one) => ({ ...one, turn: this.withInsertsOf(this.withRecordedPictures(one.turn)) })));
     const running = drawn.splice(drawn.length - live.length);
-    const shown = [...drawn, ...running.slice(0, this.heldTurns.length), ...own, ...running.slice(this.heldTurns.length)];
+    const placed = others === tail ? drawn : byPlace(drawn, tail.filter((turn) => pending.has(turn.id)));
+    const shown = [...placed, ...running.slice(0, this.heldTurns.length), ...own, ...running.slice(this.heldTurns.length)];
     // The runtime's turns come numbered by the runtime: each takes the place after the turn before it.
-    for (let index = drawn.length; index < shown.length; index += 1) {
+    for (let index = placed.length; index < shown.length; index += 1) {
       shown[index] = this.withSeq(shown[index]!, Math.floor(shown[index - 1]?.seq ?? this.feed.storedCount - 1) + 1);
     }
     return shown;
@@ -775,7 +792,7 @@ class RecordTimeline implements SessionTimeline {
   }
 
   private hiddenInsert(turn: TranscriptTurn): boolean {
-    const input = this.undelivered.find((one) => this.ownInsertTurn(one).id === turn.id);
+    const input = this.undeliveredTurns.get(turn.id);
     return !!input && this.echoes.has(input.id);
   }
 
@@ -1050,11 +1067,6 @@ class RecordTimeline implements SessionTimeline {
   }
 }
 
-/** The journal holds this turn of the runtime: the fold drew it from its line (`journalLineId`), by its name or line id. */
-function journaled(turn: TranscriptTurn, tail: readonly TranscriptTurn[]): boolean {
-  const line = `${turn.id}@${turn.startedAt ?? 0}`;
-  return tail.some((one) => one.id === line || (one.id === turn.id && one.referenceId !== undefined));
-}
 
 /**
  * `turns` (one stretch of the timeline, by seq, starting at seq `from`) with the undelivered messages drawn there (`own`,
@@ -1076,6 +1088,15 @@ function placeAmong(turns: readonly TranscriptTurn[], own: readonly TranscriptTu
     out.push(turn);
   }
   place(own.length - next, Math.floor(turns.at(-1)?.seq ?? from - 1) + 1);
+  return out;
+}
+
+/** Two runs of turns, each in the order of their places, as one. */
+function byPlace(a: readonly TranscriptTurn[], b: readonly TranscriptTurn[]): TranscriptTurn[] {
+  const out: TranscriptTurn[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) out.push(j >= b.length || (i < a.length && a[i]!.seq <= b[j]!.seq) ? a[i++]! : b[j++]!);
   return out;
 }
 

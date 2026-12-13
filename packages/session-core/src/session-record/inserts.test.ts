@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordSource, TimelineInsert } from './contract';
 import { InsertPlaces, drawnWith, placeInsert, withInserts } from './inserts';
-import { withJournalTurns } from './journal-turns';
+import { foldJournal } from './journal-turns';
 import { withDrawnTurns } from './runtime-turn';
 import { createSessionTimeline } from './timeline';
 
@@ -164,7 +164,8 @@ describe('the timeline draws the inserts its host holds', () => {
         timeline.syncActiveTurn(null);
         wrote(ran('second', 5000), ran('third', 6000));
         expect(order(timeline)).toEqual(['first', 'pending:failed:turn', 'second', 'third']);
-        expect(timeline.getSnapshot().turns.map((one) => one.seq)).toEqual([0, 1, 2, 3]);
+        // It stands between two places: no turn's place moves for it.
+        expect(timeline.getSnapshot().turns.map((one) => one.seq)).toEqual([0, 0.5, 1, 2]);
         const older = await timeline.getOlder({ beforeTurnId: 'second' });
         expect(older.turns.map((one) => one.id)).toEqual(['first', 'pending:failed:turn']);
         hold([], null);
@@ -265,9 +266,9 @@ describe('a record turn that began while a drawn turn ran', () => {
   it('steps aside while the turn runs, and is not drawn once the turn is journaled', () => {
     const running = { ...drawn, endedAt: undefined, outcome: undefined } as TranscriptTurn;
     expect(withDrawnTurns([first, next], [{ turn: running, before: new Set() }]).map((one) => one.id)).toEqual(['S:turn:1']);
-    expect(withJournalTurns([first, next], [drawn]).map((one) => one.id)).toEqual(['S:turn:1']);
+    expect(foldJournal([first, next], [drawn]).map(({ turn }) => turn.id)).toEqual(['S:turn:1']);
     // The turn after it began once it had ended: a turn to draw.
     const later: TranscriptTurn = { id: 'rec-3', seq: 3, initiator: 'user', startedAt: 3000, items: [echo('rec-q', 'and now?')] };
-    expect(withJournalTurns([first, next, later], [drawn]).map((one) => one.id)).toEqual(['S:turn:1', 'rec-3']);
+    expect(foldJournal([first, next, later], [drawn]).map(({ turn }) => turn.id)).toEqual(['S:turn:1', 'rec-3']);
   });
 });

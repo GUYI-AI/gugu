@@ -237,7 +237,7 @@ export function mergeIntoJournal(sessionId: string, incoming: readonly JournalLi
  * A turn the runtime committed, kept here as its host drew it: the journal is where what was drawn, and in which order,
  * is kept (what the agent wrote, the messages sent into the turn where they stood, gugu's own notices, an input the
  * agent keeps no record of, how the turn ended). An agent's record of the same turn (`recorded`) is read beside it, for
- * what only the record holds (`withJournalTurns`). A replay is history the runtime read back, already here.
+ * what only the record holds (`foldJournal`). A replay is history the runtime read back, already here.
  */
 export function journalCommittedTurn(event: { sessionId: string; providerId?: string; source: string; turn: TranscriptTurn }): Promise<void> {
   if (event.source === 'replay') return Promise.resolve();
@@ -250,10 +250,9 @@ export function journalCommittedTurn(event: { sessionId: string; providerId?: st
 }
 
 function committedLine(turn: TranscriptTurn, provider?: string | null): JournalLine {
-  // The record's copy keeps its own terminals. An exit must not make the journal append another whole turn.
-  const recorded = sessionRecordHarnessForProvider(provider) !== null;
-  const { terminals: _terminals, ...ended } = turn;
-  return lineOf(recorded ? ended : turn, recorded);
+  // The journal is the turn as drawn, its terminals too (@@@one-fold: an ACP session's turns are the journal's; the
+  // record only fills in what the journal lacks). A terminal ending after its turn is a revision of the turn, a line.
+  return lineOf(turn, sessionRecordHarnessForProvider(provider) !== null);
 }
 
 /**

@@ -2,90 +2,121 @@ import { mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   createSessionRecordSource,
-  createSessionTimeline,
+  emptyRecordSource,
+  FOLD_CHECKPOINT_VERSION,
+  readRecordImage,
+  TurnFold,
+  type FoldCheckpoint,
   type RecordLineageNode,
   type SessionRecordLocator,
-  TIMELINE_ARCHIVE_VERSION,
-  type TimelineArchive,
+  type TurnFoldDeps,
 } from '@gugu/session-core/session-record';
+import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { createTurnStore, keepTurnGeneration } from './turn-store';
 
 export type FoldRequest = {
-  locator: SessionRecordLocator;
+  /** The agent's record; null: it has none gugu reads, and the journal is all there is. */
+  locator: SessionRecordLocator | null;
+  /** Gugu's journal of the session (`session-journal.ts`), folded with the record. */
+  journal: SessionRecordLocator | null;
   parentLineage?: readonly RecordLineageNode[];
   sessionId: string;
   answerableQuestions?: boolean;
-  /** The checkpoint file: read before the fold, written after it. */
+  /** The host's PTY engine ends when asked (`pty-turn-ends.ts`); a live fold is told when they change. */
+  hostEnds?: readonly HostTurnEnd[];
+  /** The checkpoint file: read before the fold, written as it goes. */
   checkpoint: string;
   /** The session's turn store (`turn-store.ts`): the turns the checkpoint does not hold. */
   turns: string;
 };
 
-/** The fold thread's replies. An archive holds the resident turns only (@@@resident-turns), the rest are in the store. */
-export type FoldReply =
-  | { id: number; started: { fileBytes: number | null; at: number } }
-  | { id: number; archive: TimelineArchive | null }
-  | { id: number; error: { name: string; message: string } }
-  | { id: number; warning: string };
+/** The host's prompt receipts of the session (`native-prompt-receipt-keys.ts`), as the fold names turns by them. */
+export type Receipts = Pick<TurnFoldDeps, 'hostPrompts' | 'promptTurns'>;
+
+export type OpenedFold = {
+  fold: TurnFold;
+  /** Writes the fold's checkpoint, unless it says what the one on disk says. */
+  write(): Promise<void>;
+};
 
 /**
- * @@@fold-off-main - folding a long record is seconds of reducer work (a 277 MB Claude record: 5 s), and on the
- * main thread every viewer, tunnel and inbox waits behind it. So the fold runs on a worker thread: it starts from the
- * last checkpoint, reads only what the record grew since, and hands back the archive, which the main thread restores
- * in tens of milliseconds (`createSessionTimeline` with `archive`; 45 ms for that record). This thread is the only
- * writer of the checkpoint. `write` stores the archive as the next checkpoint; it is separate so the caller can hand
- * the archive over first.
+ * @@@fold-off-main - a session's fold (@@@one-fold: its record and journal, merged, settled turns in its store) runs
+ * on the fold thread: folding a long record is seconds of reducer work (a 277 MB Claude record: 5 s), and on the main
+ * thread every viewer, tunnel and inbox waits behind it. It starts from the last checkpoint and reads only what either
+ * source grew since. `live`: it follows what is written next, for a session open on the main thread
+ * (`fold-worker.ts`); else it reads to now and stops, for the index. This thread is the only writer of the checkpoint.
  */
-export async function foldRecord(request: FoldRequest, started?: (fileBytes: number | null, at: number) => void,
-  warn?: (message: string) => void): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
-  // Read once and let go: a fold follows nothing, so its readers start no poll or watch after their read.
-  const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, tailDriver: 'external' });
+export async function openFold(request: FoldRequest, options: {
+  live: boolean;
+  receipts?: Receipts;
+  hostEnds?: () => readonly HostTurnEnd[];
+  started?: (fileBytes: number | null, at: number) => void;
+  warn?: (message: string) => void;
+  onError?: (error: unknown) => void;
+}): Promise<OpenedFold> {
+  const own = request.locator ?? request.journal;
+  if (!own) throw new Error(`session ${request.sessionId}: neither a record nor a journal to read`);
+  // A fold that is not live reads once and lets go: its readers start no poll or watch after their read.
+  const reading = options.live ? {} : { tailDriver: 'external' as const };
+  const sources = () => ({
+    source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
+    journal: request.journal ? createSessionRecordSource(request.journal, reading) : null,
+  });
   const startedAt = Date.now();
   const checkpoint = await readCheckpoint(request.checkpoint);
   let failure: unknown = null;
-  const timeline = await createSessionTimeline(source, {
+  const { source, journal } = sources();
+  const hostEnds = options.hostEnds ?? (request.hostEnds ? () => request.hostEnds! : undefined);
+  const fold = new TurnFold(source, {
     sessionId: request.sessionId,
-    archive: checkpoint,
-    onError: (error) => { failure ??= error; },
+    journal,
+    checkpoint,
     turnStore: createTurnStore(request.turns),
+    reopen: sources,
+    readRecordImage,
+    onError: (error) => { failure ??= error; options.onError?.(error); },
+    ...(hostEnds ? { hostTurnEnds: hostEnds } : {}),
+    ...options.receipts,
     ...(request.answerableQuestions ? { answerableQuestions: true } : {}),
   });
-  if (started) {
+  try { await fold.begin(); } catch (error) { fold.dispose(); throw error; }
+  if (options.started) {
     // Asked once the source has found its record: before that, naming the file means searching the roots for it.
     const path = await source.recordPath?.().catch(() => null);
-    started(path ? await stat(path).then(info => info.size, () => null) : null, startedAt);
-  }
-  let archive: TimelineArchive | null;
-  try {
-    archive = await timeline.archive?.() ?? null;
-  } finally {
-    timeline.dispose();
+    options.started(path ? await stat(path).then(info => info.size, () => null) : null, startedAt);
   }
   // A fold goes on from the checkpoint in that checkpoint's generation of stored turns; any other generation means it
-  // could not, and read the record whole. Say so: a checkpoint nothing goes on from makes every open read everything.
-  const resumed = !!checkpoint && archive?.stored.generation === checkpoint.stored.generation;
-  if (checkpoint && !resumed) {
-    warn?.(`checkpoint not resumed, the record was read whole: version ${checkpoint.version}, generation ${checkpoint.stored.generation}`
+  // could not, and read both sources whole. Say so: a checkpoint nothing goes on from makes every open read everything.
+  if (checkpoint && fold.generation !== checkpoint.stored.generation) {
+    options.warn?.(`checkpoint not resumed, the record was read whole: generation ${checkpoint.stored.generation}`
       + ` (${checkpoint.stored.count} stored turns)${failure ? `: ${failure instanceof Error ? failure.message : String(failure)}` : ''}`);
   }
-  const write = async () => {
-    // Nothing new was read from where the checkpoint left off: the checkpoint on disk already says the same.
-    if (!archive || (resumed && archive.sourceBytes === checkpoint?.sourceBytes)) return;
+  let written = checkpoint && fold.generation === checkpoint.stored.generation ? said(checkpoint) : null;
+  let writing: Promise<void> = Promise.resolve();
+  const write = () => writing = writing.then(async () => {
+    const next = await fold.checkpoint();
+    if (!next || said(next) === written) return;
     await mkdir(dirname(request.checkpoint), { recursive: true });
     // Beside the target, so the rename is atomic.
     const tmp = `${request.checkpoint}.${process.pid}.fold.tmp`;
-    await writeFile(tmp, JSON.stringify(archive), 'utf8');
+    await writeFile(tmp, JSON.stringify(next), 'utf8');
     await rename(tmp, request.checkpoint);
-    await keepTurnGeneration(request.turns, archive.stored.generation);
-  };
-  return { archive, write };
+    await keepTurnGeneration(request.turns, next.stored.generation);
+    written = said(next);
+  });
+  return { fold, write };
+}
+
+/** Where a checkpoint has read both sources to, and what it stored: two that say the same hold the same. */
+function said(checkpoint: FoldCheckpoint): string {
+  return JSON.stringify([checkpoint.resume, checkpoint.journalResume, checkpoint.stored.generation, checkpoint.stored.count, checkpoint.sourceBytes]);
 }
 
 /**
- * The checkpoint, or null when there is none. One that does not parse, or that an earlier version wrote (its shape is
- * not this version's: one without `stored` predates the turn store), is removed, and the fold reads the whole record.
+ * The checkpoint, or null when there is none. One that does not parse, or that another version wrote, is removed, and
+ * the fold reads both sources whole.
  */
-async function readCheckpoint(file: string): Promise<TimelineArchive | null> {
+export async function readCheckpoint(file: string): Promise<FoldCheckpoint | null> {
   let raw: string;
   try {
     // One positional read of the size it has now: a checkpoint is written whole by rename, never appended.
@@ -103,8 +134,8 @@ async function readCheckpoint(file: string): Promise<TimelineArchive | null> {
     throw error;
   }
   try {
-    const parsed = JSON.parse(raw) as TimelineArchive;
-    if (parsed && typeof parsed === 'object' && parsed.version === TIMELINE_ARCHIVE_VERSION) return parsed;
+    const parsed = JSON.parse(raw) as FoldCheckpoint;
+    if (parsed && typeof parsed === 'object' && parsed.version === FOLD_CHECKPOINT_VERSION) return parsed;
   } catch { /* removed below */ }
   await rm(file, { force: true });
   return null;

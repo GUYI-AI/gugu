@@ -8,7 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { awaitPending } from '../../../../../tests/support/awaitFact';
 
 import type { RecordEntry, SessionRecordSource, TimelineAfterResult } from '../contract';
-import { createSessionTimeline, type TimelineArchive } from '../timeline';
+import { createSessionTimeline } from '../timeline';
+import type { FoldCheckpoint } from '../turn-fold';
 import {
   boundaryEntries,
   collectItems,
@@ -203,15 +204,15 @@ describe('codex rollout 记录源', () => {
 
   it('resets an old client after restoring a stale archive, even after the publisher passes its old seq', async () => {
     const { root, file } = await stage();
-    const open = async (epoch: string, archive?: TimelineArchive | null) => {
+    const open = async (epoch: string, checkpoint?: FoldCheckpoint | null) => {
       const source = createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
-      const timeline = await createSessionTimeline(source, { sessionId: 'cursor-owner', newEpoch: () => epoch, archive });
+      const timeline = await createSessionTimeline(source, { sessionId: 'cursor-owner', newEpoch: () => epoch, checkpoint });
       disposers.push(() => timeline.dispose());
       return timeline;
     };
     const before = await open('publisher-before');
     const savedCursor = before.getSnapshot().cursor;
-    const archive = JSON.parse(JSON.stringify(await before.archive!())) as TimelineArchive;
+    const checkpoint = JSON.parse(JSON.stringify(await before.archive!())) as FoldCheckpoint;
     // These host updates were visible to a client, but never reached the last disk archive.
     const hostUpdate = (timeline: typeof before, revision: number) => timeline.syncPendingRequests([
       { itemId: 'host-card', kind: 'permission', title: `Revision ${revision}`, options: [] },
@@ -219,10 +220,10 @@ describe('codex rollout 记录源', () => {
     for (let revision = 0; revision < 12; revision++) hostUpdate(before, revision);
     expect(before.getAfter(savedCursor).ok).toBe(true);
     const clientCursor = before.getSnapshot().cursor;
-    expect(clientCursor.seq).toBeGreaterThan(archive.seq);
+    expect(clientCursor.seq).toBeGreaterThan(savedCursor.seq);
     before.dispose();
 
-    const resumed = await open('publisher-after', archive);
+    const resumed = await open('publisher-after', checkpoint);
     const line = (type: string, payload: object) => JSON.stringify({ type, timestamp: '2026-06-18T08:00:00Z', payload });
     await appendFile(file, [
       line('event_msg', { type: 'task_started' }),
@@ -612,15 +613,15 @@ describe('codex rollout 记录源', () => {
       ]);
     });
 
-    it('Codex 0.174 records an exec-made picture as an Extension item: drawn while the turn runs and after reopening from the archive', async () => {
+    it('Codex 0.174 records an exec-made picture as an Extension item: drawn while the turn runs and after reopening from the checkpoint', async () => {
       const lines = (await readFile(EXTENSION_IMAGE_FIXTURE, 'utf8')).split('\n').filter((line) => line.trim());
       const generation = JSON.parse(lines.find((line) => line.includes('"Extension"'))!).payload.item as { id: string; result: string };
       const picture = { mimeType: 'image/jpeg', data: generation.result };
       const running = lines.findIndex((line) => line.includes('"custom_tool_call_output"')) + 1;
       const { root, file } = await stage(lines.slice(0, running));
-      const open = async (archive?: TimelineArchive) => {
+      const open = async (checkpoint?: FoldCheckpoint) => {
         const source = createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }, { pollIntervalMs: 50 });
-        const timeline = await createSessionTimeline(source, { sessionId: 'conv-codex', archive, readRecordImage });
+        const timeline = await createSessionTimeline(source, { sessionId: 'conv-codex', checkpoint, readRecordImage });
         disposers.push(() => timeline.dispose());
         return timeline;
       };
@@ -635,10 +636,10 @@ describe('codex rollout 记录源', () => {
 
       await appendFile(file, lines.slice(running).join('\n') + '\n');
       await vi.waitFor(() => expect(live.getSnapshot().turns.at(-1)?.outcome).toMatchObject({ kind: 'done' }), { timeout: 5000 });
-      const archive = JSON.parse(JSON.stringify(await live.archive!())) as TimelineArchive;
+      const checkpoint = JSON.parse(JSON.stringify(await live.archive!())) as FoldCheckpoint;
       live.dispose();
 
-      const reopened = await open(archive);
+      const reopened = await open(checkpoint);
       expect(generated(reopened)).toMatchObject([{ toolCallId: generation.id, status: 'done' }]);
       await expect(reopened.readToolImage!(generated(reopened)[0]!.id, 0)).resolves.toEqual(picture);
     });

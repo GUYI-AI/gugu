@@ -19,6 +19,7 @@ export {
   type TurnFeed,
 } from './timeline';
 export { FOLD_CHECKPOINT_VERSION, RESIDENT_TURNS, TurnFold, type FoldChange, type FoldCheckpoint, type TurnFoldDeps } from './turn-fold';
+export { learnable } from './host-prompts';
 
 export {
   LOCAL_PAYLOAD_BUDGET,

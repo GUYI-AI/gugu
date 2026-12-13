@@ -2,7 +2,7 @@ import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { foldRecord, type FoldRequest } from './fold';
+import { openFold, type FoldRequest } from './fold';
 import { timelineFactory } from './record-timeline';
 
 let userData: string;
@@ -19,14 +19,15 @@ vi.mock('./fold-client', async (importOriginal) => {
   return {
     FoldThreadError,
     createFoldClient: () => ({
-      async fold(request: FoldRequest) {
+      // The fold as the thread keeps it live (`fold-worker.ts`), here: a fold is the feed its timeline follows.
+      async open(request: FoldRequest) {
         outcomes.asked += 1;
         const outcome = outcomes.next.shift() ?? 'fold';
         if (outcome === 'thread') throw new FoldThreadError('Session timeline fold thread exited (1)');
         if (outcome === 'record') throw Object.assign(new Error('claude 会话记录还没写出来'), { name: 'SessionRecordNotFoundError' });
-        const { archive, write } = await foldRecord(request);
+        const { fold, write } = await openFold(request, { live: true });
         await write();
-        return archive;
+        return fold;
       },
     }),
   };
@@ -73,8 +74,8 @@ it('fails the open with the record\'s own failure as the fold met it, without as
   expect(outcomes.asked).toBe(1);
 });
 
-it('does not ask the fold thread for a record that cannot be resumed', async () => {
+it('folds a record that cannot be resumed on the fold thread too: no record is read on this thread', async () => {
   await timelineFactory!({ conversationId: SESSION, locator: { harness: 'opencode', providerSessionId: SESSION, roots: [join(userData, 'none.db')] } })
     .then((timeline) => timeline.dispose(), () => undefined);
-  expect(outcomes.asked).toBe(0);
+  expect(outcomes.asked).toBe(1);
 });

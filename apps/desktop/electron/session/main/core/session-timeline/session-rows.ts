@@ -215,7 +215,8 @@ export function indexSource(row: SessionRow, location: SessionRecordLocation): I
   const acp = summaryRuntime(row.runtime) === 'acp';
   return {
     locator,
-    journal: journalHasTurns(row.id) ? journalLocator(row.id) : null,
+    // As the session's timeline folds it (`timeline-entries.ts`): both folds go on from one checkpoint.
+    journal: acp || journalHasTurns(row.id) ? journalLocator(row.id) : null,
     ...(!acp && locator ? { hostEnds: ptyTurnEnds(row.id, locator.providerSessionId).read() } : {}),
   };
 }

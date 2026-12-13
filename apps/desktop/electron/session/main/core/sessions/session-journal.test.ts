@@ -102,13 +102,14 @@ it('adds no copy to a journal a previous host wrote, old copies included', async
   expect(await restarted.journalTurns('S')).toEqual([failed]);
 });
 
-// The record's copy of a recorded turn keeps its own terminals. A terminal the turn started that exits later changes only the terminals: nothing is written.
-it('keeps a recorded turn without its terminals, so a terminal exiting later writes nothing', async () => {
+// The journal is the turn as drawn, its terminals too: a terminal the turn started that exits later is a revision of it.
+it('keeps a recorded turn with its terminals, and a terminal exiting later as the turn\'s next line', async () => {
   const terminal: TerminalState = { terminalId: 't1', owner: 'agent', canKill: false, command: 'npm run dev', args: [], cwd: '/w', output: 'ready', truncated: false, exitStatus: null };
+  const exited = { ...terminal, output: 'ready\nbye', exitStatus: { exitCode: 0, signal: null } };
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: { ...failed, terminals: [terminal] } });
-  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'backfill', turn: { ...failed, terminals: [{ ...terminal, output: 'ready\nbye', exitStatus: { exitCode: 0, signal: null } }] } });
-  expect(await ids()).toEqual(['S:turn:7@1000']);
-  expect((await journalTurns('S'))[0]!.terminals).toBeUndefined();
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'backfill', turn: { ...failed, terminals: [exited] } });
+  expect(await ids()).toEqual(['S:turn:7@1000', 'S:turn:7@1000']);
+  expect((await journalTurns('S'))[0]!.terminals).toEqual([exited]);
 });
 
 const live = (startedAt: number): TranscriptTurn => ({ ...committed(undefined), startedAt, outcome: undefined, endedAt: undefined });

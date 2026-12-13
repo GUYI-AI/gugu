@@ -12,6 +12,18 @@ export type PromptTurnReceipts = { byReceipt(digest: string): PromptTurn[]; byNa
 export type TurnNameMiss = 'not-a-prompt' | 'no-receipt' | 'ambiguous';
 
 /**
+ * What `HostPrompts.learn` reads of a runtime turn: its name, its person's messages, and the messages and thoughts the
+ * agent numbered (their ids alone). A fold on another thread learns from this, not from the whole turn as it streams.
+ */
+export function learnable(turn: TranscriptTurn): TranscriptTurn {
+  const items = turn.items.flatMap((item): TranscriptItem[] => {
+    if (item.kind === 'message' && item.role === 'user') return [item];
+    return ownMessageId(item) ? [{ kind: item.kind, id: item.id, seq: item.seq, ...('role' in item ? { role: item.role } : {}), text: '' } as TranscriptItem] : [];
+  });
+  return { id: turn.id, seq: turn.seq, initiator: turn.initiator, ...(turn.referenceId ? { referenceId: turn.referenceId } : {}), items };
+}
+
+/**
  * A person's prompt as they sent it, in place of the native prompt an agent's record holds for it.
  *
  * The host sends a person's words with lines of its own (where an attached file is, how to send it again) and the

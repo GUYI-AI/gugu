@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import * as archiveStore from './archive-store';
-import { foldRecord, type FoldRequest } from './fold';
+import { openFold, type FoldRequest } from './fold';
 import { timelineFactory } from './record-timeline';
 
 let userData: string;
@@ -17,10 +17,10 @@ vi.mock('../sessions/native-prompt-receipts', () => ({ nativePromptReceipt: () =
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn() } }));
 vi.mock('./fold-client', () => ({
   createFoldClient: () => ({
-    async fold(request: FoldRequest) {
-      const { archive, write } = await foldRecord(request);
+    async open(request: FoldRequest) {
+      const { fold, write } = await openFold(request, { live: true });
       await write();
-      return archive;
+      return fold;
     },
   }),
 }));

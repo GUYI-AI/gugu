@@ -1,49 +1,248 @@
-import { parentPort } from 'node:worker_threads';
-import { foldRecord, type FoldReply, type FoldRequest } from './fold';
+import Database from 'better-sqlite3';
+import { parentPort, workerData } from 'node:worker_threads';
+import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
+import type { FoldChange, TurnFold } from '@gugu/session-core/session-record';
+import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
+import { receiptReaders } from '../sessions/native-prompt-receipt-keys';
+import { openFold, type FoldRequest, type OpenedFold } from './fold';
+import type { FeedCall, FeedPush, FoldMessage, FoldReply } from './fold-protocol';
 import { startable, type FoldJob, type FoldLane } from './fold-schedule';
 
 const port = parentPort;
 if (!port) throw new Error('The session timeline fold requires a worker thread');
+const send = (reply: FoldReply) => port.postMessage(reply);
+
+/** The host's prompt receipts (`native-prompt-receipt-keys.ts`), read here through a connection of this thread's own. */
+const database = (workerData as { database?: string | null } | null)?.database ?? null;
+const kv = database ? new Database(database, { readonly: true, fileMustExist: true, timeout: 1000 }).prepare<[string], { value: string }>('SELECT value FROM kv WHERE key = ?') : null;
+const receipts = (sessionId: string) => kv ? receiptReaders(sessionId, (key) => kv.get(key)?.value) : {};
+
+/** How long a live fold's checkpoint waits after a change before it is written; a fold closing writes it at once. */
+const CHECKPOINT_DELAY_MS = 30_000;
 
 /**
- * The folds asked for, started as `startable` allows (`fold-schedule.ts`). One session's folds run one at a time, each
- * with its checkpoint written before the next starts, which then goes on from it, reading only what the record grew
- * since. Two at once would each read the record whole, and each write would keep only its own generation of stored
- * turns, removing the other's: the checkpoint written last would name stored turns the first write removed.
+ * A session's fold kept live for the main thread's readers (`FoldMessage.open`): one per session, however many read it.
+ * Each reader is a feed: it was sent the tail as it was at its last push (`sent`, by turn id), and is sent what changed.
  */
-type Job = FoldJob & { id: number; request: FoldRequest };
+type Live = {
+  key: string;
+  opened: OpenedFold;
+  hostEnds: readonly HostTurnEnd[];
+  feeds: Map<number, { sent: Map<string, TranscriptTurn>; keys: string }>;
+  queued: FoldChange | null;
+  timer: ReturnType<typeof setTimeout> | null;
+  stop: () => void;
+};
+const sessions = new Map<string, Live | Promise<Live>>();
+const feeds = new Map<number, Live>();
+let nextFeed = 0;
+
+/**
+ * The folds asked for, started as `startable` allows (`fold-schedule.ts`): a fold's first read is the heavy part, so a
+ * live fold is a job until it is open. One session's jobs run one at a time, each going on from the checkpoint the
+ * one before wrote: two at once would each read the record whole, and each write would keep only its own generation
+ * of stored turns, removing the other's.
+ */
+type Job = FoldJob & { run: () => Promise<void> };
 const queued: Job[] = [];
 const running: Job[] = [];
+
+function enqueue(session: string, lane: FoldLane, run: () => Promise<void>): void {
+  queued.push({ session, lane, run });
+  startReady();
+}
 
 function startReady(): void {
   for (const job of startable(queued, running)) {
     queued.splice(queued.indexOf(job), 1);
     running.push(job);
-    // A fold that throws past its own reply (its port gone) still frees its place, then rejects loudly.
-    void fold(job.id, job.request).finally(() => {
+    // A job that throws past its own reply (its port gone) still frees its place, then rejects loudly.
+    void job.run().finally(() => {
       running.splice(running.indexOf(job), 1);
       startReady();
     });
   }
 }
 
-port.on('message', (message: { id: number; request: FoldRequest; lane: FoldLane }) => {
-  queued.push({ id: message.id, request: message.request, lane: message.lane, session: message.request.checkpoint });
-  startReady();
+port.on('message', (message: FoldMessage) => {
+  if ('fold' in message) enqueue(message.fold.checkpoint, message.lane, () => foldOnce(message.id, message.fold));
+  else if ('open' in message) {
+    const known = sessions.get(message.open.checkpoint);
+    if (known) void Promise.resolve(known).then((live) => attach(message.id, live), (error: unknown) => fail(message.id, error));
+    else enqueue(message.open.checkpoint, 'open', () => openLive(message.id, message.open));
+  } else if ('close' in message) close(message.feed);
+  else if ('hostEnds' in message) {
+    const live = feeds.get(message.feed);
+    if (live) { live.hostEnds = message.hostEnds; live.opened.fold.hostEndsChanged(); }
+  } else if ('learn' in message) feeds.get(message.feed)?.opened.fold.learn(message.learn);
+  else void call(message.id, message.feed, message.call);
 });
 
-async function fold(id: number, request: FoldRequest): Promise<void> {
-  const send = (reply: FoldReply) => port!.postMessage(reply);
-  let write: () => Promise<void>;
+const errorOf = (error: unknown) => ({ name: error instanceof Error ? error.name : 'Error', message: error instanceof Error ? error.message : String(error) });
+
+function fail(id: number, error: unknown): void {
+  send({ id, error: errorOf(error) });
+}
+
+const warnFor = (request: FoldRequest) => (warning: string) => send({ warning: `${request.sessionId}: ${warning}` });
+
+/** Both sources read to now and the checkpoint written, for the index; a live fold of the session writes its own. */
+async function foldOnce(id: number, request: FoldRequest): Promise<void> {
   try {
-    const folded = await foldRecord(request, (fileBytes, at) => send({ id, started: { fileBytes, at } }),
-      warning => send({ id, warning: `${request.sessionId}: ${warning}` }));
-    write = folded.write;
-    send({ id, archive: folded.archive });
+    const known = sessions.get(request.checkpoint);
+    if (known) {
+      await (await known).opened.write();
+    } else {
+      const opened = await openFold(request, { live: false, receipts: receipts(request.sessionId), warn: warnFor(request),
+        started: (fileBytes, at) => send({ id, started: { fileBytes, at } }) });
+      try { await opened.write(); } finally { opened.fold.dispose(); }
+    }
+    send({ id, folded: true });
   } catch (error) {
-    send({ id, error: { name: error instanceof Error ? error.name : 'Error', message: error instanceof Error ? error.message : String(error) } });
-    return;
+    fail(id, error);
   }
-  await write().catch((error: unknown) =>
-    send({ id, warning: `checkpoint not written: ${error instanceof Error ? error.message : String(error)}` }));
+}
+
+async function openLive(id: number, request: FoldRequest): Promise<void> {
+  const opening = (async (): Promise<Live> => {
+    const live: Live = { key: request.checkpoint, opened: undefined!, hostEnds: request.hostEnds ?? [], feeds: new Map(), queued: null, timer: null, stop: () => {} };
+    live.opened = await openFold(request, { live: true, receipts: receipts(request.sessionId), warn: warnFor(request),
+      hostEnds: () => live.hostEnds, started: (fileBytes, at) => send({ id, started: { fileBytes, at } }),
+      onError: (error) => { for (const feed of live.feeds.keys()) send({ feed, failed: errorOf(error) }); } });
+    live.stop = live.opened.fold.subscribe((change) => changed(live, change));
+    // The first read is folded now: a checkpoint that goes on from here.
+    void live.opened.write().catch((error: unknown) => send({ warning: `${request.sessionId}: checkpoint not written: ${String(error)}` }));
+    return live;
+  })();
+  sessions.set(request.checkpoint, opening);
+  try {
+    const live = await opening;
+    sessions.set(request.checkpoint, live);
+    attach(id, live);
+  } catch (error) {
+    sessions.delete(request.checkpoint);
+    fail(id, error);
+  }
+}
+
+function attach(id: number, live: Live): void {
+  const feed = ++nextFeed;
+  live.feeds.set(feed, { sent: new Map(), keys: '' });
+  feeds.set(feed, live);
+  send({ id, opened: pushOf(live, feed, {}, true) });
+}
+
+function close(feed: number): void {
+  const live = feeds.get(feed);
+  if (!live) return;
+  feeds.delete(feed);
+  live.feeds.delete(feed);
+  if (live.feeds.size > 0) return;
+  sessions.delete(live.key);
+  if (live.timer) clearTimeout(live.timer);
+  live.stop();
+  void live.opened.write().catch(() => {}).finally(() => live.opened.fold.dispose());
+}
+
+/** A change is pushed once this turn of the event loop is done: a batch of record lines is one push. */
+function changed(live: Live, change: FoldChange): void {
+  const first = live.queued === null;
+  live.queued = { ...live.queued, ...change, ...(live.queued?.questions || change.questions ? { questions: [...live.queued?.questions ?? [], ...change.questions ?? []] } : {}) };
+  if (first) setImmediate(() => {
+    const next = live.queued!;
+    live.queued = null;
+    for (const feed of live.feeds.keys()) send({ feed, push: pushOf(live, feed, next, !!next.reset) });
+  });
+  live.timer ??= setTimeout(() => {
+    live.timer = null;
+    void live.opened.write().catch((error: unknown) => send({ warning: `checkpoint not written: ${String(error)}` }));
+  }, CHECKPOINT_DELAY_MS);
+}
+
+function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): FeedPush {
+  const fold = live.opened.fold;
+  const own = live.feeds.get(feed)!;
+  const sent = new Map<string, TranscriptTurn>();
+  const order: string[] = [];
+  const turns: TranscriptTurn[] = [];
+  for (const turn of fold.tail()) {
+    order.push(turn.id);
+    sent.set(turn.id, turn);
+    if (whole || own.sent.get(turn.id) !== turn) turns.push(transportable(turn, fold));
+  }
+  own.sent = sent;
+  const questions = fold.questions();
+  const lines = fold.journalLines();
+  const keys = lines.join('\n');
+  const keysChanged = whole || keys !== own.keys;
+  own.keys = keys;
+  return {
+    feed,
+    change,
+    epoch: fold.epoch,
+    storedCount: fold.storedCount,
+    segmentEnds: fold.segmentEnds(),
+    order,
+    turns,
+    questions: whole ? [...questions.values()] : (change.questions ?? []).flatMap((itemId) => questions.get(itemId) ?? []),
+    recentActions: fold.recentActions(),
+    agents: fold.agents,
+    lastActivityAt: fold.lastActivityAt,
+    awaiting: fold.awaiting(),
+    lineage: fold.lineage(),
+    ...(keysChanged ? { journalKeys: lines } : {}),
+  };
+}
+
+const transported = new WeakMap<TranscriptTurn, TranscriptTurn>();
+
+/**
+ * A tail turn as the main thread holds it: each picture as its ref (its type and size, read from here when shown), and
+ * a ref this fold cannot read back left out (`holdsPictures`), as a page drops one.
+ */
+function transportable(turn: TranscriptTurn, fold: TurnFold): TranscriptTurn {
+  const kept = transported.get(turn);
+  if (kept) return kept;
+  const items = withRefs(turn.items, fold);
+  const value = items ? { ...turn, items } : turn;
+  transported.set(turn, value);
+  return value;
+}
+
+function withRefs(items: readonly TranscriptItem[], fold: TurnFold): TranscriptItem[] | null {
+  let changed = false;
+  const next = items.map((item) => {
+    let out = item;
+    if (item.kind === 'tool-group') {
+      const children = withRefs(item.children, fold);
+      if (children) out = { ...item, children } as TranscriptItem;
+    } else if ('images' in item && item.images?.length) {
+      const { images, ...rest } = item;
+      out = { ...rest, imageRefs: images.map(({ mimeType, data }) => ({ mimeType, chars: data.length })) } as TranscriptItem;
+    } else if ('imageRefs' in item && item.imageRefs?.length && !fold.holdsPictures(item)) {
+      const { imageRefs: _refs, ...rest } = item;
+      out = rest as TranscriptItem;
+    }
+    if (out !== item) changed = true;
+    return out;
+  });
+  return changed ? next : null;
+}
+
+async function call(id: number, feed: number, asked: FeedCall): Promise<void> {
+  const live = feeds.get(feed);
+  if (!live) { fail(id, new Error(`fold feed ${feed} is closed`)); return; }
+  const fold = live.opened.fold;
+  try {
+    let result: unknown;
+    if ('segment' in asked) result = await fold.segment(asked.segment);
+    else if ('toolImage' in asked) result = await fold.readToolImage(asked.toolImage.itemId, asked.toolImage.index);
+    else if ('recordedPicture' in asked) {
+      const { toolCallId, index } = asked.recordedPicture;
+      result = await fold.readRecordedPicture({ kind: 'execute-tool-call', id: '', seq: 0, toolCallId } as unknown as TranscriptItem, index);
+    } else { await fold.catchUp(); result = null; }
+    send({ id, result });
+  } catch (error) {
+    fail(id, error);
+  }
 }

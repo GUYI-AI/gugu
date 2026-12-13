@@ -108,11 +108,14 @@ function memoryStore(): TimelineTurnStore {
 type Open = { store?: TimelineTurnStore; residentTurns?: number; checkpoint?: FoldCheckpoint | null };
 
 async function open(records: string, journalRoot: string | null, options: Open = {}): Promise<SessionTimeline> {
-  const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [records] }), {
-    sessionId: 'S', newEpoch: () => 'e', turnStore: options.store ?? memoryStore(),
+  const sources = () => ({ source: createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [records] }),
+    journal: journalRoot ? createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] }) : null });
+  const { source, journal } = sources();
+  const timeline = await createSessionTimeline(source, {
+    sessionId: 'S', newEpoch: () => 'e', turnStore: options.store ?? memoryStore(), reopen: sources,
     ...(options.residentTurns ? { residentTurns: options.residentTurns } : {}),
     ...(options.checkpoint ? { checkpoint: options.checkpoint } : {}),
-    ...(journalRoot ? { journal: createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] }) } : {}),
+    ...(journal ? { journal } : {}),
   });
   disposers.push(() => timeline.dispose());
   return timeline;
