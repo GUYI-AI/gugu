@@ -1,4 +1,4 @@
-import { makeAutoObservable } from 'mobx';
+import { makeAutoObservable, observable } from 'mobx';
 import type { ViewId, WrapParams } from '@renderer/app/view-registry';
 
 const MAX_STACK_SIZE = 50;
@@ -42,7 +42,7 @@ function flatten(entries: HistoryEntry[]): HistoryEntry[] {
  *   future entity-cleanup; it is not called in the initial iteration.
  */
 export class NavigationHistoryStore {
-  /** Append-only log; not observable — only `index` drives reactivity. */
+  /** Pruning may remove the forward tail without moving the cursor. Observe replacement only, not individual entries. */
   entries: HistoryEntry[] = [];
   index = -1;
 
@@ -51,7 +51,7 @@ export class NavigationHistoryStore {
 
   constructor() {
     makeAutoObservable(this, {
-      entries: false,
+      entries: observable.ref,
       canGoBack: true,
       canGoForward: true,
     });
@@ -131,7 +131,8 @@ export class NavigationHistoryStore {
    */
   prune(predicate: (entry: HistoryEntry) => boolean): void {
     const currentEntry = this.entries[this.index];
-    this.entries = flatten(this.entries.filter((e) => !predicate(e)));
+    const retained = flatten(this.entries.filter((e) => !predicate(e)));
+    if (retained.length !== this.entries.length) this.entries = retained;
     const newIndex = currentEntry ? this.entries.indexOf(currentEntry) : -1;
     this.index = newIndex !== -1 ? newIndex : this.entries.length - 1;
   }
