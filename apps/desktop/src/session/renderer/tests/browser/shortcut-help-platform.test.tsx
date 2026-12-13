@@ -1,4 +1,5 @@
-import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format';
+import { formatHotkeyText, formatShortcutKey, getShortcutKeys } from '@renderer/lib/ui/shortcut-format';
+import { detectPlatform, parseHotkey } from '@tanstack/react-hotkeys';
 import { act } from 'react';
 import { userEvent } from '@vitest/browser/context';
 import KeyboardSettingsCard from '@renderer/features/settings/components/KeyboardSettingsCard';
@@ -65,7 +66,9 @@ it('finds a shortcut by its name, or by its key as the keycaps write it', async 
   await userEvent.fill(search, formatHotkeyText('Mod+L'));
   expect(rowIds(container)).toEqual(['session.browserFocusUrl']);
   // The parts of a key in any order: as the keycaps write them, reversed, and as text.
-  await userEvent.fill(search, [...formatHotkeyText('Mod+Shift+N')].reverse().join(''));
+  // Reversed by key, not by character: Ctrl+Shift+N → N+Shift+Ctrl, ⇧⌘N → N+⌘+⇧.
+  const keycaps = getShortcutKeys(parseHotkey('Mod+Shift+N', detectPlatform())).map((key) => formatShortcutKey(key));
+  await userEvent.fill(search, keycaps.reverse().join('+'));
   expect(rowIds(container)).toEqual(['app.newGroupChat']);
   await userEvent.fill(search, 'shift+mod+n');
   expect(rowIds(container)).toEqual(['app.newGroupChat']);
