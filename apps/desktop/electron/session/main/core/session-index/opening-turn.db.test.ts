@@ -79,7 +79,7 @@ it('search keeps just the creation message when the first index read falls betwe
   await journalCommittedTurn({ sessionId: 's', providerId: 'codex', source: 'live', turn: parser.history.at(-1)! });
   timeline.syncActiveTurn(null);
   await timeline.catchUp();
-  expect(timeline.getSnapshot().turns).toHaveLength(1);
+  expect((await timeline.getSnapshot()).turns).toHaveLength(1);
   unfollow();
   await stopSessionIndex();
   expect(matchSessionTurns(fixture.sqlite, text, 30, 0, 'history_search').map(hit => hit.itemId)).toEqual([messageId]);

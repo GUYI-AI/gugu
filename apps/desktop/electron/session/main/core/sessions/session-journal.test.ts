@@ -211,7 +211,7 @@ it('tells its readers once a change is on disk, and a journal read with no poll 
     await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) });
     expect(told).toEqual(['S']);
     await Promise.all(caught);
-    expect(timeline.getSnapshot().turns.map((turn) => turn.id)).toEqual(['S:turn:7']);
+    expect((await timeline.getSnapshot()).turns.map((turn) => turn.id)).toEqual(['S:turn:7']);
   } finally { stop(); timeline.dispose(); }
 });
 
@@ -222,7 +222,7 @@ async function drawnFromJournal(lines: readonly object[]): Promise<string[]> {
     sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S')),
   });
   try {
-    return timeline.getSnapshot().turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
+    return (await timeline.getSnapshot()).turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
   } finally { timeline.dispose(); }
 }
 
@@ -268,18 +268,18 @@ it('draws a held message once while the turn it went into runs, and until the jo
   const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('S')), {
     sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S')),
   });
-  const drawn = () => timeline.getSnapshot().turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
+  const drawn = async () => (await timeline.getSnapshot()).turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
   const settled = exchange('new-2', 14000, 'second', 'A2-OK', 15100);
   const { endedAt: _endedAt, outcome: _outcome, ...running } = settled;
   const shown = ['round 1', 'R1', 'context-reset', 'first', 'A1-OK', 'context-reset', 'second', 'A2-OK'];
   try {
     timeline.syncActiveTurn(running as TranscriptTurn);
-    expect(drawn()).toEqual(shown);
+    expect((await drawn())).toEqual(shown);
     timeline.syncActiveTurn(null);
-    expect(drawn()).toEqual(shown);
+    expect((await drawn())).toEqual(shown);
     await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: settled });
-    await vi.waitFor(() => expect(timeline.getSnapshot().turns.some((turn) => turn.id === settled.id && turn.endedAt !== undefined)).toBe(true), { timeout: 5000 });
-    expect(drawn()).toEqual(shown);
+    await vi.waitFor(async () => expect((await timeline.getSnapshot()).turns.some((turn) => turn.id === settled.id && turn.endedAt !== undefined)).toBe(true), { timeout: 5000 });
+    expect((await drawn())).toEqual(shown);
   } finally { timeline.dispose(); }
 });
 
@@ -307,7 +307,7 @@ it.each([
     if (held === 2) await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: turn(2, first.endedAt!, at + 2000) });
     if (reopen) { timeline.dispose(); timeline = await open(); }
     await timeline.catchUp();
-    const items = timeline.getSnapshot().turns.flatMap(t => t.items.map(i => i.kind === 'message' ? i.text : i.kind));
+    const items = (await timeline.getSnapshot()).turns.flatMap(t => t.items.map(i => i.kind === 'message' ? i.text : i.kind));
     expect(items).toEqual(['U0', 'A0', 'context-reset', 'U1', 'A1', ...(held === 2 ? ['U2', 'A2'] : [])]);
   } finally { timeline.dispose(); }
 });

@@ -55,7 +55,7 @@ export class HostPrompts {
   constructor(private readonly receipts?: HostPromptReceipts, private readonly turns?: PromptTurnReceipts) {}
 
   /**
-   * The record's turns `turns` are stored (@@@resident-turns): what was kept to name them goes, by the digests of their
+   * The record's turns `turns` are stored (@@@no-resident-turns): what was kept to name them goes, by the digests of their
    * prompts and the ids the agent gave their messages. A prompt sent again with the same words is named from the host's
    * receipts, read again when it is folded.
    */

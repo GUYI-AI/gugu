@@ -119,7 +119,7 @@ describe('claude jsonl 记录源', () => {
       uuid: '0ce6c2a3-b2f9-4262-819f-8b926470e60f', parentUuid: parentLineage[19].uuid,
     });
     expect(parentLineage[20].uuid).not.toBe(childSource.getLineage!()![20].uuid);
-    const messages = collectItems(child.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns).filter(item => item.kind === 'message').map(item => item.text);
+    const messages = collectItems((await child.getSnapshot({ limit: Number.MAX_SAFE_INTEGER })).turns).filter(item => item.kind === 'message').map(item => item.text);
     expect(messages).toEqual(['Reply with exactly: fork child', 'fork child']);
   });
 
@@ -143,7 +143,7 @@ describe('claude jsonl 记录源', () => {
     const child = await createSessionTimeline(createClaudeJsonlSource({ harness: 'claude', providerSessionId: childId, roots: [root] },
       { readMode: 'snapshot', parentLineage: parent.getLineage!()! }), { sessionId: 'child' });
     disposers.push(() => child.dispose());
-    const items = collectItems(child.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns);
+    const items = collectItems((await child.getSnapshot({ limit: Number.MAX_SAFE_INTEGER })).turns);
     expect(items.filter(item => item.kind === 'message').map(item => item.text)).toEqual(['child question', 'child answer']);
   });
 
@@ -598,7 +598,7 @@ describe('claude jsonl 记录源', () => {
 
     it('工具调用在收到 tool_result 后才算完成', async () => {
       const { timeline } = await build();
-      const tools = collectItems(timeline.getSnapshot().turns).filter(
+      const tools = collectItems((await timeline.getSnapshot()).turns).filter(
         (item): item is ToolItemView => item.kind.endsWith('-tool-call')
       );
       const done = tools.filter((tool) => tool.status === 'done');
@@ -612,7 +612,7 @@ describe('claude jsonl 记录源', () => {
       expect(withoutResults.length).toBeLessThan(lines.length);
 
       const { timeline } = await build(withoutResults);
-      const tools = collectItems(timeline.getSnapshot().turns).filter(
+      const tools = collectItems((await timeline.getSnapshot()).turns).filter(
         (item): item is ToolItemView => item.kind.endsWith('-tool-call')
       );
       expect(tools.length).toBeGreaterThan(0);
@@ -626,7 +626,7 @@ describe('claude jsonl 记录源', () => {
       let delivered!: () => void;
       const firstDelivery = new Promise<void>((resolve) => (delivered = resolve));
       disposers.push(
-        timeline.subscribe(timeline.getSnapshot().cursor, (result) => {
+        timeline.subscribe((await timeline.getSnapshot()).cursor, (result) => {
           seen.push(result);
           delivered();
         })
@@ -677,7 +677,7 @@ describe('claude jsonl 记录源', () => {
         row('a-2', 6, { type: 'assistant', message: { id: 'msg_a2', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: '都收到了' }] } })
       ];
       const { timeline } = await build(lines);
-      const users = collectItems(timeline.getSnapshot().turns)
+      const users = collectItems((await timeline.getSnapshot()).turns)
         .filter((item) => item.kind === 'message' && (item as { role?: string }).role === 'user')
         .map((item) => (item as { text: string }).text);
       expect(users).toEqual([envelope(1), envelope(2), '人在忙时打的字']);
@@ -721,7 +721,7 @@ describe('claude jsonl 记录源', () => {
       ];
       const { timeline } = await build(lines);
       // The rebuilt transcript keeps what the failing side said, as the live one does.
-      expect(timeline.getSnapshot().turns.map((turn) => turn.outcome)).toEqual([
+      expect((await timeline.getSnapshot()).turns.map((turn) => turn.outcome)).toEqual([
         { kind: 'done', reason: 'refusal' },
         { kind: 'error', reason: 'prompt_failed',
           detail: 'API Error: 400 此 session 已绑定另外的ai账号，请执行/new 开启新 session',
@@ -732,7 +732,7 @@ describe('claude jsonl 记录源', () => {
         { kind: 'done', reason: 'end_turn' }
       ]);
       // The error text is the outcome's, never a reply that would fold what the agent did say into its steps.
-      expect(collectItems(timeline.getSnapshot().turns.slice(1, 3)).map((item) => (item as { text?: string }).text)).toEqual(['接着写', '接着写']);
+      expect(collectItems((await timeline.getSnapshot()).turns.slice(1, 3)).map((item) => (item as { text?: string }).text)).toEqual(['接着写', '接着写']);
     });
 
     it('a resume after a failed turn: the meta line Claude Code sends itself and its synthetic answer are not conversation', async () => {
@@ -752,7 +752,7 @@ describe('claude jsonl 记录源', () => {
         row('a-2', 6, { type: 'assistant', message: { id: 'msg_a2', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] } })
       ];
       const { timeline } = await build(lines);
-      const turns = timeline.getSnapshot().turns;
+      const turns = (await timeline.getSnapshot()).turns;
       expect(turns.map((turn) => turn.outcome?.kind)).toEqual(['error', 'done']);
       expect(collectItems(turns).map((item) => (item as { text?: string }).text)).not.toContain('No response requested.');
     });
@@ -784,7 +784,7 @@ describe('claude jsonl 记录源', () => {
         row('a-2', 6, { type: 'assistant', message: { id: 'msg_a2', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: '好' }] } })
       ];
       const { timeline } = await build(lines);
-      const users = collectItems(timeline.getSnapshot().turns)
+      const users = collectItems((await timeline.getSnapshot()).turns)
         .filter((item) => item.kind === 'message' && (item as { role?: string }).role === 'user')
         .map((item) => (item as { text: string }).text);
       expect(users).toEqual(['压缩之前说的话', '压缩之后说的话']);
@@ -804,9 +804,9 @@ describe('claude jsonl 记录源', () => {
           message: { id: 'msg_a1', role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_sleep', name: 'Bash', input: { command: 'sleep 120' } }] }
         })
       ];
-      const queuedTexts = (timeline: SessionTimeline) => (timeline.getSnapshot().queuedPrompts ?? []).map((prompt) => prompt.text);
-      const userTexts = (timeline: SessionTimeline) =>
-        collectItems(timeline.getSnapshot().turns)
+      const queuedTexts = async (timeline: SessionTimeline) => ((await timeline.getSnapshot()).queuedPrompts ?? []).map((prompt) => prompt.text);
+      const userTexts = async (timeline: SessionTimeline) =>
+        collectItems((await timeline.getSnapshot()).turns)
           .filter((item) => item.kind === 'message' && (item as { role?: string }).role === 'user')
           .map((item) => (item as { text: string }).text);
       async function open(lines: string[]) {
@@ -819,15 +819,15 @@ describe('claude jsonl 记录源', () => {
 
       it('记录里的队列行不投影:终端里 claude 自己排着的、ACP 腿 SDK 写的保温心跳都一样', async () => {
         const { timeline } = await open([...busy, op(3, 'enqueue', '终端里排着的那句'), op(4, 'enqueue', '保温心跳:不做任何工作')]);
-        expect(queuedTexts(timeline)).toEqual([]);
+        expect((await queuedTexts(timeline))).toEqual([]);
       });
 
       it('宿主同步来的那份进快照和增量;同一份再同步不推;被接走后只剩那条用户消息', async () => {
         const { timeline, file } = await open(busy);
         const seen: TimelineAfterResult[] = [];
-        timeline.subscribe(timeline.getSnapshot().cursor, (result) => seen.push(result));
+        timeline.subscribe((await timeline.getSnapshot()).cursor, (result) => seen.push(result));
         timeline.syncQueuedPrompts([{ id: 'qp-1', text: QUEUED }]);
-        expect(queuedTexts(timeline)).toEqual([QUEUED]);
+        expect((await queuedTexts(timeline))).toEqual([QUEUED]);
         expect(seen.at(-1)).toMatchObject({ ok: true, batch: { queuedPrompts: [{ id: 'qp-1', text: QUEUED }] } });
         // 宿主按活状态整份同步(心跳也报一遍):内容没变就不推。
         const pushes = seen.length;
@@ -838,8 +838,8 @@ describe('claude jsonl 记录源', () => {
         timeline.syncQueuedPrompts([]);
         await appendFile(file, row('u-3', 9, { type: 'user', message: { role: 'user', content: QUEUED } }) + '\n');
         await timeline.catchUp();
-        expect(queuedTexts(timeline)).toEqual([]);
-        expect(userTexts(timeline).filter((text) => text === QUEUED)).toHaveLength(1);
+        expect((await queuedTexts(timeline))).toEqual([]);
+        expect((await userTexts(timeline)).filter((text) => text === QUEUED)).toHaveLength(1);
       });
     });
 
@@ -899,13 +899,13 @@ describe('claude jsonl 记录源', () => {
           ...(answerableQuestions ? { answerableQuestions } : {})
         });
         disposers.push(() => timeline.dispose());
-        const settlement = () => timeline.getSnapshot().settlements.find((s) => s.itemId === ASK);
+        const settlement = async () => (await timeline.getSnapshot()).settlements.find((s) => s.itemId === ASK);
         return { ...staged, timeline, settlement };
       }
 
       it('问出来:整份题目原样,选择器开着', async () => {
         const { timeline, settlement } = await open(true);
-        expect(settlement()).toMatchObject({
+        expect((await settlement())).toMatchObject({
           state: 'pending',
           askedAt: Date.parse('2026-09-29T09:44:30.000Z'),
           questions: [
@@ -918,11 +918,11 @@ describe('claude jsonl 记录源', () => {
 
       it('阴性对照:宿主不能代答(ACP 腿、没声明的家)⇒ 不带题目,结果照旧是在别处答了', async () => {
         const { file, timeline, settlement } = await open();
-        expect(settlement()?.questions).toBeUndefined();
+        expect((await settlement())?.questions).toBeUndefined();
         await appendFile(file, answered + '\n');
         await timeline.catchUp();
-        expect(settlement()).toMatchObject({ state: 'resolved', resolvedBy: null });
-        expect(settlement()?.resultRecorded).toBeUndefined();
+        expect((await settlement())).toMatchObject({ state: 'resolved', resolvedBy: null });
+        expect((await settlement())?.resultRecorded).toBeUndefined();
       });
 
       it('终端里答了:catchUp 一返回选择器就关了,结算与别的腿同一条规则 —— 已在其他端回答(没人认领、正常结束)', async () => {
@@ -933,7 +933,7 @@ describe('claude jsonl 记录源', () => {
         await appendFile(file, answered + '\n');
         await Promise.all([timeline.catchUp(), timeline.catchUp()]);
         expect(timeline.questionOpen(ASK)).toBe(false);
-        expect(settlement()).toMatchObject({ state: 'resolved', resultRecorded: true, resolvedBy: null });
+        expect((await settlement())).toMatchObject({ state: 'resolved', resultRecorded: true, resolvedBy: null });
       });
 
       it('Esc 拒了:同一条规则,选择器关了 —— 拒答才是「不需要回答了」', async () => {
@@ -941,7 +941,7 @@ describe('claude jsonl 记录源', () => {
         await appendFile(file, declined + '\n');
         await timeline.catchUp();
         expect(timeline.questionOpen(ASK)).toBe(false);
-        expect(settlement()).toMatchObject({ state: 'cancelled', resultRecorded: true });
+        expect((await settlement())).toMatchObject({ state: 'cancelled', resultRecorded: true });
       });
 
       it('认领不是结果;认领后出结果照旧是「已在手机端回答」;之后放掉认领 ⇒ 不需要回答了,❌ 回到可答', async () => {
@@ -951,16 +951,16 @@ describe('claude jsonl 记录源', () => {
         await appendFile(file, answered + '\n');
         await timeline.catchUp();
         expect(timeline.questionOpen(ASK)).toBe(false);
-        expect(settlement()).toMatchObject({ state: 'resolved', resultRecorded: true, resolvedBy: 'phone' });
+        expect((await settlement())).toMatchObject({ state: 'resolved', resultRecorded: true, resolvedBy: 'phone' });
         timeline.releaseSettlement(ASK);
-        expect(settlement()).toMatchObject({ state: 'cancelled', resultRecorded: true, resolvedBy: null });
+        expect((await settlement())).toMatchObject({ state: 'cancelled', resultRecorded: true, resolvedBy: null });
       });
 
       it('还没结果时放掉认领:回 pending,可以重答', async () => {
         const { timeline, settlement } = await open(true);
         timeline.settle({ itemId: ASK, optionId: null, by: 'phone' });
         timeline.releaseSettlement(ASK);
-        expect(settlement()).toMatchObject({ state: 'pending', resolvedBy: null });
+        expect((await settlement())).toMatchObject({ state: 'pending', resolvedBy: null });
         expect(timeline.questionOpen(ASK)).toBe(true);
       });
     });

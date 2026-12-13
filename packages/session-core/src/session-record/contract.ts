@@ -566,17 +566,23 @@ export interface SessionTimeline {
   getCursor(): RecordCursor;
   getRecordLineage?(): readonly RecordLineageNode[] | null;
   readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
-  getSnapshot(options?: { limit?: number }): TimelineSnapshot;
+  /** The newest turns, the stored ones among them read from the store (@@@no-resident-turns). */
+  getSnapshot(options?: { limit?: number }): Promise<TimelineSnapshot>;
   /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。`terminalPatch`: see `TimelineBatch.terminalIds`. */
-  getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): TimelineAfterResult;
+  getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): Promise<TimelineAfterResult>;
+  /** The questions as they stand here (the record's, with the host's claims and its runtime's requests): held in memory. */
+  getSettlements(): readonly Settlement[];
   /**
    * 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。
    * `until`: a turn's id, or the id or reference of a message in it. The answer then goes back to that turn (the turn
    * included) whatever `limit` says, or as far as one answer goes (`hasOlder` says there is more).
    */
   getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult>;
-  /** Every turn, oldest first, a page at a time: only the page being read is held besides the resident turns. */
-  pages(): AsyncIterable<TranscriptTurn[]>;
+  /**
+   * Every turn, oldest first, a page at a time: only the page being read is held besides the turns in memory. `slim`:
+   * the stored turns as `slimTurn` leaves them, for a reader of messages and ids only.
+   */
+  pages(options?: { slim?: boolean }): AsyncIterable<TranscriptTurn[]>;
   /** 从 cursor 之后持续推；订阅那一刻先补一次缺口。 */
   subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean }): () => void;
   /** compare-and-set：pending → resolved 只成功一次。终端提问的认领没有 optionId(答案写进终端,不记在这里)。 */

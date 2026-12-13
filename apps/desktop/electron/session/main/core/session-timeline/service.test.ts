@@ -362,14 +362,15 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
     listenerCount: () => listeners.size,
     syncInserts: () => undefined,
     getCursor: () => ({ epoch: 'e1', seq: 0 }),
-    getSnapshot: (): TimelineSnapshot => ({
+    getSnapshot: async (): Promise<TimelineSnapshot> => ({
       cursor: { epoch: 'e1', seq: 0 },
       turns: [],
       settlements: [...settlements.values()],
       hasOlder: false,
       queuedPrompts,
     }),
-    getAfter: (cursor: RecordCursor): TimelineAfterResult => ({
+    getSettlements: () => [...settlements.values()],
+    getAfter: async (cursor: RecordCursor): Promise<TimelineAfterResult> => ({
       ok: true,
       batch: { from: cursor.seq, cursor, turns: [], removedTurnIds: [], settlements: [] },
     }),
@@ -530,8 +531,8 @@ describe('session timeline service', () => {
 
   it('uses the open record to detect an already-started session while indexing is pending', async () => {
     const { timeline } = makeTimeline();
-    const base = timeline.getSnapshot();
-    timeline.getSnapshot = () => ({ ...base, turns: [{ id: 'first', seq: 1, initiator: 'user', items: [] }] });
+    const base = (await timeline.getSnapshot());
+    timeline.getSnapshot = async () => ({ ...base, turns: [{ id: 'first', seq: 1, initiator: 'user', items: [] }] });
     service.setSessionTimelineFactory(async () => timeline);
 
     const opened = await service.snapshot({ conversationId: 'conv-1' });
@@ -550,26 +551,26 @@ describe('session timeline service', () => {
       const terminal = (terminalId: string, output: string) => ({ terminalId, owner: 'agent' as const, canKill: false,
         command: 'echo', args: [], cwd: '/w', output, truncated: false, exitStatus: null });
       timeline.syncTerminals([terminal('a', 'one'), terminal('b', 'LONG_OUTPUT_OF_B')]);
-      const snapshot = timeline.getSnapshot();
+      const snapshot = (await timeline.getSnapshot());
       let held = applySnapshot(emptyAgentWatchTimeline(), snapshot);
 
       // Only `a` grows: the merging reader is sent `a` and the order; one that does not merge, the whole list.
       timeline.syncTerminals([terminal('a', 'one two'), terminal('b', 'LONG_OUTPUT_OF_B')]);
-      const patch = timeline.getAfter(snapshot.cursor, { terminalPatch: true });
+      const patch = (await timeline.getAfter(snapshot.cursor, { terminalPatch: true }));
       expect(patch).toMatchObject({ ok: true, batch: { terminalIds: ['a', 'b'], terminals: [terminal('a', 'one two')] } });
-      const whole = timeline.getAfter(snapshot.cursor);
+      const whole = (await timeline.getAfter(snapshot.cursor));
       expect(whole.ok && whole.batch.terminals?.map((one) => one.terminalId)).toEqual(['a', 'b']);
       expect(whole.ok && 'terminalIds' in whole.batch).toBe(false);
       held = applyBatch(held, (patch as Extract<typeof patch, { ok: true }>).batch);
       expect(held.terminals).toEqual([terminal('a', 'one two'), terminal('b', 'LONG_OUTPUT_OF_B')]);
 
       // Nothing changed since: nothing travels (absent = unchanged). `b` goes away: the order says so.
-      const now = timeline.getSnapshot().cursor;
+      const now = (await timeline.getSnapshot()).cursor;
       timeline.syncQueuedPrompts([{ id: 'q1', clientMessageId: 'c1', text: 'next' }]);
-      const quiet = timeline.getAfter(now, { terminalPatch: true });
+      const quiet = (await timeline.getAfter(now, { terminalPatch: true }));
       expect(quiet.ok && quiet.batch.terminals).toBeUndefined();
       timeline.syncTerminals([terminal('a', 'one two')]);
-      const gone = timeline.getAfter(now, { terminalPatch: true });
+      const gone = (await timeline.getAfter(now, { terminalPatch: true }));
       expect(gone).toMatchObject({ ok: true, batch: { terminalIds: ['a'], terminals: [] } });
       held = applyBatch(held, (gone as Extract<typeof gone, { ok: true }>).batch);
       expect(held.terminals.map((one) => one.terminalId)).toEqual(['a']);
@@ -616,8 +617,8 @@ describe('session timeline service', () => {
       items: [{ ...recorded.items[0]!, id: 'conv-1:turn:9:input', text: '<gugu_delivery route="chat" msg="msg:new"><![CDATA[new]]></gugu_delivery>' }],
       outcome: { kind: 'cancelled' as const, reason: 'cancelled' as const } };
     const fake = makeTimeline();
-    const snapshot = fake.timeline.getSnapshot();
-    fake.timeline.getSnapshot = () => ({ ...snapshot, turns: [recorded, cancelled] });
+    const snapshot = (await fake.timeline.getSnapshot());
+    fake.timeline.getSnapshot = async () => ({ ...snapshot, turns: [recorded, cancelled] });
     service.setSessionTimelineFactory(async () => fake.timeline);
     state.pendingWatchAvailable = false;
     expect(await readSessionPreview('conv-1')).toMatchObject({ ok: true, value: {
@@ -1060,7 +1061,7 @@ describe('session timeline service', () => {
     expect(result).toMatchObject({ ok: false, error: { code: 'no_permission_channel' } });
     // 放回去了 ⇒ 换一条通道还能再答一次，而不是永远显示「已答」。
     // ❌ 也不能是 cancelled：那会把一个还在等人答的审批显示成已了结。
-    expect(timeline.getSnapshot().settlements).toMatchObject([
+    expect((await timeline.getSnapshot()).settlements).toMatchObject([
       { itemId: 'req-1', state: 'pending', resolvedBy: null },
     ]);
   });
@@ -1104,7 +1105,7 @@ describe('session timeline service', () => {
       state.prepareQuestion = vi.fn(() => prepared());
       return fake;
     }
-    const settlementNow = (fake: ReturnType<typeof makeTimeline>) => fake.timeline.getSnapshot().settlements[0];
+    const settlementNow = async (fake: ReturnType<typeof makeTimeline>) => (await fake.timeline.getSnapshot()).settlements[0];
 
     it('能不能代答只在开时间线时判一次:终端腿 + 声明了的家才让提问带上题目', async () => {
       const factory = vi.fn(async (_input: { answerableQuestions?: boolean }) => makeTimeline().timeline);
@@ -1167,7 +1168,7 @@ describe('session timeline service', () => {
       state.deliverQuestion = vi.fn(async () => ({ ok: false, error: new SessionWriteError('session_not_live', 'x'), written: 0 }));
       const result = await service.respond(answer);
       expect(result).toMatchObject({ ok: false, error: { code: 'session_not_live' } });
-      expect(settlementNow(fake)).toMatchObject({ state: 'pending', resolvedBy: null });
+      expect((await settlementNow(fake))).toMatchObject({ state: 'pending', resolvedBy: null });
     });
 
     it('取消键写进去之前选择器被终端那头交上了 ⇒ 这条已经不需要回答了', async () => {
@@ -1178,7 +1179,7 @@ describe('session timeline service', () => {
       });
       const result = await service.respond(answer);
       expect(result).toMatchObject({ ok: false, error: { code: 'question_closed' } });
-      expect(settlementNow(fake)).toMatchObject({ state: 'cancelled', resolvedBy: null, resultRecorded: true });
+      expect((await settlementNow(fake))).toMatchObject({ state: 'cancelled', resolvedBy: null, resultRecorded: true });
     });
 
     it('写了取消键、选择器还开着(终端不重画 / 记录迟迟没结果)⇒ 放回可答:再答只是再按一次取消键', async () => {
@@ -1187,7 +1188,7 @@ describe('session timeline service', () => {
         state.deliverQuestion = vi.fn(async () => ({ ok: false, error: new SessionWriteError(code, 'x'), written: 1 }));
         const result = await service.respond(answer);
         expect(result).toMatchObject({ ok: false, error: { code } });
-        expect(settlementNow(fake)).toMatchObject({ state: 'pending', resolvedBy: null });
+        expect((await settlementNow(fake))).toMatchObject({ state: 'pending', resolvedBy: null });
       }
     });
 
@@ -1199,7 +1200,7 @@ describe('session timeline service', () => {
       });
       const result = await service.respond(answer);
       expect(result).toMatchObject({ ok: false, error: { code: 'answer_not_delivered' } });
-      expect(settlementNow(fake)).toMatchObject({ state: 'cancelled', resultRecorded: true });
+      expect((await settlementNow(fake))).toMatchObject({ state: 'cancelled', resultRecorded: true });
     });
 
     it('取消键写完没等到重画、终端那头已经交上了(竞态)⇒ 这条已经不需要回答了', async () => {
@@ -1209,7 +1210,7 @@ describe('session timeline service', () => {
         return { ok: false, error: new SessionWriteError('render_timeout', 'x'), written: 1 };
       });
       await service.respond(answer);
-      expect(settlementNow(fake)).toMatchObject({ state: 'cancelled', resultRecorded: true });
+      expect((await settlementNow(fake))).toMatchObject({ state: 'cancelled', resultRecorded: true });
     });
 
     it('问出这道题的 agent 进程已经不在了(resume 过)⇒ 作废,❌ 放回可答', async () => {
@@ -1217,7 +1218,7 @@ describe('session timeline service', () => {
       state.deliverQuestion = vi.fn(async () => ({ ok: false, error: new SessionWriteError('question_gone', 'x'), written: 0 }));
       const result = await service.respond(answer);
       expect(result).toMatchObject({ ok: false, error: { code: 'question_gone' } });
-      expect(settlementNow(fake)).toMatchObject({ state: 'cancelled' });
+      expect((await settlementNow(fake))).toMatchObject({ state: 'cancelled' });
     });
 
     it('结算不带题目(宿主判定答不了)⇒ 写侧的判据按「没有题目」拒,一个键都不写', async () => {
@@ -1260,7 +1261,7 @@ describe('session timeline service', () => {
   it('pushes publication failure and ACK as view-only batches without changing the record cursor or items', async () => {
     const { timeline } = makeTimeline();
     service.setSessionTimelineFactory(async () => timeline);
-    const before = timeline.getSnapshot();
+    const before = (await timeline.getSnapshot());
     const pushed: Array<{ result: TimelineAfterResult }> = [];
     await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'publication-watch', cursor: null }, event => pushed.push(event));
     publicationChanged({ sessionId: 'another', failures: ['foreign'] });
@@ -1270,7 +1271,7 @@ describe('session timeline service', () => {
       expect(pushed.at(-1)?.result).toEqual({ ok: true, batch: { from: before.cursor.seq, cursor: before.cursor,
         turns: [], removedTurnIds: [], settlements: [], nativePublicationFailures: failures } });
     }
-    expect(timeline.getSnapshot()).toEqual(before);
+    expect((await timeline.getSnapshot())).toEqual(before);
     service.unsubscribe('publication-watch');
     expect(publicationListeners.size).toBe(0);
     publicationChanged({ sessionId: 'conv-1', failures: ['late'] });
@@ -1284,7 +1285,7 @@ describe('session timeline service', () => {
     await writeFile(join(root, 'record.jsonl'), JSON.stringify({ type: 'user', uuid: 'q', parentUuid: null, sessionId: 'record',
       timestamp: '2026-10-31T00:00:00Z', message: { id: 'q', role: 'user', content: [{ type: 'text', text: 'hello' }] } }) + '\n');
     const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: 'record', roots: [root] }), { sessionId: 'conv-1' });
-    const before = timeline.getSnapshot();
+    const before = (await timeline.getSnapshot());
     let held = applySnapshot(emptyAgentWatchTimeline(), before);
     const pushed: TimelineAfterResult[] = [];
     const resets: unknown[] = [];
@@ -2078,7 +2079,7 @@ describe('session timeline service', () => {
         })).rejects.toThrow('This install asks about a manifest this build cannot read');
         expect(respond).toHaveBeenCalledExactlyOnceWith({ optionId: 'decline' });
         await expect(installed).resolves.toEqual({ outcome: 'declined' });
-        expect(timeline.getSnapshot().settlements).toMatchObject([{ state: 'resolved', optionId: 'decline', resolvedBy: 'desktop' }]);
+        expect((await timeline.getSnapshot()).settlements).toMatchObject([{ state: 'resolved', optionId: 'decline', resolvedBy: 'desktop' }]);
       } finally {
         asks.withdrawAll('conv-1', 'app-install');
       }
@@ -2215,7 +2216,7 @@ describe('session timeline service', () => {
         { optionId: 'decline', name: 'Do not allow', kind: 'reject_once' },
       ];
       const answered = asks.ask('conv-1', { ...ask(), options, origin: { source, payload } }, {});
-      const item = timeline.getSnapshot().settlements.find(one => one.itemId === 'host-1')!;
+      const item = (await timeline.getSnapshot()).settlements.find(one => one.itemId === 'host-1')!;
       const { clickHostDenial } = await import('../../../../../../../tests/support/clickHostDenial');
       await clickHostDenial(item, runtime, 'Try another way', async answer => {
         const result = await service.respond({ ...answer, conversationId: 'conv-1', by: 'phone' });
@@ -2250,7 +2251,7 @@ describe('session timeline service', () => {
       service.setSessionTimelineFactory(async () => timeline);
       await service.snapshot({ conversationId: 'conv-1' });
       const answered = asks.ask('conv-1', { ...ask(), origin: { source: 'app-install', payload: { request: { manifest: { name: 'Reader' } } } } }, {});
-      const item = timeline.getSnapshot().settlements.find(one => one.itemId === 'host-1')!;
+      const item = (await timeline.getSnapshot()).settlements.find(one => one.itemId === 'host-1')!;
       state.deliverText.mockImplementationOnce(async (_, input) => {
         if (outcome === 'confirmed') state.acceptedMessage.mockReturnValue({
           id: input.clientMessageId, sessionId: 'conv-1', sender: 'user', content: '/clear', metadata: JSON.stringify({ kind: 'session-direct' }),
@@ -2306,7 +2307,7 @@ describe('session timeline service', () => {
       state.emitPending?.([], []);
       state.emitPending?.([{ itemId: 'req-1', kind: 'permission', title: 'Run a command', options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }] }], []);
       await expect(settled(answered)).resolves.toBe('still asked');
-      expect(timeline.getSnapshot().settlements.map((one) => [one.itemId, one.state])).toEqual(
+      expect((await timeline.getSnapshot()).settlements.map((one) => [one.itemId, one.state])).toEqual(
         expect.arrayContaining([['host-1', 'pending'], ['req-1', 'pending']])
       );
       // Asks live in the module, past the reset between cases: withdrawn here, so none is out when the next case opens.
@@ -2354,7 +2355,7 @@ describe('session timeline service', () => {
         const answer = asks.ask('conv-1', ask(), {});
         await service.snapshot({ conversationId: 'conv-1' });
         await vi.advanceTimersByTimeAsync(279_999);
-        expect(fake.timeline.getSnapshot().settlements.find(item => item.itemId === 'host-1')?.state).toBe('pending');
+        expect((await fake.timeline.getSnapshot()).settlements.find(item => item.itemId === 'host-1')?.state).toBe('pending');
         await vi.advanceTimersByTimeAsync(1);
         await expect(answer).resolves.toBe('timeout');
         expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true, value: { settlements: [expect.objectContaining({ itemId: 'host-1', state: 'cancelled' })] } });
@@ -2424,7 +2425,7 @@ describe('session timeline service', () => {
       await service.snapshot({ conversationId: 'conv-1' });
       await vi.waitFor(() => expect(state.questionSend).toHaveBeenCalledTimes(1));
       expect(state.questionSend).toHaveBeenCalledWith(expect.objectContaining({ clientMessageId: payload.answerMessageId, text: expect.stringContaining('"selected":["PATH"]') }));
-      expect(fake.timeline.getSnapshot().settlements.map(s => s.state)).toEqual(['resolved', 'resolved', 'cancelled']);
+      expect((await fake.timeline.getSnapshot()).settlements.map(s => s.state)).toEqual(['resolved', 'resolved', 'cancelled']);
     });
 
     it('one still asked here when its timeline reopens stays asked', async () => {
@@ -2436,7 +2437,7 @@ describe('session timeline service', () => {
       const answered = asks.ask('conv-1', ask('host-live'), { signal: clock.signal });
       await service.snapshot({ conversationId: 'conv-1' });
       await expect(settled(answered)).resolves.toBe('still asked');
-      expect(timeline.getSnapshot().settlements.map((one) => [one.itemId, one.state])).toEqual([['host-live', 'pending']]);
+      expect((await timeline.getSnapshot()).settlements.map((one) => [one.itemId, one.state])).toEqual([['host-live', 'pending']]);
       clock.abort();
       await answered;
     });

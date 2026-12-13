@@ -73,6 +73,10 @@ export class FoldFeed implements TurnFeed {
     return this.ask({ segment: index }) as Promise<TimelineSegment>;
   }
 
+  slimSegment(index: number): Promise<TranscriptTurn[]> {
+    return this.ask({ slimSegment: index }) as Promise<TranscriptTurn[]>;
+  }
+
   segmentEnds(): readonly (number | null)[] { return this.ends; }
 
   questions(): ReadonlyMap<string, Settlement> { return this.questionMap; }

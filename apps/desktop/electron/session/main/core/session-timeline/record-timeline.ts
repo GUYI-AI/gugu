@@ -74,7 +74,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
   }
   try {
     // Observe only an uncovered native turn. Reopening an ended record must not create new end facts.
-    const last = timeline.getSnapshot().turns.at(-1);
+    const last = (await timeline.getSnapshot({ limit: 1 })).turns.at(-1);
     if (pty && locator && last && !last.outcome && last.startedAt !== undefined
       && row.agentStatus !== 'working' && row.agentStatus !== 'needs_user' && await sessionEngine(sessionId) === 'gone') {
       const latest = readSessionRow(sessionId, { includeArchived: true });

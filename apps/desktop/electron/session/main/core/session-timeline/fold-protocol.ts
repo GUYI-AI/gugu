@@ -21,6 +21,8 @@ export type FoldMessage =
 
 export type FeedCall =
   | { segment: number }
+  /** The segment slimmed here (`slimTurn`): a reader walking every turn is sent messages and ids only. */
+  | { slimSegment: number }
   | { toolImage: { itemId: string; index: number } }
   /** A runtime turn's call's picture, from the record's copy of that call (`TurnFold.recordedCall`). */
   | { recordedPicture: { toolCallId: string; index: number } }

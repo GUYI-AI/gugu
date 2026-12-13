@@ -9,6 +9,7 @@ export * from './contract';
 export { resolveRolloutFile } from './sources/codex-jsonl';
 export { readNativeInputTail, type NativeInputTail } from './native-input-evidence';
 export { identityKeys } from './runtime-turn';
+export { slimTurn } from './slim-turn';
 export type { JournalLine } from './sources/gugu-journal';
 export { emptyRecordSource } from './journal-turns';
 
@@ -18,7 +19,7 @@ export {
   type SessionTimelineDeps,
   type TurnFeed,
 } from './timeline';
-export { FOLD_CHECKPOINT_VERSION, RESIDENT_TURNS, TurnFold, type FoldChange, type FoldCheckpoint, type TurnFoldDeps } from './turn-fold';
+export { FOLD_CHECKPOINT_VERSION, TurnFold, type FoldChange, type FoldCheckpoint, type TurnFoldDeps } from './turn-fold';
 export { learnable } from './host-prompts';
 
 export {

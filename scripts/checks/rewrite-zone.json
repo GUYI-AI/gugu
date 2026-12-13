@@ -115,10 +115,6 @@
       "why": "Default deps.newEpoch: returns EPOCH_RUN_ID-counter for the constructor and reset(); the reader cursor epoch is still minted by RecordTimeline, distinct from TurnFold generations which survive restarts via checkpoint.epoch."
     },
     {
-      "block": "packages/session-core/src/session-record/timeline.ts#Subscriber",
-      "why": "Per subscribe() reader: its cursor, listener and terminalPatch flag, advanced by deliver() on every publish(); this is the host-push half of the snapshot/after+cursor contract, no polling involved."
-    },
-    {
       "block": "packages/session-core/src/session-record/timeline.ts#PublishedItem",
       "why": "Per item last published object and seq, built by stagePublishedItems and read by batchAfter to emit only changed items; it is kept only for tail turns in published, which publish() prunes once turns reach feed.storedCount."
     },
@@ -220,7 +216,7 @@
     },
     {
       "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.echoes",
-      "why": "InsertEchoes tracking which own inserts already appear in turns: fed by storedPage (segments) and drawnTail (tail) via echoes.read, used by hiddenInsert/currentTurns; it reads store pages lazily, not resident turns."
+      "why": "InsertEchoes tracking which own inserts already appear in turns: fed by storedPage (segments, also read by readEchoes when new undelivered inserts arrive), drawnTail (tail) and onFold (turns as they leave for the store) via echoes.read, used by hiddenInsert/currentTurns; it reads store pages lazily, never resident turns."
     },
     {
       "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.liveReply",
@@ -367,14 +363,6 @@
       "why": "Reads publishedSteps (built from feed.agents' running subagents in stagePublishedSubagents) and returns the newest TIMELINE_SUBAGENT_STEPS for a snapshot or steps with seq > after for a batch; running state only, no settled turns."
     },
     {
-      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.getAfter",
-      "why": "Answers a cursor with a batchAfter batch over published (tail + runtime turns only) or a reset snapshot on epoch change, cursor_ahead or gap_too_large; this is the 'after + cursor' read of point 4, used by service.ts:281 and the iOS/phone runtimes."
-    },
-    {
-      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.subscribe",
-      "why": "Registers a Subscriber with its cursor and immediately deliver()s the gap; publish() then pushes to every subscriber, so readers get new content pushed by the host (point 4, no polling); used by session-index.ts:181."
-    },
-    {
       "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.settle",
       "why": "Compare-and-set claim on settlements[itemId]: refuses a non-pending one, else writes a resolved Settlement keeping the question fields and publishes; host claims stay on RecordTimeline while the fold keeps only the record's own account (TurnFold.questions)."
     },
@@ -447,10 +435,6 @@
       "why": "Returns terminals whose publishedTerminals seq exceeds the cursor plus terminalIds when order changed, or nothing; used by batchAfter for terminalPatch subscribers (the phone page)."
     },
     {
-      "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.deliver",
-      "why": "Computes getAfter(subscriber.cursor), skips empty same-seq batches, advances the subscriber's cursor and calls its listener; the push half of point 4, called from subscribe() and publish()."
-    },
-    {
       "block": "packages/session-core/src/session-record/timeline.ts#RecordTimeline.batchAfter",
       "why": "Builds a TimelineBatch from published entries with touchedSeq > seq (turn meta, itemIds, changed items), removed ids, settlements, queue, live reply, terminals, subagents, runtime; published holds only tail + runtime turns now."
     },
@@ -495,12 +479,8 @@
       "why": "In turn-fold.ts, maps a record boundary (aborted/failed/done, credit refusals) to a TranscriptTurnOutcome that TurnFold.apply passes to parser.settleTurn; reading the record's boundaries is the fold's job."
     },
     {
-      "block": "packages/session-core/src/session-record/timeline.ts#RESIDENT_TURNS",
-      "why": "Moved to turn-fold.ts: drain() keeps 64 to 127 settled turns so the main thread's FoldFeed answers getSnapshot synchronously. That bounds memory per session, not by session length. Whether the resident page should go too is open with the lead."
-    },
-    {
       "block": "packages/session-core/src/session-record/timeline.ts#HOLD_TURNS",
-      "why": "Moved to turn-fold.ts: a segment holding a running call waits for at most 256 newer turns before it is stored, so a later update to that call still lands in memory. A fixed bound, not one that grows with the session. Holding the call alone is open with the lead."
+      "why": "Removed: no turn waits behind a running call any more (a running call is parked, `Parked`). The check pairs it with TurnFold.COVER_TURNS only because both are the number 256; that constant bounds the stored-cover list and is unrelated."
     },
     {
       "block": "packages/session-core/src/session-record/timeline.ts#READ_TO_TURNS",
@@ -516,7 +496,7 @@
     },
     {
       "block": "packages/session-core/src/session-record/timeline.ts#hasRunningItem",
-      "why": "In turn-fold.ts, true when any item or child has status/agentStatus running; drain() uses it so a turn still changing is not written into an immutable segment (HOLD_TURNS bound is judged separately)."
+      "why": "In turn-fold.ts, true when any item or child has status/agentStatus running; drain() uses it to park a turn whose call still runs (`Parked`) and writeParked() to unpark it once the call has ended."
     },
     {
       "block": "packages/session-core/src/session-record/timeline.ts#timelineFailure",
@@ -740,7 +720,7 @@
     },
     {
       "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.revision",
-      "why": "Getter over `changes`. RecordTimeline.storedPage compares it before and after echoes.read to set needsPublish and push the placeholder's removal to subscribers."
+      "why": "Getter over `changes`. RecordTimeline.storedPage and onFold compare it before and after echoes.read to set needsPublish, so a retired placeholder is pushed to subscribers as removed."
     },
     {
       "block": "packages/session-core/src/session-record/insert-echoes.ts#InsertEchoes.needed",
@@ -1055,14 +1035,6 @@
       "why": "Finds <root>/<id>.jsonl, the journal the host writes (session-journal.ts). The journal is source data like the agent's record, so it stays where users' journals already are; the folder per session holds what is derived from the two (checkpoint with both cursors, stored turns)."
     },
     {
-      "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#snapshot",
-      "why": "Returns withTimeline(reader) getSnapshot(limit) plus nativePublicationFailures; on HEAD getSnapshot serves RecordTimeline's tail from FoldFeed with hasOlder from storedCount, which is the snapshot leg of the snapshot/older/after reader contract."
-    },
-    {
-      "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#after",
-      "why": "Awaits timeline.catchUp() (FoldFeed asks the fold thread to read both sources once) then returns getAfter(cursor); a reader-requested catch-up after a revert, not a timed read, and it is the after-cursor leg of the reader contract."
-    },
-    {
       "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#older",
       "why": "Rejects a missing beforeTurnId with invalid_cursor, else forwards to timeline.getOlder, which on HEAD reads stored 64-turn segments through FoldFeed.segment; this is the older leg of the reader contract."
     },
@@ -1071,20 +1043,8 @@
       "why": "Plain result shape {turns, hasOlder} returned by recordHistoryPage to readAgentHistory callers (app-agents.ts, activity/actions.ts); it names no source or storage, so the fold redesign leaves it intact."
     },
     {
-      "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#recordHistoryPage",
-      "why": "Pages a session for readAgentHistory via acquire, catchUp, findTurn by seq, then getOlder or getSnapshot; it reads only through SessionTimeline, so on HEAD the pages come from the fold tail and turn-store segments, never resident history."
-    },
-    {
       "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#revertPointStartedAt",
       "why": "Finds, after catchUp, the turn whose user message carries revertAnchor and returns its startedAt for boot-prepare.ts reverts; it uses findTurn over SessionTimeline pages, so stored segments are read a page at a time."
-    },
-    {
-      "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#readTurnPages",
-      "why": "Streams timeline.pages() (stored segments via FoldFeed.segment, then the tail) to visit() after catchUp, returning 'no-record' for stand-ins; callers session-outline, recorded-deliveries and activity actions hold one page at a time, matching the turn-store design."
-    },
-    {
-      "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#findTurn",
-      "why": "Searches getSnapshot({limit: MAX}).turns, which on HEAD is only RecordTimeline.currentTurns (fold tail plus inserts), then timeline.pages() segment by segment; no settled turn is held for it."
     },
     {
       "block": "apps/desktop/electron/session/main/core/session-timeline/service.ts#backfillSessionIndex",
@@ -1347,10 +1307,6 @@
       "why": "Builds the single done turn carrying the first user message under creationMessageId, or none; pure."
     },
     {
-      "block": "apps/desktop/electron/session/main/core/session-timeline/stand-in-timeline.ts#createStandInTimeline",
-      "why": "A SessionTimeline over that one turn: snapshot, epoch-reset after/subscribe, empty older/pages, no-op syncs; for sessions with nothing readable, outside fold storage, so the reader contract is still met."
-    },
-    {
       "block": "apps/desktop/electron/session/main/core/session-timeline/timeline-entry-cache.ts#TimelineEntry",
       "why": "Per-conversation cache entry: the SessionTimeline (FoldFeed-backed on HEAD), refs, idle timer, live watch, stand-in marker, stopIndex, providerSessionId/recordPath for recordMoved; it holds no turns itself."
     },
@@ -1461,10 +1417,6 @@
     {
       "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#FLUSH_MS",
       "why": "500 ms debounce for batching timeline subscribe deltas into one update command; it is a coalescing delay on pushed changes, not a polling interval."
-    },
-    {
-      "block": "apps/desktop/electron/session/main/core/session-index/session-index.ts#followSessionIndex",
-      "why": "Debounces the live timeline's pushes into worker updates. Its opening-turn patch still holds: while an ACP session's first turn runs, neither a journal line nor a prompt receipt exists yet, so a folded read names that turn by the record. Open, with IndexCommand."
     },
     {
       "block": "apps/desktop/electron/session/main/core/session-index/worker.ts#IndexCommand",

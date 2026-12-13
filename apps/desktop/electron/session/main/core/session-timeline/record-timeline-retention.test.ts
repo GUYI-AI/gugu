@@ -45,7 +45,7 @@ it('keeps every session archive when a fold completes above 512 MiB in total', a
   await copyFile(fixture, join(project, `${sessionId}.jsonl`));
   const timeline = await timelineFactory!({ conversationId: sessionId, locator: { harness: 'claude', providerSessionId: sessionId, roots: [records] } });
   try {
-    expect(timeline.getSnapshot().turns.length).toBeGreaterThan(0);
+    expect((await timeline.getSnapshot()).turns.length).toBeGreaterThan(0);
   } finally {
     timeline.dispose();
   }

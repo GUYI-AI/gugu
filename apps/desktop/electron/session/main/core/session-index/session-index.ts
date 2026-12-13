@@ -146,36 +146,42 @@ export function followSessionIndex(sessionId: string, timeline: SessionTimeline,
   let opening: string | undefined;
   const report = (error: unknown) => log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
   const requestSnapshot = (force: boolean) => indexFoldedRecord(sessionId, sources, { force, backfill: true });
+  // What came since the last flush is taken at once: batches that come while a snapshot is read go to the next one.
   const flush = () => {
     timer = undefined;
-    let complete = false;
-    if (initial || reset) {
-      // Before the first journal commit a folded read sees the native name of the active turn. The live
-      // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
-      const { turns: [first], hasOlder, runtime } = timeline.getSnapshot({ limit: 1 });
-      if (first && !hasOlder && first.id === runtime?.activeTurnId) {
-        opening = first.id;
-        changed.clear();
-        changed.set(first.id, first);
-        complete = true;
-      } else {
-        opening = undefined;
-        void requestSnapshot(reset).catch(report);
-      }
-    }
-    if (opening && changed.get(opening)?.outcome) {
-      // The closing patch can be just an outcome; retain the opening messages under the same name.
-      const first = timeline.getSnapshot().turns.find(turn => turn.id === opening);
-      if (first) changed.set(opening, first);
-      opening = undefined;
-    }
-    if (changed.size || removed.size) {
-      void run({ kind: 'update', sessionId, turns: [...changed.values()], removed: [...removed], complete }).catch(report);
-    }
+    const turns = new Map(changed);
+    const gone = new Set(removed);
+    const whole = initial || reset;
+    const force = reset;
     initial = false;
     reset = false;
     changed.clear();
     removed.clear();
+    void flushed(turns, gone, whole, force).catch(report);
+  };
+  const flushed = async (turns: Map<string, TranscriptTurn>, gone: Set<string>, whole: boolean, force: boolean) => {
+    let complete = false;
+    if (whole) {
+      // Before the first journal commit a folded read sees the native name of the active turn. The live
+      // timeline already hides that alias, so it cannot publish a removal for it. Use its complete view.
+      const { turns: [first], hasOlder, runtime } = await timeline.getSnapshot({ limit: 1 });
+      if (first && !hasOlder && first.id === runtime?.activeTurnId) {
+        opening = first.id;
+        turns.clear();
+        turns.set(first.id, first);
+        complete = true;
+      } else {
+        opening = undefined;
+        void requestSnapshot(force).catch(report);
+      }
+    }
+    if (opening && turns.get(opening)?.outcome) {
+      // The closing patch can be just an outcome; retain the opening messages under the same name.
+      const first = (await timeline.getSnapshot()).turns.find(turn => turn.id === opening);
+      if (first) turns.set(opening, first);
+      opening = undefined;
+    }
+    if (turns.size || gone.size) await run({ kind: 'update', sessionId, turns: [...turns.values()], removed: [...gone], complete });
   };
   timer = setTimeout(flush, FLUSH_MS);
   const stop = timeline.subscribe(timeline.getCursor(), result => {

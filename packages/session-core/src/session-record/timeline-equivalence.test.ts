@@ -106,7 +106,7 @@ function memoryStore(): TimelineTurnStore {
   };
 }
 
-type Open = { store?: TimelineTurnStore; residentTurns?: number; checkpoint?: FoldCheckpoint | null; journalPrimary?: true; notWritten?: () => boolean };
+type Open = { store?: TimelineTurnStore; checkpoint?: FoldCheckpoint | null; journalPrimary?: true; notWritten?: () => boolean };
 
 async function open(records: string, journalRoot: string | null, options: Open = {}): Promise<SessionTimeline> {
   const codex = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [records] });
@@ -117,7 +117,6 @@ async function open(records: string, journalRoot: string | null, options: Open =
   const { source, journal } = sources();
   const timeline = await createSessionTimeline(source, {
     sessionId: 'S', newEpoch: () => 'e', turnStore: options.store ?? memoryStore(), reopen: sources,
-    ...(options.residentTurns ? { residentTurns: options.residentTurns } : {}),
     ...(options.checkpoint ? { checkpoint: options.checkpoint } : {}),
     ...(options.journalPrimary ? { journalPrimary: true } : {}),
     ...(journal ? { journal } : {}),
@@ -145,7 +144,7 @@ async function allPages(timeline: SessionTimeline): Promise<TranscriptTurn[]> {
 
 /** Every turn by paging back from the snapshot, as a phone scrolls up. */
 async function scrolledBack(timeline: SessionTimeline, limit: number): Promise<TranscriptTurn[]> {
-  const snapshot = timeline.getSnapshot();
+  const snapshot = (await timeline.getSnapshot());
   let turns = snapshot.turns;
   let hasOlder = snapshot.hasOlder;
   while (hasOlder) {
@@ -179,23 +178,23 @@ async function expectScenario(name: string, records: number, lines: readonly Lin
   expectGolden(name, turns);
   if (writing) return;
   // Every reader sees the same: the snapshot is the newest page, and paging back from it reaches every turn.
-  expect(timeline.getSnapshot().turns).toEqual(turns.slice(-20));
+  expect((await timeline.getSnapshot()).turns).toEqual(turns.slice(-20));
   expect(await scrolledBack(timeline, 20)).toEqual(turns);
   expect(await scrolledBack(timeline, 70)).toEqual(turns);
-  // Folded holding only a first page (Dot's P1: the snapshot is the tail's), settled turns leave as the record is read:
-  // the same turns, the same places.
+  // Settled turns leave for the store as the record is read (the snapshot reads the newest back): the same turns, the
+  // same places.
   const store = memoryStore();
-  const tight = await open(recordRoot, journalRoot, { store, residentTurns: 20 });
+  const tight = await open(recordRoot, journalRoot, { store });
   expect(await allPages(tight)).toEqual(turns);
   expect(await scrolledBack(tight, 20)).toEqual(turns);
   // And reopened from its checkpoint, read on from both cursors.
   const checkpoint = await tight.archive!();
   expect(checkpoint).not.toBeNull();
-  if (turns.length >= 20 + 64) expect(checkpoint!.stored.count).toBeGreaterThan(0);
+  if (turns.length >= 64) expect(checkpoint!.stored.count).toBeGreaterThan(0);
   tight.dispose();
-  const reopened = await open(recordRoot, journalRoot, { store, residentTurns: 20, checkpoint });
+  const reopened = await open(recordRoot, journalRoot, { store, checkpoint });
   expect(await allPages(reopened)).toEqual(turns);
-  expect(reopened.getSnapshot().turns).toEqual(turns.slice(-20));
+  expect((await reopened.getSnapshot()).turns).toEqual(turns.slice(-20));
 }
 
 // Journal turns among the starts of the first 61 record turns, clear of each record turn's own first seconds.
@@ -233,14 +232,14 @@ it('acp: the journal runs ahead of the record by a few turns', async () => {
 });
 
 // An ACP session's turns are its journal's: one whose agent has not written its record yet opens from the journal, and
-// the record, once written, fills its turns in as if it had been there from the start, stored turns or not.
-for (const [name, count, residentTurns] of [['nothing stored', 6, undefined], ['turns stored', 140, 8]] as const) {
+// the record, once written, fills its turns in as if it had been there from the start, however many are stored.
+for (const [name, count] of [['a few turns', 6], ['segments of turns', 140]] as const) {
   it(`acp: a record written after the session opened is folded in (${name})`, async () => {
     const lines = Array.from({ length: count }, (_, index) => ran(index));
     const journalRoot = await journal(lines);
     const records = await dir('equivalence-late-record-');
     let written = false;
-    const timeline = await open(records, journalRoot, { journalPrimary: true, notWritten: () => !written, ...(residentTurns ? { residentTurns } : {}) });
+    const timeline = await open(records, journalRoot, { journalPrimary: true, notWritten: () => !written });
     expect((await allPages(timeline)).map((turn) => turn.items.at(-1))).toEqual(lines.map((line) => line.turn.items.at(-1)));
 
     const day = join(records, '2026', '06', '18');
@@ -248,7 +247,7 @@ for (const [name, count, residentTurns] of [['nothing stored', 6, undefined], ['
     await writeFile(join(day, `rollout-2026-06-18T07-00-00-${THREAD_ID}.jsonl`), turnLines(0, count));
     written = true;
     await timeline.catchUp();
-    const both = await open(await record(count), journalRoot, { journalPrimary: true, ...(residentTurns ? { residentTurns } : {}) });
+    const both = await open(await record(count), journalRoot, { journalPrimary: true });
     expect(await allPages(timeline)).toEqual(await allPages(both));
   });
 }

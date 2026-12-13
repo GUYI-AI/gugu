@@ -36,8 +36,8 @@ const folded = async (request: FoldRequest, warn?: (warning: string) => void) =>
   disposers.push(() => timeline.dispose());
   return { ...opened, timeline };
 };
-const shown = (timeline: SessionTimeline) => {
-  const { cursor: _cursor, ...rest } = timeline.getSnapshot({ limit: 1e6 });
+const shown = async (timeline: SessionTimeline) => {
+  const { cursor: _cursor, ...rest } = (await timeline.getSnapshot({ limit: 1e6 }));
   return rest;
 };
 async function allPages(timeline: SessionTimeline): Promise<TranscriptTurn[]> {
@@ -64,7 +64,7 @@ describe('fold off the main thread', () => {
     const timeline = createFeedTimeline(opened.fold, { sessionId: 'session' });
     disposers.push(() => timeline.dispose());
     expect(sizes).toEqual([(await stat(record)).size]);
-    expect(shown(timeline)).toEqual(shown(await whole(locator)));
+    expect((await shown(timeline))).toEqual((await shown(await whole(locator))));
     await opened.write();
     expect(await stored((await readCheckpoint(checkpoint))!, turns)).toEqual(await allPages(await whole(locator)));
   });
@@ -93,8 +93,8 @@ describe('fold off the main thread', () => {
     expect(grown.fold.generation).toBe(first.fold.generation);
     await grown.write();
     expect(JSON.parse(await readFile(checkpoint, 'utf8')).resume.fingerprint).toContain(`:${(await stat(record)).size}:`);
-    expect(shown(grown.timeline)).toEqual(shown(await whole(locator)));
-    expect(JSON.stringify(shown(grown.timeline))).toContain('one more');
+    expect((await shown(grown.timeline))).toEqual((await shown(await whole(locator))));
+    expect(JSON.stringify((await shown(grown.timeline)))).toContain('one more');
   });
 
   it('removes a checkpoint that does not parse and reads the record whole', async () => {
@@ -103,19 +103,19 @@ describe('fold off the main thread', () => {
     await writeFile(checkpoint, '{"epoch":');
     const { timeline } = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns });
     await expect(stat(checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
-    expect(shown(timeline)).toEqual(shown(await whole(locator)));
+    expect((await shown(timeline))).toEqual((await shown(await whole(locator))));
   });
 
   it('removes a checkpoint another version wrote, reads the record whole and writes it in this version', async () => {
     const { locator, checkpoint, turns } = await stage();
     await mkdir(join(checkpoint, '..'), { recursive: true });
-    // What a build before the one fold wrote (`TimelineArchive`).
-    await writeFile(checkpoint, JSON.stringify({ version: 12, sourceBytes: 10, resume: null, epoch: 'old-epoch', stored: { generation: 'g', count: 0 } }));
+    // What a build before the turns left as they settled wrote (version 13: whole segments only, no parked turns).
+    await writeFile(checkpoint, JSON.stringify({ version: 13, resume: null, journalResume: null, epoch: 'old-epoch', stored: { generation: 'g', count: 0, records: 0, ends: [] } }));
     const opened = await folded({ locator, journal: null, sessionId: 'session', checkpoint, turns });
-    expect(shown(opened.timeline)).toEqual(shown(await whole(locator)));
+    expect((await shown(opened.timeline))).toEqual((await shown(await whole(locator))));
     await opened.write();
     const written = JSON.parse(await readFile(checkpoint, 'utf8'));
-    expect(written.version).toBe(13);
+    expect(written.version).toBe(14);
     expect(written.stored.generation).toBe(opened.fold.generation);
   });
 

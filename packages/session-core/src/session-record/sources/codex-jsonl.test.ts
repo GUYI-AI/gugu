@@ -94,7 +94,7 @@ describe('codex rollout 记录源', () => {
     const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID,
       roots: [root] }, { readMode: 'snapshot' }), { sessionId: 'compressed' });
     disposers.push(() => timeline.dispose());
-    const tool = collectItems(timeline.getSnapshot().turns).find((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+    const tool = collectItems((await timeline.getSnapshot()).turns).find((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
     expect(tool?.images).toEqual([{ mimeType: 'image/png', data: 'aGVsbG8=' }]);
     expect(tool).not.toHaveProperty('imageRefs');
   });
@@ -176,15 +176,15 @@ describe('codex rollout 记录源', () => {
       return timeline;
     };
     const before = await open('publisher-before');
-    const savedCursor = before.getSnapshot().cursor;
+    const savedCursor = (await before.getSnapshot()).cursor;
     const checkpoint = JSON.parse(JSON.stringify(await before.archive!())) as FoldCheckpoint;
     // These host updates were visible to a client, but never reached the last disk archive.
     const hostUpdate = (timeline: typeof before, revision: number) => timeline.syncPendingRequests([
       { itemId: 'host-card', kind: 'permission', title: `Revision ${revision}`, options: [] },
     ]);
     for (let revision = 0; revision < 12; revision++) hostUpdate(before, revision);
-    expect(before.getAfter(savedCursor).ok).toBe(true);
-    const clientCursor = before.getSnapshot().cursor;
+    expect((await before.getAfter(savedCursor)).ok).toBe(true);
+    const clientCursor = (await before.getSnapshot()).cursor;
     expect(clientCursor.seq).toBeGreaterThan(savedCursor.seq);
     before.dispose();
 
@@ -198,9 +198,9 @@ describe('codex rollout 记录源', () => {
     await resumed.catchUp();
     // A numeric cursor-ahead check no longer detects the rollback once seq catches up.
     for (let revision = 0; revision <= clientCursor.seq; revision++) hostUpdate(resumed, revision);
-    expect(resumed.getSnapshot().cursor.seq).toBeGreaterThan(clientCursor.seq);
+    expect((await resumed.getSnapshot()).cursor.seq).toBeGreaterThan(clientCursor.seq);
 
-    const result = resumed.getAfter(clientCursor);
+    const result = (await resumed.getAfter(clientCursor));
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('stale client was given an incomplete incremental batch');
     expect(result.reset).toBe('epoch_changed');
@@ -208,7 +208,8 @@ describe('codex rollout 记录源', () => {
     expect(result.snapshot.turns.flatMap(turn => turn.items).filter(item => item.kind === 'message' && item.text === 'AFTER_REOPEN')).toHaveLength(1);
     const delivered: TimelineAfterResult[] = [];
     const unsubscribe = resumed.subscribe(clientCursor, update => delivered.push(update));
-    expect(delivered).toEqual([result]);
+    // A reset's snapshot is read from the store: it is delivered once read.
+    await vi.waitFor(() => expect(delivered).toEqual([result]));
     unsubscribe();
   });
 
@@ -256,7 +257,7 @@ describe('codex rollout 记录源', () => {
     const source = createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
     const timeline = await createSessionTimeline(source, { sessionId: 'native-parent' });
     disposers.push(() => timeline.dispose());
-    const snapshot = timeline.getSnapshot();
+    const snapshot = (await timeline.getSnapshot());
     const all = snapshot.turns.flatMap((turn) => turn.items);
     expect(all.filter((item) => item.kind === 'message' && item.role === 'assistant').map((item) => item.kind === 'message' ? item.text : ''))
       .toEqual(['PARENT_RESULT']);
@@ -282,7 +283,7 @@ describe('codex rollout 记录源', () => {
       sessionId: 'native-parent', checkpoint: archive!,
     });
     disposers.push(() => reopened.dispose());
-    expect(reopened.getSnapshot().turns).toEqual(snapshot.turns);
+    expect((await reopened.getSnapshot()).turns).toEqual(snapshot.turns);
 
     // Only the child advances while the parent file stays unchanged. The composite resume
     // must restore its watcher and recognize follow-up turns with no new user-message item.
@@ -292,12 +293,12 @@ describe('codex rollout 记录源', () => {
       line('event_msg', { type: 'task_complete' }),
     ].join('\n') + '\n');
     await reopened.catchUp();
-    const afterFollowup = reopened.getSnapshot().turns.flatMap((turn) => turn.items);
+    const afterFollowup = (await reopened.getSnapshot()).turns.flatMap((turn) => turn.items);
     expect(afterFollowup.filter((item) => item.kind === 'spawn-subagent-tool-call')).toEqual([
       expect.objectContaining({ agentStatus: 'completed', outputText: 'FOLLOW_UP_RESULT' }),
     ]);
     // The child's record alone does not add a row to the parent's timeline.
-    expect(reopened.getSnapshot().turns).toHaveLength(1);
+    expect((await reopened.getSnapshot()).turns).toHaveLength(1);
     expect(afterFollowup.filter((item) => item.kind === 'subagent-done-tool-call')).toEqual([
       expect.objectContaining({ launchToolCallId: childId, outputText: 'CHILD_RESULT' }),
     ]);
@@ -333,7 +334,7 @@ describe('codex rollout 记录源', () => {
     ].join('\n') + '\n');
     const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), { sessionId: 'ended' });
     disposers.push(() => timeline.dispose());
-    const turns = timeline.getSnapshot().turns;
+    const turns = (await timeline.getSnapshot()).turns;
     expect(turns).toHaveLength(1);
     expect(turns[0].items.filter((item) => item.kind === 'subagent-done-tool-call')).toEqual([
       expect.objectContaining({ launchToolCallId: 'first', outcome: 'completed', outputText: 'FIRST_RESULT' }),
@@ -504,7 +505,7 @@ describe('codex rollout 记录源', () => {
     const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }),
       { sessionId: 'codex-own-ids' });
     disposers.push(() => timeline.dispose());
-    const [turn] = timeline.getSnapshot().turns;
+    const [turn] = (await timeline.getSnapshot()).turns;
     expect(turn!.items.map(item => [item.kind, item.id.replace(`${turn!.id}:`, ''), 'text' in item ? item.text : undefined,
       item.kind === 'message' ? item._meta?.guguNativeMessageId : undefined])).toEqual([
       ['message', expect.stringMatching(/^message:codex:/), 'Say pong.', '01a22a8d-fada-70c2-93b0-ced9b91d58cd'],
@@ -571,7 +572,7 @@ describe('codex rollout 记录源', () => {
         event('image_generation_end', 'failed', { status: 'failed', result: '' }),
         line('response_item', { type: 'function_call_output', call_id: 'failed', output: 'The image service returned an error' }),
       ]);
-      const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      const tools = collectItems((await timeline.getSnapshot()).turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
       expect(tools).toMatchObject([
         { toolCallId: 'successful', title: 'image_gen.imagegen', status: 'done', images: [{ mimeType: 'image/png', data: pixel }] },
         { toolCallId: 'failed', title: 'image_gen.imagegen', status: 'error', outputText: 'The image service returned an error' },
@@ -590,23 +591,23 @@ describe('codex rollout 记录源', () => {
         disposers.push(() => timeline.dispose());
         return timeline;
       };
-      const generated = (timeline: Awaited<ReturnType<typeof open>>) => collectItems(timeline.getSnapshot().turns)
+      const generated = async (timeline: Awaited<ReturnType<typeof open>>) => collectItems((await timeline.getSnapshot()).turns)
         .filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'))
         .filter((item) => item.title === 'image_gen.imagegen');
 
       const live = await open();
-      expect(live.getSnapshot().turns.at(-1)?.outcome).toBeUndefined();
-      expect(generated(live)).toMatchObject([{ toolCallId: generation.id, status: 'done', images: [picture] }]);
-      await expect(live.readToolImage!(generated(live)[0]!.id, 0)).resolves.toEqual(picture);
+      expect((await live.getSnapshot()).turns.at(-1)?.outcome).toBeUndefined();
+      expect((await generated(live))).toMatchObject([{ toolCallId: generation.id, status: 'done', images: [picture] }]);
+      await expect(live.readToolImage!((await generated(live))[0]!.id, 0)).resolves.toEqual(picture);
 
       await appendFile(file, lines.slice(running).join('\n') + '\n');
-      await vi.waitFor(() => expect(live.getSnapshot().turns.at(-1)?.outcome).toMatchObject({ kind: 'done' }), { timeout: 5000 });
+      await vi.waitFor(async () => expect((await live.getSnapshot()).turns.at(-1)?.outcome).toMatchObject({ kind: 'done' }), { timeout: 5000 });
       const checkpoint = JSON.parse(JSON.stringify(await live.archive!())) as FoldCheckpoint;
       live.dispose();
 
       const reopened = await open(checkpoint);
-      expect(generated(reopened)).toMatchObject([{ toolCallId: generation.id, status: 'done' }]);
-      await expect(reopened.readToolImage!(generated(reopened)[0]!.id, 0)).resolves.toEqual(picture);
+      expect((await generated(reopened))).toMatchObject([{ toolCallId: generation.id, status: 'done' }]);
+      await expect(reopened.readToolImage!((await generated(reopened))[0]!.id, 0)).resolves.toEqual(picture);
     });
 
     describe('a picture in the runtime turn in progress is read from the record copy of its tool call', () => {
@@ -621,11 +622,11 @@ describe('codex rollout 记录源', () => {
           ],
         } as TranscriptTurn;
       };
-      const shownItem = (timeline: Awaited<ReturnType<typeof build>>['timeline']) =>
-        timeline.getSnapshot().turns.find((turn) => turn.id === 'runtime:turn:1')?.items.find((item) => item.id === 'runtime:tool:1') as ToolCallItem | undefined;
+      const shownItem = async (timeline: Awaited<ReturnType<typeof build>>['timeline']) =>
+        (await timeline.getSnapshot()).turns.find((turn) => turn.id === 'runtime:turn:1')?.items.find((item) => item.id === 'runtime:tool:1') as ToolCallItem | undefined;
       const recordedItem = async (lines: string[], match: (item: ToolCallItem) => boolean) => {
         const { timeline } = await build(lines);
-        const item = collectItems(timeline.getSnapshot().turns).find((one): one is ToolCallItem => 'toolCallId' in one && match(one as ToolCallItem))!;
+        const item = collectItems((await timeline.getSnapshot()).turns).find((one): one is ToolCallItem => 'toolCallId' in one && match(one as ToolCallItem))!;
         timeline.dispose();
         return item;
       };
@@ -641,7 +642,7 @@ describe('codex rollout 记录源', () => {
         const runtime = runtimeTurn(await recordedItem(lines, (item) => item.title === 'image_gen.imagegen'));
         const { timeline } = await build(lines.slice(0, running));
         timeline.syncActiveTurn(runtime);
-        expect(shownItem(timeline)?.imageRefs).toEqual([{ mimeType: 'image/jpeg', chars: picture.data.length }]);
+        expect((await shownItem(timeline))?.imageRefs).toEqual([{ mimeType: 'image/jpeg', chars: picture.data.length }]);
         await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual(picture);
       });
 
@@ -650,14 +651,14 @@ describe('codex rollout 记录源', () => {
         const runtime = runtimeTurn(await recordedItem(lines, (item) => item.title === 'image_gen.imagegen'));
         const { timeline, file } = await build(lines.slice(0, written));
         timeline.syncActiveTurn(runtime);
-        expect(shownItem(timeline)).toMatchObject({ status: 'done' });
-        expect(shownItem(timeline)?.imageRefs).toBeUndefined();
+        expect((await shownItem(timeline))).toMatchObject({ status: 'done' });
+        expect((await shownItem(timeline))?.imageRefs).toBeUndefined();
         await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toBeNull();
-        const cursor = timeline.getSnapshot().cursor;
+        const cursor = (await timeline.getSnapshot()).cursor;
 
         await appendFile(file, lines.slice(written, running).join('\n') + '\n');
-        await vi.waitFor(() => {
-          const after = timeline.getAfter(cursor);
+        await vi.waitFor(async () => {
+          const after = (await timeline.getAfter(cursor));
           const update = after.ok ? after.batch.turns.find((turn) => turn.id === 'runtime:turn:1') : undefined;
           expect(update?.items.find((item) => item.id === 'runtime:tool:1')).toMatchObject({ imageRefs: [{ mimeType: 'image/jpeg', chars: picture.data.length }] });
         }, { timeout: 5000 });
@@ -676,9 +677,9 @@ describe('codex rollout 记录源', () => {
         const runtime = runtimeTurn(await recordedItem([...started, ended], (item) => item.title === 'image_gen.imagegen'));
         const { timeline, file } = await build(started);
         timeline.syncActiveTurn(runtime);
-        expect(shownItem(timeline)?.imageRefs).toBeUndefined();
+        expect((await shownItem(timeline))?.imageRefs).toBeUndefined();
         await appendFile(file, ended + '\n');
-        await vi.waitFor(() => expect(shownItem(timeline)?.imageRefs).toEqual([{ mimeType: 'image/png', chars: pixel.length }]), { timeout: 5000 });
+        await vi.waitFor(async () => expect((await shownItem(timeline))?.imageRefs).toEqual([{ mimeType: 'image/png', chars: pixel.length }]), { timeout: 5000 });
         await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual({ mimeType: 'image/png', data: pixel });
       });
 
@@ -690,9 +691,9 @@ describe('codex rollout 记录源', () => {
         expect(runtime.items[1]).toMatchObject({ kind: 'mcp-tool-call', server: 'browser_use' });
         const { timeline, file } = await build([call]);
         timeline.syncActiveTurn(runtime);
-        expect(shownItem(timeline)?.imageRefs).toBeUndefined();
+        expect((await shownItem(timeline))?.imageRefs).toBeUndefined();
         await appendFile(file, output + '\n');
-        await vi.waitFor(() => expect(shownItem(timeline)?.imageRefs).toEqual([{ mimeType: 'image/png', chars: 9 }]), { timeout: 5000 });
+        await vi.waitFor(async () => expect((await shownItem(timeline))?.imageRefs).toEqual([{ mimeType: 'image/png', chars: 9 }]), { timeout: 5000 });
         await expect(timeline.readToolImage!('runtime:tool:1', 0)).resolves.toEqual({ mimeType: 'image/png', data: 'iVBORBBBB' });
       });
     });
@@ -707,7 +708,7 @@ describe('codex rollout 记录源', () => {
         call('catalog_call', 'mcp__gugu', { tool: 'l3-dice__roll', args: {} }),
         call('spawn_agent', 'multi_agent_v1', {}),
       ]);
-      const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      const tools = collectItems((await timeline.getSnapshot()).turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
       expect(tools.map((tool) => toolDisplayName(tool))).toEqual(['l3-dice__roll', 'spawn_agent']);
       expect(tools[0]).toMatchObject({ kind: 'mcp-tool-call', server: 'gugu', tool: 'catalog_call' });
     });
@@ -732,7 +733,7 @@ describe('codex rollout 记录源', () => {
         call('call_text'),
         line({ type: 'function_call_output', call_id: 'call_text', output: [{ type: 'input_text', text: 'only words' }] }),
       ]);
-      const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      const tools = collectItems((await timeline.getSnapshot()).turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
       const [pictures, words] = tools;
       expect(pictures.images).toEqual([
         { mimeType: 'image/jpeg', data: '/9j/AAAA' },
@@ -755,7 +756,7 @@ describe('codex rollout 记录源', () => {
           { type: 'input_text', text: answer },
         ] }),
       ]);
-      const [put] = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      const [put] = collectItems((await timeline.getSnapshot()).turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
       expect(put).toMatchObject({ kind: 'mcp-tool-call', server: 'gugu', tool: 'file_put', outputText: answer });
     });
 
@@ -765,7 +766,7 @@ describe('codex rollout 记录源', () => {
     it('a code-mode MCP call is read from its McpToolCall item: a widget_send there is a sent widget message', async () => {
       const lines = (await readFile(new URL('../__fixtures__/codex-code-mode-widget-send.jsonl', import.meta.url), 'utf8')).split('\n').filter(Boolean);
       const { timeline } = await build(lines);
-      const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      const tools = collectItems((await timeline.getSnapshot()).turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
       expect(tools.map((tool) => tool.kind)).toEqual(['unknown-tool-call', 'mcp-tool-call']);
       expect(tools[1]).toMatchObject({ server: 'gugu', tool: 'catalog_call', status: 'done' });
       expect(sentChatMessagesOf(tools[1]!)[0]).toMatchObject({ id: '00000000-0000-4000-8000-0000000000b1', chat_id: '00000000-0000-4000-8000-0000000000d1', content_type: 'widget' });
@@ -793,7 +794,7 @@ describe('codex rollout 记录源', () => {
         call('call_linked'),
         line({ type: 'function_call_output', call_id: 'call_linked', output: linked }),
       ]);
-      const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      const tools = collectItems((await timeline.getSnapshot()).turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
       const [carried, partly] = tools;
       expect(carried.images).toEqual([{ mimeType: 'image/jpeg', data: '/9j/AAAA' }]);
       expect(carried).not.toHaveProperty('rawOutput');
@@ -802,7 +803,7 @@ describe('codex rollout 记录源', () => {
 
     it('function_call_output 到了才算完成', async () => {
       const { timeline } = await build();
-      const tools = collectItems(timeline.getSnapshot().turns).filter(
+      const tools = collectItems((await timeline.getSnapshot()).turns).filter(
         (item): item is ToolItemView => item.kind.endsWith('-tool-call')
       );
       expect(tools.some((tool) => tool.status === 'done')).toBe(true);
@@ -819,7 +820,7 @@ describe('codex rollout 记录源', () => {
       expect(trimmed.length).toBeLessThan(lines.length);
 
       const { timeline } = await build(trimmed);
-      const tools = collectItems(timeline.getSnapshot().turns).filter(
+      const tools = collectItems((await timeline.getSnapshot()).turns).filter(
         (item): item is ToolItemView => item.kind.endsWith('-tool-call')
       );
       expect(tools.length).toBeGreaterThan(0);
@@ -833,7 +834,7 @@ describe('codex rollout 记录源', () => {
       let delivered!: () => void;
       const firstDelivery = new Promise<void>((resolve) => (delivered = resolve));
       disposers.push(
-        timeline.subscribe(timeline.getSnapshot().cursor, (result) => {
+        timeline.subscribe((await timeline.getSnapshot()).cursor, (result) => {
           seen.push(result);
           delivered();
         })
@@ -891,7 +892,7 @@ describe('codex rollout 记录源', () => {
         ...user('下一轮', 'u4'),
         line('event_msg', { type: 'task_complete', turn_id: 'turn-b', error: { message: 'boom' }, last_agent_message: null }),
       ]);
-      const turns = timeline.getSnapshot().turns;
+      const turns = (await timeline.getSnapshot()).turns;
       const users = (turn: (typeof turns)[number]) => turn.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.text] : []);
       expect(turns.map(users)).toEqual([['第一句', '插进来的第二句', '压缩后插进来的第三句'], ['下一轮']]);
       expect(turns.map((turn) => turn.outcome?.kind)).toEqual(['done', 'error']);
@@ -927,7 +928,7 @@ describe('codex rollout 记录源', () => {
 
       it('is a completed compaction holding the summary, with no reply and no thinking of its own', async () => {
         const { timeline } = await build([...answered, ...compactTurn('compacted')]);
-        const [first, compact] = timeline.getSnapshot().turns;
+        const [first, compact] = (await timeline.getSnapshot()).turns;
         expect(kinds(first!)).toEqual(['message', 'thinking', 'message']);
         expect(kinds(compact!)).toEqual(['compaction']);
         expect(compact!.items[0]).toMatchObject({ kind: 'compaction', compactionId: 'cmp_1', status: 'completed', summary: '## Handoff summary' });
@@ -936,7 +937,7 @@ describe('codex rollout 记录源', () => {
 
       it('control: an output Codex completed no item for, in a turn with no compaction, is still read at its end', async () => {
         const { timeline } = await build([...answered, ...compactTurn('none')]);
-        const texts = timeline.getSnapshot().turns[1]!.items.flatMap((item) => item.kind === 'message' ? [item.text] : []);
+        const texts = (await timeline.getSnapshot()).turns[1]!.items.flatMap((item) => item.kind === 'message' ? [item.text] : []);
         expect(texts).toEqual(['## Handoff summary']);
       });
     });
@@ -949,8 +950,8 @@ describe('codex rollout 记录源', () => {
         ...(text === null ? [] : [line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] })]),
         line('event_msg', { type: end, turn_id: id }),
       ];
-      const userTexts = (timeline: Awaited<ReturnType<typeof build>>['timeline']) =>
-        timeline.getSnapshot().turns.map((one) => one.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.text] : []));
+      const userTexts = async (timeline: Awaited<ReturnType<typeof build>>['timeline']) =>
+        (await timeline.getSnapshot()).turns.map((one) => one.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.text] : []));
 
       // Codex's own history (app-server ThreadHistoryBuilder) drops the last N turns still in it; each task_started is one,
       // an empty one too. The rolled-back lines stay in the file.
@@ -964,16 +965,16 @@ describe('codex rollout 记录源', () => {
           ...turn('t6', '六', 'turn_aborted'), rollback,
           ...turn('t7', '七', 'task_complete'),
         ]);
-        expect(userTexts(timeline)).toEqual([['一'], ['三'], ['七']]);
+        expect((await userTexts(timeline))).toEqual([['一'], ['三'], ['七']]);
       });
 
       it('a rollback written while tailing takes the turn back out', async () => {
         const { file, timeline } = await build([...turn('t1', '一', 'task_complete')]);
         const after = async (lines: string[], expected: string[][]) => {
-          const shown = new Promise<void>((resolve) => {
-            const check = () => { if (JSON.stringify(userTexts(timeline)) === JSON.stringify(expected)) resolve(); };
-            disposers.push(timeline.subscribe(timeline.getSnapshot().cursor, check));
-          });
+          const shown = timeline.getSnapshot().then(({ cursor }) => new Promise<void>((resolve) => {
+            const check = async () => { if (JSON.stringify((await userTexts(timeline))) === JSON.stringify(expected)) resolve(); };
+            disposers.push(timeline.subscribe(cursor, () => void check()));
+          }));
           await appendFile(file, lines.join('\n') + '\n');
           await awaitPending('the timeline shows the appended turns', shown);
         };
@@ -1018,7 +1019,7 @@ describe('codex rollout 记录源', () => {
     // A turn rebuilt from the rollout says what the gateway said, as the live turn did (not just "could not be completed").
     const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), { sessionId: 'codex-failed' });
     disposers.push(() => timeline.dispose());
-    expect(timeline.getSnapshot().turns.at(-1)?.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', detail: GATEWAY_REFUSAL,
+    expect((await timeline.getSnapshot()).turns.at(-1)?.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', detail: GATEWAY_REFUSAL,
       said: 'Chat Completions search uses web_search_options or enable_search, not a hosted tool declaration' });
   });
 
@@ -1088,13 +1089,13 @@ describe('codex rollout 记录源', () => {
       );
       const timeline = await createSessionTimeline(source, { sessionId: 'conv-codex', answerableQuestions });
       disposers.push(() => timeline.dispose());
-      const settlement = () => timeline.getSnapshot().settlements.find((s) => s.itemId === CALL);
+      const settlement = async () => (await timeline.getSnapshot()).settlements.find((s) => s.itemId === CALL);
       return { ...staged, timeline, settlement };
     }
 
     it('问出来:题目原样带上,选择器开着', async () => {
       const { timeline, settlement } = await open([asked], true);
-      expect(settlement()).toMatchObject({
+      expect((await settlement())).toMatchObject({
         kind: 'question',
         origin: { source: 'harness-question' },
         state: 'pending',
@@ -1113,13 +1114,13 @@ describe('codex rollout 记录源', () => {
       await appendFile(file, aborted + '\n');
       await timeline.catchUp();
       expect(timeline.questionOpen(CALL)).toBe(false);
-      expect(settlement()).toMatchObject({ resultRecorded: true });
+      expect((await settlement())).toMatchObject({ resultRecorded: true });
     });
 
     it('阴性对照:宿主答不了 ⇒ 不带题目', async () => {
       const { settlement } = await open([asked], false);
-      expect(settlement()).toMatchObject({ kind: 'question', state: 'pending' });
-      expect(settlement()?.questions).toBeUndefined();
+      expect((await settlement())).toMatchObject({ kind: 'question', state: 'pending' });
+      expect((await settlement())?.questions).toBeUndefined();
     });
 
     // 10-12 评审:没人在咕咕里认领、codex 自己做完的一问,答没答不能看「正常结束」—— codex 没答的几种结局都是正常输出。
@@ -1139,7 +1140,7 @@ describe('codex rollout 记录源', () => {
         payload: { type: 'function_call_output', call_id: CALL, output },
       }) + '\n');
       await timeline.catchUp();
-      expect(settlement()).toMatchObject({ state, resolvedBy: null, resultRecorded: true });
+      expect((await settlement())).toMatchObject({ state, resolvedBy: null, resultRecorded: true });
     });
   });
 });

@@ -147,7 +147,8 @@ function close(feed: number): void {
 /** A change is pushed once this turn of the event loop is done: a batch of record lines is one push. */
 function changed(live: Live, change: FoldChange): void {
   const first = live.queued === null;
-  live.queued = { ...live.queued, ...change, ...(live.queued?.questions || change.questions ? { questions: [...live.queued?.questions ?? [], ...change.questions ?? []] } : {}) };
+  live.queued = { ...live.queued, ...change, ...(live.queued?.questions || change.questions ? { questions: [...live.queued?.questions ?? [], ...change.questions ?? []] } : {}),
+    ...(live.queued?.left || change.left ? { left: [...live.queued?.left ?? [], ...change.left ?? []] } : {}) };
   if (first) setImmediate(() => {
     const next = live.queued!;
     live.queued = null;
@@ -178,7 +179,7 @@ function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): F
   own.keys = keys;
   return {
     feed,
-    change,
+    change: change.left ? { ...change, left: change.left.map((turn) => transportable(turn, fold)) } : change,
     epoch: fold.epoch,
     storedCount: fold.storedCount,
     segmentEnds: fold.segmentEnds(),
@@ -235,6 +236,7 @@ async function call(id: number, feed: number, asked: FeedCall): Promise<void> {
   try {
     let result: unknown;
     if ('segment' in asked) result = await fold.segment(asked.segment);
+    else if ('slimSegment' in asked) result = await fold.slimSegment(asked.slimSegment);
     else if ('toolImage' in asked) result = await fold.readToolImage(asked.toolImage.itemId, asked.toolImage.index);
     else if ('recordedPicture' in asked) {
       const { toolCallId, index } = asked.recordedPicture;

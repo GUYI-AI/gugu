@@ -91,7 +91,7 @@ describe('an insert stands where its turn ended when it arrived', () => {
 describe('the timeline draws the inserts its host holds', () => {
   const source: SessionRecordSource = { locator: { harness: 'codex', providerSessionId: 'record', roots: [] }, async start() {}, stop() {} };
   type Timeline = Awaited<ReturnType<typeof createSessionTimeline>>;
-  const shown = (timeline: Timeline) => timeline.getSnapshot().turns.map((one) => [one.id, ...one.items.map((item) => item.id)]);
+  const shown = async (timeline: Timeline) => (await timeline.getSnapshot()).turns.map((one) => [one.id, ...one.items.map((item) => item.id)]);
   // The host: it places each insert it holds against the turn that runs, and tells the timeline where each stands.
   const host = (timeline: Timeline) => {
     const places = new InsertPlaces();
@@ -106,9 +106,9 @@ describe('the timeline draws the inserts its host holds', () => {
       timeline.syncActiveTurn(running);
       hold([insert('a')], running);
       timeline.syncActiveTurn(turn([tool('before'), tool('after')]));
-      expect(shown(timeline)).toEqual([['running', 'before', 'a', 'after']]);
+      expect((await shown(timeline))).toEqual([['running', 'before', 'a', 'after']]);
       hold([], running);
-      expect(shown(timeline)).toEqual([['running', 'before', 'a', 'after']]);
+      expect((await shown(timeline))).toEqual([['running', 'before', 'a', 'after']]);
     } finally { timeline.dispose(); }
   });
 
@@ -117,12 +117,12 @@ describe('the timeline draws the inserts its host holds', () => {
     try {
       const hold = host(timeline);
       hold([insert('a')], null);
-      expect(shown(timeline)).toEqual([['pending:a:turn', 'a']]);
+      expect((await shown(timeline))).toEqual([['pending:a:turn', 'a']]);
       // Taken: the host lets go of it before its turn shows it.
       hold([], null);
-      expect(shown(timeline)).toEqual([['pending:a:turn', 'a']]);
+      expect((await shown(timeline))).toEqual([['pending:a:turn', 'a']]);
       timeline.syncActiveTurn(turn([echo('native', envelope('a')), tool('work')]));
-      expect(shown(timeline)).toEqual([['running', 'native', 'work']]);
+      expect((await shown(timeline))).toEqual([['running', 'native', 'work']]);
     } finally { timeline.dispose(); }
   });
 
@@ -133,9 +133,9 @@ describe('the timeline draws the inserts its host holds', () => {
       const running = turn([tool('before')]);
       timeline.syncActiveTurn(running);
       hold([{ ...insert('failed'), undelivered: true }], running);
-      expect(shown(timeline)).toEqual([['pending:failed:turn', 'failed'], ['running', 'before']]);
+      expect((await shown(timeline))).toEqual([['pending:failed:turn', 'failed'], ['running', 'before']]);
       hold([], running);
-      expect(shown(timeline)).toEqual([['running', 'before']]);
+      expect((await shown(timeline))).toEqual([['running', 'before']]);
     } finally { timeline.dispose(); }
   });
 
@@ -149,7 +149,7 @@ describe('the timeline draws the inserts its host holds', () => {
       return { timeline, hold: host(timeline), wrote: (...turns: TranscriptTurn[]) => sink.onEntries(turns.map((one) =>
         ({ key: `gugu:${one.id}@${one.startedAt}`, at: one.endedAt!, committed: one })) as Parameters<typeof sink.onEntries>[0]) };
     };
-    const order = (timeline: Timeline) => timeline.getSnapshot().turns.map((one) => one.id);
+    const order = async (timeline: Timeline) => (await timeline.getSnapshot()).turns.map((one) => one.id);
     const failed = { ...insert('failed'), undelivered: true as const };
 
     it('keeps its place by when it was sent, and the turns after it stay', async () => {
@@ -157,19 +157,19 @@ describe('the timeline draws the inserts its host holds', () => {
       try {
         wrote(ran('first', 1000));
         hold([failed], null);
-        expect(order(timeline)).toEqual(['first', 'pending:failed:turn']);
+        expect((await order(timeline))).toEqual(['first', 'pending:failed:turn']);
         const running: TranscriptTurn = { ...ran('second', 5000), endedAt: undefined, outcome: undefined };
         timeline.syncActiveTurn(running);
-        expect(order(timeline)).toEqual(['first', 'pending:failed:turn', 'second']);
+        expect((await order(timeline))).toEqual(['first', 'pending:failed:turn', 'second']);
         timeline.syncActiveTurn(null);
         wrote(ran('second', 5000), ran('third', 6000));
-        expect(order(timeline)).toEqual(['first', 'pending:failed:turn', 'second', 'third']);
+        expect((await order(timeline))).toEqual(['first', 'pending:failed:turn', 'second', 'third']);
         // It stands between two places: no turn's place moves for it.
-        expect(timeline.getSnapshot().turns.map((one) => one.seq)).toEqual([0, 0.5, 1, 2]);
+        expect((await timeline.getSnapshot()).turns.map((one) => one.seq)).toEqual([0, 0.5, 1, 2]);
         const older = await timeline.getOlder({ beforeTurnId: 'second' });
         expect(older.turns.map((one) => one.id)).toEqual(['first', 'pending:failed:turn']);
         hold([], null);
-        expect(order(timeline)).toEqual(['first', 'second', 'third']);
+        expect((await order(timeline))).toEqual(['first', 'second', 'third']);
       } finally { timeline.dispose(); }
     });
 
@@ -179,7 +179,7 @@ describe('the timeline draws the inserts its host holds', () => {
         hold([failed], null);
         wrote(ran('second', 5000));
         hold([insert('failed')], null);
-        expect(order(timeline)).toEqual(['second', 'pending:failed:turn']);
+        expect((await order(timeline))).toEqual(['second', 'pending:failed:turn']);
       } finally { timeline.dispose(); }
     });
 
@@ -190,16 +190,16 @@ describe('the timeline draws the inserts its host holds', () => {
         const drew = (row: TranscriptTurn) => ({ ...row, items: [echo('saved', failed.text)] });
         hold([failed], null);
         const placeholder = 'pending:failed:turn';
-        expect(order(timeline)).toEqual([placeholder]);
+        expect((await order(timeline))).toEqual([placeholder]);
         wrote(drew(one), drew(two));
-        expect(order(timeline)).toEqual(['one', 'two']);
+        expect((await order(timeline))).toEqual(['one', 'two']);
         wrote(one);
-        expect(order(timeline)).toEqual(['one', 'two']);
+        expect((await order(timeline))).toEqual(['one', 'two']);
         wrote(two);
-        expect(order(timeline)).toEqual(['one', placeholder, 'two']);
+        expect((await order(timeline))).toEqual(['one', placeholder, 'two']);
         wrote(drew(one));
         hold([], null);
-        expect(order(timeline)).toEqual(['one', 'two']);
+        expect((await order(timeline))).toEqual(['one', 'two']);
       } finally { timeline.dispose(); }
     });
 
@@ -209,16 +209,16 @@ describe('the timeline draws the inserts its host holds', () => {
         const committed = { ...ran('saved', 5000), items: [echo('real', failed.text)] };
         hold([failed], null);
         timeline.syncActiveTurn({ ...committed, endedAt: undefined, outcome: undefined });
-        const snapshots = [order(timeline)];
-        const stop = timeline.subscribe(timeline.getCursor(), () => snapshots.push(order(timeline)));
+        const snapshots = [(await order(timeline))];
+        const stop = timeline.subscribe(timeline.getCursor(), async () => snapshots.push((await order(timeline))));
         timeline.syncActiveTurn(null);
-        snapshots.push(order(timeline));
+        snapshots.push((await order(timeline)));
         wrote(committed);
         stop();
-        snapshots.push(order(timeline));
+        snapshots.push((await order(timeline)));
         for (const snapshot of snapshots) expect(snapshot).toEqual(['saved']);
         wrote(ran('saved', 5000));
-        expect(order(timeline)).toEqual(['pending:failed:turn', 'saved']);
+        expect((await order(timeline))).toEqual(['pending:failed:turn', 'saved']);
       } finally { timeline.dispose(); }
     });
 
@@ -229,15 +229,15 @@ describe('the timeline draws the inserts its host holds', () => {
         const changed = { ...failed, text: envelope('another') };
         const live = (text: string) => timeline.syncActiveTurn(turn([echo('same', text)]));
         live(failed.text);
-        expect(order(timeline)).toEqual(['running']);
+        expect((await order(timeline))).toEqual(['running']);
         live(changed.text);
-        expect(order(timeline)).toContain('pending:failed:turn');
+        expect((await order(timeline))).toContain('pending:failed:turn');
         hold([changed], null);
-        expect(order(timeline)).toEqual(['running']);
+        expect((await order(timeline))).toEqual(['running']);
         live(failed.text);
-        expect(timeline.getSnapshot().turns.find(row => row.id === 'pending:failed:turn')?.items[0]).toMatchObject({ text: changed.text });
+        expect((await timeline.getSnapshot()).turns.find(row => row.id === 'pending:failed:turn')?.items[0]).toMatchObject({ text: changed.text });
         wrote({ ...ran('written', 500), items: [echo('saved', changed.text)] });
-        expect(order(timeline)).not.toContain('pending:failed:turn');
+        expect((await order(timeline))).not.toContain('pending:failed:turn');
       } finally { timeline.dispose(); }
     });
 
@@ -246,7 +246,7 @@ describe('the timeline draws the inserts its host holds', () => {
       try {
         hold([failed], null);
         wrote({ ...ran('second', 5000), items: [echo('native', envelope('failed'))] });
-        expect(order(timeline)).toEqual(['second']);
+        expect((await order(timeline))).toEqual(['second']);
       } finally { timeline.dispose(); }
     });
   });

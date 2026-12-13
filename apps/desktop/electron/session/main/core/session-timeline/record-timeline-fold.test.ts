@@ -54,7 +54,7 @@ it('folds again on a new thread when the fold thread failed, and opens from that
   const timeline = await open();
   try {
     expect(outcomes.asked).toBe(2);
-    expect(timeline.getSnapshot().turns.length).toBeGreaterThan(0);
+    expect((await timeline.getSnapshot()).turns.length).toBeGreaterThan(0);
   } finally { timeline.dispose(); }
 });
 
