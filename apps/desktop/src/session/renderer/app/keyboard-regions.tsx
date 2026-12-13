@@ -7,6 +7,7 @@ import { clippedElementBox, elementBox, isElementVisible } from '@/lib/platform/
 import { EdgeTrace } from '@/components/ui/EdgeTrace';
 import { deepActiveElement, sessionNavigationFocus } from '@renderer/features/sidebar/session-navigation-focus';
 import { heldPageElement } from '@renderer/features/browser/browser-host-focus';
+import { keysPressed } from '@renderer/lib/commands/keyboard-dispatcher';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import { hasOpenModalDialog } from '@renderer/lib/modal/modal-open';
 import { getPortalContainer } from '@renderer/lib/portal-container';
@@ -18,7 +19,8 @@ import { focusScreenBlock } from './screen-layout-actions';
 /**
  * @@@keyboard-regions - moving about without the mouse. A region is a list or a page on the screen, left to right: the
  * conversation list, agents, topics, then each pane's page. The F6 pair moves real focus between them; on a row (a topic, an agent, a
- * message, a listed file) j/k walk, J/K walk five, digits first count, Enter opens. The regions are read from the DOM
+ * message, a listed file) j/k walk, J/K walk five, digits first count, Enter opens. The group's own head row is the topics' first
+ * row: Enter there goes back to the main chat, on its newest message. The regions are read from the DOM
  * at the keypress, so a folded column, a split screen and a popped-out window need no case of their own.
  */
 const SECTION = '[data-region="left-sidebar"], [data-inner-sidebar-section]';
@@ -26,6 +28,8 @@ const PANE = '[data-pane-content]';
 const SIDEBAR_ROW = '[data-topic-row], [role="treeitem"]';
 const MESSAGE_ROW = '[data-msg-id], [data-agent-conversation] [data-row-kind][data-item-id]';
 const CHAT_ROW = '[data-region="left-sidebar"] [data-chat-row]';
+/** The group's own row on top of its column (inner-sidebar-parts InnerHeadRowLayout). */
+const HEAD_ROW = '[data-inner-head-open]';
 const ROW = `${CHAT_ROW}, ${SIDEBAR_ROW}, ${MESSAGE_ROW}, [data-region-row]`;
 const MESSAGE_BOX = '[data-testid="prompt-editor"], [data-testid="chat-composer"]';
 const COMPOSER = `${MESSAGE_BOX}, [data-region="session-terminal"] .xterm-helper-textarea`;
@@ -63,12 +67,20 @@ const all = (root: ParentNode, selector: string) => [...root.querySelectorAll<HT
 const drawn = (element: HTMLElement) => isElementVisible(element) && element.offsetHeight > 0;
 /** One message of an agent's transcript is drawn as several blocks that carry its id. */
 const keyOf = (row: HTMLElement): string | HTMLElement => row.dataset.itemId ?? row;
-/** The rows of a region from the top, one per message: its first block. */
+/** The main chat heads its topics (owner 12-13): the head row sits above the section, outside it. */
+function headOf(frame: HTMLElement): HTMLElement | null {
+  if (frame.dataset.innerSidebarSection !== 'topics') return null;
+  const head = frame.closest('[data-region="inner-sidebar"]')?.querySelector<HTMLElement>(HEAD_ROW);
+  return head && drawn(head) ? head : null;
+}
+
+/** The rows of a region from the top, one per message: its first block. An empty or folded topics section stays skipped. */
 function rowsIn(frame: HTMLElement): HTMLElement[] {
   const rows = new Map<string | HTMLElement, HTMLElement>();
   const placed = all(frame, ROW).filter(drawn).map((row) => ({ row, top: row.getBoundingClientRect().top })).sort((a, b) => a.top - b.top);
   for (const { row } of placed) if (!rows.has(keyOf(row))) rows.set(keyOf(row), row);
-  return [...rows.values()];
+  const head = rows.size > 0 ? headOf(frame) : null;
+  return head ? [head, ...rows.values()] : [...rows.values()];
 }
 
 function regionsOf(doc: Document): HTMLElement[] {
@@ -95,7 +107,7 @@ const sameBlock = (block: HTMLElement, pane: HTMLElement) => blockIdOf(pane) ===
 
 /** Whether `element` is in this region. An App's page is drawn in a layer over the pane it belongs to, so it goes by place. */
 function holds(frame: HTMLElement, element: Element): boolean {
-  if (frame.contains(element)) return true;
+  if (frame.contains(element) || headOf(frame)?.contains(element)) return true;
   if (element.localName !== 'webview' || frame.ownerDocument !== element.ownerDocument) return false;
   const inner = elementBox(element), outer = elementBox(frame);
   const x = inner.left + inner.width / 2, y = inner.top + inner.height / 2;
@@ -200,26 +212,131 @@ export function focusComposer(doc: Document = requestDocument()): boolean {
   return true;
 }
 
+/** Where a pane's messages scroll: an agent's transcript, or a chat's list. */
+const TAIL_SCROLLER = '[data-agent-conversation] [data-chat-scroll], [data-unread-stream-surface="main"]';
+/** A chat's "back to latest": shown while its list holds an older stretch without the newest messages. */
+const TAIL_NOTICE = '[data-testid="chat-tail-notice"]';
+/** A chat still reading its messages, with none drawn yet (ChatAreaPanel): neither its newest message nor its box. */
+const READING = '[data-testid="chat-message-list"][role="status"]';
+const TAIL_WAIT_MS = 10_000;
+
+/**
+ * A handoff still waiting belongs to the key that started it: any key (a modifier alone is not one) or press after it,
+ * even where focus already is (typing on in the box, clicking back into it), drops it. Keys are counted by the
+ * dispatcher as they arrive; `quiet()` until then, `done()` stops listening for presses. Dragging another list's
+ * scrollbar, or the resize handle that lies over a sidebar's bar, only scrolls or sizes it and is not a press; one on
+ * `own`, the list the handoff is bringing to its latest, is.
+ */
+function untouched(doc: Document, own?: Element): { quiet: () => boolean; done: () => void } {
+  const keys = keysPressed(doc);
+  let touched = false;
+  const touch = (event: PointerEvent) => {
+    if (onChrome(event) && !own?.contains(event.target as Element)) return;
+    touched = true;
+    done();
+  };
+  const done = () => doc.removeEventListener('pointerdown', touch, true);
+  doc.addEventListener('pointerdown', touch, true);
+  return { quiet: () => !touched && keysPressed(doc) === keys, done };
+}
+
+/**
+ * A primary press on a panel's resize handle, or past the client box of a scrolling element: on its scrollbar, not on
+ * anything inside it.
+ */
+function onChrome(event: PointerEvent): boolean {
+  const target = event.target;
+  if (event.button !== 0 || !isDom(target, 'Element')) return false;
+  if (target.closest('[data-panel-resize-handle]')) return true;
+  const scrolls = target.scrollHeight > target.clientHeight || target.scrollWidth > target.clientWidth;
+  const box = target.getBoundingClientRect();
+  const x = event.clientX - box.left - target.clientLeft, y = event.clientY - box.top - target.clientTop;
+  return scrolls && (x >= target.clientWidth || y >= target.clientHeight);
+}
+
+/**
+ * On to the newest message of `frame`, while `still()` holds. A long list mounts only the rows near its view and may
+ * hold an older stretch: it goes back to its latest the way its own button does, and the keyboard follows once the
+ * tail is drawn. False when there is no message to go to.
+ */
+function focusNewest(frame: HTMLElement, still: () => boolean): boolean {
+  const newest = () => rowsIn(frame).filter((row) => row.matches(MESSAGE_ROW)).at(-1);
+  const scroll = frame.querySelector<HTMLElement>(TAIL_SCROLLER);
+  const atTail = () => !frame.querySelector(TAIL_NOTICE) && (!scroll || scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 1);
+  if (atTail()) {
+    const row = newest();
+    if (row) focusRow(frame, row);
+    return !!row;
+  }
+  const view = frame.ownerDocument.defaultView!;
+  const deadline = view.performance.now() + TAIL_WAIT_MS;
+  const input = untouched(frame.ownerDocument, frame);
+  const toTail = () => {
+    const notice = frame.querySelector<HTMLElement>(TAIL_NOTICE);
+    if (notice) notice.click();
+    else if (scroll) scroll.scrollTop = scroll.scrollHeight;
+  };
+  toTail();
+  const settle = () => {
+    if (!input.quiet() || !still() || taken(frame.ownerDocument)) return input.done();
+    const row = atTail() ? newest() : undefined;
+    if (row) {
+      input.done();
+      focusRow(frame, row);
+    } else if (view.performance.now() < deadline) {
+      // The newer stretch is still being read in: its button is still there and is not pressed twice.
+      if (!frame.querySelector(TAIL_NOTICE)) toTail();
+      view.requestAnimationFrame(() => view.requestAnimationFrame(settle));
+    } else input.done();
+  };
+  view.requestAnimationFrame(() => view.requestAnimationFrame(settle));
+  return true;
+}
+
 /** Esc in the message box: on to the newest message of the same conversation. */
 export function leaveComposer(doc: Document): boolean {
   const editor = focused(doc);
   const frame = editor?.closest<HTMLElement>(PANE);
   if (!frame || !editor?.closest(MESSAGE_BOX) || taken(doc)) return false;
-  const focusNewest = () => {
-    const newest = rowsIn(frame).filter((row) => row.matches(MESSAGE_ROW)).at(-1);
-    if (!newest) return false;
-    focusRow(frame, newest);
-    return true;
-  };
-  // A long transcript only mounts its visible rows. Let its scroll handler and virtualizer draw the tail first.
-  const scroll = frame.querySelector<HTMLElement>('[data-agent-conversation] [data-chat-scroll]');
-  if (!scroll || scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 1) return focusNewest();
-  scroll.scrollTop = scroll.scrollHeight;
+  return focusNewest(frame, () => editor.isConnected && focused(doc) === editor);
+}
+
+/**
+ * Enter on the group's head row: the main chat opens in the pane beside the column, and the keyboard goes on to its
+ * newest message, or to its message box once it has read that there is none. The column and the pane are drawn apart:
+ * wait for one pane on screen to hold the group's own chat, drawn into its slot and read, and hand over only while that
+ * same slot stays in that same pane. An open that raised another window, which already shows the group, retires here.
+ */
+function openMainChat(head: HTMLElement): void {
+  const doc = head.ownerDocument;
   const view = doc.defaultView!;
-  view.requestAnimationFrame(() => view.requestAnimationFrame(() => {
-    if (editor.isConnected && focused(doc) === editor && !taken(doc)) focusNewest();
-  }));
-  return true;
+  const chatId = head.closest<HTMLElement>('[data-inner-head]')?.dataset.innerHead;
+  if (!chatId) throw new Error('the head row is outside its group');
+  const slotOf = `[data-chat-slot="${CSS.escape(chatId)}"]`;
+  head.click();
+  // Anything the person did meanwhile (a click, another key) wins.
+  const input = untouched(doc);
+  const still = () => doc.hasFocus() && (lit.get()?.row === head || focused(doc) === head);
+  // The group's chat where it is drawn: one slot with something in it, wherever the column has scrolled.
+  const target = () => {
+    const found = regionsOf(doc).filter((region) => region.matches(PANE))
+      .flatMap((pane) => all(pane, slotOf).filter(drawn).map((slot) => ({ pane, slot })));
+    return found.length === 1 ? found[0] : undefined;
+  };
+  const deadline = view.performance.now() + TAIL_WAIT_MS;
+  const settle = () => {
+    if (!input.quiet() || !still()) return input.done();
+    const chat = target();
+    const read = chat && !chat.slot.querySelector(READING) && chat.slot.querySelector(`${MESSAGE_ROW}, ${MESSAGE_BOX}`);
+    if (chat && read) {
+      input.done();
+      const same = () => { const now = target(); return now?.slot === chat.slot && now.pane === chat.pane; };
+      if (!focusNewest(chat.pane, () => still() && same())) enter(chat.pane);
+    } else if (view.performance.now() < deadline) view.requestAnimationFrame(settle);
+    // A read slower than the wait leaves the keyboard on the group's row.
+    else input.done();
+  };
+  view.requestAnimationFrame(settle);
 }
 
 /** The sidebar row the keyboard stands on: ⌃R / ⌃P / ⌃X act on it rather than on the open agent. */
@@ -245,6 +362,10 @@ function scrollPage(frame: HTMLElement, steps: number): void {
 }
 
 function openRow(row: HTMLElement): boolean {
+  if (row.matches(HEAD_ROW)) {
+    openMainChat(row);
+    return true;
+  }
   if (row.matches(MESSAGE_ROW)) {
     const target = ringOf(row);
     const { left, top, height } = elementBox(target);

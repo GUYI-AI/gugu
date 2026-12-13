@@ -58,6 +58,22 @@ const at = () => {
 };
 const J = '{Shift>}J{/Shift}', K = '{Shift>}K{/Shift}';
 const press = async (...keys: string[]) => { for (const key of keys) await userEvent.keyboard(key); };
+/**
+ * A press on the agents list's scrollbar, beside its rows: it only scrolls that list. The app's themed bar is a classic
+ * one that takes width where a mouse is; the test browser hides every scrollbar, so the list reports the client width
+ * such a bar leaves, and the press lands in that strip.
+ */
+const onAgentScrollbar = (button: 'left' | 'right' = 'left', within: ParentNode = screen) => {
+  const list = within.querySelector<HTMLElement>('[data-inner-sidebar-section="agents"]')!;
+  list.style.cssText += ';height:100px;overflow-y:scroll';
+  const box = list.getBoundingClientRect();
+  Object.defineProperty(list, 'clientWidth', { configurable: true, get: () => box.width - 8 });
+  expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+  list.dispatchEvent(new (list.ownerDocument.defaultView as typeof window).PointerEvent('pointerdown', {
+    bubbles: true, cancelable: true, composed: true, isPrimary: true, pointerType: 'mouse',
+    button: button === 'left' ? 0 : 2, buttons: button === 'left' ? 1 : 2, clientX: box.right - 4, clientY: box.top + 50,
+  }));
+};
 
 beforeEach(async () => {
   await page.viewport(1280, 800);
@@ -144,6 +160,240 @@ describe('from region to region', () => {
     expect(at()).toBe('t1');
     await press(prev);
     expect(document.activeElement!.textContent).toBe('File 0');
+  });
+
+  it("walks up from the topics to the group's own row; Enter there opens the main chat on its newest message", async () => {
+    const group = document.createElement('div');
+    group.dataset.innerHead = 'g';
+    const head = group.appendChild(document.createElement('button'));
+    head.dataset.innerHeadOpen = '';
+    head.textContent = 'Group';
+    // The real head row opens the main chat: a little later the pane holds the group's slot with its chat drawn in it,
+    // and the row is the current page.
+    head.addEventListener('click', () => {
+      $('[data-topic-row="t1"]').removeAttribute('aria-current');
+      head.setAttribute('aria-current', 'page');
+      setTimeout(() => {
+        const pane = $('[data-screen-block="b"] [data-pane-content]');
+        const slot = document.createElement('div');
+        slot.dataset.chatSlot = 'g';
+        slot.append(...pane.childNodes);
+        pane.append(slot);
+      }, 50);
+    });
+    $('[data-region="inner-sidebar"]').prepend(group);
+    composer().focus();
+    await press(prev, 'k', 'k');
+    expect(document.activeElement).toBe(head);
+    expect(head.hasAttribute('data-keyboard-row')).toBe(true);
+    expect($('[data-inner-sidebar-section="topics"] .gg-region-edge')).not.toBeNull();
+    await press('k');
+    expect(document.activeElement).toBe(head);
+    await press('j');
+    expect(at()).toBe('t0');
+    await press('k', '{Enter}');
+    await until('the main chat takes the keyboard on its newest message', at, (row) => row === 'm8');
+    expect(head.hasAttribute('data-keyboard-row')).toBe(false);
+    // From the main chat, the topics start on its row.
+    await press(prev);
+    expect(document.activeElement).toBe(head);
+  });
+
+  it("skips a topics section with no topic even though the group's row is there", async () => {
+    const head = document.createElement('button');
+    head.dataset.innerHeadOpen = '';
+    $('[data-region="inner-sidebar"]').prepend(head);
+    $('[data-inner-sidebar-section="topics"]').replaceChildren();
+    composer().focus();
+    await press(prev);
+    expect(at()).toBe('a0');
+  });
+
+  describe("Enter on the group's row, as its chat arrives", () => {
+    /**
+     * The group's row above the column. Its click opens the main chat: a little later the pane holds the group's slot,
+     * its message box inside as in the app (unless `box` is false: a slot registered before its chat is drawn into it),
+     * and `fill` draws the rest.
+     */
+    const groupRow = (fill: (slot: HTMLElement) => void, { box = true } = {}) => {
+      const group = document.createElement('div');
+      group.dataset.innerHead = 'g';
+      const head = group.appendChild(document.createElement('button'));
+      head.dataset.innerHeadOpen = '';
+      head.textContent = 'Group';
+      head.addEventListener('click', () => {
+        $('[data-topic-row="t1"]').removeAttribute('aria-current');
+        head.setAttribute('aria-current', 'page');
+        setTimeout(() => {
+          const slot = document.createElement('div');
+          slot.dataset.chatSlot = 'g';
+          if (box) slot.append(composer());
+          $('[data-screen-block="b"] [data-pane-content]').replaceChildren(slot);
+          fill(slot);
+        }, 50);
+      });
+      $('[data-region="inner-sidebar"]').prepend(group);
+      return head;
+    };
+    const message = (id: string, style = '') => {
+      const row = document.createElement('div');
+      row.dataset.msgId = id;
+      row.style.cssText = style;
+      row.innerHTML = `<div data-message-bubble>${id}</div>`;
+      return row;
+    };
+    const toGroup = () => press(prev, 'k', 'k', '{Enter}');
+
+    it('waits while the group is still reading, then takes its newest message, not the box', async () => {
+      let release = () => {};
+      const head = groupRow((slot) => {
+        const reading = slot.appendChild(document.createElement('div'));
+        reading.dataset.testid = 'chat-message-list';
+        reading.setAttribute('role', 'status');
+        release = () => { reading.remove(); slot.append(message('g1'), message('g2')); };
+      });
+      composer().focus();
+      await toGroup();
+      await until('the group is open and still reading', () => !!screen.querySelector('[data-chat-slot="g"] [role="status"]'));
+      await new Promise((done) => setTimeout(done, 200));
+      expect(document.activeElement).toBe(head);
+      release();
+      await until('its newest message takes the keyboard', at, (row) => row === 'g2');
+      await press('k');
+      expect(at()).toBe('g1');
+      expect(composer().textContent).toBe('');
+    });
+
+    it('a drag on another list\'s scrollbar while it reads leaves the way to its newest message open', async () => {
+      let release = () => {};
+      groupRow((slot) => {
+        const reading = slot.appendChild(document.createElement('div'));
+        reading.dataset.testid = 'chat-message-list';
+        reading.setAttribute('role', 'status');
+        release = () => { reading.remove(); slot.append(message('g1'), message('g2')); };
+      });
+      composer().focus();
+      await toGroup();
+      await until('the group is open and still reading', () => !!screen.querySelector('[data-chat-slot="g"] [role="status"]'));
+      onAgentScrollbar();
+      release();
+      await until('its newest message takes the keyboard', at, (row) => row === 'g2');
+      expect(composer().textContent).toBe('');
+    });
+
+    it('lands in the group\'s chat even when its topics scroll out of view while it reads', async () => {
+      let release = () => {};
+      groupRow((slot) => {
+        const reading = slot.appendChild(document.createElement('div'));
+        reading.dataset.testid = 'chat-message-list';
+        reading.setAttribute('role', 'status');
+        release = () => { reading.remove(); slot.append(message('g1'), message('g2')); };
+      });
+      // As the app's column: the group's row stays on top, topics and agents scroll beneath it.
+      const scroll = $('[data-region="inner-sidebar"]').appendChild(document.createElement('div'));
+      scroll.style.cssText = 'height:100px;overflow:auto';
+      scroll.append($('[data-inner-sidebar-section="topics"]'), $('[data-inner-sidebar-section="agents"]'));
+      composer().focus();
+      await toGroup();
+      await until('the group is open and still reading', () => !!screen.querySelector('[data-chat-slot="g"] [role="status"]'));
+      scroll.scrollTop = 130;
+      await new Promise((done) => setTimeout(done, 100));
+      release();
+      await until('its newest message takes the keyboard', at, (row) => row === 'g2');
+      expect(composer().textContent).toBe('');
+    });
+
+    it('goes to the box of a group that has read it has no message', async () => {
+      groupRow(() => {});
+      composer().focus();
+      await toGroup();
+      await until('the box takes the keyboard', at, (row) => row === 'prompt-editor');
+    });
+
+    /** A slot of chat `id` holding its messages `ids`, its own box beneath. */
+    const chat = (id: string, ids: string[]) => {
+      const slot = document.createElement('div');
+      slot.dataset.chatSlot = id;
+      slot.append(...ids.map((row) => message(row)));
+      return slot;
+    };
+
+    it('waits for a slot that is registered before its chat is drawn into it', async () => {
+      groupRow((slot) => setTimeout(() => slot.append(message('g1'), message('g2'), composer()), 150), { box: false });
+      composer().focus();
+      await toGroup();
+      await until('its newest message takes the keyboard', at, (row) => row === 'g2');
+      await press('k');
+      expect(at()).toBe('g1');
+    });
+
+    it.each([
+      ['the pane is given to another chat', (g: HTMLElement, pane: HTMLElement, w: HTMLElement) => { g.remove(); pane.replaceChildren(w); }],
+      ['the group moves to another pane and another chat takes this one', (g: HTMLElement, pane: HTMLElement, w: HTMLElement) => {
+        $('#right').replaceChildren(g);
+        pane.replaceChildren(w);
+      }],
+    ])('drops the wait for its latest when %s', async (_, move) => {
+      let release = () => {};
+      const head = groupRow((slot) => {
+        const list = slot.insertBefore(document.createElement('div'), slot.firstChild);
+        list.dataset.unreadStreamSurface = 'main';
+        list.append(message('g1'), message('g2'));
+        const notice = slot.insertBefore(document.createElement('div'), list.nextSibling);
+        notice.dataset.testid = 'chat-tail-notice';
+        notice.textContent = 'Back to latest';
+        release = () => { notice.remove(); list.append(message('g3'), message('g4')); };
+      });
+      composer().focus();
+      await toGroup();
+      await until('the group waits for its latest', () => !!screen.querySelector('[data-chat-slot="g"] [data-testid="chat-tail-notice"]'));
+      await new Promise((done) => setTimeout(done, 100));
+      const pane = $('[data-screen-block="b"] [data-pane-content]');
+      move($('[data-chat-slot="g"]'), pane, chat('w', ['w1', 'w2', 'w3', 'w4']));
+      await new Promise((done) => setTimeout(done, 200));
+      release();
+      await new Promise((done) => setTimeout(done, 200));
+      expect(at()).not.toBe('w4');
+      expect(at()).not.toBe('g4');
+      expect(document.activeElement).toBe(head);
+    });
+
+    it('retires when the group opens in another window instead', async () => {
+      const head = groupRow(() => {});
+      composer().focus();
+      const away = vi.spyOn(document, 'hasFocus');
+      try {
+        await press(prev, 'k', 'k', '{Enter}');
+        // The open raised the window that already shows the group: this one is no longer in front.
+        away.mockReturnValue(false);
+        await new Promise((done) => setTimeout(done, 200));
+        expect(document.activeElement).toBe(head);
+        expect(at()).not.toBe('prompt-editor');
+      } finally {
+        away.mockRestore();
+      }
+    });
+
+    it('brings a scrolled-up group list back to its latest before taking its newest message', async () => {
+      groupRow((slot) => {
+        // A list that mounts only the rows in view, opened far above its end.
+        const scroller = slot.appendChild(document.createElement('div'));
+        scroller.dataset.unreadStreamSurface = 'main';
+        scroller.style.cssText = 'height:200px;overflow:auto';
+        const content = scroller.appendChild(document.createElement('div'));
+        content.style.cssText = 'position:relative;height:1200px';
+        const draw = () => {
+          const first = Math.floor(scroller.scrollTop / 30);
+          content.replaceChildren(...Array.from({ length: 8 }, (_, n) => first + n).filter((n) => n < 40)
+            .map((n) => message(`h${n}`, `position:absolute;top:${n * 30}px;height:30px`)));
+        };
+        scroller.addEventListener('scroll', draw);
+        draw();
+      });
+      composer().focus();
+      await toGroup();
+      await until('the actual newest message takes the keyboard', at, (row) => row === 'h39');
+    });
   });
 
   it('passes a folded section and a hidden column', async () => {
@@ -374,6 +624,188 @@ describe('back to the message box', () => {
       state.dispose();
       context.dispose();
     }
+  });
+
+  describe('Escape over a chat that holds an older stretch, with its latest page read slowly', () => {
+    /** g1–g2 drawn, newer ones behind the chat's "back to latest"; `release` is the latest page arriving. */
+    const olderStretch = () => {
+      const pane = $('[data-screen-block] [data-pane-content]');
+      const box = composer();
+      const list = document.createElement('div');
+      list.dataset.unreadStreamSurface = 'main';
+      list.style.cssText = 'height:200px;overflow:auto';
+      const row = (id: string) => {
+        const line = document.createElement('div');
+        line.dataset.msgId = id;
+        line.innerHTML = `<div data-message-bubble>${id}</div>`;
+        return line;
+      };
+      list.append(row('g1'), row('g2'));
+      const notice = document.createElement('div');
+      notice.dataset.testid = 'chat-tail-notice';
+      notice.textContent = 'Back to latest';
+      pane.replaceChildren(list, notice, box);
+      return () => {
+        notice.remove();
+        list.append(row('g3'), row('g4'));
+        list.scrollTop = list.scrollHeight;
+      };
+    };
+    const twoFrames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+
+    it('with nothing pressed meanwhile, lands on the newest message once the page is in', async () => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}');
+      expect(at()).toBe('prompt-editor');
+      release();
+      await until('the newest message takes the keyboard', at, (row) => row === 'g4');
+      await press('k');
+      expect(at()).toBe('g3');
+    });
+
+    it('a modifier pressed alone meanwhile leaves the handoff in place', async () => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}', '{Shift}');
+      release();
+      await until('the newest message takes the keyboard', at, (row) => row === 'g4');
+      await press('k');
+      expect(at()).toBe('g3');
+      expect(composer().textContent).toBe('');
+    });
+
+    it('a drag on another list\'s scrollbar meanwhile leaves the handoff in place', async () => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}');
+      onAgentScrollbar();
+      release();
+      await until('the newest message takes the keyboard', at, (row) => row === 'g4');
+      await press('k');
+      expect(at()).toBe('g3');
+      expect(composer().textContent).toBe('');
+    });
+
+    it('a press on a sidebar\'s resize handle meanwhile leaves the handoff in place', async () => {
+      const release = olderStretch();
+      const handle = $('[data-region="inner-sidebar"]').appendChild(document.createElement('div'));
+      handle.dataset.panelResizeHandle = '';
+      handle.style.cssText = 'height:40px;width:4px';
+      handle.tabIndex = 0;
+      // As PanelResizeHandle: its drag starts on pointerdown, which keeps focus where it was.
+      handle.addEventListener('pointerdown', (event) => event.preventDefault());
+      composer().focus();
+      await press('{Escape}');
+      await userEvent.click(handle);
+      release();
+      await until('the newest message takes the keyboard', at, (row) => row === 'g4');
+      await press('k');
+      expect(at()).toBe('g3');
+      expect(composer().textContent).toBe('');
+    });
+
+    it('a right press there meanwhile drops the handoff', async () => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}');
+      onAgentScrollbar('right');
+      const after = document.activeElement;
+      release();
+      for (let n = 0; n < 6; n++) await twoFrames();
+      expect(document.activeElement).toBe(after);
+      expect(at()).not.toBe('g4');
+    });
+
+    it('Tab meanwhile drops the handoff', async () => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}', '{Tab}');
+      const after = document.activeElement;
+      release();
+      for (let n = 0; n < 6; n++) await twoFrames();
+      expect(document.activeElement).toBe(after);
+      expect(at()).not.toBe('g4');
+    });
+
+    it.each([
+      ['clicking back into the box and typing', true],
+      ['typing on in the box', false],
+    ])('%s meanwhile keeps the keyboard in the box', async (_, clickBack) => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}');
+      if (clickBack) await userEvent.click(composer());
+      await press('x');
+      release();
+      for (let n = 0; n < 6; n++) await twoFrames();
+      await press('y');
+      expect(at()).toBe('prompt-editor');
+      expect(composer().textContent).toBe('xy');
+    });
+  });
+
+  describe('in a popped-out window, Escape over a chat whose latest page is read slowly', () => {
+    /** The screen in its own window's document; Escape has left its box and waits for g3–g4 behind "back to latest". */
+    const poppedOut = () => {
+      const frame = screen.appendChild(document.createElement('iframe'));
+      frame.style.cssText = 'width:900px;height:500px';
+      const doc = frame.contentDocument!;
+      const view = doc.defaultView as typeof window;
+      doc.body.innerHTML = SCREEN;
+      const stop = bridgeHotkeys(doc);
+      const box = doc.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!;
+      const list = doc.createElement('div');
+      list.dataset.unreadStreamSurface = 'main';
+      list.style.cssText = 'height:200px;overflow:auto';
+      const row = (id: string) => {
+        const line = doc.createElement('div');
+        line.dataset.msgId = id;
+        line.innerHTML = `<div data-message-bubble>${id}</div>`;
+        return line;
+      };
+      list.append(row('g1'), row('g2'));
+      const notice = doc.createElement('div');
+      notice.dataset.testid = 'chat-tail-notice';
+      notice.textContent = 'Back to latest';
+      doc.querySelector('[data-screen-block] [data-pane-content]')!.replaceChildren(list, notice, box);
+      box.focus();
+      box.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      const release = () => {
+        notice.remove();
+        list.append(row('g3'), row('g4'));
+        list.scrollTop = list.scrollHeight;
+      };
+      return { doc, view, box, release, close: () => { stop(); frame.remove(); } };
+    };
+    const lands = async ({ doc, box, release, close }: ReturnType<typeof poppedOut>) => {
+      try {
+        release();
+        await until('the newest message takes the keyboard', () => doc.activeElement?.getAttribute('data-msg-id'), (id) => id === 'g4');
+        expect(box.textContent).toBe('');
+      } finally {
+        close();
+      }
+    };
+
+    it('a drag on another list\'s scrollbar there leaves the handoff in place', async () => {
+      const popped = poppedOut();
+      onAgentScrollbar('left', popped.doc);
+      await lands(popped);
+    });
+
+    it('a press on a sidebar\'s resize handle there leaves the handoff in place', async () => {
+      const popped = poppedOut();
+      const handle = popped.doc.querySelector('[data-region="inner-sidebar"]')!.appendChild(popped.doc.createElement('div'));
+      handle.dataset.panelResizeHandle = '';
+      handle.style.cssText = 'height:40px;width:4px';
+      const box = handle.getBoundingClientRect();
+      handle.dispatchEvent(new popped.view.PointerEvent('pointerdown', {
+        bubbles: true, cancelable: true, composed: true, isPrimary: true, pointerType: 'mouse', button: 0, buttons: 1,
+        clientX: box.left + 2, clientY: box.top + 20,
+      }));
+      await lands(popped);
+    });
   });
 
   it("a chat's message box, floating over the end of its messages, works as an agent's does", async () => {
