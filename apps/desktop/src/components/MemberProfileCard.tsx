@@ -424,7 +424,8 @@ function profileDataFields(
       {member.email ? <DataRow field="email" label={t('profile.email')} value={member.email} /> : null}
       {!(isAgent && isGroupProfile) ? (
         <>
-          {aliasControls ? <AliasField controls={aliasControls} /> : null}
+          {/* key: one popover card shows member after member; a draft, pending save or failure belongs to one of them. */}
+          {aliasControls ? <AliasField key={member.id} controls={aliasControls} /> : null}
           {isGroupProfile ? (
             <DataRow field="role" label={t('profile.groupRole')} value={roleLabel} />
           ) : null}
