@@ -7,7 +7,7 @@ import { StickerLibraryError, stickerSourceIsEligible, type ChatStickerAnchor } 
 import { stickerOwnerSignal } from '@/lib/stickers/stickerLibraryRepository'
 
 type SourceStamp = { sha: string; bytes: number }
-export type StickerMessageSource = { file: File; stamp: SourceStamp }
+type StickerMessageSource = { file: File; stamp: SourceStamp }
 
 /** This action is a human download/copy into their own account, not an Agent file grant. */
 function sourceStamp(revision: FileRevision, chatId: string, itemId: string): SourceStamp {

@@ -12,7 +12,7 @@ export function transcriptionLanguage(choice: VoiceInputLanguage): Transcription
   return choice === 'follow' || choice === 'auto' ? {} : { language: FIXED[choice] }
 }
 
-export type TranscriptScript = 'simplified' | 'traditional'
+type TranscriptScript = 'simplified' | 'traditional'
 
 /** The Chinese script transcripts are converted to: the picked one, else the interface's under `follow`. */
 export function transcriptScript(choice: VoiceInputLanguage, interfaceLocale: SupportedLocale): TranscriptScript | undefined {
