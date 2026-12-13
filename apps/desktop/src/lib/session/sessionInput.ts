@@ -8,8 +8,9 @@ export type SessionInput = {
   failure?: SessionInputFailure
   /** Only the receiving boundary can stop automatic recovery: a refused input waits for the person. */
   admission?: Exclude<SessionInputAdmission, 'accepted'>
-  /** Not answered after its attempts: shown undelivered, and sent again when its host or the network comes back. */
+  /** Not answered after its attempts: shown not sent with its resend, and sent again on its own when its host or the network comes back. */
   undelivered?: true
+  retrying?: true
   /** Sent while the agent worked: until its host holds it, its copy is drawn in the queue above the composer. */
   queued?: boolean
   /** Sent to go now while the agent works: into its running turn where it takes one, else that turn stops first (the host decides). */
@@ -29,7 +30,8 @@ export type SessionInputFailure =
   | { code: 'host-not-ready' }
   | { code: 'phone-unconfirmed' }
   | { code: 'no-acknowledgement' }
-  | { code: 'send-failed'; message: string; beforeHost?: true }
+  /** `needsFile`: its bytes are gone (a restart): sent again it fails again; its files must be chosen again. */
+  | { code: 'send-failed'; message: string; needsFile?: true }
 export class SessionInputFailureError extends Error {
   constructor(readonly failure: Exclude<SessionInputFailure, { code: 'send-failed' }>) { super(failure.code) }
 }

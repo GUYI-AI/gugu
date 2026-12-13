@@ -1007,6 +1007,7 @@ export default {
     "widgetUnavailable": enUSWidgetUnavailable
   },
   "outbox": {
+    "retrying": "Retrying…",
     "selectFileAgain": "Upload interrupted. Select the file again.",
     "clearWhileWorking": "The agent is still working. Send /clear when it has finished.",
     "commandWithFiles": "{{command}} cannot take pictures or files. Remove them first.",

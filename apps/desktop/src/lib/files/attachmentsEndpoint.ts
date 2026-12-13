@@ -147,7 +147,7 @@ export async function placeFolderFile(file: File, to: FolderFileTarget, options:
   }
   if (!item) {
     const endpoint = await attachmentsEndpoint()
-    const transfer = { ...endpoint }
+    const transfer = { ...endpoint, singleFormAttempt: true }
     item = await withUploadedAttachment(transfer, { bytes: file, name, contentType: mimeType }, { chat_id: to.chatId, as: to.owner }, staging_key => {
       signal?.throwIfAborted()
       return placeAttachment(endpoint, { staging_key, chat_id: to.chatId, file_name: name, as_user_id: to.owner, content_type: mimeType })

@@ -1003,6 +1003,7 @@ export default {
     "widgetUnavailable": zhCNWidgetUnavailable
   },
   "outbox": {
+    "retrying": "重试中…",
     "selectFileAgain": "上传已中断，请重新选择文件。",
     "clearWhileWorking": "智能体还在干活，完成后再发 /clear。",
     "commandWithFiles": "{{command}} 不能带图片或文件，请先移除。",

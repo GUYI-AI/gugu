@@ -586,11 +586,13 @@ describe('sender custody uses the ordinary transcript row', () => {
     Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [first, a, b, c] });
     inputsChanged();
     expect(drawnNext(store)?.id).toBe(first.id);
-    expect(store.queuedPrompts.map(p => [p.id, p.locked])).toEqual([['a', true], ['b', true], ['c', true]]);
+    expect(store.chatState.session.state.pendingMessages.map(p => p.id)).toEqual(['a', 'b']);
+    expect(store.queuedPrompts.map(p => [p.id, p.locked])).toEqual([['c', true]]);
     inputState().rows = [{ ...first, admission: 'rejected', failure: { code: 'send-failed', message: 'refused' } }, a, b, c];
     inputsChanged();
     expect(drawnNext(store)?.id).toBe(a.id);
-    expect(store.queuedPrompts.map(p => p.id)).toEqual(['b', 'c']);
+    expect(store.chatState.session.state.pendingMessages.map(p => p.id)).toEqual(['upload', 'b']);
+    expect(store.queuedPrompts.map(p => p.id)).toEqual(['c']);
     store.dispose();
   });
 

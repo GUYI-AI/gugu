@@ -1,4 +1,4 @@
-import { projectRejectedSessionInputs } from '@/lib/pendingSessionInput';
+import { projectSenderSessionInputs } from '@/lib/pendingSessionInput';
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice';
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice';
 import type { Settlement } from '@gugu/session-core/session-record/contract';
@@ -877,8 +877,9 @@ export class AcpChatStore {
     // A row drawn as its failed turn (`_drawQueuedTurns`) has that turn as its one owner.
     const asTurns = this.chatState.transcript.state.activeTurnSnapshot ? new Set<string>()
       : new Set(this._queuedTurnRows(view).wanted.map(item => item.rowId));
-    this._projectIncomingLifeInputs(session, sender, view, starting, asTurns);
+    // The drawn ordinary input first: every other one its host does not hold yet is drawn after it (`projectSenderSessionInputs`).
     const ordinary = this._projectOrdinaryLifeInput(session, prior, sender, view, starting);
+    this._projectIncomingLifeInputs(session, sender, view, starting, asTurns);
     const drawn = this.transcriptPendingId;
     runInAction(() => {
       if (!ordinary) this._settleDrawnLifeInput(session, view, drawn);
@@ -897,7 +898,7 @@ export class AcpChatStore {
     const turns = [...transcriptState.committedTurns, ...(transcriptState.activeTurnSnapshot ? [transcriptState.activeTurnSnapshot] : [])];
     const projections = new Set(this.failedRowIds.map(failedTurnId));
     const nativeTurns = turns.filter(turn => !projections.has(turn.id));
-    const projected = projectSessionPendingDeliveries(session.state.pendingMessages.filter(input => !input.senderRejected), projectionView, nativeTurns, starting, this.canLoadOlderHistory)
+    const projected = projectSessionPendingDeliveries(session.state.pendingMessages.filter(input => !input.fromSender), projectionView, nativeTurns, starting, this.canLoadOlderHistory)
       .filter(input => !asTurns.has(input.id));
     const unresolved = projected.filter(input => {
       if (input.delivery?.state !== 'unknown' || this._incomingHistoryResolved.has(input.id)) return false;
@@ -908,7 +909,7 @@ export class AcpChatStore {
       return true;
     });
     if (!this.historyLoading && unresolved.length && !this._incomingHistoryReading) void this._resolveIncomingHistory(unresolved);
-    const incoming = [...projected.filter(input => !unresolved.some(held => held.id === input.id)), ...projectRejectedSessionInputs(sender, nativeTurns)];
+    const incoming = [...projected.filter(input => !unresolved.some(held => held.id === input.id)), ...projectSenderSessionInputs(sender, projectionView?.pending.items ?? [], nativeTurns, session.state.pendingPrompt?.id ?? null)];
     if (!isDeepEqual(session.state.pendingMessages, incoming)) runInAction(() => {
       session.setPendingMessages(incoming);
       this._syncMessageCount();

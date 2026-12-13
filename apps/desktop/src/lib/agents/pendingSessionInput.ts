@@ -30,13 +30,16 @@ function senderFields(input: SessionInput) {
     ...(input.annotations?.length ? { annotations: input.annotations } : {}) }
 }
 
-/** The sender's own copy, wherever it is drawn: refused by its host it needs the person; anything else is still being
- * sent, again on its own after a failure or once its host is back. An exhausted upload can show failed without
- * guessing what the host took: it never reached the host, and still retries on recovery with the same id. */
+/** The sender's own copy, wherever it is drawn: refused by its host, or not answered after its attempts (undelivered:
+ * nothing sends it again until its host or the network comes back), it is not sent and offers its resend, the same write
+ * again; one whose files are gone offers none (they must be chosen again). Anything else is still being sent, again on
+ * its own after a failure, with the reason to read. */
 export function senderInputDelivery(input: SessionInput): NonNullable<PendingPrompt['delivery']> {
-  if (input.admission === 'rejected' || input.undelivered && input.failure?.code === 'send-failed' && input.failure.beforeHost) {
+  if (input.retrying) return { state: 'sending', retrying: true, reason: i18n.t('outbox.retrying', { ns: 'messaging' }) }
+  if (input.admission === 'rejected' || input.undelivered) {
     const reason = input.failure ? sessionInputFailureText(input.failure) : undefined
-    return { state: 'failed', retryable: true, reason, error: reason }
+    const needsFile = input.failure?.code === 'send-failed' && input.failure.needsFile === true
+    return { state: 'failed', retryable: !needsFile, reason, error: reason }
   }
   return input.failure ? { state: 'waiting', retryable: false, reason: sessionInputWaitingReason(input.failure), error: sessionInputFailureText(input.failure) } : { state: 'sending' }
 }
@@ -65,8 +68,23 @@ export function projectSessionPendingInput(prior: PendingPrompt | null, sender: 
 
 /** Rejected inputs use ordinary transcript messages, including more than one refusal for a task. */
 export function projectRejectedSessionInputs(sender: readonly SessionInput[], turns: readonly TranscriptTurn[]): PendingPrompt[] {
-  return sender.filter(input => input.admission === 'rejected').flatMap(input => {
-    const prompt: PendingPrompt = { ...senderFields(input), held: true, senderRejected: true, delivery: senderInputDelivery(input) }
+  return senderCopies(sender.filter(input => input.admission === 'rejected'), turns)
+}
+
+/**
+ * The task page's sender copies beside its one drawn input (`projectSessionPendingInput`, `drawn`): the refused ones, and
+ * every other ordinary input its host does not hold yet. One lane sends a session's inputs one at a time, so those wait
+ * behind the drawn one (its files still going up) and are drawn after it, each until its host holds it.
+ */
+export function projectSenderSessionInputs(sender: readonly SessionInput[], host: readonly HostPendingRow[],
+  turns: readonly TranscriptTurn[], drawn: string | null): PendingPrompt[] {
+  return senderCopies(sender.filter(input => input.admission === 'rejected' || input.queued === false && input.id !== drawn
+    && !host.some(row => row.messageId === input.id)), turns)
+}
+
+function senderCopies(inputs: readonly SessionInput[], turns: readonly TranscriptTurn[]): PendingPrompt[] {
+  return inputs.flatMap(input => {
+    const prompt: PendingPrompt = { ...senderFields(input), held: true, fromSender: true, delivery: senderInputDelivery(input) }
     return pendingPromptLanded(prompt, turns) ? [] : [prompt]
   })
 }
