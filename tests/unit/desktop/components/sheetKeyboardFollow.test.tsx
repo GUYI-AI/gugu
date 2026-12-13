@@ -23,9 +23,10 @@ it('a keyboard resize glides the phone sheet from where it was, on translate, ov
   popup.style.setProperty('--mobile-motion-duration', '200ms')
   popup.style.setProperty('--mobile-motion-ease', 'cubic-bezier(0.2, 0.8, 0.2, 1)')
   const cancel = vi.fn()
-  const animate = vi.fn().mockReturnValue({ playState: 'running', cancel })
+  let progress = 0
+  const animate = vi.fn().mockReturnValue({ cancel, effect: { getComputedTiming: () => ({ progress }) } })
   const layer = document.body.appendChild(document.createElement('div'))
-  layer.animate = animate as unknown as typeof popup.animate
+  popup.animate = layer.animate = animate as unknown as typeof popup.animate
   layer.append(popup)
 
   await h.render(createNode(Follower, { element: popup, height: 839, top: 0 }))
@@ -35,16 +36,25 @@ it('a keyboard resize glides the phone sheet from where it was, on translate, ov
   offsetTop = 79
   await h.render(createNode(Follower, { element: popup, height: 527, top: 0 }))
   expect(animate).toHaveBeenCalledOnce()
+  expect(animate.mock.contexts[0]).toBe(popup)
   expect(animate.mock.calls[0]).toEqual([
     [{ translate: '0 47px' }, { translate: '0 0' }],
     { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
   ])
 
   // Reverse after 24 of the 47 pixels were travelled. No competing animation, no snap to either endpoint.
-  layer.getBoundingClientRect = () => new DOMRect(0, 23, 375, 839)
+  progress = 24 / 47
   offsetTop = 126
   await h.render(createNode(Follower, { element: popup, height: 839, top: 0 }))
   expect(cancel).toHaveBeenCalledOnce()
+  expect(animate.mock.contexts[1]).toBe(layer)
   expect(animate.mock.calls[1][0]).toEqual([{ translate: '0 -24px' }, { translate: '0 0' }])
+  // A second reversal crosses back to the popup, carrying the untravelled 12px from the layer.
+  progress = 0.5
+  offsetTop = 79
+  await h.render(createNode(Follower, { element: popup, height: 527, top: 0 }))
+  expect(cancel).toHaveBeenCalledTimes(2)
+  expect(animate.mock.contexts[2]).toBe(popup)
+  expect(animate.mock.calls[2][0]).toEqual([{ translate: '0 35px' }, { translate: '0 0' }])
   layer.remove()
 })
