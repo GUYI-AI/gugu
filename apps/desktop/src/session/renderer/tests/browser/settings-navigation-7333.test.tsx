@@ -9,6 +9,7 @@ import { TourBubble } from '@/components/productTour/TourBubble';
 import { ProductTour } from '@/components/productTour/ProductTour';
 import { TOUR_STEPS, type ProductTourState } from '@/lib/productTour';
 import type { AuthUser } from '@/store/auth';
+import type { FileStorageOverview } from '@/lib/fileStorage';
 import { SETTINGS_SECTIONS, type ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMainCatalog';
@@ -16,7 +17,7 @@ import '@/i18n/registerSettingsCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
 
-const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null }));
+const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null, storage: null as FileStorageOverview | null }));
 vi.mock('@/lib/productTour', async original => ({ ...await original<object>(), useProductTourState: () => ({ state: 'value', value: tourFixture.value, stale: false, error: null }), saveProductTourState: vi.fn(async () => {}) }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
@@ -32,7 +33,7 @@ vi.mock('@/lib/fileStorage', async (original) => {
   return {
     ...await original<object>(),
     readFileStorage: async () => ({ ...DEFAULT_FILE_STORAGE }),
-    readFileStorageOverview: async () => ({
+    readFileStorageOverview: async () => tourFixture.storage ?? ({
       total_bytes: 0, count: 0, expiring_7d_bytes: 0,
       classes: { temporary: { bytes: 0, count: 0 }, image: { bytes: 0, count: 0 }, kept: { bytes: 0, count: 0 } },
       groups: [], expiring: [], machines: [],
@@ -66,6 +67,7 @@ const tier = (element: Element) => {
 };
 beforeEach(async () => {
   tourFixture.value = null;
+  tourFixture.storage = null;
   await page.viewport(1200, 900);
   await i18n.changeLanguage('zh-CN');
   // Production Vite supplies this build constant; keep the real About section in this test.
@@ -130,10 +132,27 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await capture('F55');
 
     await userEvent.click(account.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!);
+    const chatId = 'storage-fixture';
+    tourFixture.storage = {
+      total_bytes: 119_000_000, count: 30, expiring_7d_bytes: 826_000,
+      classes: { temporary: { bytes: 32_000_000, count: 18 }, kept: { bytes: 87_000_000, count: 12 } },
+      groups: [{ chat_id: chatId, name: '安卓体验', project: false, bytes: 32_000_000, count: 18 }],
+      expiring: ['会话.png', '手机端走查.md', '草稿.md', '对照图.png', '键盘测试.txt'].map((name, index) => ({
+        item_id: `file-${index}`, chat_id: chatId, expires_at: new Date(Date.now() + (index - 0.5) * 86_400_000).toISOString(),
+        bytes: [16_000, 124_000, 41_000, 685_000, 16_000][index]!, class: 'temporary', file_name: name,
+      })), machines: [], expiry: null,
+    };
+    await page.getByTestId('settings-nav-files').click();
+    const files = page.getByTestId('phone-settings-files');
+    await expect.element(page.getByTestId('file-storage-total')).toBeVisible();
+    await expect.element(page.getByTestId('file-storage-files')).toHaveTextContent('会话.png');
+    await capture('F56');
+    await userEvent.click(files.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!);
     await page.getByTestId('settings-nav-general').click();
     await expect.element(page.getByTestId('phone-settings-general')).toBeVisible();
     await capture('F57');
-    page.getByTestId('settings-general-notifications').element().scrollIntoView({ block: 'start' });
+    const hints = page.getByTestId('settings-general-hints').element();
+    hints.querySelector('.gg-settings-row')!.scrollIntoView({ block: 'start' });
     await capture('F58');
   });
 

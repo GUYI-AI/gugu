@@ -91,7 +91,7 @@ export function FileStorageDashboard() {
   return (
     <div className="gg-usage" data-testid="file-storage-dashboard">
       <SessionUiTheme theme={theme} skin>
-      <section data-testid="file-storage-usage">
+      <section className="gg-phone-file-meter" data-testid="file-storage-usage">
         <div className="gg-phone-file-summary flex flex-wrap items-end justify-between gap-4">
           <div className="gg-phone-file-totals min-w-0">
             <span className="gg-phone-file-label">{t('fileStorage.dashboard.title')}</span>
@@ -125,12 +125,12 @@ export function FileStorageDashboard() {
           </Popover.Root>
         </div>
         {/* One bar split by class, widths in proportion to bytes; a 2-unit gap between segments. */}
-        <svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden className="mt-[10px] block h-[10px] w-full overflow-hidden rounded-full bg-[var(--muted)]">
+        <svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden className="gg-phone-file-bar mt-[10px] block h-[10px] w-full overflow-hidden rounded-full bg-[var(--muted)]">
           {segments.map(({ name, x, width }) => (
             <rect key={name} data-testid={`file-storage-bar-${name}`} x={x} y={0} width={width} height={10} className={FILL[name]} />
           ))}
         </svg>
-        <div className="mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
+        <div className="gg-phone-file-legend mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
           {CLASSES.map((name) => (
             <span key={name} data-testid={`file-storage-legend-${name}`} className="inline-flex items-center">
               <span aria-hidden className={`mr-[6px] size-2 rounded-full ${SWATCH[name]}`} />

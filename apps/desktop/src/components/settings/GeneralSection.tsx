@@ -115,7 +115,7 @@ export function GeneralSection() {
         </div>} />
       </SettingsGroup>
 
-      <SettingsGroup title={t('settings.general.composerHints')}>
+      <SettingsGroup title={t('settings.general.composerHints')} data-testid="settings-general-hints">
         {COMPOSER_HINTS.map(key => {
           const label = t(`settings.general.${key}`)
           return <SettingsRow key={key} title={label} description={t(`settings.general.${key}Description`)}

@@ -155,28 +155,52 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 
 
 .gg-phone-file-label { display: none; }
-[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-summary {
-  align-items: flex-start;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-totals {
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-meter {
   display: grid;
-  width: 100%;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
   gap: var(--spacing-sm) var(--spacing-xs);
 }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] :is(.gg-phone-file-summary, .gg-phone-file-totals) {
+  display: contents;
+}
 [data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-label {
   display: block;
+  grid-row: 1;
   font-size: var(--font-body);
 }
 [data-settings-section='files'] .gg-settings-detail[data-mobile] [data-testid='file-storage-total'] {
+  grid-row: 1;
   font: inherit;
   font-size: var(--font-caption);
   color: var(--muted-fg);
 }
-[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-count {
+[data-settings-section='files'] .gg-settings-detail[data-mobile] :is(.gg-phone-file-bar, .gg-phone-file-count, .gg-phone-file-legend, [data-testid='file-storage-clean']) {
   grid-column: 1 / -1;
-  margin-inline-start: 0;
+  margin: 0;
 }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-bar { grid-row: 2; height: 8px; }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-count { grid-row: 3; }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] [data-testid='file-storage-clean'] {
+  grid-row: 4;
+  justify-self: start;
+  border-color: transparent;
+  background: none;
+}
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-phone-file-legend { grid-row: 5; flex-direction: column; gap: var(--spacing-sm); }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-file-table thead tr { border: 0; gap: var(--spacing-xs); }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-file-table thead button { padding-inline: var(--spacing-sm); }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-file-table th[aria-sort] button {
+  border-radius: var(--radius-capsule);
+  background: var(--fg);
+  color: var(--bg);
+}
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-file-table tbody tr {
+  grid-template-columns: fit-content(60%) auto minmax(0, 1fr);
+  column-gap: var(--spacing-xs);
+  border: 0;
+}
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-file-table td[data-field='group'] { padding-left: 0; }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-file-table td[data-field='name'] span { font-weight: var(--font-weight-semibold); }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-file-table td[data-field='name'] svg { display: none; }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] .gg-file-table td[data-field='expires'] { text-align: start; }

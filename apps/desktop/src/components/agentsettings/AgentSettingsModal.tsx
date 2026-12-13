@@ -185,7 +185,6 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
 
   function renderSettingsNavigation() {
     if (mobileShell) {
-      if (mobilePane === 'detail') return null
       const entries: ReadonlyArray<{ tab: AgentSettingsTab; label: string }> = [
         { tab: 'profile', label: t('settings.nav.profile') },
         { tab: 'share-act', label: t('settings.nav.share') },
@@ -193,7 +192,8 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
         { tab: 'aimodel', label: t('settings.nav.aiModel') },
         ...(ownsAgent ? [{ tab: 'webhooks' as const, label: messaging('group.webhooks.title') }] : []),
       ]
-      return <nav className="flex min-w-0 flex-1 flex-col overflow-y-auto p-3" data-testid="phone-agent-settings-menu">
+      return <nav className="min-w-0 flex-1 flex-col overflow-y-auto p-3" data-testid="phone-agent-settings-menu"
+        style={{ display: mobilePane === 'nav' ? 'flex' : 'none' }}>
         {entries.map(({ tab, label }) => (
           <button key={tab} type="button" className="gg-pressable flex min-h-[var(--control-h-touch)] w-full items-center justify-between gap-2 text-left text-[length:var(--font-title)]"
             data-testid={tab === 'webhooks' ? 'agent-settings-webhooks' : undefined} onClick={() => selectTab(tab)}>

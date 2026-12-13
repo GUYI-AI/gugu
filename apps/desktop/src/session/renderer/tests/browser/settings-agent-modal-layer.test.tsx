@@ -23,6 +23,10 @@ vi.mock('@/lib/retiredAssistant', async (original) => ({
   useRetiredAssistantContact: () => ({ contact: fixture.assistant, reading: { state: 'value', value: { agentId: fixture.assistant.id, provisionDeviceId: null }, stale: false, error: null } }),
   useRetiredAssistant: () => ({ state: 'value', value: { agentId: fixture.assistant.id, provisionDeviceId: null }, stale: false, error: null }),
 }));
+vi.mock('@/lib/agentScheduledTasks', async (original) => {
+  const actual = await original<typeof import('@/lib/agentScheduledTasks')>();
+  return { ...actual, agentScheduledTaskService: { ...actual.agentScheduledTaskService, list: async () => [] } };
+});
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'));
 vi.mock('@/session/renderer/lib/ipc', async (original) => ({ ...await original<object>(), invokeOnMachine: async () => ({ ok: true }) }));
 
@@ -86,4 +90,31 @@ it.each([2000, 5100])('the real model menu can be hit and selected above Sheet %
   expect(popup.closest('.emlight, .emdark'), 'its colors only exist under the session theme').not.toBeNull();
   await userEvent.click(page.getByRole('option', { name: 'Second model', exact: true }));
   expect(select).toHaveBeenCalledWith('second');
+});
+
+
+it('shows the F48 owner menu and F49 empty schedule with its add and back actions', async () => {
+  await page.viewport(347, 754);
+  await i18n.changeLanguage('zh-CN');
+  const agent = contact({ ...fixture.assistant, display_name: '交互设计验收' });
+  await renderWithAppProviders(harness, <AgentSettingsModal agent={agent} onClose={vi.fn()} />, {
+    auth: { id: 'owner-layer' }, contacts: { contacts: [agent] },
+  });
+  const nav = page.getByTestId('phone-agent-settings-menu');
+  await expect.element(nav).toBeVisible();
+  const capture = async (id: string) => {
+    if (!import.meta.env.VITE_PHONE_2694_D_CAPTURE) return;
+    await document.fonts.ready;
+    const { innerWidth, innerHeight, devicePixelRatio } = window;
+    console.info('phone-2694-D', { id, innerWidth, innerHeight, devicePixelRatio });
+    await page.screenshot({ path: `__screenshots__/phone-2694-D/${id}.png`, animations: 'disabled' });
+  };
+  await capture('F48');
+  await page.getByRole('button', { name: i18n.t('settings.nav.tasks', { ns: 'agents' }) }).click();
+  await expect.element(page.getByText(i18n.t('settings.tasks.empty', { ns: 'agents' }))).toBeVisible();
+  await capture('F49');
+  await page.getByTestId('agent-task-add').click();
+  await expect.element(page.getByTestId('agent-task-prompt')).toBeVisible();
+  await page.getByRole('button', { name: i18n.t('settings.back', { ns: 'agents' }) }).click();
+  await expect.element(nav).toBeVisible();
 });
