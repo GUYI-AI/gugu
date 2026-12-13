@@ -405,7 +405,7 @@ it('keeps the remaining people inside the phone sky below the last member at 150
   } finally { style.setProperty('--text-scale', previous) }
 })
 
-it.each([[323, 1.5], [533, 1.5], [300, 2]])('separates seven department counts on a 320 × %i phone sky at scale %s', async (height, scale) => {
+it.each([[323, 1.5], [533, 1.5], [300, 2], [200, 2]])('separates seven department counts on a 320 × %i phone sky at scale %s', async (height, scale) => {
   await page.viewport(320, 778)
   await i18n.changeLanguage('en')
   const base = spied(), tree = await base.departments(), style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
@@ -426,21 +426,42 @@ it.each([[323, 1.5], [533, 1.5], [300, 2]])('separates seven department counts o
     sky().style.flex = '0 0 ' + height + 'px'
     await userEvent.click(word('研发部'))
     await until('seven remainders are visible', () => sky().querySelectorAll('[data-rest]').length === 7 && !sky().querySelector('[data-flying]'))
-    expect([sky().clientWidth, sky().clientHeight]).toEqual([320, height])
-    const labels = [...sky().querySelectorAll<HTMLElement>('[data-rest]')]
-    const bounds = labels.map(label => {
-      const text = document.createRange()
-      text.selectNodeContents(label)
-      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
-      const box = text.getBoundingClientRect()
-      expect(box.right).toBeLessThanOrEqual(sky().getBoundingClientRect().right)
-      return box
-    })
-    for (const [i, box] of bounds.entries()) if (i) expect(box.top).toBeGreaterThan(bounds[i - 1].bottom)
+    const canvas = sky(), stage = canvas.getBoundingClientRect()
+    expect([canvas.clientWidth, canvas.clientHeight]).toEqual([320, height])
+    const buttons = [...canvas.querySelectorAll<HTMLElement>('.gg-team-sky-row > .gg-team-sky-word')]
+    const labels = [...canvas.querySelectorAll<HTMLElement>('[data-rest]')]
+    expect(buttons).toHaveLength(7)
     for (const label of labels) {
       expect(label.textContent).toBe('+6')
       expect(label.querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('6 more people')
+      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
     }
+    const legend = canvas.querySelector('.gg-team-canvas-legend')!
+    const boxes = [canvas.querySelector('.gg-team-sky-focus')!, ...buttons, ...labels, legend].map(el => {
+      const box = el.getBoundingClientRect()
+      expect(box.left).toBeGreaterThanOrEqual(stage.left)
+      expect(box.right).toBeLessThanOrEqual(stage.right)
+      return box
+    })
+    for (const [i, box] of boxes.entries()) for (const other of boxes.slice(i + 1)) {
+      expect(box.right <= other.left || other.right <= box.left || box.bottom <= other.top || other.bottom <= box.top).toBe(true)
+    }
+    for (const button of buttons) {
+      button.scrollIntoView({ block: 'center' })
+      const box = button.getBoundingClientRect(), x = box.left + box.width / 2
+      for (const y of [box.top + 1, box.bottom - 1]) expect(document.elementFromPoint(x, y)?.closest('button')).toBe(button)
+    }
+    canvas.scrollTop = canvas.scrollHeight
+    const teamBar = document.querySelector('.gg-team-mobile > .gg-team-phone-head')!
+    expect(legend.getBoundingClientRect().bottom).toBeLessThanOrEqual(Math.min(stage.bottom, teamBar.getBoundingClientRect().top))
+    expect(buttons.at(-1)!.getBoundingClientRect().bottom).toBeLessThan(legend.getBoundingClientRect().top)
+    const index = height === 323 ? 0 : 6
+    if (!index) canvas.scrollTop = 0
+    const target = buttons[index].getBoundingClientRect()
+    await userEvent.click(page.getByRole('button', { name: new RegExp('^Team ' + index) }),
+      { position: { x: Math.floor(target.width / 2), y: Math.floor(target.height) - 1 } })
+    expect(sky().dataset.focus).toBe('child-' + index)
+    expect(sky().scrollTop).toBe(0)
   } finally { style.setProperty('--text-scale', previous) }
 })
 

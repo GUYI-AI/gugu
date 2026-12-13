@@ -78,6 +78,15 @@ button.gg-team-sky-item { cursor: pointer; }
 .gg-team-sky[data-phone] .gg-team-sky-center { color: var(--fg); }
 .gg-team-sky[data-phone] .gg-team-sky-center > span { border-radius: 5px; background: var(--bg); }
 .gg-team-sky[data-phone] .gg-team-sky-center > span::before { opacity: .96; inset: -2px -6px; filter: blur(3px); }
+/* A short department view scrolls as one diagram, including its legend. */
+.gg-team-sky[data-branch] { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.gg-team-sky[data-branch] .gg-team-sky-projection { position: relative; flex: 1 0 auto; height: auto; overflow: clip; }
+.gg-team-sky[data-branch] .gg-team-sky-projection > .gg-team-sky-scene { position: relative; }
+.gg-team-sky[data-phone][data-branch] > .gg-team-canvas-legend { position: relative; inset: auto; align-self: flex-start; flex: none; margin: 6px 16px 26px; }
+.gg-team-sky[data-branch] .gg-team-sky-row > .gg-team-sky-word { grid-template-columns: minmax(0, 1fr); line-height: max(14px, 1.1em); overflow-wrap: anywhere; }
+.gg-team-sky[data-branch] .gg-team-sky-focus { line-height: max(14px, 1.1em); }
+.gg-team-sky[data-branch] .gg-team-sky-focus small { line-height: max(18px, 1em); }
+.gg-team-sky[data-branch] :is(.gg-team-sky-word, .gg-team-sky-focus) strong { line-height: max(16px, 1.1em); }
 .gg-team-sky[data-phone] .gg-team-sky-person { display: flex; }
 .gg-team-sky[data-phone] .gg-team-sky-item { gap: 6px; }
 .gg-team-sky[data-phone] .gg-team-sky-item:is([data-member], [data-rest=people]) { line-height: max(16px, 1em); transform: translate(var(--x), calc(var(--y) - 50%)); }
