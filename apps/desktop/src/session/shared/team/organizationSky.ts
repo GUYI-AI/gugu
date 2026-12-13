@@ -122,6 +122,8 @@ export type SkyPreview = { star: SkyStar; word: SkyWord } & ({ kind: 'department
 export type SkyEdge = { key: string; end: string; path: string; length: number; small: boolean; dashed: boolean }
 export type SkyDepartment = { focus: SkyStar; children: SkyChild[]; more: { star: SkyStar; word: SkyWord; count: number; departments: number; agents: number | null } | null; edges: SkyEdge[]; stars: SkyStar[] }
 const ROWS = 7
+// A phone preview can need a name and two lines for the count, plus space between members.
+const PHONE_MEMBER_GAP = 6, PHONE_MEMBER_STEP = 3 * 16 + PHONE_MEMBER_GAP
 
 /** The departments shown under this one and how many of its people have a place beside them; the last row says who is left. */
 export function skyRows(branch: SkyBranch, people: number): { departments: SkyBranch[]; room: number } {
@@ -175,9 +177,9 @@ export function skyDepartment(branch: SkyBranch, { width, height, phone }: SkySi
   const rows: ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat })[] =
     [...departments.map(child => ({ kind: 'department' as const, branch: child })), ...seats.map(seat => ({ kind: 'person' as const, seat }))]
   const hiddenPeople = direct ? total - seats.length : 0, hiddenDepartments = branch.children.length - departments.length, rest = hiddenPeople > 0 || hiddenDepartments > 0
-  const limit = clamp(Math.floor((bottom - top) / Math.max(1, rows.length + Number(rest)) * .9 / 19), 2, 6)
+  const previewLimit = clamp(Math.floor((bottom - top) / Math.max(1, rows.length + Number(rest)) * .9 / 19), 2, 6)
   // Reserve space for pending previews without exposing a partial count as a group total.
-  const inside = rows.map(row => {
+  const contents = (row: typeof rows[number], limit: number) => {
     if (row.kind === 'person') {
       const visible = groups.get(row.seat.id)
       if (visible) {
@@ -194,17 +196,21 @@ export function skyDepartment(branch: SkyBranch, { width, height, phone }: SkySi
     const inner = row.branch.children.slice(0, space), places = Math.min(count, space - inner.length), held = read?.rows.slice(0, places) ?? []
     return { lines: Math.min(all, limit), items: [...inner.map(child => ({ kind: 'department' as const, branch: child })), ...held.map(seat => ({ kind: 'person' as const, seat }))],
       count: count - places, departments: row.branch.children.length - inner.length }
-  })
+  }
+  const inside = rows.map(row => contents(row, previewLimit))
   const weights = rows.map((row, index) => 1.2 + Math.min(6, Math.max(row.kind === 'person' ? 2 : 1, inside[index].lines)))
   const unit = (bottom - top) / Math.max(1, weights.reduce((sum, weight) => sum + weight, 0) + (rest ? 2.4 : 0)), edges: SkyEdge[] = [], stars = [focus]
   let cursor = top
   const children = rows.map((row, index): SkyChild => {
-    const tall = weights[index] * unit, y = cursor + tall / 2, { items, lines, count, departments: hidden } = inside[index]
+    const tall = weights[index] * unit, y = cursor + tall / 2
+    const members = phone && row.kind === 'department' && row.branch.direct > 0
+    const capacity = Math.max(1, Math.floor((tall + PHONE_MEMBER_GAP) / PHONE_MEMBER_STEP))
+    const { items, lines, count, departments: hidden } = members && capacity < inside[index].lines ? contents(row, capacity) : inside[index]
     cursor += tall
     const key = row.kind === 'department' ? row.branch.key : `${branch.key}/${row.seat.id}`, size = row.kind === 'department' ? row.branch.counts.agents.agent_count : 0
     const star: SkyStar = { key, x: column, y, r: row.kind === 'person' ? Math.max(11, radius(size)) : radius(size), glow: glow(size), from: focus.key, tone: 'star', ...row.kind === 'person' ? { seat: row.seat } : {} }
     stars.push(star); edges.push(skyCurve(focus, star, false))
-    const step = Math.min(40, tall * .86 / Math.max(1, lines)), first = y - step * (lines - 1) / 2
+    const step = members ? PHONE_MEMBER_STEP : Math.min(40, tall * .86 / Math.max(1, lines)), first = y - step * (lines - 1) / 2
     const preview = items.map((item, at): SkyPreview => {
       const base = { x: far, y: first + at * step, from: key }
       const dot: SkyStar = item.kind === 'group' ? groupStar(item.group, base)
