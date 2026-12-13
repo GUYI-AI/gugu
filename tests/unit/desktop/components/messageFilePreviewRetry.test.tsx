@@ -37,6 +37,10 @@ it('a failure that comes the same way every time is said at once, read once', as
   expect(read.calls).toBe(1)
   expect(text).toContain('attachmentView.fileUnavailable')
   expect(text).not.toContain('chatArea.filePreview.retrying')
+  // The link coming back does not change it: it is not read again.
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.calls).toBe(1)
 })
 
 it('a chat file the line failed is said at once, and read again when the link is back', async () => {

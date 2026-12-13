@@ -98,7 +98,7 @@ async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { sh
  * ranges); anything else, its bytes — as text for what is read as text. A file gone throws `gone`. The chat's preview and
  * a peek beside an App (AppPeek) read it this one way.
  */
-type PreviewRead = { content: string | ArrayBuffer | null; file?: PreviewFile | HostedPreviewFile; updatedAt?: string; binary?: boolean; text?: true; acknowledged?: Promise<void>; videoUrl?: string; expiresAt?: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release?: () => Promise<void>; error?: string; retryable?: boolean; errorStatus?: 'gone' | 'expired' | 'missing' | 'failed' }
+type PreviewRead = { content: string | ArrayBuffer | null; file?: PreviewFile | HostedPreviewFile; updatedAt?: string; binary?: boolean; text?: true; acknowledged?: Promise<void>; videoUrl?: string; expiresAt?: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release?: () => Promise<void>; error?: string; retryable?: boolean; transient?: true; errorStatus?: 'gone' | 'expired' | 'missing' | 'failed' }
 class OfflinePreviewRead extends Error {
   constructor(readonly holder: NonNullable<Awaited<ReturnType<typeof unreadableHolder>>>, cause: unknown) { super(holderText(holder), { cause }) }
 }
@@ -141,7 +141,8 @@ function failureOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
   const status = (error as { status?: number } | null)?.status
   const retryable = errorStatus === 'failed' && !(status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429)
   const reason = retryable ? unavailableReason(error, status, t) : t(previewErrorKey[errorStatus])
-  return { content: null, errorStatus, retryable, error: reason }
+  // `transient`: the line or a busy server failed it (the file reads' own rule), so the link coming back may let it through.
+  return { content: null, errorStatus, retryable, error: reason, ...(retryable && isTransientFileReadError(error) ? { transient: true as const } : {}) }
 }
 /** A failed read as the reader is told it, and the one log line of it (name and code; never the server's prose). */
 function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead {
@@ -264,7 +265,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   }
   useHolderBack(waitingFor, () => { setWaitingFor(null); setBesideOffline(null); setAttempt((n) => n + 1) })
   // A read the line or a busy server failed is read again by itself once the link is back: no timer guesses when.
-  const failedOnTheLine = !!read?.error && read.retryable === true && !waitingFor && openedFile.source.kind !== 'hosted'
+  const failedOnTheLine = !!read?.error && read.transient === true && !waitingFor && openedFile.source.kind !== 'hosted'
   useEffect(() => failedOnTheLine ? link.onReadAgain(() => setAttempt((n) => n + 1)) : undefined, [failedOnTheLine])
   const itemId = file.source.kind === 'item' ? file.source.itemId : null
   const at = useFilePlace(itemId)
