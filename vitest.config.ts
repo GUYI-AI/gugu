@@ -192,6 +192,16 @@ const scrollbarsShown = playwright({ contextOptions: { locale: 'en-US' }, launch
 // Chromium's touch emulation changes the whole page. Disabling it resets maxTouchPoints
 // but leaves (hover: hover) and (pointer: fine) false, even in the next Vitest iframe.
 // Give each file that toggles it a fresh page while keeping it in the same project and shard.
+type MouseContext = {
+  page: { mouse: { move: (x: number, y: number, options?: { steps: number }) => Promise<void>; down: () => Promise<void>; up: () => Promise<void> } }
+  frame: () => Promise<{ evaluate: (run: () => number) => Promise<number>; frameElement: () => Promise<{ boundingBox: () => Promise<{ x: number; y: number; width: number } | null> }> }>
+}
+const framePoint = async ({ frame }: MouseContext, x: number, y: number) => {
+  const test = await frame()
+  const box = (await (await test.frameElement()).boundingBox())!
+  const scale = box.width / await test.evaluate(() => innerWidth)
+  return [box.x + x * scale, box.y + y * scale] as const
+}
 const browserOptions = (name: string, isolated: string[] = []) => ({
   enabled: true as const,
   api: browserApi(name),
@@ -207,16 +217,15 @@ const browserOptions = (name: string, isolated: string[] = []) => ({
   // page before every test.
   commands: {
     parkPointer: async ({ page }: { page: { mouse: { move: (x: number, y: number) => Promise<void> } } }) => { await page.mouse.move(-1, -1) },
-    // A real drag in the test's frame, which is drawn scaled: press at (x, y) of its viewport, move `dy` down, release.
-    dragMouse: async ({ page, frame }: { page: { mouse: { move: (x: number, y: number, options?: { steps: number }) => Promise<void>; down: () => Promise<void>; up: () => Promise<void> } }; frame: () => Promise<{ evaluate: (run: () => number) => Promise<number>; frameElement: () => Promise<{ boundingBox: () => Promise<{ x: number; y: number; width: number } | null> }> }> }, x: number, y: number, dy: number) => {
-      const test = await frame()
-      const box = (await (await test.frameElement()).boundingBox())!
-      const scale = box.width / await test.evaluate(() => innerWidth)
-      const at = (px: number, py: number) => [box.x + px * scale, box.y + py * scale] as const
-      await page.mouse.move(...at(x, y))
-      await page.mouse.down()
-      await page.mouse.move(...at(x, y + dy), { steps: 5 })
-      await page.mouse.up()
+    // A real press in the test's frame, which is drawn scaled: `pressMouse` presses at (x, y) of its viewport,
+    // `releaseMouse` moves there in steps and lets go.
+    pressMouse: async (context: MouseContext, x: number, y: number) => {
+      await context.page.mouse.move(...await framePoint(context, x, y))
+      await context.page.mouse.down()
+    },
+    releaseMouse: async (context: MouseContext, x: number, y: number) => {
+      await context.page.mouse.move(...await framePoint(context, x, y), { steps: 5 })
+      await context.page.mouse.up()
     },
     // render-verify reports open with the code they judged (tests/render-verify/provenance.ts); git runs on this side.
     rvProvenance: async () => provenance(),

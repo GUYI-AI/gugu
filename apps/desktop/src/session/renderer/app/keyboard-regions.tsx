@@ -134,27 +134,35 @@ function light(next: { frame: HTMLElement; row: HTMLElement | null } | null): vo
   runInAction(() => lit.set(next));
 }
 
-/** The ring a scrollbar or resize-handle press found, until that press is through (@@@press-keeps-ring). */
-let pressing: { frame: HTMLElement; row: HTMLElement | null } | null = null;
+/**
+ * A scrollbar or resize-handle press still held (@@@press-keeps-ring): the ring it found, and `passive`, where that
+ * press's own mousedown put focus. `early` until that press's task is through: a later focus change is someone else's.
+ */
+let pressing: { held: { frame: HTMLElement; row: HTMLElement | null }; passive: HTMLElement | null; early: boolean } | null = null;
 const watched = new WeakSet<Document>();
 function watch(doc: Document): void {
   if (watched.has(doc)) return;
   watched.add(doc);
   // @@@press-keeps-ring — a press on a scrollbar or a panel's resize handle only scrolls or sizes: the ring stays, else
   // the next j/k would type into the message box. Its mousedown may still hand focus to the surface round the bar
-  // (tabindex -1): that focus is let be, and goes back to the ring's row once the press is through. Any other press is
-  // the pointer's: the ring goes before its focus change could light the row it lands on.
+  // (tabindex -1) or to the list: that focus is let be, and goes back to the ring's row once the press is through. A
+  // focus taken meanwhile (Tab, a menu, the box) is kept, and the ring goes. Any other press is the pointer's: the ring
+  // goes before its focus change could light the row it lands on.
   doc.addEventListener('pointerdown', (event) => {
     const held = lit.get();
     if (!held) return;
     if (!onChrome(event)) { light(null); return; }
-    pressing = held;
+    const now: NonNullable<typeof pressing> = { held, passive: null, early: true };
+    pressing = now;
+    doc.defaultView!.setTimeout(() => { now.early = false; });
     const through = () => {
       doc.removeEventListener('pointerup', through, true);
       doc.removeEventListener('pointercancel', through, true);
-      pressing = null;
-      const home = held.row ?? held.frame;
-      if (lit.get() === held && home.isConnected && focused(doc) !== home) home.focus({ preventScroll: true });
+      if (pressing === now) pressing = null;
+      const home = held.row ?? held.frame, at = focused(doc);
+      if (lit.get() !== held || at === home) return;
+      if (at && at === now.passive && home.isConnected) home.focus({ preventScroll: true });
+      else light(null);
     };
     doc.addEventListener('pointerup', through, true);
     doc.addEventListener('pointercancel', through, true);
@@ -162,7 +170,11 @@ function watch(doc: Document): void {
   doc.addEventListener('focusin', (event) => {
     const now = lit.get();
     const target = event.composedPath()[0];
-    if (!now || now === pressing || now.frame.ownerDocument !== doc || !isDom(target, 'HTMLElement') || target.closest(OVERLAY)) return;
+    if (now && now === pressing?.held) {
+      if (pressing.early && isDom(target, 'HTMLElement')) pressing.passive = target;
+      return;
+    }
+    if (!now || now.frame.ownerDocument !== doc || !isDom(target, 'HTMLElement') || target.closest(OVERLAY)) return;
     if (!holds(now.frame, target) || target.closest(COMPOSER)) light(null);
     else if (target !== now.row) light({ frame: now.frame, row: target.matches(ROW) ? target : null });
   }, true);

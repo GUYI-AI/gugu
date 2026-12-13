@@ -14,8 +14,9 @@ import '@/styles/tokens.css';
 
 declare module 'vitest/browser' {
   interface BrowserCommands {
-    /** A real mouse drag from (x, y) `dy` down (vitest.config.ts; this file runs with scrollbars drawn, @@@scrollbars-shown). */
-    dragMouse: (x: number, y: number, dy: number) => Promise<void>;
+    /** A real mouse press at (x, y), and its release at (x, y) (vitest.config.ts; this file runs with scrollbars drawn, @@@scrollbars-shown). */
+    pressMouse: (x: number, y: number) => Promise<void>;
+    releaseMouse: (x: number, y: number) => Promise<void>;
   }
 }
 const saved = vi.hoisted(() => ({ keyboard: { vimNavigation: true } as import('@shared/effective-hotkey').ShortcutOverrides }));
@@ -65,9 +66,17 @@ const at = () => {
 };
 const J = '{Shift>}J{/Shift}', K = '{Shift>}K{/Shift}';
 const press = async (...keys: string[]) => { for (const key of keys) await userEvent.keyboard(key); };
+/** A real press on the middle of `list`'s drawn scrollbar; `release` drags it `dy` and lets go. */
+const onBar = async (list: HTMLElement) => {
+  const box = list.getBoundingClientRect(), bar = box.width - list.clientWidth;
+  expect(bar).toBeGreaterThan(0);
+  const x = box.right - bar / 2, y = box.top + box.height / 2;
+  await commands.pressMouse(x, y);
+  return { release: (dy: number) => commands.releaseMouse(x, y + dy) };
+};
 /**
  * A press on the agents list's scrollbar, beside its rows: it only scrolls that list. The press alone, dispatched in an
- * 8px strip the list reports as its bar's; a real drag on a drawn bar is `commands.dragMouse`.
+ * 8px strip the list reports as its bar's; a real one on a drawn bar is `onBar`.
  */
 const onAgentScrollbar = (button: 'left' | 'right' = 'left', within: ParentNode = screen) => {
   const list = within.querySelector<HTMLElement>('[data-inner-sidebar-section="agents"]')!;
@@ -613,15 +622,30 @@ describe('back to the message box', () => {
       expect(at()).toBe('m8');
       // The list's own bar first: in the test browser a drag right after one on another list's bar does not scroll, ring or not.
       for (const list of [messages, topics]) {
-        const box = list.getBoundingClientRect(), bar = box.width - list.clientWidth, from = list.scrollTop;
-        expect(bar).toBeGreaterThan(0);
-        await commands.dragMouse(box.right - bar / 2, box.top + box.height / 2, from > 0 ? -20 : 20);
+        const from = list.scrollTop;
+        await (await onBar(list)).release(from > 0 ? -20 : 20);
         expect(list.scrollTop).not.toBe(from);
       }
       expect(screen.querySelector('[data-keyboard-row]')).not.toBeNull();
       await press('k');
       expect(at()).toBe('m7');
       expect(composer().textContent).toBe('');
+    });
+
+    it('a Tab while a scrollbar is held keeps the focus it moved to, and the ring goes', async () => {
+      (screen.firstElementChild as HTMLElement).tabIndex = -1;
+      const topics = $('[data-inner-sidebar-section="topics"]');
+      topics.style.cssText += ';height:40px;overflow-y:auto';
+      composer().focus();
+      await press('{Escape}');
+      expect(at()).toBe('m8');
+      const held = await onBar(topics);
+      await press('{Tab}');
+      const tabbed = document.activeElement;
+      expect(tabbed).not.toBe($('[data-msg-id="m8"]'));
+      await held.release(20);
+      expect(document.activeElement).toBe(tabbed);
+      expect(screen.querySelector('[data-keyboard-row]')).toBeNull();
     });
 
     it('a click back on the message the keyboard left gives typing back to the box', async () => {
