@@ -159,6 +159,12 @@ class JsonlTailSource<S> {
   private failure: unknown;
   /** The record is not written yet (`awaitsRecord`): catching up looks for it. */
   private awaiting = false;
+  private startupChecks: ReturnType<typeof setTimeout>[] = [];
+
+  private clearStartupChecks() {
+    for (const check of this.startupChecks) clearTimeout(check);
+    this.startupChecks = [];
+  }
 
   constructor(private readonly options: SessionRecordSourceOptions | undefined, private readonly adapter: JsonlTailFormat<S>) {
     this.warn = warnOf(options);
@@ -187,6 +193,7 @@ class JsonlTailSource<S> {
   }
 
   private readonly failed = (error: unknown) => {
+    this.clearStartupChecks();
     this.failure = error;
     this.recordEvents?.stop();
     this.record.reader?.stop();
@@ -244,6 +251,7 @@ class JsonlTailSource<S> {
       await this.recordEvents?.ready();
       try {
         await this.record.start(events, resume);
+        this.clearStartupChecks();
         this.awaiting = false;
       } catch (error) {
         this.waitForRecordAfterError(error, resume);
@@ -266,6 +274,12 @@ class JsonlTailSource<S> {
     this.record.reader?.stop();
     this.record.reader = null;
     this.record.path = null;
+    // The first directory notification can be lost while macOS installs its watches, after the last
+    // runtime update. Bound discovery to startup; reopening a partial first line must not rearm it.
+    if (!this.awaiting && !this.record.stopped) {
+      this.startupChecks = [250, 1_000, 4_000].map(ms =>
+        setTimeout(() => this.recordEvents?.checkFirstRollout(), ms).unref());
+    }
     this.awaiting = true;
   }
 
@@ -307,6 +321,7 @@ class JsonlTailSource<S> {
   }
 
   private stop() {
+    this.clearStartupChecks();
     this.record.stopped = true;
     this.recordEvents?.stop();
     this.record.reader?.stop();
