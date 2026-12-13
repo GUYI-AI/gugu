@@ -16,7 +16,7 @@ export type MiseTarget = Extract<InstallTarget, { kind: 'mise' }>;
  * 平台归档:mise 的 http backend 拿一个钉死 URL 的归档。
  * npm 平台包那条恒带 sha512;ACP 注册表那条只在注册表给了 sha256 时带(`acp-registry`)。
  */
-export type MiseArchiveDistribution = {
+type MiseArchiveDistribution = {
   kind: 'platform-archive' | 'acp-registry' | 'vendor-manifest' | 'github-release';
   tool: string;
   version: string;
@@ -35,7 +35,7 @@ export type MiseArchiveDistribution = {
  * `installVersion` 就是 npm 上那个版本号,❌ 不掺下载源指纹 —— 镜像是同一个包的不同分发点,
  * 同一个版本在哪个镜像上都是同一份内容(平台归档那边要掺,因为 URL 本身不同)。
  */
-export type MiseNpmDistribution = {
+type MiseNpmDistribution = {
   kind: 'npm';
   tool: string;
   version: string;
