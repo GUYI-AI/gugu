@@ -930,7 +930,7 @@ describe('打开会话的第一帧', () => {
     network.resolve()
     const answer=deferred<Record<string,number>>()
     let calls=0
-    readSeqs.mockReset().mockImplementation(async chatId=>chatId!==id ? {} : ++calls===1 ? {a:1,b:1} : answer.promise)
+    readSeqs.mockReset().mockImplementation(async (chatId): Promise<Record<string,number>>=>chatId!==id ? {} : ++calls===1 ? {a:1,b:1} : answer.promise)
     const h=await mount()
     const event=(name:string,body:unknown)=>act(async()=>{for(const receive of channelListeners.get('chat:'+id+'|*')!)receive(body,name)})
     const frame=()=>framesOf(id).at(-1)!
