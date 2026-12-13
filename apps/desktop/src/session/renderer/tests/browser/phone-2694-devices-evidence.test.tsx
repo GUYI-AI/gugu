@@ -1,10 +1,13 @@
+import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { SystemPermission } from '@/platform/types'
 import { i18n } from '@/i18n'
 import { SettingsPanel } from '@/components/SettingsPanel'
-import { ServerLoginApproveSheet } from '@/mobile/server-login/ServerLoginApproveSheet'
+import { ServerLoginApproveHost } from '@/mobile/server-login/ServerLoginApproveHost'
+import { decideServerLogin } from '@/mobile/server-login/serverLoginApproval'
+import { SERVER_LOGIN_APPROVE_EVENT } from '@/lib/inAppLinks'
 import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import '@/i18n/registerMainCatalog'
@@ -91,22 +94,48 @@ it.each([
     <SettingsPanel mobile inline />
   </DevicesContext.Provider>)
   await page.getByTestId(`settings-nav-${section}`).click()
-  await expect.element(page.getByTestId(target)).toBeVisible()
-  if (flow === 'F59') await expect.element(page.getByTestId('phone-device-system-notifications')).not.toHaveTextContent('…')
+  const content = page.getByTestId(target)
+  await expect.element(content).toBeVisible()
+  if (flow === 'F59') {
+    const notifications = page.getByTestId('phone-device-system-notifications')
+    await expect.element(notifications).not.toHaveTextContent('…')
+    const row = notifications.element()
+    const title = row.querySelector('.gg-settings-row-title')!
+    const value = row.querySelector('.gg-settings-row-value')!
+    expect(getComputedStyle(title).fontSize).toBe('15px')
+    expect(getComputedStyle(value).fontSize).toBe('12px')
+    expect(Math.abs(title.getBoundingClientRect().top - value.getBoundingClientRect().top)).toBeLessThanOrEqual(2)
+  }
   if (flow === 'F61') {
     await expect.element(page.getByText('Pixel 6', { exact: true })).toBeVisible()
     await expect.element(page.getByText('Mac Studio', { exact: true })).toBeVisible()
+    await expect.element(page.getByText('Mac mini', { exact: true })).toBeVisible()
+    await expect.element(page.getByText('你的咕咕', { exact: true })).toBeVisible()
   }
   // F63 models an eligible local Debug runtime. Beta continues to hide this section.
-  if (flow === 'F63') await expect.element(page.getByRole('option', { name: 'Call Recordings' })).toBeInTheDocument()
+  if (flow === 'F63') {
+    const folder = page.getByTestId('phone-recording-folder')
+    await expect.element(folder).toHaveTextContent('Call Recordings')
+    await expect.element(folder).toHaveAttribute('aria-haspopup', 'dialog')
+    const host = page.getByTestId('phone-host-status').element()
+    expect(host.closest('.gg-settings-row-control')).not.toBeNull()
+    const hostHint = content.element().querySelector('.gg-phone-recording-choice')!.previousElementSibling!
+    expect(hostHint.matches('.gg-settings-note')).toBe(true)
+    expect(hostHint.getBoundingClientRect().bottom).toBeLessThanOrEqual(folder.element().getBoundingClientRect().top)
+  }
   await capture(flow)
 })
 
 it('captures F67 on a simulated pending request without answering it', async () => {
-  await renderWithAppProviders(harness, <ServerLoginApproveSheet code="fixture" onDone={vi.fn()} />)
+  await renderWithAppProviders(harness, <ServerLoginApproveHost active onScanRoute={vi.fn()} />)
   const request = page.getByTestId('server-login-approve')
+  await expect.element(request).not.toBeInTheDocument()
+  await act(async () => window.dispatchEvent(new CustomEvent(SERVER_LOGIN_APPROVE_EVENT, {
+    cancelable: true, detail: { code: 'fixture' },
+  })))
   await expect.element(request).toHaveTextContent('Mac Studio')
   await expect.element(request).toHaveTextContent('28 63 91')
   await expect.element(page.getByTestId('server-login-approve-allow')).toBeEnabled()
   await capture('F67')
+  expect(decideServerLogin).not.toHaveBeenCalled()
 })

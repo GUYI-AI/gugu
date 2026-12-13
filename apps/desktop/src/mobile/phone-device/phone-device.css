@@ -113,3 +113,81 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
   border-top: 1px solid var(--border);
   padding-top: var(--spacing-lg);
 }
+
+/* #2696 F59/F63 refine the actual phone detail view; the onboarding guide above keeps its original presentation. */
+.gg-settings-detail[data-mobile] :is(.gg-phone-device-page, .gg-phone-capabilities) {
+  --phone-font-note: var(--font-caption);
+  --phone-device-caption-leading: calc(16px * var(--text-scale, 1));
+}
+:is([data-settings-section='permissions'], [data-settings-section='phone']) .gg-settings-detail[data-mobile] div.gg-settings-body {
+  padding-inline: var(--spacing-xl);
+}
+:is([data-settings-section='permissions'], [data-settings-section='phone']) .gg-settings-detail[data-mobile] > div.gg-pane-header {
+  gap: var(--spacing-md);
+  padding-inline: var(--spacing-md) var(--spacing-xl);
+}
+:is([data-settings-section='permissions'], [data-settings-section='phone']) .gg-settings-detail[data-mobile] > .gg-pane-header .gg-pane-title {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+}
+:is([data-settings-section='permissions'], [data-settings-section='phone']) .gg-settings-detail[data-mobile] > .gg-pane-header > [data-slot='icon-button']:first-child {
+  flex: 0 0 var(--control-h-touch);
+  width: var(--control-h-touch);
+  height: var(--control-h-touch);
+  border-radius: var(--radius-capsule);
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  box-shadow: var(--shadow-glass);
+}
+:is([data-settings-section='permissions'], [data-settings-section='phone']) .gg-settings-detail[data-mobile] > .gg-pane-header > [data-slot='icon-button']:first-child > svg {
+  width: 22px;
+  height: 22px;
+}
+.gg-settings-detail[data-mobile] :is(.gg-phone-device-page, .gg-phone-capabilities) .gg-section-label {
+  font-size: var(--font-caption);
+  line-height: var(--phone-device-caption-leading);
+  font-weight: var(--font-weight-semibold);
+  color: var(--muted-fg);
+}
+.gg-settings-detail[data-mobile] :is(.gg-phone-device-page, .gg-phone-capabilities) .gg-settings-row-title {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: var(--font-weight-medium);
+}
+.gg-settings-detail[data-mobile] :is(.gg-phone-device-page, .gg-phone-capabilities) :is(.gg-settings-row-description, .gg-settings-note, .gg-settings-row-value, .gg-phone-host-status) {
+  font-size: var(--font-caption);
+  line-height: var(--phone-device-caption-leading);
+}
+.gg-settings-detail[data-mobile] .gg-phone-capabilities div.gg-settings-row {
+  min-height: 72px;
+  align-content: start;
+  align-items: start;
+}
+.gg-settings-detail[data-mobile] .gg-phone-capabilities .gg-settings-row-control { min-height: var(--lh-prose-phone); }
+.gg-settings-detail[data-mobile] .gg-phone-device-page .gg-phone-host-control div.gg-settings-row {
+  min-height: var(--control-h-touch);
+  padding-block: var(--spacing-xs);
+}
+.gg-settings-detail[data-mobile] .gg-phone-device-action {
+  justify-content: flex-start;
+  padding-inline: 0;
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  color: var(--fg);
+}
+.gg-settings-detail[data-mobile] .gg-phone-recording-choice [aria-haspopup='dialog'] {
+  justify-content: flex-end;
+  padding-inline: 0;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted-fg);
+  font-size: var(--font-caption);
+  line-height: var(--phone-device-caption-leading);
+}
+.gg-settings-detail[data-mobile] .gg-phone-recording-choice[data-current-target='false'] #phone-recording-desktop-value {
+  /* Keep the name for the accessible description; render only the chooser chevron when no target is selected. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

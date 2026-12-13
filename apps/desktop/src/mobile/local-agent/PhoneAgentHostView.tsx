@@ -60,20 +60,14 @@ export function PhoneAgentHostView({ setup, summary, enabled, ready, failed, cha
       data-testid="phone-agent-host-settings"
       footer={note}
     >
-      <SettingsRow
-        title={t('devices.phoneActions.host.tasks')}
-        stack
-        control={(
-          <div className="flex flex-wrap items-center gap-2">
-            {enabled || changing
-              ? <Button size="sm" disabled={!!changing || unavailable} onClick={() => void changeHost('stop')}>{t('devices.phoneActions.host.stopHost')}</Button>
-              : <Button size="sm" variant="primary" disabled={unavailable} onClick={enable}>{t('devices.phoneActions.host.enableHost')}</Button>}
-            {failed && <Button size="sm" disabled={!!changing || unavailable} onClick={() => void changeHost('restart')}>{t('devices.phoneActions.host.restart')}</Button>}
-          </div>
-        )}
-      >
-        <div className="gg-phone-host-status" data-ready={!!ready && !changing && !error} role="status" data-testid="phone-host-status">{statusText}</div>
-      </SettingsRow>
+      <SettingsRow title={t('devices.phoneActions.host.tasks')}
+        control={<span className="gg-phone-host-status" data-ready={!!ready && !changing && !error} role="status" data-testid="phone-host-status">{statusText}</span>} />
+      <div className="flex flex-col items-stretch">
+        {enabled || changing
+          ? <Button className="gg-phone-device-action" variant="ghost" size="sm" disabled={!!changing || unavailable} onClick={() => void changeHost('stop')}>{t('devices.phoneActions.host.stopHost')}</Button>
+          : <Button className="gg-phone-device-action" variant="ghost" size="sm" disabled={unavailable} onClick={enable}>{t('devices.phoneActions.host.enableHost')}</Button>}
+        {failed && <Button className="gg-phone-device-action" variant="ghost" size="sm" disabled={!!changing || unavailable} onClick={() => void changeHost('restart')}>{t('devices.phoneActions.host.restart')}</Button>}
+      </div>
     </SettingsGroup>
   )
 }
