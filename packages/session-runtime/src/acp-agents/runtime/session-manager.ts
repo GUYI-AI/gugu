@@ -982,7 +982,8 @@ export class SessionManager implements InboundRouter {
     }
     // #5381 ④ 引擎接不上旧会话、这条是新开的 ⇒ 画一条界,在新会话收到的第一句**之前**。
     // ⚠️ 放在 `applySessionReady()` **之前**:ready 那一刻排着的话立刻发出、开出一轮,界画在那之后就落到了第一句下面。
-    // 走到这儿的降级都先 `abandonReplay()` 过,cell 收得下事件。
+    // 这时 cell 不在重放里,事件照收(ready 之前也一样):load 失败的降级先 `abandonReplay()` 过;
+    // 换路由分叉那条(源会话没了,`openPersistentFork` 设的 neverRanMissing)不给 load 目标,根本没开重放。
     // 也只在**降级**这条路上画 —— 用户主动新建的会话没有「上面的内容」,画了是噪音。
     if (contextResetReason !== null) {
       record.cell.push({ kind: 'context_reset', reason: contextResetReason });
