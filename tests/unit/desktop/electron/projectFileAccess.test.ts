@@ -851,6 +851,41 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(await readFile(join(recovery, 'notes (2).bin'), 'utf8')).toBe('after handoff')
     expect(await readFile(target)).toEqual(newer)
   })
+  it.each([true, false])('reserves the actual recovery name before replacing a revision (access denied: %s)', async denied => {
+    const { access, browse, target, older, newer, nth } = await reportFixture()
+    const recovery = join(dirname(dirname(target)), 'Previous versions')
+    await mkdir(recovery)
+    await writeFile(join(recovery, 'notes.bin'), 'mine')
+    await browse('older')
+    const inode = (await stat(target)).ino
+    const backup = join(recovery, 'notes (2).bin')
+    const events: string[] = []
+    fsHooks.link = async (from, to) => {
+      if (to === backup) {
+        events.push('reserve')
+        if (denied) throw Object.assign(new Error('read-only recovery'), { code: 'EACCES' })
+      }
+      await actualLink(from, to)
+    }
+    fsHooks.rename = async (from, to) => {
+      if (from === target) events.push('move')
+      await actualRename(from, to)
+    }
+    const launch = vi.fn(async (path: string) => { expect(await readFile(path)).toEqual(newer) })
+    const dest = denied ? nth(2) : target
+    expect(await access.openWith({ item_id: 'newer' }, actor, 'notes.bin', null, 'Team', undefined, launch)).toMatchObject({ path: dest, saved: true })
+    expect(launch).toHaveBeenCalledExactlyOnceWith(dest)
+    expect(events).toEqual(denied ? ['reserve'] : ['reserve', 'move'])
+    const kept = denied ? target : backup
+    expect((await stat(kept)).ino).toBe(inode)
+    expect(await readFile(kept)).toEqual(older)
+    expect(await readFile(join(recovery, 'notes.bin'), 'utf8')).toBe('mine')
+    const pair = ['notes (2).bin', 'notes.bin']
+    expect((await readdir(recovery)).sort()).toEqual(denied ? ['notes.bin'] : pair)
+    expect((await readdir(dirname(target))).sort()).toEqual(denied ? pair : ['notes.bin'])
+    if (denied) expect(await browse('older')).toMatchObject({ path: target, saved: false })
+    expect(await browse('newer')).toMatchObject({ path: dest, saved: false })
+  })
   it('saves alongside when the recovery location is occupied by a file', async () => {
     const { browse, target, older, newer, nth } = await reportFixture()
     const obstacle = join(dirname(dirname(target)), 'Previous versions')
@@ -986,6 +1021,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     fsHooks.rename = (from, to) => from === target ? attempted(from, to) : actualRename(from, to)
     expect(await browse('newer')).toMatchObject({ saved: true, path: alternate })
     expect(attempted).toHaveBeenCalledTimes(1)
+    expect(await readdir(join(dirname(folder), 'Previous versions'))).toEqual([])
     expect(await readFile(target)).toEqual(older)
     expect(await readFile(occupied, 'utf8')).toBe('unrelated file')
     expect(await readFile(alternate)).toEqual(newer)

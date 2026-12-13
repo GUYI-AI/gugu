@@ -47,18 +47,23 @@ function * names(path: string) {
 
 const unsupported = (error: unknown) => ['EPERM', 'ENOTSUP', 'ENOSYS', 'EOPNOTSUPP', 'EXDEV'].includes(code(error) ?? '')
 
+async function linkAvailable(original: string, path: string) {
+  for (const dest of names(path)) {
+    await requireAgentFileAccess(dest)
+    try { await link(original, dest); return dest }
+    catch (error) { if (code(error) !== 'EEXIST') throw error }
+  }
+  return null
+}
+
 // A save can claim the original name even while we hold the original. Never rename over it on recovery.
 async function restore(original: string, path: string) {
   try {
-    for (const dest of names(path)) {
-      await requireAgentFileAccess(dest)
-      try { await link(original, dest) }
-      catch (error) { if (code(error) === 'EEXIST') continue; throw error }
-      await rm(original)
-      if (dest !== path) coreLogger('open-file').warn({ path, preserved: dest }, 'Original name occupied; previous file preserved alongside')
-      return dest
-    }
-    throw new Error('No free name for ' + path)
+    const dest = await linkAvailable(original, path)
+    if (!dest) throw new Error('No free name for ' + path)
+    await rm(original)
+    if (dest !== path) coreLogger('open-file').warn({ path, preserved: dest }, 'Original name occupied; previous file preserved alongside')
+    return dest
   } catch (error) {
     throw new Error('Could not restore ' + path + '; previous file preserved at ' + original, { cause: error })
   }
@@ -83,27 +88,27 @@ async function install({ home, partial, sha, stamp }: Publication, path: string,
   return true
 }
 
-async function recoveryPath(root: string, path: string) {
+async function reservePrevious(root: string, path: string) {
   const folder = join(await requireAgentFileAccess(root), 'Previous versions')
   if (await requireAgentFileAccess(folder) !== folder) return null
   await mkdir(folder, { recursive: true, mode: 0o700 })
-  const held = await inspect(folder)
-  return held?.isDirectory() && held.dev === (await lstat(path, { bigint: true })).dev ? join(folder, basename(path)) : null
+  return (await inspect(folder))?.isDirectory() ? linkAvailable(path, join(folder, basename(path))) : null
 }
 
 async function replace(next: Publication, path: string, old: { sha: string; stamp: string }) {
-  const backup = await recoveryPath(next.root, path).catch(error => {
-    if (['EEXIST', 'ENOTDIR', 'EACCES', 'EPERM', 'EROFS'].includes(code(error) ?? '')) return null
-    throw error
-  })
-  if (!backup) return false
   const dir = await mkdtemp(join(dirname(path), '.open-')), original = join(dir, 'original')
+  let backup: string | null = null
   try {
-    // Prove that no-clobber publication and restoration are possible before moving anything.
+    // Both the group and the recovery folder must accept exclusive links before the move.
     const probe = join(dir, 'probe')
     try { await link(next.partial, probe) }
     catch (error) { if (unsupported(error)) return false; throw error }
     await rm(probe)
+    backup = await reservePrevious(next.root, path).catch(error => {
+      if (unsupported(error) || ['EEXIST', 'ENOTDIR', 'EACCES', 'EROFS'].includes(code(error) ?? '')) return null
+      throw error
+    })
+    if (!backup) return false
     await rename(path, original)
     let installed = false
     try {
@@ -113,11 +118,12 @@ async function replace(next: Publication, path: string, old: { sha: string; stam
       const moved = await lstat(original, { bigint: true })
       if (moved.isFile() && stamp(moved) === old.stamp && await fileSha256(original) === old.sha) {
         installed = await install(next, path, true)
-        // A writer may still hold the previous inode while the registry is updated.
-        if (installed && stamp(await lstat(original, { bigint: true })) === old.stamp) {
-          // No stat can rule out a later save through an old handle. Keep that inode under
-          // a visible, non-clobbering name; only the person can decide when it may be removed.
-          await restore(original, backup)
+        // A writer may still save through the old handle. Leave the reserved name in place
+        // only if it still reaches that unedited inode after publication.
+        const kept = installed && await inspect(backup)
+        if (kept && stamp(kept) === old.stamp && stamp(await lstat(original, { bigint: true })) === old.stamp) {
+          await rm(original)
+          backup = null
           return true
         }
       }
@@ -135,6 +141,11 @@ async function replace(next: Publication, path: string, old: { sha: string; stam
   } finally {
     // Never recursively remove an escrow: an unsuccessful recovery leaves the only copy there.
     await rmdir(dir).catch(error => { if (code(error) !== 'ENOTEMPTY') throw error })
+    // A failed move must not leave a second name for the unchanged copy.
+    if (backup) {
+      const unused = await inspect(backup)
+      if (unused && unused.nlink > 1n && stamp(unused) === old.stamp) await rm(backup, { force: true })
+    }
   }
 }
 
