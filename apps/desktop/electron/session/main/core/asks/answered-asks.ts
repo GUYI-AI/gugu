@@ -1,4 +1,5 @@
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
+import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import type { AnsweredAsk, Settlement } from '@gugu/session-core/session-record/contract';
 import { db } from '@main/db/client';
 import { kv } from '@main/db/schema';
@@ -35,10 +36,18 @@ export function clearAnsweredAsk(sessionId: string): boolean {
   return db.delete(kv).where(eq(kv.key, `${PREFIX}${sessionId}`)).run().changes > 0;
 }
 
-/** These sessions' records in one read, for the session list. */
+/**
+ * These sessions' records in one read, for the session list: the index range of this record's keys (one row per session
+ * that has one), kept for the asked sessions. ❌ `key IN (…every listed id…)`: one bound parameter per session hits SQLite's
+ * parameter limit on a large machine.
+ */
 export function readAnsweredAsks(sessionIds: readonly string[]): Map<string, AnsweredAsk> {
-  if (!sessionIds.length) return new Map();
-  const rows = db.select({ key: kv.key, value: kv.value }).from(kv)
-    .where(inArray(kv.key, sessionIds.map(id => `${PREFIX}${id}`))).all();
-  return new Map(rows.map(row => [row.key.slice(PREFIX.length), JSON.parse(row.value) as AnsweredAsk]));
+  const asked = new Set(sessionIds);
+  const answered = new Map<string, AnsweredAsk>();
+  if (!asked.size) return answered;
+  for (const row of db.select({ key: kv.key, value: kv.value }).from(kv).where(kvKeyPrefix(PREFIX)).all()) {
+    const sessionId = row.key.slice(PREFIX.length);
+    if (asked.has(sessionId)) answered.set(sessionId, JSON.parse(row.value) as AnsweredAsk);
+  }
+  return answered;
 }

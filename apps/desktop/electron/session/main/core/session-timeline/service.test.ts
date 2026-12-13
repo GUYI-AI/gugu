@@ -2000,6 +2000,117 @@ describe('session timeline service', () => {
     }
   });
 
+  it('一个订阅者送不出去:别的订阅者照收;它自己的底不前移,下一次补上;全退之后新开的订阅照常收', async () => {
+    vi.useFakeTimers();
+    try {
+      service.setSessionStatusFeed(() => () => undefined);
+      state.rows = [row()];
+      const healthy = vi.fn();
+      let writerClosed = true;
+      const flaky = vi.fn((event: { full?: unknown }) => {
+        if (writerClosed && !('full' in event)) throw new Error('writer closed');
+      });
+      expect(await service.subscribeSessions('subs-healthy', healthy)).toMatchObject({ ok: true });
+      expect(await service.subscribeSessions('subs-flaky', flaky)).toMatchObject({ ok: true });
+
+      state.rows = [row({ title: 'one' })];
+      broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'one' } });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(healthy).toHaveBeenCalledTimes(2);
+      expect(flaky).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(log.error)).toHaveBeenCalledWith('sessionTimeline: 会话列表推送没送到', expect.objectContaining({ subscriptionId: 'subs-flaky' }));
+
+      writerClosed = false;
+      state.rows = [row({ title: 'two' })];
+      broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'two' } });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(healthy.mock.calls.map(([e]) => (e as { changed?: Array<{ title: string }> }).changed?.[0]?.title)).toEqual([undefined, 'one', 'two']);
+      // Its base stayed at the first list, so this push still carries the row to it.
+      expect(flaky).toHaveBeenCalledTimes(3);
+      expect(flaky.mock.calls[2]![0]).toMatchObject({ subscriptionId: 'subs-flaky', changed: [expect.objectContaining({ title: 'two' })] });
+
+      service.unsubscribeSessions('subs-healthy');
+      service.unsubscribeSessions('subs-flaky');
+      expect(mainTaps.size).toBe(0);
+      const later = vi.fn();
+      expect(await service.subscribeSessions('subs-later', later)).toMatchObject({ ok: true });
+      state.rows = [row({ title: 'three' })];
+      broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'three' } });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(later).toHaveBeenCalledTimes(2);
+      expect(later.mock.calls[1]![0].changed[0]).toMatchObject({ title: 'three' });
+    } finally {
+      for (const id of ['subs-healthy', 'subs-flaky', 'subs-later']) service.unsubscribeSessions(id);
+      service.setSessionStatusFeed(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it('最后一个订阅者退订时还有一份在算:新订阅不等它;它算完也不再推;推送中途的变化只补算一次', async () => {
+    vi.useFakeTimers();
+    const read = roster.read;
+    let lists = 0;
+    let hold = false;
+    let release: () => void = () => undefined;
+    try {
+      service.setSessionStatusFeed(() => () => undefined);
+      roster.read = () => {
+        lists += 1;
+        if (!hold) return read();
+        return new Promise((resolve) => { release = () => { void read().then(resolve); }; });
+      };
+      state.rows = [row()];
+      const first = vi.fn();
+      expect(await service.subscribeSessions('subs-old', first)).toMatchObject({ ok: true });
+
+      // A push whose list read hangs; the only subscriber leaves meanwhile.
+      hold = true;
+      state.rows = [row({ title: 'during old read' })];
+      broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'during old read' } });
+      await vi.advanceTimersByTimeAsync(250);
+      service.unsubscribeSessions('subs-old');
+      hold = false;
+
+      const next = vi.fn();
+      expect(await service.subscribeSessions('subs-new', next)).toMatchObject({ ok: true });
+      lists = 0;
+      state.rows = [row({ title: 'new watch' })];
+      // Several changes, some while this watch's own push is running: one push, then at most one more.
+      broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'new watch' } });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(next).toHaveBeenCalledTimes(2);
+      expect(next.mock.calls[1]![0].changed[0]).toMatchObject({ title: 'new watch' });
+      expect(lists).toBe(1);
+
+      // The old watch's read finally returns: nothing is pushed for it, nothing runs again.
+      release();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(next).toHaveBeenCalledTimes(2);
+      expect(lists).toBe(1);
+
+      // Changes that land while this watch's push is reading fold into exactly one more push.
+      hold = true;
+      lists = 0;
+      for (const title of ['a', 'b', 'c', 'd']) {
+        state.rows = [row({ title })];
+        broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title } });
+        await vi.advanceTimersByTimeAsync(250);
+      }
+      expect(lists).toBe(1);
+      hold = false;
+      release();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(lists).toBe(2);
+      expect(next.mock.calls.at(-1)![0].changed[0]).toMatchObject({ title: 'd' });
+    } finally {
+      roster.read = read;
+      for (const id of ['subs-old', 'subs-new']) service.unsubscribeSessions(id);
+      service.setSessionStatusFeed(null);
+      vi.useRealTimers();
+    }
+  });
+
   it('第一份整的算不出来:订阅当场失败、错误照常交回(客户端的退避接住),❌ 回一个永远不推的「订上了」', async () => {
     const read = roster.read;
     try {

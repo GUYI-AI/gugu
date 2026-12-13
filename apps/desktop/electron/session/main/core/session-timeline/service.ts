@@ -679,42 +679,66 @@ const sessionsSubscriptions = new Map<string, SessionsSubscriber>();
  * @@@one-list-per-change - Every subscriber shares one change listener, one debounce and one `listSessions()` per change;
  * each gets its own delta against what it was last sent. ❌ A listener and a full list per subscriber: N viewers made
  * every status change cost N synchronous list builds back to back on the host main thread.
+ * The watch lives while anyone subscribes; its pushes run one at a time (a later list must not overtake an earlier
+ * one), and changes during a push fold into one more push after it. A new watch never waits on an old watch's push.
  */
-let sessionsWatch: { stop: () => void } | null = null;
-let sessionsTimer: ReturnType<typeof setTimeout> | null = null;
-/** One list at a time, pushed in order: two interleaved pushes would let the later list arrive first and scramble clients. */
-let sessionsPushing: Promise<void> = Promise.resolve();
+type SessionsWatch = { stop: () => void; timer: ReturnType<typeof setTimeout> | null; pushing: boolean; dirty: boolean };
+let sessionsWatch: SessionsWatch | null = null;
 /** Changes seen so far: a subscriber whose base was computed across a change asks for one more push. */
 let sessionsChanges = 0;
 
-function pushSessions(): void {
-  sessionsTimer = null;
-  sessionsPushing = sessionsPushing.then(async () => {
-    const ready = [...sessionsSubscriptions].filter(([, subscriber]) => subscriber.last);
-    if (!ready.length) return;
-    const startedAt = performance.now();
-    let next: SessionpageSessionsListResult;
+async function pushSessionsOnce(watch: SessionsWatch): Promise<void> {
+  const ready = [...sessionsSubscriptions].filter(([, subscriber]) => subscriber.last);
+  if (!ready.length) return;
+  const startedAt = performance.now();
+  let next: SessionpageSessionsListResult;
+  try {
+    next = await listSessions();
+  } catch (error) {
+    // 列不出来(名录读坏了)响亮记下,这一份不推;下一次变化再列。❌ 推一份缺行的冒充整份。
+    log.error('sessionTimeline: 会话列表推送列不出来', { subscribers: ready.length, error: String(error) });
+    return;
+  }
+  if (sessionsWatch !== watch) return;
+  log.debug('sessionTimeline: session list pushed', { subscribers: ready.length, listMs: Math.round(performance.now() - startedAt) });
+  for (const [subscriptionId, subscriber] of ready) {
+    if (sessionsSubscriptions.get(subscriptionId) !== subscriber) continue;
+    // One subscriber's failed send costs only that subscriber this push: its base stays where it was, so the next push
+    // carries this change to it again. ❌ The others miss it, or the pushes stop for everyone.
     try {
-      next = await listSessions();
-    } catch (error) {
-      // 列不出来(名录读坏了)响亮记下,这一份不推;下一次变化再列。❌ 推一份缺行的冒充整份。
-      log.error('sessionTimeline: 会话列表推送列不出来', { subscribers: ready.length, error: String(error) });
-      return;
-    }
-    log.debug('sessionTimeline: session list pushed', { subscribers: ready.length, listMs: Math.round(performance.now() - startedAt) });
-    for (const [subscriptionId, subscriber] of ready) {
-      if (sessionsSubscriptions.get(subscriptionId) !== subscriber) continue;
       const delta = sessionListDelta(subscriber.last!, next);
-      subscriber.last = next;
       if (delta) subscriber.emit({ subscriptionId, ...delta });
+      subscriber.last = next;
+    } catch (error) {
+      log.error('sessionTimeline: 会话列表推送没送到', { subscriptionId, error: String(error) });
     }
-  });
+  }
+}
+
+async function pushSessions(watch: SessionsWatch): Promise<void> {
+  watch.timer = null;
+  if (watch.pushing) {
+    watch.dirty = true;
+    return;
+  }
+  watch.pushing = true;
+  try {
+    do {
+      watch.dirty = false;
+      await pushSessionsOnce(watch);
+    } while (watch.dirty && sessionsWatch === watch);
+  } catch (error) {
+    log.error('sessionTimeline: 会话列表推送出错', { error: String(error) });
+  } finally {
+    watch.pushing = false;
+  }
 }
 
 function scheduleSessionsPush(): void {
-  if (sessionsTimer || !sessionsSubscriptions.size) return;
-  sessionsTimer = setTimeout(pushSessions, SESSIONS_PUSH_DEBOUNCE_MS);
-  sessionsTimer.unref();
+  const watch = sessionsWatch;
+  if (!watch || watch.timer) return;
+  watch.timer = setTimeout(() => void pushSessions(watch), SESSIONS_PUSH_DEBOUNCE_MS);
+  watch.timer.unref();
 }
 
 function sessionsChanged(): void {
@@ -728,15 +752,16 @@ function watchSessions(feed: SessionStatusFeed): void {
     feed(sessionsChanged),
     tapMainEvents((channel, data) => { if (changesSessionList(channel, data)) sessionsChanged(); }),
   ];
-  sessionsWatch = { stop: () => { for (const off of stops) off(); } };
+  sessionsWatch = { stop: () => { for (const off of stops) off(); }, timer: null, pushing: false, dirty: false };
 }
 
 function unwatchSessionsWhenIdle(): void {
-  if (sessionsSubscriptions.size || !sessionsWatch) return;
-  sessionsWatch.stop();
+  const watch = sessionsWatch;
+  if (sessionsSubscriptions.size || !watch) return;
   sessionsWatch = null;
-  if (sessionsTimer) clearTimeout(sessionsTimer);
-  sessionsTimer = null;
+  watch.stop();
+  if (watch.timer) clearTimeout(watch.timer);
+  watch.timer = null;
 }
 
 /**

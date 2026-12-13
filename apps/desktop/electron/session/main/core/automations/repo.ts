@@ -1,11 +1,12 @@
 import { activitySignal } from '../activity/signals';
 import { randomUUID } from 'node:crypto';
 import { Cron } from 'croner';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
 import { generateRandom } from '@main/core/sessions/name-generation/generateSessionName';
 import { db } from '@main/db/client';
+import { inChunks } from '@main/db/in-chunks';
 import {
   automationRuns,
   automations,
@@ -278,32 +279,29 @@ const MEANINGFUL_LAST_RUN = or(
  * 同步读:会话列表(含离线心跳的摘要)是同步拼的,摘要里那一格从这里来。`sessionIds`:只要这几条会话的(列表截了前几条时)。
  */
 export function listSessionSchedules(sessionIds?: readonly string[], now = Date.now()): SessionSchedule[] {
-  const list = mapAutomationRows(
-    db
-      .select()
-      .from(automations)
-      .where(and(sessionIds ? inArray(automations.agentSessionId, [...sessionIds]) : isNotNull(automations.agentSessionId), isNull(automations.deletedAt)))
-      .all()
-  );
+  const readAutomations = (where: SQL | undefined) => db.select().from(automations).where(and(where, isNull(automations.deletedAt))).all();
+  const list = mapAutomationRows(sessionIds
+    ? inChunks(sessionIds, (chunk) => readAutomations(inArray(automations.agentSessionId, chunk)))
+    : readAutomations(isNotNull(automations.agentSessionId)));
   if (list.length === 0) return [];
   const ids = list.map((automation) => automation.id);
 
   const nextRunAt = new Map<string, number>();
-  for (const row of db
+  for (const row of inChunks(ids, (chunk) => db
     .select({
       automationId: automationRuns.automationId,
       at: sql<number | null>`min(${automationRuns.scheduledAt})`,
     })
     .from(automationRuns)
-    .where(and(inArray(automationRuns.automationId, ids), eq(automationRuns.status, 'scheduled')))
+    .where(and(inArray(automationRuns.automationId, chunk), eq(automationRuns.status, 'scheduled')))
     .groupBy(automationRuns.automationId)
-    .all()) {
+    .all())) {
     if (row.at != null) nextRunAt.set(row.automationId, row.at);
   }
 
   const lastRun = new Map<string, SessionSchedule['lastRun']>();
   // Only the columns a last run shows: a run row also carries its config snapshots, which spill onto overflow pages.
-  for (const run of db
+  for (const run of inChunks(ids, (chunk) => db
     .select({
       automationId: automationRuns.automationId,
       status: automationRuns.status,
@@ -325,8 +323,8 @@ export function listSessionSchedules(sessionIds?: readonly string[], now = Date.
           .limit(1)})`
       )
     )
-    .where(inArray(automations.id, ids))
-    .all()) {
+    .where(inArray(automations.id, chunk))
+    .all())) {
     lastRun.set(run.automationId, {
       status: run.status as 'done' | 'failed' | 'skipped',
       at: run.finishedAt ?? run.startedAt ?? run.scheduledAt,
