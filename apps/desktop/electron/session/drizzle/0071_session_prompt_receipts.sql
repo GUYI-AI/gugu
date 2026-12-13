@@ -23,7 +23,22 @@ FROM (
 ) AS r
 WHERE instr(r.rest, ':') > 1 AND substr(r.rest, 1, instr(r.rest, ':') - 1) IN (SELECT `id` FROM `sessions`);
 --> statement-breakpoint
-DELETE FROM `kv` WHERE (`key` >= 'native-prompt:' AND `key` < 'native-prompt;')
+-- What stays in kv is rebuilt into a fresh table instead of deleting the moved rows one by one: on a long-lived host
+-- that is ~140k rows across the table and both key indexes, seconds of startup against a fraction of a second.
+CREATE TABLE `__new_kv` (
+	`key` text PRIMARY KEY NOT NULL,
+	`value` text NOT NULL,
+	`updated_at` integer DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+--> statement-breakpoint
+INSERT INTO `__new_kv` (`key`, `value`, `updated_at`) SELECT `key`, `value`, `updated_at` FROM `kv`
+WHERE NOT ((`key` >= 'native-prompt:' AND `key` < 'native-prompt;')
 	OR (`key` >= 'native-prompt-turn:' AND `key` < 'native-prompt-turn;')
 	OR (`key` >= 'native-prompt-turn-id:' AND `key` < 'native-prompt-turn-id;')
-	OR (`key` >= 'session-context-sent:' AND `key` < 'session-context-sent;');
+	OR (`key` >= 'session-context-sent:' AND `key` < 'session-context-sent;'));
+--> statement-breakpoint
+DROP TABLE `kv`;
+--> statement-breakpoint
+ALTER TABLE `__new_kv` RENAME TO `kv`;
+--> statement-breakpoint
+CREATE UNIQUE INDEX `idx_kv_key` ON `kv` (`key`);

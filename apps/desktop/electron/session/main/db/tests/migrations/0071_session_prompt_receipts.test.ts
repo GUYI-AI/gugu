@@ -30,7 +30,8 @@ describe('0071 session prompt receipts', () => {
       { session_id: 'live', kind: 'turn-id', key: 'msg:with:colons', value: '{"turn":"t1","opened":true}' },
       { session_id: 'live', kind: 'turns', key: 'd1', value: '[{"turn":"t1","opened":true}]' },
     ]);
-    expect(sql.prepare('SELECT key FROM kv ORDER BY key').all()).toEqual([
+    // Only the receipt keys leave kv (initialization adds its own version keys alongside).
+    expect(sql.prepare("SELECT key FROM kv WHERE key NOT LIKE '%_version' ORDER BY key").all()).toEqual([
       { key: 'native-personal-turn:["live","r1"]' },
       { key: 'session-archival:live' },
     ]);
