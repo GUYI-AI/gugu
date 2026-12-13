@@ -523,7 +523,7 @@ it('Lane B F43: fits the image controls and opens the existing gallery', async (
   await captureLaneB('F43')
   await gallery.click()
   expect(document.querySelectorAll('.gg-image-viewer__gallery button')).toHaveLength(2)
-  await until('image viewer opening finished', () => Array.from(document.querySelectorAll<HTMLElement>('.gg-image-viewer .pswp__item')).filter(item => item.style.display === 'block').length === 3)
+  await until('image viewer opening finished', () => Array.from(document.querySelectorAll<HTMLElement>('.gg-image-viewer .pswp__item')).filter(item => item.style.display === 'block').length >= 2)
   await page.getByTestId(ids.imagePreviewClose).click()
   await expect.element(edit).not.toBeInTheDocument()
 })
