@@ -21,7 +21,7 @@ import { Hint } from './ui/Tooltip'
 import { Unknown } from './ui/Unknown'
 import { FieldList } from './contactsDetailControls'
 import { cn } from '@/lib/cn'
-import { FacemaskCircle, MessageCircle, Search, Share } from '@/lib/icons'
+import { FacemaskCircle, MessageCircle, Pencil, Search, Share } from '@/lib/icons'
 import { ProfileCardAction } from './contacts/ProfileCardAction'
 import { useContact } from '../hooks/useContact'
 import { ShareAgentModal } from './contacts/ShareAgentModal'
@@ -149,8 +149,11 @@ function AliasField({ controls }: { controls: MemberProfileAliasControls }) {
   return (
     <div className={profileFieldRowClass}>
       <span className={profileFieldLabelClass}>{t('profile.alias')}</span>
-      <AliasInput data-profile-alias-input alias={controls.alias} onSave={controls.onSave}
-        className="-mx-1 max-w-full justify-self-start px-1 [field-sizing:content] text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]" />
+      <label className="flex min-w-0 cursor-text items-center gap-1">
+        <AliasInput data-profile-alias-input alias={controls.alias} onSave={controls.onSave}
+          className="-mx-1 max-w-full px-1 [field-sizing:content] text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]" />
+        <Pencil aria-hidden className="size-3 shrink-0 text-[var(--faint-fg)]" />
+      </label>
     </div>
   )
 }

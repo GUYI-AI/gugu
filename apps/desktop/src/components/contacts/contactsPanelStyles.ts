@@ -94,7 +94,7 @@ export const profileCardStyles = {
   aliasBox:
     'group/alias relative flex min-w-0 flex-1 items-center',
   aliasInput:
-    'h-9 w-full rounded-[var(--radius-control)] pl-3 pr-9 text-sm text-[var(--fg)]',
+    'h-9 w-full rounded-[var(--radius-control)] pl-3 pr-9 text-sm text-[var(--fg)] focus:rounded-[var(--radius-control)] focus:bg-[var(--bg-secondary)] focus:shadow-none',
   // owner:铅笔悬停才出现;正在输入时也收起(它只是「可编辑」的提示,不是按钮)
   aliasPen:
     'pointer-events-none absolute right-3 text-[var(--faint-fg)] opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover/alias:opacity-100 group-focus-within/alias:opacity-0',
