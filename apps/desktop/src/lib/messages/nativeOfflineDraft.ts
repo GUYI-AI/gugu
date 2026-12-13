@@ -30,14 +30,27 @@ if (typeof localStorage !== 'undefined') {
   for (const key of keys) localStorage.removeItem(key)
 }
 
-export function readNativeOfflineDraft(deviceId: string | null, sessionId: string): string {
+// The view-state cache replaces the entry on every write, including editing back to the same words.
+export function nativeDraftSnapshot(deviceId: string | null, sessionId: string) {
   const id = panel(deviceId, sessionId)
-  return id ? readViewState<{ text: string }>(id).text ?? '' : ''
+  const saved = id && readViewState<{ text: string }>(id)
+  return saved?.text ? saved : undefined
+}
+export function readNativeOfflineDraft(deviceId: string | null, sessionId: string): string {
+  return nativeDraftSnapshot(deviceId, sessionId)?.text ?? ''
 }
 export function writeNativeOfflineDraft(deviceId: string | null, sessionId: string, text: string): void {
   const id = panel(deviceId, sessionId)
   if (!id) throw new Error(i18n.t('composer.sessionInput.accountNotReady', { ns: 'messaging' }))
   if (text) writeViewState(id, { text })
   else clearViewState(id)
+  for (const listener of [...listeners]) listener()
+}
+
+// The acceptance belongs to the captured account, not the editor or account active when it arrives.
+export function clearCapturedNativeDraft(account: string, device: string | null, session: string, saved: object) {
+  const id = draftOf(account, device ?? 'local', session)
+  if (readViewState(id) !== saved) return
+  clearViewState(id)
   for (const listener of [...listeners]) listener()
 }
