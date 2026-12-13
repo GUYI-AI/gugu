@@ -120,6 +120,11 @@ it.each([320, 348])('keeps the running filter reachable after going offline at %
   expect(dot.width).toBeGreaterThan(0)
   expect(dot.height).toBeGreaterThan(0)
   expect(dot.right).toBeLessThanOrEqual(offline.getBoundingClientRect().right)
+  const heading = offline.closest('h2')!
+  expect(getComputedStyle(heading).overflowX).toBe('hidden')
+  const clip = heading.getBoundingClientRect()
+  expect(dot.left).toBeGreaterThanOrEqual(clip.left)
+  expect(dot.right).toBeLessThanOrEqual(clip.right)
   await running.click()
   await expect.element(running).not.toBeInTheDocument()
   await vi.waitFor(() => expect(harness.container.querySelector('[data-chat-row="narrow-room"]')).not.toBeNull())

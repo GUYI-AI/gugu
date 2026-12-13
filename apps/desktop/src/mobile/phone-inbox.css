@@ -23,6 +23,10 @@
   gap: 8px;
 }
 [data-phone-shell] .gg-phone-inbox-title > :first-child { flex: none; }
+/* Keep the whole offline dot inside the clipped heading at the smallest phone width. */
+@media (max-width: 330px) {
+  [data-phone-shell] .gg-phone-inbox-title:has(> [data-testid='link-down']) { gap: 4px; }
+}
 [data-phone-shell] .gg-phone-inbox-title > [data-testid='link-down'] {
   min-inline-size: 12px;
   font-size: var(--phone-meta);
