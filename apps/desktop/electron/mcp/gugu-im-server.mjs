@@ -3682,7 +3682,7 @@ export const TOOL_DEFS = [
   {
     name: 'message_history',
     messageRows: true,
-    description: 'Read a chat\'s main timeline, or one thread with thread_root_id. Rows carry seq, newest first; page back with before_seq, forward with after_seq, or read around one message. Up to about 8 KB a call: long messages mean fewer rows.',
+    description: 'Read a chat\'s main timeline, or one thread with thread_root_id. Newest first, with seq. Use at most one of before_seq, after_seq, around; omit all for the latest messages. About 8 KB per call; long messages mean fewer rows.',
     schema: z.object({
       chat_id: chatIdSchema,
       thread_root_id: z.string().optional().describe('The thread\'s root: its msg: id or #<seq>.'),
@@ -4055,6 +4055,9 @@ async function dispatchTool(context, name, args, injected, state) {
       `Answer the current user directly; files, shell and the session_*/app_* management tools work as usual ` +
       `(session_peers is part of the IM directory and does not run either).`
     )
+  }
+  if (name === 'message_history' && [args?.before_seq, args?.after_seq, args?.around].filter(value => value != null && value !== '').length > 1) {
+    throw new Error('message_history: give at most one of before_seq, after_seq, around. Omit all three for the latest messages.')
   }
   // The id boundary lives here, on the one path both the SDK server and the exported callTool take.
   const deps = createDeps(context, injected, state)
