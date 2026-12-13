@@ -140,7 +140,8 @@ describe('native session input persistence', () => {
     expect(rows()[0]).toMatchObject({ undelivered: true, failure: { code: 'host-offline' } })
     expect(rows()[0]!.admission).toBeUndefined()
     expect(rows()).toMatchObject([{ id: input.id, text: 'retry me', undelivered: true, failure: { code: 'host-offline' } }])
-    expect(inputSendLook(senderInputDelivery(rows()[0]!))).toBe('sending')
+    // Nothing sends it again until something says its host is back: it shows not sent, with its resend.
+    expect(senderInputDelivery(rows()[0]!)).toMatchObject({ state: 'failed', retryable: true })
     // Nothing polls: no timer sends it again.
     await vi.advanceTimersByTimeAsync(120_000); await settle()
     expect(sent).toHaveLength(4)
@@ -331,12 +332,12 @@ describe('what a person sees of an input, and the host head', () => {
   const host = (seq: number, messageId: string, state: HostPendingRow['state'], over: Partial<HostPendingRow> = {}): HostPendingRow =>
     ({ seq, messageId, preview: `host ${messageId}`.slice(0, 4), text: `host ${messageId}`, kind: 'session-direct', sentAt: 0, state, failure: null, ...over })
 
-  it('a person sees three looks: refused needs them; waiting, undelivered and sending are all still being sent', () => {
+  it('a person sees three looks: refused and undelivered need them; waiting and sending are still being sent', () => {
     const looks = [sender('a', 1), sender('b', 2, { failure: { code: 'host-offline' } }),
       sender('c', 3, { failure: { code: 'no-acknowledgement' }, undelivered: true }),
       sender('d', 4, { failure: { code: 'send-failed', message: 'refused' }, admission: 'rejected' })]
       .map(input => [input.id, senderInputDelivery(input).state, inputSendLook(senderInputDelivery(input))])
-    expect(looks).toEqual([['a', 'sending', 'sending'], ['b', 'waiting', 'sending'], ['c', 'waiting', 'sending'], ['d', 'failed', 'failed']])
+    expect(looks).toEqual([['a', 'sending', 'sending'], ['b', 'waiting', 'sending'], ['c', 'failed', 'failed'], ['d', 'failed', 'failed']])
     expect((['sending', 'receiving', 'waiting', 'accepted', 'failed', 'unknown'] as const).map(state => inputSendLook({ state })))
       .toEqual(['sending', 'sending', 'sending', 'delivered', 'failed', 'failed'])
   })

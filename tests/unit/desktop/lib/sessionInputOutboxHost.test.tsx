@@ -142,14 +142,24 @@ describe('native input shell lifecycle', () => {
     expect(rows()).toMatchObject([{ id: inputId, text: 'keep this text for me' }])
   })
 
-  it('draws an input its host never answered as still sending (it goes again on its own), its reason in the tooltip', async () => {
+  it('draws an input its host never answered as not sent with its resend, and its files by name, never their links', async () => {
     Object.assign(state(), { accountId: scope.owner, valid: () => true, rows: [{ id: 'unanswered', accountId: scope.owner, deviceId: 'host-a', sessionId: 'red-task',
-      text: 'still mine', createdAt: 1, undelivered: true, failure: { code: 'host-offline' } }] })
+      text: 'still mine\n\n[brief.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)', createdAt: 1, undelivered: true, failure: { code: 'host-offline' } }] })
     await harness.render(<SessionInputQueue sessionId="red-task" waitingForConnection />)
-    const ring = harness.container.querySelector('[data-native-input-id="unanswered"] [data-send-state="sending"]')
-    expect(ring).not.toBeNull()
-    expect(ring!.querySelector('title')?.textContent).toContain(':')
-    expect(harness.container.querySelector('[data-native-input-id="unanswered"] [role="alert"]')).toBeNull()
+    const row = harness.container.querySelector('[data-native-input-id="unanswered"]')!
+    expect(row.querySelector('[data-send-state="sending"]')).toBeNull()
+    expect(row.querySelector('[role="alert"] button')).not.toBeNull()
+    expect(row.textContent).toContain('still mine · brief.txt')
+    expect(row.textContent).not.toContain('gugu-file')
+  })
+
+  it('offers no resend for an input whose files are gone: they must be chosen again', async () => {
+    Object.assign(state(), { accountId: scope.owner, valid: () => true, rows: [{ id: 'gone', accountId: scope.owner, deviceId: 'host-a', sessionId: 'red-task', queued: true,
+      text: 'big one', createdAt: 1, admission: 'rejected', failure: { code: 'send-failed', message: 'choose it again', needsFile: true } }] })
+    await harness.render(<SessionInputQueue sessionId="red-task" waitingForConnection />)
+    const alert = harness.container.querySelector('[data-native-input-id="gone"] [role="alert"]')!
+    expect(alert.textContent).toContain('choose it again')
+    expect(alert.querySelector('button')).toBeNull()
   })
   it.each(['electron', 'web'])('sends to a desktop with explicit input v2 despite missing or stale heartbeat protocol (%s)', async platform => {
     scope.platform = platform
