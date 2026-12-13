@@ -197,6 +197,21 @@ describe('falling behind again while an answer replays (@@@roster-delta)', () =>
     expect(r.ports.read.mock.calls).toEqual([[A, 8]])
   })
 
+  it('any open asks for at least the roster already applied: a view change answered from before it is not taken (Q1304)', async () => {
+    const { r, answer } = held()
+    r.subscribed(); await settle()
+    await answer(3)
+    r.emit('room', { kind: 'roster', v: 4, seats: [came(A)] })
+    r.reopen(); await settle()
+    r.emit('read', { user_id: A, last_read_seq: 8 })
+    expect(r.ports.open.mock.calls.at(-1)).toEqual([4])
+    await answer(3)
+    expect(r.ports.read).not.toHaveBeenCalled()
+    await new Promise(resolve => setTimeout(resolve, 1_100))
+    await answer(4)
+    expect(r.ports.read.mock.calls).toEqual([[A, 8]])
+  })
+
   it('more than it keeps while an open is out: none of it is replayed, the conversation is read again', async () => {
     const { r, answer } = held()
     r.subscribed(); await settle()

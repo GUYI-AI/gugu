@@ -140,11 +140,13 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   let early: Array<{ read: [string, number] } | { room: RoomKind; v: number; seats?: RosterSeat[] }> = []
   /** More came while it was out than is kept: the answer is read again instead of replaying a part of it. */
   let overflowed = false
-  /** The roster version a repair was asked for: an answer from before it does not say who sits in it now. */
-  let wanted = -1
+  /** The newest roster version heard and not applied (a skipped one, or one dropped past the bound). */
+  let lacking = -1
+  /** What came is dropped unread: the rosters among it are owed by the next answer. */
+  const drop = (said: typeof early) => { for (const one of said) if ('room' in one && one.room === 'roster') lacking = Math.max(lacking, one.v) }
   const keep = (said: (typeof early)[number]) => {
     if (early.length < EARLY_LIMIT) early.push(said)
-    else { early = []; overflowed = true }
+    else { drop([...early, said]); early = []; overflowed = true }
   }
   let work: Promise<void> = Promise.resolve()
   let settleOpened = () => {}
@@ -167,16 +169,18 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
 
   const open = async () => {
     answering = true
-    const opened = await ports.open(wanted)
+    // An answer is taken only as of a roster no older than any this client applied or heard and could not apply.
+    const atLeast = Math.max(rooms?.roster ?? -1, lacking)
+    const opened = await ports.open(atLeast)
     if (stopped) return
-    if (opened.room.roster < wanted) throw new OlderAnswer(`${opened.room.roster} < ${wanted}`)
+    if (opened.room.roster < atLeast) throw new OlderAnswer(`${opened.room.roster} < ${atLeast}`)
     held = opened.ev
     rooms = { ...opened.room }
     answering = false
     for (const ev of [...pending.keys()]) if (ev <= opened.ev) pending.delete(ev)
     const said = early
     early = []
-    if (overflowed) { overflowed = false; answering = true; void reopen() }
+    if (overflowed) { drop(said); overflowed = false; answering = true; void reopen() }
     else for (const [i, one] of said.entries()) {
       // A roster this answer cannot carry on from opens it again: the rest, reads too, waits for that answer in order.
       if (answering) { early = said.slice(i); break }
@@ -255,7 +259,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   const noteRoom = (room: RoomKind, v: number, seats?: RosterSeat[]) => {
     if (answering || !rooms) { keep({ room, v, seats }); return }
     if (v <= rooms[room]) return
-    if (room === 'roster' && (!seats || v !== rooms.roster + 1)) { answering = true; wanted = Math.max(wanted, v); ports.room(room, v, undefined); void reopen(); return }
+    if (room === 'roster' && (!seats || v !== rooms.roster + 1)) { answering = true; lacking = Math.max(lacking, v); ports.room(room, v, undefined); void reopen(); return }
     rooms[room] = v
     ports.room(room, v, seats)
   }
