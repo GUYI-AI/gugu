@@ -80,7 +80,6 @@ const buttonVariants = cva(
         option: 'min-h-[44px] px-3 py-2 whitespace-normal justify-start text-left',
       },
     },
-    defaultVariants: { variant: 'secondary', size: 'md' },
   },
 )
 
