@@ -171,9 +171,14 @@ describe('from region to region', () => {
     // From the main chat, the topics start on its row.
     await press(prev);
     expect(document.activeElement).toBe(head);
-    // With no topic to walk, the section is skipped as before. (Leave it first: its line is drawn inside it.)
-    composer().focus();
+  });
+
+  it("skips a topics section with no topic even though the group's row is there", async () => {
+    const head = document.createElement('button');
+    head.dataset.innerHeadOpen = '';
+    $('[data-region="inner-sidebar"]').prepend(head);
     $('[data-inner-sidebar-section="topics"]').replaceChildren();
+    composer().focus();
     await press(prev);
     expect(at()).toBe('a0');
   });
