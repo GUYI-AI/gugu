@@ -9,6 +9,7 @@ import { SessionConversation } from '@/components/session-watch/SessionConversat
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
+import { PhoneComposerControl, PhoneComposerControlRow } from '@/mobile/composer/PhoneComposerControls'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
 import { ThemeProvider } from '@/store/theme'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
@@ -44,7 +45,7 @@ vi.mock('@gugu/core/cloud/config', async original => ({
 let permissionName = '完全访问'
 vi.mock('@/components/chat/useConversationOptions', () => ({
   useConversationOptions: () => ({
-    props: { permissionModeOptions: { full: { name: permissionName, destructive: true } }, selectedPermissionMode: 'full' },
+    props: { permissionModeOptions: { full: { name: permissionName, destructive: true } }, selectedPermissionMode: 'full', onPermissionModeChange: () => {} },
     confirmation: null, steers: false,
   }),
 }))
@@ -119,7 +120,8 @@ async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: bo
   const im = <ChatAreaPanel imPage chatId={active.id} mobile={phone} navigationTarget onBack={() => {}} />
   const agent = <AgentWatchScreen title="Codex" testId="agent-watch-timeline-page" bodyFill onBack={() => {}}>
     <SessionConversation timeline={timeline()} deviceId="wechat-fixture-host" sessionId={sessionId} agentName="Codex" agentUserId="fixture-agent" harness="codex"
-      sessionRuntime="acp" composerControls={phone ? () => null : undefined} respondingItemId={null} onRespond={vi.fn()} onSend={onAgentSend} pendingSends={[]} sending={false}
+      // The phone page's own arrangement: Work above the draft owns the permissions (SessionTimelinePage), folding while editing.
+      sessionRuntime="acp" permissionsInWork={phone} composerControls={phone ? () => <PhoneComposerControlRow><PhoneComposerControl label="Work" testId="agent-watch-create-model-device" onClick={() => {}} /></PhoneComposerControlRow> : undefined} respondingItemId={null} onRespond={vi.fn()} onSend={onAgentSend} pendingSends={[]} sending={false}
       agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} nativeRecord />
   </AgentWatchScreen>
   const phonePage = surface === 'im' ? <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false}
@@ -776,7 +778,7 @@ it.each(phones)('$surface: keeps actions below a full-width draft and above the 
   const topics = u.get('[data-testid="phone-room-topics"]')
   const agents = u.get('[data-testid="phone-room-agents"]')
   const permission = u.get<HTMLButtonElement>('.gg-composer-permission-trigger')
-  const leading = surface === 'im' ? [topics, agents] : [permission]
+  const work = () => u.get('[data-testid="agent-watch-create-model-device"]')
   const keyboard = (visible: boolean) => window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible }))
   try {
     for (const raised of [false, true]) {
@@ -794,6 +796,12 @@ it.each(phones)('$surface: keeps actions below a full-width draft and above the 
       let edge = input.left
       const keys = [u.mic, u.expression(), u.attach(), ...(raised ? [u.send()] : [])]
       expect([...u.get('[data-slot="composer-phone-chat-tools"]').querySelectorAll(':scope > button')]).toEqual(keys)
+      // Work holds the permissions above an empty draft; while editing it folds and the key joins the row.
+      if (surface === 'agent') {
+        expect(permission.checkVisibility()).toBe(raised)
+        expect(work()?.checkVisibility() ?? false).toBe(!raised)
+      }
+      const leading = surface === 'im' ? [topics, agents] : raised ? [permission] : []
       for (const button of [...leading, ...keys]) {
         const box = button.getBoundingClientRect()
         expect(box.width).toBeGreaterThanOrEqual(44)
