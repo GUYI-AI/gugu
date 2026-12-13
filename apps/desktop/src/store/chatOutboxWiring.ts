@@ -448,12 +448,15 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     const onRows = (change: (rows: MessageItem[]) => MessageItem[]) => record.payload.threadRootId
       ? io.activeThreadRootId(record.chatId) === record.payload.threadRootId && io.setThreadMessages(change, record.chatId)
       : io.setMessagesAndCache(change, record.chatId)
+    // Their places on screen follow the time the send's row keeps (a file's is when it was staged, not committed).
+    const kept = outbox.pendingFor(record.chatId, record.payload.threadRootId ?? null).find(row => row.clientMessageId === record.clientMessageId)
+    const since = Date.parse(kept?.enqueuedAt ?? record.enqueuedAt)
     let previous = record.clientMessageId
     for (const [index, annotations] of rest.entries()) {
       const id = followingMessageId(record.clientMessageId, index + 1)
       if (!outbox.has(id)) {
-        // Its place on screen is right after the one before, in this order, however many share the send's millisecond.
-        const at = new Date(Date.parse(record.enqueuedAt) + index + 1).toISOString()
+        // Right after the one before, in this order, however many share the send's millisecond.
+        const at = new Date(since + index + 1).toISOString()
         const following: OutboxRecord = { clientMessageId: id, chatId: record.chatId, senderUserId: record.senderUserId,
           payload: { ...record.payload, content: '', contentType: 'text', isThreadRoot: false }, dependsOn: previous,
           preview: { annotations }, state: 'pending', attempts: 0, lastError: null, enqueuedAt: at, updatedAt: at }

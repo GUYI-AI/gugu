@@ -1063,6 +1063,31 @@ describe('a send whose comments one message cannot hold', () => {
     f.wiring.dispose()
   })
 
+  // gugu#5530 Dot P2 (review 6321796275): a file is staged at one time and committed at another; its later comments take
+  // their places from the time the file's row keeps, whether queued at the commit or again before delivery.
+  it('places the later comments of a file after the time its row keeps, also when one of them is queued again later', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-13T10:00:00.000Z'))
+    const storage = memoryStorage()
+    reopen(storage)
+    const later = followers('file-1', 3)
+    let refused = false
+    storage.beforeWrite = async puts => { if (!refused && puts.some(item => item.id === later[1])) { refused = true; throw new DOMException('aborted', 'AbortError') } }
+    vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+    vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(() => new Promise(() => {}))
+    const f = wiringHarness('file-1')
+    const row = { ...optimisticMessage('file-1'), content_type: 'attachment' as const }
+    await f.wiring.stageAttachment(row)
+    vi.setSystemTime(new Date('2026-12-13T10:00:07.000Z'))
+    await f.wiring.commitAttachment(row, { staging_key: 'staged-1', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('file-1', 'shot.png', { caption: 'review', annotations: review(4) }))
+    for (let step = 0; step < 40 && !later.every(id => box.get(id)); step++) { await vi.advanceTimersByTimeAsync(250); await new Promise(resolve => realTimeout(resolve, 2)) }
+    expect(refused).toBe(true)
+    const at = (id: string) => Date.parse((box.get(id)!.payload as ChatSend).enqueuedAt)
+    expect(later.map(id => at(id) - at('file-1'))).toEqual([1, 2, 3])
+    expect(orderMessages(f.messages()).map(message => message.id).filter(id => id === 'file-1' || later.includes(id))).toEqual(['file-1', ...later])
+    f.wiring.dispose()
+  })
+
   it('a send whose comments fit one message (as every send queued by an older version does) goes as one message', async () => {
     const { stored } = server()
     const f = wiringHarness('short')
