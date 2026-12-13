@@ -581,51 +581,6 @@ describe('session timeline service', () => {
     }
   });
 
-  it('follows a settling record on its own live reader until the last turn lands, without interactive effects', async () => {
-    const { createSessionRecordSource, createSessionTimeline } = await import('@gugu/session-core/session-record');
-    const root = await mkdtemp(join(tmpdir(), 'claude-settling-watch-'));
-    const file = join(root, 'record.jsonl');
-    const line = (uuid: string, role: 'user' | 'assistant', text: string) => JSON.stringify({
-      type: role, uuid, parentUuid: role === 'user' ? null : 'question', sessionId: 'record', timestamp: '2026-10-31T00:00:00Z',
-      message: { id: uuid, role, content: [{ type: 'text', text }], ...(role === 'assistant' ? { stop_reason: 'end_turn' } : {}) },
-    }) + '\n';
-    await writeFile(file, line('question', 'user', 'The last prompt'));
-    const opened: SessionTimeline[] = [];
-    const factory = vi.fn(async () => {
-      const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: 'record', roots: [root] }),
-        { sessionId: 'conv-1' });
-      const dispose = timeline.dispose.bind(timeline);
-      let disposed = 0;
-      opened.push(Object.assign(timeline, { dispose: () => { disposed++; dispose(); }, disposals: () => disposed }));
-      return timeline;
-    });
-    service.setSessionTimelineFactory(factory);
-    try {
-      let settled: boolean | undefined;
-      const watching = service.watchRecordSettled('conv-1', new AbortController().signal).then(value => { settled = value; });
-      await awaitFact('watch opened', () => opened.length === 1 || undefined);
-      await new Promise(resolve => setImmediate(resolve));
-      expect(settled).toBeUndefined();
-      await appendFile(file, line('answer', 'assistant', 'LATE REPLY'));
-      await watching;
-      expect(settled).toBe(true);
-      expect((opened[0] as unknown as { disposals: () => number }).disposals()).toBe(1);
-
-      const stop = new AbortController();
-      await writeFile(file, line('question', 'user', 'The last prompt'));
-      const aborted = service.watchRecordSettled('conv-1', stop.signal);
-      await awaitFact('second watch opened', () => opened.length === 2 || undefined);
-      stop.abort();
-      expect(await aborted).toBe(false);
-      expect((opened[1] as unknown as { disposals: () => number }).disposals()).toBe(1);
-      expect(state.pendingWatchCalls).toEqual([]);
-      expect(state.wake).not.toHaveBeenCalled();
-      expect(state.questionSend).not.toHaveBeenCalled();
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
   it('#2007 keeps cold native preview subscriptions independent of full timeline watchers', async () => {
     state.rows = [row({ runtime: 'acp' })];
     const factory = vi.fn(async () => { throw new Error('Must not build a complete timeline'); });

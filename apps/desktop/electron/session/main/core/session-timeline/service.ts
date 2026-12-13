@@ -530,42 +530,6 @@ export async function backfillSessionIndex(conversationId: string, respectRetry 
   return result;
 }
 
-/** The settling watch owns this reader. It cannot populate or dispose the interactive cache. */
-async function openIngestionRecord(conversationId: string, includeArchived?: boolean): Promise<SessionTimeline | null> {
-  const row = readSessionRow(conversationId, { includeArchived });
-  if (!row || !timelineFactory) return null;
-  const location = locateRow(row);
-  if (!location.supported) return null;
-  const generation = resetGeneration;
-  const timeline = await timelineFactory({ locator: location.locator, conversationId });
-  if (generation !== resetGeneration) { timeline.dispose(); return null; }
-  return timeline;
-}
-
-/**
- * A terminal reports idle before its buffered record write lands (record-backfill `settling`). Ingestion follows
- * the same live record reader until the last turn carries its outcome: `true` = it settled, `false` = `signal` ended
- * the watch first. A record that cannot be reopened fails loudly.
- */
-export async function watchRecordSettled(conversationId: string, signal: AbortSignal): Promise<boolean> {
-  const timeline = await openIngestionRecord(conversationId, true);
-  if (!timeline) throw new Error(`record unavailable for ${conversationId}`);
-  let unsubscribe = () => {};
-  try {
-    return await new Promise<boolean>((resolve) => {
-      const check = () => { if (timeline.getSnapshot({ limit: 1 }).turns.at(-1)?.outcome) resolve(true); };
-      signal.addEventListener('abort', () => resolve(false), { once: true });
-      if (signal.aborted) resolve(false);
-      unsubscribe = timeline.subscribe(timeline.getSnapshot({ limit: 1 }).cursor, check);
-      // The reader caught up while opening: an outcome that landed after the settling snapshot is already here.
-      check();
-    });
-  } finally {
-    unsubscribe();
-    timeline.dispose();
-  }
-}
-
 /**
  * 手机点开一张附件卡(#7193):读这条会话打开给人看的那份文件的一段(`opened-file.ts`)。只读它真的打开过的 ——
  * 依据是宿主记下的那一份(`session-outputs.ts`),与桌面「输出」同一个源,不分 harness。
