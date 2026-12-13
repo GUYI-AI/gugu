@@ -23,11 +23,15 @@ export function contextThresholdMinimum(harness: string): number {
   return harness === 'claude' ? 100_000 : 8_000;
 }
 
+const CODEBUDDY_MIN_WINDOW_TOKENS = 32_000;
+const HERMES_MIN_WINDOW_TOKENS = 64_000;
+const DSH_MIN_WINDOW_TOKENS = 110_020;
+
 export function contextWindowMinimum(harness: string): number {
-  if (harness === 'codebuddy') return 32_000;
-  if (harness === 'hermes') return 64_000;
+  if (harness === 'codebuddy') return CODEBUDDY_MIN_WINDOW_TOKENS;
+  if (harness === 'hermes') return HERMES_MIN_WINDOW_TOKENS;
   // DeepSeek requires a pressure budget above its 16% retained tail after 32K output and 65,536 headroom.
-  if (harness === 'dsh') return 110_020;
+  if (harness === 'dsh') return DSH_MIN_WINDOW_TOKENS;
   return contextThresholdMinimum(harness) + 1;
 }
 
