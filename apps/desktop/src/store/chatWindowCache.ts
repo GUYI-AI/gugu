@@ -39,8 +39,8 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   /**
    * @@@seed-seat - a seed's member is one seat: its join time (the roster's joined_at at the seed's version) with its read
    * and join point. Whatever writes the seed takes a member's entry from that same seat only: a seat taken again (another
-   * joined_at) is someone new, never carried on from the old entry; a seat whose join time is not known here cannot be
-   * told apart, and the seed is not drawn. Kept when the account held the roster at the seed's version.
+   * joined_at) is someone new, never carried on from the old entry; a seat whose join time is not known on both sides
+   * cannot be told apart, and the seed is not drawn. Kept when the account held the roster at the seed's version.
    */
   private readonly seedJoined = new Map<string, Record<string, string | null>>()
   private forgetSeed(chatId: string): void { this.readSeeds.delete(chatId); this.seedRosters.delete(chatId); this.seedJoined.delete(chatId) }
@@ -76,7 +76,8 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     if (at >= known) return
     // Each who sits must be the same seat the seed has (@@@seed-seat): a whole read does not say who left and came back.
     const joined = this.seedJoined.get(chatId), seats = held?.v === known ? held.seats.filter(seat => seat.user_id !== this.accountId) : null
-    if (joined && seats?.every(seat => seat.user_id in seed.memberReadSeqs && seat.user_id in joined && joined[seat.user_id] === (seat.joined_at ?? null))) {
+    // A join time missing on either side tells nothing: the same id may be a new seat (Q1320 round 4).
+    if (joined && seats?.every(seat => seat.user_id in seed.memberReadSeqs && !!seat.joined_at && joined[seat.user_id] === seat.joined_at)) {
       const sits = new Set(seats.map(seat => seat.user_id))
       const kept = <T>(map: Record<string, T>) => Object.fromEntries(Object.entries(map).filter(([id]) => sits.has(id)))
       this.readSeeds.set(chatId, { memberReadSeqs: kept(seed.memberReadSeqs), memberJoinSeqs: kept(seed.memberJoinSeqs) })

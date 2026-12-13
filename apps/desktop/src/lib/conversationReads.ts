@@ -66,13 +66,13 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
  */
 export async function openConversation(viewerId: string, chatId: string): Promise<OpenedConversation> {
   const coverage = await readMessageCoverage(viewerId, chatId)
-  // A changed view answers ranges that are not mine any more: that answer is not stored, so the rows stay drawn until the
-  // read from nothing replaces them in one write (its chatAccess drops the stale rows in the same batch).
-  return await openWith(viewerId, chatId, coverage.ranges, coverage.viewV) ?? (await openWith(viewerId, chatId, []))!
+  const opened = await openWith(viewerId, chatId, coverage.ranges)
+  if (opened.viewV === coverage.viewV) return opened
+  // The first answer's chatAccess write dropped the stale rows and coverage; read the conversation from nothing.
+  return coverage.ranges.length ? openWith(viewerId, chatId, []) : opened
 }
 
-/** One open_chat, stored; null (nothing stored) when it was sent ranges and answers another view than `viewV`. */
-async function openWith(viewerId: string, chatId: string, ranges: readonly ImMessageRange[], viewV?: number | null): Promise<OpenedConversation | null> {
+async function openWith(viewerId: string, chatId: string, ranges: readonly ImMessageRange[]): Promise<OpenedConversation> {
   const stored = [...ranges].sort((a, b) => b.toSeq - a.toSeq).slice(0, OPEN_RANGES)
   const tail = Math.max(0, ...stored.filter(range => !range.threadRootId).map(range => range.toSeq))
   const sent = askPeople()
@@ -80,7 +80,6 @@ async function openWith(viewerId: string, chatId: string, ranges: readonly ImMes
     p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })) })
   if (error) throw new Error(error.message)
   const { batch, opened, people } = openedBatch(chatId, viewerId, data, stored)
-  if (stored.length && viewV !== undefined && opened.viewV !== viewV) return null
   // The people first, so the rows paint with their names (a first open no longer waits for a second read).
   if (people.length) await (await openedImRepository(viewerId)).putIdentities(people, sent)
   await ingestMessages(viewerId, batch)

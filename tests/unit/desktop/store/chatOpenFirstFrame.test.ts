@@ -1440,12 +1440,14 @@ describe('roster deltas keep the rings current with no read', () => {
   // left goes at once; someone who came (a whole read has no read or join point for them) leaves it undrawn.
   // Q1320 round 3: a whole read does not say who left and came back; a seat taken again (another joined_at) is someone new,
   // whose read and join point it does not carry: not drawn (@@@seed-seat), never the old seat's read on old messages.
-  it.each(['a leave', 'a join', 'a left and came back, b left'])('a whole read lands with %s after a reopened window drew its seed: it follows before the answer', async mode => {
+  it.each(['a leave', 'a join', 'a left and came back, b left', 'a leave, no join times'])('a whole read lands with %s after a reopened window drew its seed: it follows before the answer', async mode => {
     const { bindRosters, announceRosterCells } = await import('../../../../apps/desktop/src/lib/rosterChanges')
     const { deriveReadReceipt } = await import('@gugu/core/shared/ui/messageState')
-    let known = 0, held: Array<[string, string]> = [['user1', 'T0'], ['a', 'T0'], ['b', 'T0']]
+    // Q1320 round 4: a join time missing on both sides is no proof of the same seat either: not drawn.
+    const at = mode.endsWith('no join times') ? undefined : 'T0'
+    let known = 0, held: Array<[string, string | undefined]> = [['user1', at], ['a', at], ['b', at]]
     const unbind = bindRosters('user1', { failed: () => false, look: () => () => undefined, read: async () => null, stop: () => undefined, version: () => known,
-      get: chatId => ({ chat_id: chatId, v: known, seats: held.map(([user_id, joined_at]) => ({ user_id, role: 'member' as const, type: 'human', listen_mode: null, joined_at })) }) })
+      get: chatId => ({ chat_id: chatId, v: known, seats: held.map(([user_id, joined_at]) => ({ user_id, role: 'member' as const, type: 'human', listen_mode: null, ...(joined_at ? { joined_at } : {}) })) }) })
     const id = 'q-seed-follows-' + mode.split(' ')[1]
     const g = await opened(id, [mine('m2', id, 2), mine('m3', id, 3)], { a: 3, b: 1 })
     const answer = deferred<Record<string, number>>()
@@ -1460,13 +1462,13 @@ describe('roster deltas keep the rings current with no read', () => {
       await act(async () => { select(id) })
       expect(ring()).toBe('1/2')
       known = 1
-      held = mode === 'a leave' ? [['user1', 'T0'], ['b', 'T0']] : mode === 'a join' ? [...held, ['c', 'T1']] : [['user1', 'T0'], ['a', 'T1']]
+      held = mode.startsWith('a leave') ? [['user1', at], ['b', at]] : mode === 'a join' ? [...held, ['c', 'T1']] : [['user1', 'T0'], ['a', 'T1']]
       await act(async () => { announceRosterCells('user1', [id]) })
       expect(ring()).toBe(mode === 'a leave' ? '0/1' : 'none')
       rosterV.current = 1
       if (mode.startsWith('a left')) joinSeqs.mockReset().mockImplementation((chatId): Record<string, number> => chatId === id ? { a: 3 } : {})
-      await act(async () => { answer.resolve(mode === 'a leave' ? { b: 1 } : mode === 'a join' ? { a: 3, b: 1, c: 0 } : { a: 0 }); await conversationOpened('user1', id) })
-      await vi.waitFor(() => expect(g.ring('m3')).toBe(mode === 'a leave' ? '0/1' : mode === 'a join' ? '1/3' : '0/0'), WAIT)
+      await act(async () => { answer.resolve(mode.startsWith('a leave') ? { b: 1 } : mode === 'a join' ? { a: 3, b: 1, c: 0 } : { a: 0 }); await conversationOpened('user1', id) })
+      await vi.waitFor(() => expect(g.ring('m3')).toBe(mode.startsWith('a leave') ? '0/1' : mode === 'a join' ? '1/3' : '0/0'), WAIT)
     } finally { answer.resolve({}); unbind(); g.harness.cleanup(); readSeqs.mockReset() }
   })
 
