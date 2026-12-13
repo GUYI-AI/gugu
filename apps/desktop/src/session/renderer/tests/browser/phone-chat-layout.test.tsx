@@ -465,8 +465,12 @@ it('Lane B F37: opens the existing scoped conversation search', async () => {
   await page.getByTestId(ids.chatHeaderMoreButton).click()
   await page.getByTestId(ids.chatHeaderSearchButton).click()
   await expect.element(page.getByTestId('global-search-input')).toBeVisible()
-  expect(document.querySelector('[data-phone-message-search] [data-testid="global-search"]')).toBeTruthy()
+  expect(document.querySelector('[data-phone-conversation-search] [data-testid="global-search"]')).toBeTruthy()
   await captureLaneB('F37')
+  const removeChip = document.querySelector<HTMLElement>('[data-phone-conversation-search] [data-testid="global-search"] > :first-child > div > span button[aria-label]')!
+  await userEvent.click(removeChip)
+  await until('conversation chrome removed with the scope chip', () => !document.querySelector('[data-phone-conversation-search]'))
+  await expect.element(page.getByTestId('global-search-input')).toBeVisible()
 })
 
 it('Lane B F43: fits the image controls and opens the existing gallery', async () => {

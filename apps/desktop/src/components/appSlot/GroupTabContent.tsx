@@ -358,6 +358,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
       {/* 页签里(owner 10-26 选 A):页签就是标题、×、角标和出错,最大化长在页签上;App 声明的按钮同任务页一条(没声明就没有这一行)。 */}
       {item.file ? null : tabbed ? (kind && !inWindow ? <AppTabToolbar tabKind={kind} sessionId={null} tabId={slot} /> : null) : <PaneHeader
         title={<span title={heading.tooltip}>{heading.label}</span>}
+        titleLevel={phoneFolder ? 'panel' : undefined}
         className={phoneFolder ? 'gg-phone-file-head gg-phone-folder-head' : undefined}
         divider={!phoneFolder}
         // 手机上是一整页:页头和别的手机页同一档(peek 盖上来时也是这一档,一个页头)。
