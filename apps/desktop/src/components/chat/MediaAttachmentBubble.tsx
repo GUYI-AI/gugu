@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type RefObject, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, type RefObject, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { ORIGINAL_CHANGED } from '@gugu/core/cloud/declaredUploads'
@@ -164,10 +164,7 @@ function InlineImage({ meta: sent, messageId, chatId, isMine, sticker }: InlineI
   const upload = useAttachmentUploadProgress(messageId)
   const holder = view.status === 'failed' ? view.holder : null
   useHolderBack(holder, view.retry)
-  // A picture its message gives no size (an SVG with only a viewBox has none of its own, and laid out by its pixels alone is
-  // drawn 0×0) is boxed by the size it decoded at.
-  const [decoded, setDecoded] = useState<{ width: number; height: number }>()
-  const size = originalSize(meta) ?? validSize('link' in view ? view.link : undefined) ?? decoded
+  const size = originalSize(meta) ?? validSize('link' in view ? view.link : undefined)
   const imageStyle = sticker ? stickerImageBox : inlineImageStyle(size)
   const ready = view.status === 'ready'
   const sourceKey = sourceKeyOf(meta.source)
@@ -191,7 +188,6 @@ function InlineImage({ meta: sent, messageId, chatId, isMine, sticker }: InlineI
         style={imageStyle ? { position: 'absolute', inset: 0, width: '100%', height: '100%' } : undefined}
         // The sending row's own preview paints with its bubble (as before); fetched thumbnails decode off the main thread.
         decoding={inlineImageDecoding(view)}
-        onLoad={size ? undefined : (event) => setDecoded(validSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight }))}
       />
       {children}
     </Button>

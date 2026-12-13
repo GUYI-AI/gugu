@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { imageCommandHandlers, imagePreview, scaleImage } from '@/lib/imagePreview'
+import { imageCommandHandlers, imagePreview, imageSize, scaleImage } from '@/lib/imagePreview'
 
 async function picture(width: number, height: number, type = 'image/png'): Promise<Blob> {
   const canvas = new OffscreenCanvas(width, height)
@@ -53,5 +53,22 @@ describe('scaleImage: the one image scaler for the renderer and for Electron mai
 
   it('rejects bytes it cannot decode', async () => {
     await expect(imageCommandHandlers.scale({ bytes: new Uint8Array([1, 2, 3]), contentType: 'image/jpeg', fit: 'width', max: 560, type: 'image/webp' })).rejects.toThrow()
+  })
+})
+
+describe('imageSize: the size a sent picture carries on its message', () => {
+  const svg = (attributes: string) => new Blob([`<svg xmlns="http://www.w3.org/2000/svg" ${attributes}><rect width="10" height="10"/></svg>`], { type: 'image/svg+xml' })
+
+  it('measures a decoded picture by its pixels', async () => {
+    expect(await imageSize(await picture(320, 180))).toEqual({ width: 320, height: 180 })
+  })
+
+  it('measures an SVG by its width and height, else by its viewBox, keeping its shape', async () => {
+    expect(await imageSize(svg('width="120" height="60px"'))).toEqual({ width: 120, height: 60 })
+    // Only a viewBox: no size of its own, drawn 0×0 if its message carries none.
+    expect(await imageSize(svg('viewBox="0 0 400 200"'))).toEqual({ width: 400, height: 200 })
+    expect(await imageSize(svg('width="100" viewBox="0,0,400,200"'))).toEqual({ width: 100, height: 50 })
+    expect(await imageSize(svg('width="50%" viewBox="0 0 30 90.4"'))).toEqual({ width: 30, height: 90 })
+    expect(await imageSize(svg(''))).toBeUndefined()
   })
 })

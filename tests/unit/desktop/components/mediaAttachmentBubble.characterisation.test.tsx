@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act } from 'react'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { ORIGINAL_CHANGED } from '@gugu/core/cloud/declaredUploads'
@@ -161,27 +160,6 @@ it('registers the ready thumbnail and opens it from the picture button', async (
   expect(state.openImage).toHaveBeenCalledExactlyOnceWith(image)
   await view.render(null)
   expect(unregister).toHaveBeenCalledOnce()
-})
-
-it('sizes a picture its message gives no size by its decoded pixels, and keeps a given size', async () => {
-  // An SVG with only a viewBox has no size of its own: laid out by its pixels alone it is drawn 0×0.
-  const svg: ParsedAttachment = { ...photo, fileName: 'diagram.svg', mimeType: 'image/svg+xml' }
-  state.image.mockReturnValue({ status: 'ready', objectUrl: 'blob:diagram', retry: vi.fn() })
-  const decode = (image: HTMLImageElement, width: number, height: number) => {
-    Object.defineProperties(image, { naturalWidth: { value: width }, naturalHeight: { value: height } })
-    image.dispatchEvent(new Event('load'))
-  }
-  await renderWithAppProviders(view, <MediaAttachmentBubble meta={svg} message={sent('svg')} isMine={false} />)
-  const image = view.container.querySelector<HTMLImageElement>('img[alt="diagram.svg"]')!
-  await act(async () => decode(image, 38, 150))
-  expect(image.closest('button')!.style).toMatchObject({ width: '38px', aspectRatio: '38 / 150' })
-
-  const sized: ParsedAttachment = { ...photo, imageDimensions: { width: 800, height: 400 } }
-  await view.render(null)
-  await renderWithAppProviders(view, <MediaAttachmentBubble meta={sized} message={sent('sized')} isMine={false} />)
-  const known = view.container.querySelector<HTMLImageElement>('img[alt="preview.png"]')!
-  await act(async () => decode(known, 300, 150))
-  expect(known.closest('button')!.style).toMatchObject({ width: '280px', aspectRatio: '280 / 140' })
 })
 
 it('keeps an expired original’s image preview and explains when it is clicked', async () => {
