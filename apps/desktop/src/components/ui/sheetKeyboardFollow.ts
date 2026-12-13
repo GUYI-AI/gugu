@@ -10,8 +10,8 @@ function milliseconds(value: string): number {
 /**
  * @@@sheet-keyboard-follow - the keyboard resizes the whole WebView in one step (AndroidManifest adjustResize) and the phone
  * sheet is laid out in the visual viewport (Sheet.tsx), so its box lands in its new place in one frame. Layout stays the one
- * owner of where the sheet ends up; this only draws the way there: the distance the box was moved is put back on `translate`
- * and played down to zero over the phone motion (`--mobile-motion-duration` / `--mobile-motion-ease`, a decelerating curve).
+ * owner of where the sheet ends up; this only draws the way down as the keyboard falls: the distance the box was moved is
+ * put back on `translate` and played down to zero over the phone motion (`--mobile-motion-duration` / `--mobile-motion-ease`, a decelerating curve).
  * Leave the popup's entrance transform independent. ❌ No transition of
  * top / height (a second mover nobody knows the landing of, see check-panel-motion).
  * The entrance slides a fixed distance — the sheet's height when it opened (`--gg-sheet-enter-from`, read by
@@ -42,12 +42,14 @@ export function useSheetKeyboardFollow(element: HTMLElement | null, viewport: Ph
     const remaining = prior ? prior.distance * (1 - (prior.animation.effect?.getComputedTiming().progress ?? 1)) : 0
     prior?.animation.cancel()
     const moved = previous + remaining - top
-    if (moved === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    glide.current = null
+    // A rising keyboard has already ended the WebView at its final top: the card's old place is below the WebView and
+    // cannot be drawn, so a glide up from there shows the card cut off or not at all (#7178 newgroup2 F77–81). The card
+    // lands, as the conversation composer does, and the keyboard rises under it. A falling keyboard grows the WebView
+    // first, so the card can be drawn where it was and glides down; the layer moves with it so no scrim shows below.
+    if (moved >= 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const style = getComputedStyle(element)
-    // Only a descending card exposes its lower edge. On ascent keep the fixed layer inside the resized WebView:
-    // translating it below the IME can clip the bottom of the form while it glides back into view.
-    const target = moved < 0 ? element.parentElement! : element
-    const animation = target.animate([{ translate: `0 ${moved}px` }, { translate: '0 0' }], {
+    const animation = element.parentElement!.animate([{ translate: `0 ${moved}px` }, { translate: '0 0' }], {
       duration: milliseconds(style.getPropertyValue('--mobile-motion-duration')),
       easing: style.getPropertyValue('--mobile-motion-ease').trim(),
     })
