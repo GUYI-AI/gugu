@@ -188,6 +188,85 @@ describe('from region to region', () => {
     expect(at()).toBe('a0');
   });
 
+  describe("Enter on the group's row, as its chat arrives", () => {
+    /** The group's row above the column. Its click opens the main chat: a little later the pane holds the chat `fill` draws. */
+    const groupRow = (fill: (slot: HTMLElement) => void) => {
+      const group = document.createElement('div');
+      group.dataset.innerHead = 'g';
+      const head = group.appendChild(document.createElement('button'));
+      head.dataset.innerHeadOpen = '';
+      head.textContent = 'Group';
+      head.addEventListener('click', () => {
+        $('[data-topic-row="t1"]').removeAttribute('aria-current');
+        head.setAttribute('aria-current', 'page');
+        setTimeout(() => {
+          const slot = document.createElement('div');
+          slot.dataset.chatSlot = 'g';
+          $('[data-screen-block="b"] [data-pane-content]').replaceChildren(slot, composer());
+          fill(slot);
+        }, 50);
+      });
+      $('[data-region="inner-sidebar"]').prepend(group);
+      return head;
+    };
+    const message = (id: string, style = '') => {
+      const row = document.createElement('div');
+      row.dataset.msgId = id;
+      row.style.cssText = style;
+      row.innerHTML = `<div data-message-bubble>${id}</div>`;
+      return row;
+    };
+    const toGroup = () => press(prev, 'k', 'k', '{Enter}');
+
+    it('waits while the group is still reading, then takes its newest message, not the box', async () => {
+      let release = () => {};
+      const head = groupRow((slot) => {
+        const reading = slot.appendChild(document.createElement('div'));
+        reading.dataset.testid = 'chat-message-list';
+        reading.setAttribute('role', 'status');
+        release = () => { reading.remove(); slot.append(message('g1'), message('g2')); };
+      });
+      composer().focus();
+      await toGroup();
+      await until('the group is open and still reading', () => !!screen.querySelector('[data-chat-slot="g"] [role="status"]'));
+      await new Promise((done) => setTimeout(done, 200));
+      expect(document.activeElement).toBe(head);
+      release();
+      await until('its newest message takes the keyboard', at, (row) => row === 'g2');
+      await press('k');
+      expect(at()).toBe('g1');
+      expect(composer().textContent).toBe('');
+    });
+
+    it('goes to the box of a group that has read it has no message', async () => {
+      groupRow(() => {});
+      composer().focus();
+      await toGroup();
+      await until('the box takes the keyboard', at, (row) => row === 'prompt-editor');
+    });
+
+    it('brings a scrolled-up group list back to its latest before taking its newest message', async () => {
+      groupRow((slot) => {
+        // A list that mounts only the rows in view, opened far above its end.
+        const scroller = slot.appendChild(document.createElement('div'));
+        scroller.dataset.unreadStreamSurface = 'main';
+        scroller.style.cssText = 'height:200px;overflow:auto';
+        const content = scroller.appendChild(document.createElement('div'));
+        content.style.cssText = 'position:relative;height:1200px';
+        const draw = () => {
+          const first = Math.floor(scroller.scrollTop / 30);
+          content.replaceChildren(...Array.from({ length: 8 }, (_, n) => first + n).filter((n) => n < 40)
+            .map((n) => message(`h${n}`, `position:absolute;top:${n * 30}px;height:30px`)));
+        };
+        scroller.addEventListener('scroll', draw);
+        draw();
+      });
+      composer().focus();
+      await toGroup();
+      await until('the actual newest message takes the keyboard', at, (row) => row === 'h39');
+    });
+  });
+
   it('passes a folded section and a hidden column', async () => {
     $('[data-inner-sidebar-section="topics"]').replaceChildren();
     $('#right').style.display = 'none';

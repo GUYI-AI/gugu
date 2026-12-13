@@ -211,22 +211,47 @@ export function focusComposer(doc: Document = requestDocument()): boolean {
   return true;
 }
 
-/** On to the newest message of `frame`, while `still()` holds. */
+/** Where a pane's messages scroll: an agent's transcript, or a chat's list. */
+const TAIL_SCROLLER = '[data-agent-conversation] [data-chat-scroll], [data-unread-stream-surface="main"]';
+/** A chat's "back to latest": shown while its list holds an older stretch without the newest messages. */
+const TAIL_NOTICE = '[data-testid="chat-tail-notice"]';
+/** A chat still reading its messages, with none drawn yet (ChatAreaPanel): neither its newest message nor its box. */
+const READING = '[data-testid="chat-message-list"][role="status"]';
+const TAIL_WAIT_MS = 10_000;
+
+/**
+ * On to the newest message of `frame`, while `still()` holds. A long list mounts only the rows near its view and may
+ * hold an older stretch: it goes back to its latest the way its own button does, and the keyboard follows once the
+ * tail is drawn. False when there is no message to go to.
+ */
 function focusNewest(frame: HTMLElement, still: () => boolean): boolean {
-  const newest = () => {
-    const row = rowsIn(frame).filter((candidate) => candidate.matches(MESSAGE_ROW)).at(-1);
-    if (!row) return false;
-    focusRow(frame, row);
-    return true;
-  };
-  // A long transcript only mounts its visible rows. Let its scroll handler and virtualizer draw the tail first.
-  const scroll = frame.querySelector<HTMLElement>('[data-agent-conversation] [data-chat-scroll]');
-  if (!scroll || scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 1) return newest();
-  scroll.scrollTop = scroll.scrollHeight;
+  const newest = () => rowsIn(frame).filter((row) => row.matches(MESSAGE_ROW)).at(-1);
+  const scroll = frame.querySelector<HTMLElement>(TAIL_SCROLLER);
+  const atTail = () => !frame.querySelector(TAIL_NOTICE) && (!scroll || scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 1);
+  if (atTail()) {
+    const row = newest();
+    if (row) focusRow(frame, row);
+    return !!row;
+  }
   const view = frame.ownerDocument.defaultView!;
-  view.requestAnimationFrame(() => view.requestAnimationFrame(() => {
-    if (still() && !taken(frame.ownerDocument)) newest();
-  }));
+  const deadline = view.performance.now() + TAIL_WAIT_MS;
+  const toTail = () => {
+    const notice = frame.querySelector<HTMLElement>(TAIL_NOTICE);
+    if (notice) notice.click();
+    else if (scroll) scroll.scrollTop = scroll.scrollHeight;
+  };
+  toTail();
+  const settle = () => {
+    if (!still() || taken(frame.ownerDocument)) return;
+    const row = atTail() ? newest() : undefined;
+    if (row) focusRow(frame, row);
+    else if (view.performance.now() < deadline) {
+      // The newer stretch is still being read in: its button is still there and is not pressed twice.
+      if (!frame.querySelector(TAIL_NOTICE)) toTail();
+      view.requestAnimationFrame(() => view.requestAnimationFrame(settle));
+    }
+  };
+  view.requestAnimationFrame(() => view.requestAnimationFrame(settle));
   return true;
 }
 
@@ -238,30 +263,33 @@ export function leaveComposer(doc: Document): boolean {
   return focusNewest(frame, () => editor.isConnected && focused(doc) === editor);
 }
 
-const OPEN_WAIT_FRAMES = 120;
-
 /**
  * Enter on the group's head row: the main chat opens in the pane beside the column, and the keyboard goes on to its
- * newest message (its message box when it has none). The column and the pane are drawn apart: wait for the pane to hold
- * the group's own chat.
+ * newest message, or to its message box once it has read that there is none. The column and the pane are drawn apart:
+ * wait for the pane to hold the group's own chat, and for that chat to have read its messages.
  */
 function openMainChat(head: HTMLElement, topics: HTMLElement): void {
   const doc = head.ownerDocument;
+  const view = doc.defaultView!;
   const chatId = head.closest<HTMLElement>('[data-inner-head]')?.dataset.innerHead;
   if (!chatId) throw new Error('the head row is outside its group');
   head.click();
-  let frames = OPEN_WAIT_FRAMES;
+  // Anything the person did meanwhile (a click, another key) wins.
+  const still = () => lit.get()?.row === head || focused(doc) === head;
+  const deadline = view.performance.now() + TAIL_WAIT_MS;
+  let opened = false;
   const settle = () => {
-    // Anything the person did meanwhile (a click, another key) wins.
-    if (lit.get()?.row !== head && focused(doc) !== head) return;
+    if (!still()) return;
     const regions = regionsOf(doc);
     const pane = regions[regions.indexOf(topics) + 1];
-    if (pane?.matches(PANE) && pane.querySelector(`[data-chat-slot="${CSS.escape(chatId)}"]`)) {
-      if (!focusNewest(pane, () => !taken(doc))) enter(pane);
-    } else if (--frames > 0) doc.defaultView!.requestAnimationFrame(settle);
-    else throw new Error('the main chat did not open beside its topics');
+    opened ||= !!pane?.matches(PANE) && !!pane.querySelector(`[data-chat-slot="${CSS.escape(chatId)}"]`);
+    if (opened && pane && !pane.querySelector(READING)) {
+      if (!focusNewest(pane, still)) enter(pane);
+    } else if (view.performance.now() < deadline) view.requestAnimationFrame(settle);
+    // A slow read leaves the keyboard on the group's row; a chat that never opened is a fault.
+    else if (!opened) throw new Error('the main chat did not open beside its topics');
   };
-  doc.defaultView!.requestAnimationFrame(settle);
+  view.requestAnimationFrame(settle);
 }
 
 /** The sidebar row the keyboard stands on: ⌃R / ⌃P / ⌃X act on it rather than on the open agent. */
