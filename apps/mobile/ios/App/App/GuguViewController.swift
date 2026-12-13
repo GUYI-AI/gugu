@@ -7,6 +7,7 @@ final class GuguViewController: CAPBridgeViewController {
     private var normalBackground: UIColor?
     private var textScaleScript: WKUserScript?
     private var documentPin: NSKeyValueObservation?
+    private var lastPicture: UIView?
     override var preferredStatusBarStyle: UIStatusBarStyle {
         imageViewerActive ? .lightContent : super.preferredStatusBarStyle
     }
@@ -84,15 +85,21 @@ final class GuguViewController: CAPBridgeViewController {
         endAtKeyboard(bottom)
     }
 
-    // @@@keyboard-ends-web-view - The web view ends where the keyboard will end, set once without animation, as Android's
-    // window resizes; the page lays out in the space left. WKWebView instead scrolls its own scroll view to reveal the
-    // focused field, by the keyboard's height and with the keyboard's animation: the whole page, header first, slides
-    // down mid-screen and the page under the conversation, tab bar and all, shows. The phone page never scrolls its
-    // document (the shell is fixed and scrolls inside itself), so the scroll view stays at zero. Following
-    // keyboardLayoutGuide instead animates the web view's frame, which slides the page the same way.
+    // @@@keyboard-ends-web-view - The web view ends where the keyboard will end, set without animation, as Android's
+    // window resizes; the page lays out in the space left and sees one height (innerHeight is its visual viewport).
+    // WKWebView instead scrolls its own scroll view to reveal the focused field, by the keyboard's height and with the
+    // keyboard's animation: the whole page, header first, slides down mid-screen and the page under the conversation,
+    // tab bar and all, shows. The phone page never scrolls its document (the shell is fixed and scrolls inside itself),
+    // so the scroll view stays at zero. Following keyboardLayoutGuide instead animates the web view's frame, which
+    // slides the page the same way.
+    // A rising keyboard cuts the web view as it starts to move. WKWebView drops what lies below its new end at once but
+    // draws the page at the new height only a few frames later: the bottom of the page, the input with it, would show
+    // nothing meanwhile. The last picture of the page stays on top until the page has drawn a frame at the new height.
+    // A falling keyboard gives the space back once it is down: the page laid out at full height before that would put
+    // its input under the keyboard still on screen.
     private func endAtKeyboard(_ bottom: NSLayoutConstraint) {
-        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
-            guard let container = self?.view, let screen = container.window?.windowScene?.screen,
+        let follow = { [unowned self] (note: Notification, rising: Bool) in
+            guard let container = view, let content = webView, let screen = container.window?.windowScene?.screen,
                   let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             // The frame is in the coordinates of the screen the notification names. Only the part over this window counts,
             // and only when it rises from the window's bottom edge: a floating keyboard, or one beside or below a window
@@ -100,9 +107,35 @@ final class GuguViewController: CAPBridgeViewController {
             let cover = (note.object as? UIScreen ?? screen) === screen
                 ? screen.coordinateSpace.convert(end, to: container).intersection(container.bounds) : .null
             let docked = !cover.isNull && cover.height > 0 && cover.maxY >= container.bounds.maxY - 0.5
-            bottom.constant = docked ? -max(0, cover.height - container.safeAreaInsets.bottom) : 0
-            UIView.performWithoutAnimation { container.layoutIfNeeded() }
+            let constant = docked ? -max(0, cover.height - container.safeAreaInsets.bottom) : 0
+            if rising ? constant >= bottom.constant : constant == bottom.constant { return }
+            UIView.performWithoutAnimation {
+                if rising && lastPicture == nil {
+                    let picture = UIImageView(image: UIGraphicsImageRenderer(bounds: content.bounds).image { _ in
+                        content.drawHierarchy(in: content.bounds, afterScreenUpdates: false)
+                    })
+                    picture.frame = content.frame
+                    container.insertSubview(picture, aboveSubview: content)
+                    lastPicture = picture
+                }
+                bottom.constant = constant
+                container.layoutIfNeeded()
+            }
+            guard let picture = lastPicture else { return }
+            let release = { [weak self, weak picture] in
+                guard let picture, self?.lastPicture === picture else { return }
+                picture.removeFromSuperview()
+                self?.lastPicture = nil
+            }
+            // A frame the page draws once it has its new height reaches the screen before the page's answer to the next
+            // frame does. A page that never answers (it is navigating away) is shown as it is after half a second.
+            let drawn = "await new Promise(done => { let left = 30; const wait = () => innerHeight === height || !--left"
+                + " ? requestAnimationFrame(() => requestAnimationFrame(done)) : requestAnimationFrame(wait); wait() })"
+            content.callAsyncJavaScript(drawn, arguments: ["height": content.bounds.height], in: nil, in: .page) { _ in release() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: release)
         }
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { follow($0, true) }
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main) { follow($0, false) }
         documentPin = webView?.scrollView.observe(\.contentOffset) { scroller, _ in
             guard scroller.contentOffset != .zero else { return }
             scroller.contentOffset = .zero
