@@ -188,7 +188,7 @@ export function PhonePartnersPage({
                 <section key={key} data-testid="phone-partners-device">
                   <SectionLabel>{sectionTitle(label, agents.length + rooms.length)}</SectionLabel>
                   {agents.map(contact => (
-                    <AgentContactRow key={contact.id} contact={contact} mobile selected={false} testId="phone-partners-owned-agent" actions={groupAgentActions} />
+                    <AgentContactRow key={contact.id} contact={contact} mobile avatarSize={32} selected={false} testId="phone-partners-owned-agent" actions={groupAgentActions} />
                   ))}
                   {rooms.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
                 </section>
@@ -206,7 +206,7 @@ export function PhonePartnersPage({
               {rest.map(room => <RoomRow key={room.id} room={room} open={onOpenGroupChat} />)}
               {groupAgents.length ? <SectionLabel>{t('partners.groupAgents', { count: groupAgents.length })}</SectionLabel> : null}
               {groupAgents.map(agent => (
-                <AgentContactRow key={agent.id} contact={agent} mobile selected={false} testId="phone-partners-group-agent" actions={groupAgentActions} />
+                <AgentContactRow key={agent.id} contact={agent} mobile avatarSize={32} selected={false} testId="phone-partners-group-agent" actions={groupAgentActions} />
               ))}
             </div>
           </div>

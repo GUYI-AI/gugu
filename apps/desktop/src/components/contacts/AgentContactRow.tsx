@@ -23,6 +23,7 @@ export const AgentContactRow = memo(function AgentContactRow({
   pinned = false,
   notifMuted = false,
   mobile = false,
+  avatarSize,
   testId,
   actions,
   removeLabel
@@ -30,6 +31,7 @@ export const AgentContactRow = memo(function AgentContactRow({
   contact: ContactUser
   selected: boolean
   mobile?: boolean
+  avatarSize?: number
   testId?: string
   multiSelected?: boolean
   selectionMode?: boolean
@@ -71,7 +73,7 @@ export const AgentContactRow = memo(function AgentContactRow({
         leading={
           <>
             {selectionMode ? <SelectionCheckbox checked={multiSelected} /> : null}
-            <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={mobile ? 32 : 'sm'} isAgent agentStatus={tone ?? undefined} />
+            <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={avatarSize ?? (mobile ? 'md' : 'sm')} isAgent agentStatus={tone ?? undefined} />
           </>
         }
         title={shownName}

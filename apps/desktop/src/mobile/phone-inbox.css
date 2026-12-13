@@ -19,7 +19,7 @@
 [data-phone-shell] .gg-phone-inbox-title {
   display: flex;
   min-width: 0;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
 }
 [data-phone-shell] .gg-phone-inbox-title > :first-child { flex: none; }
@@ -30,6 +30,7 @@
   color: var(--muted-fg);
 }
 [data-phone-shell] [data-testid='phone-running-only'] {
+  align-self: center;
   background: transparent;
   color: var(--fg);
   min-width: 44px;

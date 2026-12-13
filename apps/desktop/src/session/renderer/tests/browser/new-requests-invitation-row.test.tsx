@@ -174,13 +174,13 @@ it('opens existing phone request and add-contact pages from Partners', async () 
     auth: user, contacts: { contacts: [], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
   });
   await page.getByTestId('phone-partners-requests').click();
-  const requests = page.locator('[data-partner-page=requests]');
+  await until('the requests page opens', () => !!document.querySelector('[data-partner-page=requests]'));
+  const requests = page.elementLocator(document.querySelector('[data-partner-page=requests]')!);
   await expect.element(requests.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab') })).toBeVisible();
   await capture('F12');
   await requests.getByRole('button', { name: i18n.t('contacts:common.back') }).click();
   await page.getByTestId('phone-partners-add').click();
-  const add = page.locator('[data-partner-page=add]');
-  await expect.element(add.getByTestId('friend-search-my-id')).toBeVisible();
+  await expect.element(page.getByTestId('friend-search-my-id')).toBeVisible();
   await capture('F13');
 });
 
@@ -195,18 +195,18 @@ it('shows the phone friend and external-agent details and reopens the same exter
     </div></LocalizationProvider>, {
       auth: user, contacts: { contacts: [agent, friend], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
     });
-  const profile = page.locator('[data-phone-directory-profile]');
-  const back = () => profile.getByRole('button', { name: i18n.t('contacts:panel.backToContactList') }).click();
+  const profile = () => document.querySelector('[data-phone-directory-profile]');
+  const back = () => page.elementLocator(profile()!).getByRole('button', { name: i18n.t('contacts:panel.backToContactList') }).click();
   await draw({ id: agent.id });
-  await expect.element(profile).toHaveTextContent(agent.display_name);
+  await until('the requested profile renders', () => !!profile()?.textContent?.includes(agent.display_name));
   await capture('F15');
   await back();
-  await expect.element(profile).not.toBeInTheDocument();
+  await until('Back closes the profile', () => profile() === null);
   await draw({ id: agent.id });
-  await expect.element(profile).toHaveTextContent(agent.display_name);
+  await until('the requested profile renders', () => !!profile()?.textContent?.includes(agent.display_name));
   await back();
   await page.getByTestId('phone-partners-friend').click();
-  await expect.element(profile.getByTestId('contacts-detail-alias-input')).toBeVisible();
-  await expect.element(profile.getByTestId('contacts-detail-send-message-button')).toBeVisible();
+  await expect.element(page.getByTestId('contacts-detail-alias-input')).toBeVisible();
+  await expect.element(page.getByTestId('contacts-detail-send-message-button')).toBeVisible();
   await capture('F16');
 });

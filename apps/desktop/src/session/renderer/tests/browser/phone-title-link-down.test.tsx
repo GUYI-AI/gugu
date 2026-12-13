@@ -152,7 +152,8 @@ it('marks the phone notification fixture read once and returns to the same inbox
   await page.getByTestId('notification-mark-all-read').click()
   expect(unreadCount(readEntries())).toBe(0)
   await page.getByTestId('notification-back').click()
-  await expect.element(page.locator('[data-chat-row=fixture-room]')).toBeVisible()
+  await until('the inbox row is restored', () => !!document.querySelector('[data-chat-row=fixture-room]'))
+  await expect.element(page.elementLocator(document.querySelector('[data-chat-row=fixture-room]')!)).toBeVisible()
 })
 
 
@@ -165,13 +166,14 @@ it('offers rename and archive only for an owned agent whose profile was read', a
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', background: 'var(--bg)' })
   const id = 'owned-a-fixture'
+  const owned: ContactWithProfile = { id, type: 'agent', owner_user_id: 'user-1', display_name: '我的助手', avatar: null, agent_public: true, device_id: null, bio: null, desired_status: null }
   const release = installOwnedAgentEntry({ owns: (peer) => peer === id, open: () => true })
   const draw = (peer_user_id: string) => {
     const room = chat({ id: 'agent-chat', kind: 'dm', peer_user_id })
     return renderWithAppProviders(harness, <LocalizationProvider>
       <ChatRowContextMenu x={24} y={110} chat={room} onClose={() => {}} onPin={() => {}} onHide={() => {}} onSetNotificationLevel={() => {}} />
     </LocalizationProvider>, { chat: { chats: [room] }, contacts: { contacts: [
-      { id, type: 'agent', owner_user_id: 'user-1', display_name: '我的助手', avatar: null, agent_public: true, device_id: null, bio: null, desired_status: null } satisfies ContactWithProfile,
+      owned,
       { id: 'other-a-fixture', type: 'agent', owner_user_id: 'other-user', display_name: '外部助手', avatar: null },
     ] } })
   }

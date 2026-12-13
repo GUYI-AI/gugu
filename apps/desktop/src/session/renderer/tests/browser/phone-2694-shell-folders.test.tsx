@@ -4,6 +4,7 @@ import { ProjectsPage } from '@/mobile/agent-watch/ProjectsPage'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
 import { retainDeviceSessions, updateDeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { until } from '../../../../../../../tests/support/awaitCondition'
 import type { Device } from '@gugu/core/shared/types/chat'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
@@ -55,9 +56,10 @@ it('keeps a zero-count pinned section ahead of populated phone folders', async (
       <ProjectsPage onOpenSession={open} onCreate={() => {}} scrollMemo={{ current: 0 }} />
     </div>
   </LocalizationProvider>, { contacts: { contacts: [] } })
-  const pinned = page.getByTestId('agent-watch-pinned-section').locator('.gg-aw-group-count')
-  await expect.element(pinned).toHaveTextContent('0')
-  const row = page.locator('[data-session-id=fixture-session]')
+  await until('the sample session is visible', () => !!document.querySelector('[data-session-id=fixture-session]'))
+  const pinned = document.querySelector('[data-testid=agent-watch-pinned-section] .gg-aw-group-count')
+  expect(pinned?.textContent).toBe('0')
+  const row = page.elementLocator(document.querySelector('[data-session-id=fixture-session]')!)
   await expect.element(row).toBeVisible()
   expect(innerWidth).toBe(348)
   expect(innerHeight).toBe(694)
