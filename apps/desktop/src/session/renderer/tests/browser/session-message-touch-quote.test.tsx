@@ -184,10 +184,38 @@ it.each([false, true])('opens a held upload\'s file menu from the hold (Android 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     touch(chip, 'pointerdown');
     await vi.advanceTimersByTimeAsync(501);
+    // The hold opened it itself, before any contextmenu of Android's.
+    expect(capture).toHaveBeenCalledOnce();
     if (native) chip.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
     expect(capture).toHaveBeenCalledOnce();
     expect(capture.mock.results[0]!.value).toMatchObject({ about: 'image', onDownload: expect.any(Function) });
     expect(capture.mock.results[0]!.value.onForward).toBeUndefined();
+  } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
+});
+
+// @@@hold-claim: Android's contextmenu for a hold, even after the lift, is that hold's; a hold cancelled leaves nothing to claim.
+it('opens a held upload once when Android sends its contextmenu after the lift, and a right press after a cancelled hold still opens', async () => {
+  const picture = { id: 'upload-1', name: 'photo.png', mimeType: 'image/png' as const };
+  const { bubble } = await mountMessage(true, { attachments: [picture] });
+  const chip = bubble.ownerDocument.querySelector<HTMLElement>('[data-message-file="upload-1"]')!;
+  const capture = vi.fn();
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+  const menuEvent = () => chip.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+  try {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    touch(chip, 'pointerdown');
+    await vi.advanceTimersByTimeAsync(501);
+    touch(chip, 'pointerup');
+    chip.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true }));
+    menuEvent();
+    expect(capture).toHaveBeenCalledOnce();
+    touch(chip, 'pointerdown');
+    await vi.advanceTimersByTimeAsync(501);
+    expect(capture).toHaveBeenCalledTimes(2);
+    touch(chip, 'pointercancel');
+    chip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'mouse', button: 2, clientX: 20, clientY: 20 }));
+    menuEvent();
+    expect(capture).toHaveBeenCalledTimes(3);
   } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
 });
 

@@ -22,6 +22,12 @@ export function longPressGesture(onLongPress: (at: { x: number; y: number }) => 
     timer = null
     start = null
   }
+  // @@@hold-claim: a hold that fired owns Android's contextmenu for it, whenever it comes (before or after the lift),
+  // until another press begins or the hold is cancelled; then nothing of it is left to claim.
+  const end = () => {
+    clear()
+    fired = false
+  }
   const fire = (at: { x: number; y: number }) => {
     clear()
     fired = true
@@ -30,19 +36,20 @@ export function longPressGesture(onLongPress: (at: { x: number; y: number }) => 
   }
   return {
     down(event: Pick<PointerEvent, 'pointerType' | 'pointerId' | 'clientX' | 'clientY' | 'target'>) {
-      if (event.pointerType !== 'touch') return
-      clear()
+      end()
       touchId = undefined
-      fired = false
-      if (!starts(event.target)) return
+      if (event.pointerType !== 'touch' || !starts(event.target)) return
       const at = { x: event.clientX, y: event.clientY }
       start = { ...at, pointerId: event.pointerId }
       timer = setTimeout(() => fire(at), LONG_PRESS_MS)
     },
     move(event: Pick<PointerEvent, 'clientX' | 'clientY'>) {
-      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= LONG_PRESS_MOVE_CANCEL_PX) clear()
+      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= LONG_PRESS_MOVE_CANCEL_PX) end()
     },
+    /** The finger lifted or left: no hold to time any more (one that fired still owns its contextmenu). */
     clear,
+    /** The system took the touch back (pointercancel, touchcancel): the hold is gone. */
+    cancel: end,
     click(event: Pick<MouseEvent, 'detail'> & Partial<Pick<PointerEvent, 'pointerId'>>) {
       if (event.detail > 0 && event.pointerId !== undefined && event.pointerId === start?.pointerId) clear()
     },
@@ -50,9 +57,9 @@ export function longPressGesture(onLongPress: (at: { x: number; y: number }) => 
     touchEnd(event: TouchEvent) {
       if (stillHolding(event, touchId)) return
       clear()
-      if (fired) { fired = false; event.preventDefault() }
+      if (fired) event.preventDefault()
     },
-    /** Android may send its own contextmenu for a hold before the timer: the hold this gesture is timing fires now, once. */
+    /** Android's own contextmenu for this hold: before the timer, the hold fires now; after it, it was this hold's, once. */
     claim(): boolean {
       if (fired) return true
       if (!start) return false

@@ -21,12 +21,13 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
     event.preventDefault(); event.stopImmediatePropagation();
   };
   const hosts = files ? [bubble, files] : [bubble];
-  const pointers = ['pointerup', 'pointercancel', 'pointerleave'] as const;
+  const pointers = ['pointerup', 'pointerleave'] as const, cancels = ['pointercancel', 'touchcancel'] as const;
   for (const host of hosts) {
     host.addEventListener('pointerdown', gesture.down);
     host.addEventListener('pointermove', gesture.move);
     host.addEventListener('contextmenu', context, true);
     for (const type of pointers) host.addEventListener(type, gesture.clear);
+    for (const type of cancels) host.addEventListener(type, gesture.cancel);
     host.addEventListener('click', gesture.click, true);
     host.addEventListener('touchstart', gesture.touchStart, { passive: true });
     host.addEventListener('touchend', gesture.touchEnd, { passive: false });
@@ -39,6 +40,7 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
       host.removeEventListener('pointermove', gesture.move);
       host.removeEventListener('contextmenu', context, true);
       for (const type of pointers) host.removeEventListener(type, gesture.clear);
+      for (const type of cancels) host.removeEventListener(type, gesture.cancel);
       host.removeEventListener('click', gesture.click, true);
       host.removeEventListener('touchstart', gesture.touchStart);
       host.removeEventListener('touchend', gesture.touchEnd);

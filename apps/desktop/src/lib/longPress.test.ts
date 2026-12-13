@@ -47,3 +47,29 @@ it("claims Android's own contextmenu for the hold it is timing, once, and drops 
   gesture.touchEnd(lift)
   expect(lift.preventDefault).toHaveBeenCalled()
 })
+
+// @@@hold-claim: a fired hold owns Android's contextmenu for it, before or after the lift, and nothing after it ends.
+it("keeps a fired hold's claim after the lift: Android's late contextmenu opens nothing more", () => {
+  const open = vi.fn()
+  const gesture = longPressGesture(open)
+  gesture.down(touch())
+  vi.advanceTimersByTime(500)
+  gesture.clear() // pointerup
+  gesture.touchEnd({ changedTouches: [], targetTouches: [], preventDefault: vi.fn() } as unknown as TouchEvent)
+  expect(gesture.claim()).toBe(true)
+  expect(open).toHaveBeenCalledTimes(1)
+})
+
+it('leaves nothing to claim once a fired hold is cancelled or another press begins', () => {
+  const open = vi.fn()
+  const gesture = longPressGesture(open)
+  gesture.down(touch())
+  vi.advanceTimersByTime(500)
+  gesture.cancel()
+  expect(gesture.claim()).toBe(false)
+  gesture.down(touch())
+  vi.advanceTimersByTime(500)
+  gesture.down({ ...touch(), pointerType: 'mouse' }) // a right press of its own
+  expect(gesture.claim()).toBe(false)
+  expect(open).toHaveBeenCalledTimes(2)
+})
