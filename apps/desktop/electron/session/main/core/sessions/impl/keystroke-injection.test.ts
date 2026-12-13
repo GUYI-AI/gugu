@@ -228,6 +228,20 @@ describe('injectSessionMessageWhenReady', () => {
     await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-partial' });
   });
 
+  it('writes at once once the engine reported a turn start, though its spinner never lets the PTY go quiet', async () => {
+    const target = ptyDouble();
+    // A busy TUI whose first turn came on the command line: output every few ms, never a quiet window.
+    recordPtyOutput(target.pty, Date.now());
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('opencode'),
+      message: { id: 'm-busy', text: 'while it works' },
+      inputTaken: true,
+    });
+    expect(target.write).toHaveBeenCalledExactlyOnceWith('while it works\r');
+    await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-busy' });
+  });
+
   it('still waits for the first byte when the PTY has produced no output at all', async () => {
     const target = ptyDouble();
     forgetPtyOutput(target.pty);

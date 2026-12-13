@@ -63,13 +63,20 @@ function writeKeystrokes(pty: Pty, text: string): void {
  * 一直等到 `MAX_WAIT_MS` 才写出去。mac1 实测:pi 15 348ms、copilot 15 314ms(两家各自的第一条注入),
  * 而第二条起 215~367ms。
  *
- * ⇒ 现在它有了**第二条、也是真正的那条来路**:直接读 PTY 自己的输出活动事实
- * (`pty-output-activity.ts`,写入者是 registry 从 spawn 同一回合起就挂着的那个 `onData`)——
- * **出过字、且此刻已经静了 ≥ QUIET_PERIOD_MS,就是「启动期已过」本身**,不需要谁先注入一次来证明。
- * ❌ 不缩 `MAX_WAIT_MS`:那只是把一个错的 15 秒换成一个错的更小数字,还会截断真的需要等的那种情况。
+ * ⇒ 它的来路是两个**引擎自己给出的**事实,不是谁先注入一次:
+ *  ① PTY 出过字、且此刻已经静了 ≥ QUIET_PERIOD_MS(`pty-output-activity.ts`,spawn 同一回合起就在记)——
+ *     TUI 画完、停在输入框;
+ *  ② 这一发的引擎经 hook 报过一次开轮(`LocalSessionAdmission.hasTakenInput`)—— 它已经收下过一次输入。
+ *     首句随命令行进去(opencode `--prompt`、qwen…)而 agent 正忙时,转圈动画一直在出字,①永远不成立,
+ *     忙时第一条群消息就在下面那道门里等满 `MAX_WAIT_MS`(mac1 实测 15.2 s,闲时 0.2 s)。
+ * ❌ 不缩 `MAX_WAIT_MS` / `QUIET_PERIOD_MS`:那只是把一个错的等待换成一个错的更小数字。
  */
-function hasSettledPastStartup(pty: Pty): boolean {
+function hasSettledPastStartup(pty: Pty, inputTaken: boolean): boolean {
   if (readyPtys.has(pty)) return true;
+  if (inputTaken) {
+    readyPtys.add(pty);
+    return true;
+  }
   const activity = ptyOutputActivity(pty);
   // `null` = 这条 PTY 一个字节都没出过(写入者从 spawn 起就在看)⇒ 启动期还没结束,交给下面那道门。
   if (!activity) return false;
@@ -277,6 +284,8 @@ export function injectSessionMessageWhenReady(args: {
   session: Session;
   message: { id: string; text: string };
   beforeAdmission?: () => void;
+  /** This spawn's engine reported a turn start (hooks): it has already taken input, so startup is over. */
+  inputTaken?: boolean;
 }): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }> {
   return afterStartupGate(
     args.pty,
@@ -290,8 +299,9 @@ function injectSessionMessagePastGate(args: {
   session: Session;
   message: { id: string; text: string };
   beforeAdmission?: () => void;
+  inputTaken?: boolean;
 }): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }> {
-  if (hasSettledPastStartup(args.pty)) {
+  if (hasSettledPastStartup(args.pty, args.inputTaken === true)) {
     return injectImmediately({
       pty: args.pty,
       session: args.session,

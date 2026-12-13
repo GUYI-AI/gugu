@@ -1,0 +1,29 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { agentHookService } from '@main/core/agent-hooks/agent-hook-service';
+import { LocalSessionAdmission } from './local-session-admission';
+
+const start = (sourceId: string, origin?: 'subagent') => agentHookService.emitAgentEvent({
+  type: 'start', sourceId, projectId: 'p', sessionId: 's', timestamp: Date.now(), payload: origin ? { origin } : {},
+});
+const settled = () => new Promise(resolve => setTimeout(resolve, 0));
+
+describe('LocalSessionAdmission.hasTakenInput', () => {
+  let admission: LocalSessionAdmission | undefined;
+  afterEach(() => admission?.dispose());
+
+  it('holds once this spawn reports a turn start, even when its status reading never changed', async () => {
+    admission = new LocalSessionAdmission('s', 'spawn-1');
+    expect(admission.hasTakenInput()).toBe(false);
+    start('spawn-1');
+    await settled();
+    expect(admission.hasTakenInput()).toBe(true);
+  });
+
+  it('ignores another spawn and a subagent of this one', async () => {
+    admission = new LocalSessionAdmission('s', 'spawn-1');
+    start('spawn-0');
+    start('spawn-1', 'subagent');
+    await settled();
+    expect(admission.hasTakenInput()).toBe(false);
+  });
+});

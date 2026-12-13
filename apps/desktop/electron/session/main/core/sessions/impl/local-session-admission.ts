@@ -6,7 +6,8 @@ import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
  *
  * Both facts are read from their only writers: `agent:session` (hook service) is the provider's own
  * "my native session exists" edge, and `agent:status` (status writer) is the reading already written.
- * This class re-derives neither.
+ * This class re-derives neither. The hook service's `start` edge from this spawn is the third: its engine
+ * has taken input, so its terminal is past startup.
  *
  * Everything is keyed on `sourceId`, the hook credentials this spawn was started with. A ptyId and a
  * conversationId are both stable across respawns, so they cannot tell a retired generation's late
@@ -18,7 +19,9 @@ export class LocalSessionAdmission {
   private readonly waiters = new Set<{ resolve(): void; reject(error: Error): void }>();
   private readonly stopListening: () => void;
   private readonly stopActivity: () => void;
+  private readonly stopInput: () => void;
   private turnInFlight = false;
+  private inputTaken = false;
 
   /**
    * @param expectedNativeSessionId the session this spawn was told to resume. A provider that comes
@@ -38,6 +41,11 @@ export class LocalSessionAdmission {
       // keep being accepted into a session whose lease is already dead.
       this.turnInFlight = event.reading.status === 'working';
     });
+    this.stopInput = agentHookService.on('agent:event', (event) => {
+      if (event.sourceId !== sourceId || event.type !== 'start' || event.payload.origin === 'subagent') return;
+      this.inputTaken = true;
+      this.stopInput();
+    });
     this.stopListening = agentHookService.on('agent:session', (event) => {
       if (event.sourceId !== sourceId) return;
       if (this.state !== 'pending') return;
@@ -53,6 +61,14 @@ export class LocalSessionAdmission {
       for (const waiter of this.waiters) waiter.resolve();
       this.waiters.clear();
     });
+  }
+
+  /**
+   * This spawn's engine reported a turn start of its own: it has taken input (a first turn given on the
+   * command line included), so keystrokes reach its prompt. Sticky.
+   */
+  hasTakenInput(): boolean {
+    return this.inputTaken;
   }
 
   /** True while this spawn's own agent is mid-turn; false once it reported a terminal status. */
@@ -80,6 +96,7 @@ export class LocalSessionAdmission {
    */
   dispose(error = new Error(`Local session ${this.sessionId} exited before recovery admission`)): void {
     this.stopActivity();
+    this.stopInput();
     this.turnInFlight = false;
     this.failAdmission(error);
   }
