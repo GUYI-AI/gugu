@@ -7,7 +7,7 @@ import { readOnce, refreshFailure, useReplica, useReplicaFetching, valueOf } fro
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { bindFileViewerMenu } from '../preview/file-viewer-menu'
 import { quoteChatFile, selectedTextQuote } from '../preview/quote-preview-file'
-import { isTransientNetworkError } from '@gugu/core/shared/networkError'
+import { isTransientFileReadError } from '@gugu/core/cloud/fileDownloadRetry'
 import { formatAttachmentSize, isMpegTsVideo, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -126,7 +126,7 @@ const previewErrorKey = {
 
 function unavailableReason(error: unknown, status: number | undefined, t: TFunction<'messaging'>) {
   if (status !== undefined && status >= 500 && status < 600) return t('chatArea.filePreview.serviceUnavailable')
-  if (status === 408 || isTransientNetworkError(error) || error instanceof Error && error.name === 'TimeoutError') return t('chatArea.filePreview.interrupted')
+  if (isTransientFileReadError(error)) return t('chatArea.filePreview.interrupted')
   return t(previewErrorKey.failed)
 }
 
@@ -140,7 +140,8 @@ function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead 
   const status = (error as { status?: number } | null)?.status
   const retryable = errorStatus === 'failed' && !(status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429)
   const reason = retryable ? unavailableReason(error, status, t) : t(previewErrorKey[errorStatus])
-  return { content: null, errorStatus, retryable, error: reason }
+  // What the reader is told, and the one log line of it (name and code; never the server's prose).
+  return { content: null, errorStatus, retryable, error: messageForUser(error, { fallback: reason, scope: 'chat/file-open' }) }
 }
 /** Only a server refusal takes already shown bytes down; a network/5xx failure says nothing about them. */
 function previewRefusal(error: unknown): Error | null {
@@ -300,7 +301,9 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         throw error
       }
     }, { retry: (failures, error) => {
-      if (!live || failures >= 3 || error instanceof OfflinePreviewRead || !previewFailure(error, t).retryable) return false
+      // Read again by itself only when the line or a busy server failed it (the file reads' own rule): any other failure
+      // comes the same way again, and is said at once.
+      if (!live || failures >= 3 || error instanceof OfflinePreviewRead || !isTransientFileReadError(error)) return false
       setProgress('retrying')
       return true
     } }).then(
