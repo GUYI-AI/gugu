@@ -58,6 +58,22 @@ const at = () => {
 };
 const J = '{Shift>}J{/Shift}', K = '{Shift>}K{/Shift}';
 const press = async (...keys: string[]) => { for (const key of keys) await userEvent.keyboard(key); };
+/**
+ * A press on the agents list's scrollbar, beside its rows: it only scrolls that list. The app's themed bar is a classic
+ * one that takes width where a mouse is; the test browser hides every scrollbar, so the list reports the client width
+ * such a bar leaves, and the press lands in that strip.
+ */
+const onAgentScrollbar = (button: 'left' | 'right' = 'left') => {
+  const list = $('[data-inner-sidebar-section="agents"]');
+  list.style.cssText += ';height:100px;overflow-y:scroll';
+  const box = list.getBoundingClientRect();
+  Object.defineProperty(list, 'clientWidth', { configurable: true, get: () => box.width - 8 });
+  expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+  list.dispatchEvent(new PointerEvent('pointerdown', {
+    bubbles: true, cancelable: true, composed: true, isPrimary: true, pointerType: 'mouse',
+    button: button === 'left' ? 0 : 2, buttons: button === 'left' ? 1 : 2, clientX: box.right - 4, clientY: box.top + 50,
+  }));
+};
 
 beforeEach(async () => {
   await page.viewport(1280, 800);
@@ -235,6 +251,23 @@ describe('from region to region', () => {
       await until('its newest message takes the keyboard', at, (row) => row === 'g2');
       await press('k');
       expect(at()).toBe('g1');
+      expect(composer().textContent).toBe('');
+    });
+
+    it('a drag on another list\'s scrollbar while it reads leaves the way to its newest message open', async () => {
+      let release = () => {};
+      groupRow((slot) => {
+        const reading = slot.appendChild(document.createElement('div'));
+        reading.dataset.testid = 'chat-message-list';
+        reading.setAttribute('role', 'status');
+        release = () => { reading.remove(); slot.append(message('g1'), message('g2')); };
+      });
+      composer().focus();
+      await toGroup();
+      await until('the group is open and still reading', () => !!screen.querySelector('[data-chat-slot="g"] [role="status"]'));
+      onAgentScrollbar();
+      release();
+      await until('its newest message takes the keyboard', at, (row) => row === 'g2');
       expect(composer().textContent).toBe('');
     });
 
@@ -544,6 +577,30 @@ describe('back to the message box', () => {
       await press('k');
       expect(at()).toBe('g3');
       expect(composer().textContent).toBe('');
+    });
+
+    it('a drag on another list\'s scrollbar meanwhile leaves the handoff in place', async () => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}');
+      onAgentScrollbar();
+      release();
+      await until('the newest message takes the keyboard', at, (row) => row === 'g4');
+      await press('k');
+      expect(at()).toBe('g3');
+      expect(composer().textContent).toBe('');
+    });
+
+    it('a right press there meanwhile drops the handoff', async () => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}');
+      onAgentScrollbar('right');
+      const after = document.activeElement;
+      release();
+      for (let n = 0; n < 6; n++) await twoFrames();
+      expect(document.activeElement).toBe(after);
+      expect(at()).not.toBe('g4');
     });
 
     it('Tab meanwhile drops the handoff', async () => {

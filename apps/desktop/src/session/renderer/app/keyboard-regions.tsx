@@ -223,15 +223,30 @@ const TAIL_WAIT_MS = 10_000;
 /**
  * A handoff still waiting belongs to the key that started it: any key (a modifier alone is not one) or press after it,
  * even where focus already is (typing on in the box, clicking back into it), drops it. Keys are counted by the
- * dispatcher as they arrive; `quiet()` until then, `done()` stops listening for presses.
+ * dispatcher as they arrive; `quiet()` until then, `done()` stops listening for presses. Dragging another list's
+ * scrollbar only scrolls it and is not a press; one on `own`, the list the handoff is bringing to its latest, is.
  */
-function untouched(doc: Document): { quiet: () => boolean; done: () => void } {
+function untouched(doc: Document, own?: Element): { quiet: () => boolean; done: () => void } {
   const keys = keysPressed(doc);
   let touched = false;
-  const touch = () => { touched = true; done(); };
+  const touch = (event: PointerEvent) => {
+    if (onScrollbar(event) && !own?.contains(event.target as Element)) return;
+    touched = true;
+    done();
+  };
   const done = () => doc.removeEventListener('pointerdown', touch, true);
   doc.addEventListener('pointerdown', touch, true);
   return { quiet: () => !touched && keysPressed(doc) === keys, done };
+}
+
+/** A primary press past the client box of a scrolling element: on its scrollbar, not on anything inside it. */
+function onScrollbar(event: PointerEvent): boolean {
+  const target = event.target;
+  if (event.button !== 0 || !(target instanceof Element)) return false;
+  const scrolls = target.scrollHeight > target.clientHeight || target.scrollWidth > target.clientWidth;
+  const box = target.getBoundingClientRect();
+  const x = event.clientX - box.left - target.clientLeft, y = event.clientY - box.top - target.clientTop;
+  return scrolls && (x >= target.clientWidth || y >= target.clientHeight);
 }
 
 /**
@@ -250,7 +265,7 @@ function focusNewest(frame: HTMLElement, still: () => boolean): boolean {
   }
   const view = frame.ownerDocument.defaultView!;
   const deadline = view.performance.now() + TAIL_WAIT_MS;
-  const input = untouched(frame.ownerDocument);
+  const input = untouched(frame.ownerDocument, frame);
   const toTail = () => {
     const notice = frame.querySelector<HTMLElement>(TAIL_NOTICE);
     if (notice) notice.click();
