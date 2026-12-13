@@ -72,6 +72,11 @@ export type SendAttachmentOptions = {
   isSticker?: true
   /** The files among them sent read-only: fixed when the message is sent, never changed after. */
   readOnly?: ReadonlySet<File>
+  /**
+   * Queues what goes on after the words (the comments one message cannot hold) behind the row that carries them, once
+   * the rows are on screen and before any commits. Should the words move to another of the files, it follows them.
+   */
+  follow?: (carrierId: string) => Promise<void>
 }
 
 export interface ChatContextValue {

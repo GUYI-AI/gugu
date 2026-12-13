@@ -20,7 +20,7 @@ function rig() {
     stageAttachment: vi.fn(async () => {}),
     commitAttachment: vi.fn(async (_message: unknown, _prepared: unknown, commit: Omit<CommitArgs, 'staging_key'>) => { commits.push(commit) }),
     failAttachmentUpload: vi.fn(async (_messageId: string, _error: unknown, _reason: string, _again?: () => void) => {}),
-    outbox: { discard: vi.fn(async () => {}) },
+    outbox: { discard: vi.fn(async () => {}), redirectDependents: vi.fn(async (_from: string, _to: string) => {}) },
   }
   return { commits, outbox }
 }
@@ -40,4 +40,23 @@ it('the caption stays on the last file when every file is taken', async () => {
   await sendAttachmentBatch({ files: [file('a.bin'), file('b.bin')], caption: 'words', chatId: 'chat-1', senderId: 'owner-1', toUserIds: null, outbox, appendMessage: () => {} })
   await vi.waitFor(() => expect(commits).toHaveLength(2))
   expect(commits.map(commit => commit.caption)).toEqual([undefined, 'words'])
+})
+
+it('what follows the words is queued behind their file before any commit, and moves with the words to the file the server took', async () => {
+  const { commits, outbox } = rig()
+  const follow = vi.fn(async (_carrierId: string) => { expect(commits).toEqual([]) })
+  const rows: string[] = []
+  await sendAttachmentBatch({ files: [file('a.bin'), file('big.bin')], caption: 'words', chatId: 'chat-1', senderId: 'owner-1', toUserIds: null, outbox,
+    appendMessage: message => { rows.push(message.id) }, follow })
+  expect(follow).toHaveBeenCalledExactlyOnceWith(rows[1])
+  await vi.waitFor(() => expect(outbox.failAttachmentUpload).toHaveBeenCalledOnce())
+  expect(outbox.outbox.redirectDependents).toHaveBeenCalledExactlyOnceWith(rows[1], rows[0])
+  expect(commits.map(commit => [commit.file_name, commit.caption])).toEqual([['a.bin', 'words']])
+})
+
+it('what follows the words stays behind the last file when the server takes it', async () => {
+  const { commits, outbox } = rig()
+  await sendAttachmentBatch({ files: [file('a.bin'), file('b.bin')], caption: 'words', chatId: 'chat-1', senderId: 'owner-1', toUserIds: null, outbox, appendMessage: () => {}, follow: async () => {} })
+  await vi.waitFor(() => expect(commits).toHaveLength(2))
+  expect(outbox.outbox.redirectDependents).not.toHaveBeenCalled()
 })

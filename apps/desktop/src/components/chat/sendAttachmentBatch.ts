@@ -80,7 +80,9 @@ type BatchArgs = {
   annotations?: TurnAnnotation[]
   /** The files among them sent read-only: the commit makes each a file nobody can change. */
   readOnly?: ReadonlySet<File>
-  outbox: Pick<OutboxWiring, 'stageAttachment' | 'commitAttachment' | 'failAttachmentUpload'> & { outbox: Pick<OutboxWiring['outbox'], 'discard'> }
+  /** What goes on after the words, queued behind the row that carries them (SendAttachmentOptions.follow). */
+  follow?: (carrierId: string) => Promise<void>
+  outbox: Pick<OutboxWiring, 'stageAttachment' | 'commitAttachment' | 'failAttachmentUpload'> & { outbox: Pick<OutboxWiring['outbox'], 'discard' | 'redirectDependents'> }
   appendMessage: (message: MessageItem) => void
 }
 type StagedRow = ReturnType<typeof placeholderRow>
@@ -134,6 +136,9 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
     }
     throw error
   }
+  // Before any row commits, so that a move of the words below finds what follows them. The rows are kept either way.
+  await args.follow?.(rows[captionIndex]!.message.id)
+    .catch((error: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(error) }, 'what follows the words not queued'))
   const endpoint = attachmentsEndpoint()
   endpoint.catch(() => undefined) // each row reports it through its own upload
   const timings = rows.map(row => attachmentSendTiming(row.message.id, args.chatId))
@@ -145,7 +150,12 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
     let captioned = captionIndex
     // Commits keep the files' order; the outbox writes a send's files together once none of them is still being prepared.
     for (const [index, row] of rows.entries()) {
-      if (index === lastSend) captioned = await lastTaken(prepared, lastSend) ?? captionIndex
+      if (index === lastSend) {
+        captioned = await lastTaken(prepared, lastSend) ?? captionIndex
+        // What follows the words follows them to the file that carries them.
+        if (captioned !== captionIndex) await args.outbox.outbox.redirectDependents(rows[captionIndex]!.message.id, rows[captioned]!.message.id)
+          .catch((error: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(error) }, 'what follows the words not moved'))
+      }
       await commitWhenPrepared(args, args.files[index], row, prepared[index], timings[index], index === captioned ? words : undefined, sendGroups[index])
     }
   })().catch((error: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(error) }, 'attachment failure not recorded'))

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { annotatedSend, SessionAnnotations, sessionAnnotations, type BrowserAnnotationSelection } from './session-annotations';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
-import { messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations';
+import { MESSAGE_ANNOTATIONS_MAX_BYTES, annotationFitsMessage, annotationsStoredBytes, messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations';
 import { sendComposerInput } from '../acp/send-composer-input';
 import { publishRendererSession } from '@/lib/sessionPublication';
 import { annotationImageId, currentAnnotationImages, prepareAnnotationImages } from './annotation-images';
@@ -288,6 +288,40 @@ it('keeps every visible source however large the review: the chat send splits it
   expect(sent.map(item => !!item.source)).toEqual([true, true]);
   const batches = messageAnnotationBatches(sent);
   expect(batches).toEqual([[sent[0]], [sent[1]]]);
+});
+
+it('shortens only the quotation of a comment too large for a message, between graphemes; the rest of its text stays', () => {
+  // e + combining acute, then a ZWJ family: cutting by code unit or code point splits both.
+  const unit = 'e\u0301\u{1F469}\u200D\u{1F469}\u200D\u{1F467}';
+  const text = unit.repeat(9_000);
+  const draft = new SessionAnnotations();
+  draft.add({ ...page('Tighten this'), filePath: 'docs/index.html', text });
+  draft.add({ kind: 'file', file: { name: 'index.html', target: 'gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10' }, places: [], text, annotation: 'File note' });
+  const [browser, file] = annotatedSend('', draft.items).annotations!;
+  const quotations = [JSON.parse(browser!.promptText.match(/^Target: (".*")$/m)![1]!) as string, file!.promptText.match(/^> (.*)$/m)![1]!];
+  for (const [row, quoted] of [[browser!, quotations[0]!], [file!, quotations[1]!]] as const) {
+    expect(annotationFitsMessage(row)).toBe(true);
+    // Shortened no more than it must be.
+    expect(annotationsStoredBytes([row])).toBeGreaterThan(MESSAGE_ANNOTATIONS_MAX_BYTES - 64);
+    expect(quoted.endsWith('…')).toBe(true);
+    const kept = quoted.slice(0, -1);
+    // Ends after a whole é or a whole family, never inside one.
+    expect(text.startsWith(kept) && [0, 2].includes(kept.length % unit.length)).toBe(true);
+  }
+  expect(browser!.promptText).toContain('Target selector: "#notes"');
+  expect(browser!.promptText).toContain('Target path: "main > p#notes"');
+  expect(browser!.promptText).toContain('browser-comment.png');
+  expect(browser!.promptText.endsWith('\nComment:\nTighten this')).toBe(true);
+  expect(file!.promptText).toContain('File path: "gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10"');
+  expect(file!.promptText.endsWith('\nComment:\nFile note')).toBe(true);
+});
+
+it('leaves a comment longer than a message as it is, for the sender to refuse', () => {
+  const draft = new SessionAnnotations();
+  draft.add({ kind: 'file', file: { name: 'index.html', target: 'gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10' }, places: [], text: 'short', annotation: 'x'.repeat(33_000) });
+  const [row] = annotatedSend('', draft.items).annotations!;
+  expect(row!.comment).toBe('x'.repeat(33_000));
+  expect(annotationFitsMessage(row!)).toBe(false);
 });
 
 it('only truncates the visible source and keeps the full excerpt in the agent prompt', () => {

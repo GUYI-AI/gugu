@@ -63,16 +63,21 @@ export function annotationsStoredBytes(value: unknown): number {
   return new TextEncoder().encode(json).length + spaces;
 }
 
+/** Whether one comment fits a message on its own. */
+export function annotationFitsMessage(row: TurnAnnotation): boolean {
+  return annotationsStoredBytes([row]) <= MESSAGE_ANNOTATIONS_MAX_BYTES;
+}
+
 /**
  * A send's comments as the messages that carry them, in order: each list fits one message. A list that fits is one
- * message; a longer review goes on in the next ones, none dropped. A comment too large for a message on its own goes
- * without its visible source, then with the words it quotes shortened in its agent text (the place and the comment stay).
+ * message; a longer review goes on in the next ones, none dropped or changed. Every comment must fit a message on its
+ * own (annotationFitsMessage); the sender checks that before it sends.
  */
 export function messageAnnotationBatches(rows: readonly TurnAnnotation[]): TurnAnnotation[][] {
   const batches: TurnAnnotation[][] = [];
   let bytes = 0;
-  for (const whole of rows) {
-    const row = fitted(whole);
+  for (const row of rows) {
+    if (!annotationFitsMessage(row)) throw new Error(`comment ${row.number} is larger than a message can hold`);
     // `[row]` is the row and its brackets; a row after another adds it and ", ".
     const size = annotationsStoredBytes([row]) - 2;
     const last = batches.at(-1);
@@ -85,21 +90,4 @@ export function messageAnnotationBatches(rows: readonly TurnAnnotation[]): TurnA
     }
   }
   return batches;
-}
-
-function fitted(row: TurnAnnotation): TurnAnnotation {
-  const fits = (candidate: TurnAnnotation) => annotationsStoredBytes([candidate]) <= MESSAGE_ANNOTATIONS_MAX_BYTES;
-  if (fits(row)) return row;
-  const { source: _, ...bare } = row;
-  if (fits(bare)) return bare;
-  // The agent text ends with the comment; what comes before it (heading, place, quoted words) is cut from the end.
-  const tail = bare.promptText.endsWith(bare.comment) ? bare.comment : '';
-  const head = bare.promptText.slice(0, bare.promptText.length - tail.length);
-  let candidate = bare;
-  for (let keep = head.length; keep > 0;) {
-    keep = Math.min(keep - 1, Math.floor(keep * MESSAGE_ANNOTATIONS_MAX_BYTES / annotationsStoredBytes([candidate])));
-    candidate = { ...bare, promptText: `${head.slice(0, Math.max(0, keep)).replace(/[\uD800-\uDBFF]$/, '')}…\n${tail}` };
-    if (fits(candidate)) return candidate;
-  }
-  throw new Error(`comment ${row.number} is larger than a message can hold`);
 }

@@ -20,7 +20,7 @@ it('commits the files picked read-only with read_only, and only those', async ()
     stageAttachment: vi.fn(async () => {}),
     commitAttachment: vi.fn(async (_message: unknown, _prepared: unknown, commit: Omit<CommitArgs, 'staging_key'>) => { commits.push(commit) }),
     failAttachmentUpload: vi.fn(async () => {}),
-    outbox: { discard: vi.fn(async () => {}) },
+    outbox: { discard: vi.fn(async () => {}), redirectDependents: vi.fn(async () => {}) },
   }
   await sendAttachmentBatch({ files: [deck, notes], chatId: 'chat-1', senderId: 'owner-1', toUserIds: null, readOnly: new Set([deck]), outbox, appendMessage: () => {} })
   await vi.waitFor(() => expect(commits).toHaveLength(2))
@@ -36,7 +36,7 @@ it('keeps a sticker marked in the staged row and commit, without leaking a perso
   const sticker = new File(['small fixture'], 'sticker.png', { type: 'image/png' })
   const outbox = {
     stageAttachment: vi.fn(async () => {}), commitAttachment: vi.fn(async () => {}), failAttachmentUpload: vi.fn(async () => {}),
-    outbox: { discard: vi.fn(async () => {}) },
+    outbox: { discard: vi.fn(async () => {}), redirectDependents: vi.fn(async () => {}) },
   }
   const appendMessage = vi.fn()
   const id = await sendAttachmentBatch({ files: [sticker], chatId: 'chat-1', senderId: 'owner-1', toUserIds: null,

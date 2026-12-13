@@ -18,7 +18,7 @@ import { messageFailureNotice } from '@/lib/messageFailureNotice'
 import { useLocale } from '@/i18n'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { annotatedSend, type SessionAnnotations, type SessionAnnotation } from '@renderer/features/sessions/annotations/session-annotations'
-import { messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations'
+import { annotationFitsMessage, messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations'
 
 const EMPTY_COMMENTS: readonly SessionAnnotation[] = []
 
@@ -75,8 +75,17 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     if (!delivery.canSubmit) return
 
     const { annotations } = annotatedSend(words, annotated, resolvedLocale, { chatId: draftChatId, senderUserId: currentUserId, whisperId: whisperTarget?.userId })
+    // Its quotation is already as short as it goes: the comment itself is longer than a message holds. The draft stays.
+    const oversized = annotations?.find(row => !annotationFitsMessage(row))
+    if (oversized) {
+      toast(translateSessionMessage('annotations.commentTooLong', { number: oversized.number }), 'error')
+      return
+    }
     // A review larger than one message holds rides on the message, then goes on in messages of its own after it.
     const [firstComments, ...moreComments] = annotations ? messageAnnotationBatches(annotations) : []
+    // The draft's comments each batch carries (one row per comment, in order).
+    let carriedUpTo = 0
+    const batchItems = [firstComments, ...moreComments].map(batch => annotated.slice(carriedUpTo, carriedUpTo += batch?.length ?? 0))
     const annotationFields = firstComments ? { annotations: firstComments } : {}
     const content = contentWithQuote(words, quoteContent)
     sendingRef.current = true
@@ -148,32 +157,55 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
         attempt.failed(chatSendFailureNotice(unsent.map(attachment => attachment.file), error, t))
       }
 
+      // The message is queued but a later batch of its comments is not: only those stay in the draft, still numbered as
+      // they were, and Send goes on from there. The words, files and comments already queued are not sent again.
+      // The comments one message cannot hold go on in messages of their own, each after the one before it, to the same people.
+      let followed = 0
+      const follow = async (carrierId: string) => {
+        let previous = carrierId
+        for (const comments of moreComments) {
+          const id: string = crypto.randomUUID()
+          await onSend('', { ...sendOptions, clientMessageId: id, annotations: comments, dependsOn: previous })
+          previous = id
+          followed++
+        }
+      }
+      // The message is queued but a later batch of its comments is not: only those stay in the draft, still numbered as
+      // they were, and Send goes on from there. The words, files and comments already queued are not sent again.
+      const resume = (error: unknown) => {
+        rendererLogger('chat/send').error({ chatId, error: String((error as { message?: unknown } | null | undefined)?.message ?? error) }, 'comment batch send failed')
+        annotationDraft?.submitted(batchItems.slice(0, 1 + followed).flat())
+        if (submissions.current.get(scope) === submission) submissions.current.delete(scope)
+        revokeAttachmentPreviewUrls(attachments)
+        attempt.failed(chatSendFailureNotice([], error, t))
+      }
+
+      let carried = false
       try {
         onQuoteConsumed?.()
         scheduleComposerFocus('message-sent', { target: () => inputRef.current, mobileShell: mobile })
-        let previous: string | undefined = submission.id
         if (delivery.route === 'attachments' && onSendAttachments) {
           await beforeSend?.()
+          const following: { error?: unknown } = {}
           // Resolves when file rows are on screen. Uploading continues after the composer is free.
-          const captioned = await onSendAttachments(delivery.files, { toUserIds: sendOptions.toUserIds, replyToMessageId: replyToMessageId ?? undefined,
+          await onSendAttachments(delivery.files, { toUserIds: sendOptions.toUserIds, replyToMessageId: replyToMessageId ?? undefined,
             isWhisper, caption: content || undefined, ...annotationFields,
             // The pending files sent read-only (their chips' 「只读」).
-            ...(attachments.some(a => a.readOnly) ? { readOnly: new Set(attachments.flatMap(a => a.readOnly ? [a.file] : [])) } : {}) })
-          previous = typeof captioned === 'string' ? captioned : undefined
+            ...(attachments.some(a => a.readOnly) ? { readOnly: new Set(attachments.flatMap(a => a.readOnly ? [a.file] : [])) } : {}),
+            // The rest of the comments follow the file that carries the words, whichever of them that turns out to be.
+            ...(moreComments.length ? { follow: (carrierId: string) => follow(carrierId).catch((error: unknown) => { following.error = error ?? new Error('not queued') }) } : {}) })
           filesOwned = true
+          carried = true
+          if ('error' in following) throw following.error
         } else if (delivery.route === 'text') {
           await onSend(content, { ...sendOptions, clientMessageId: submission.id, beforeDeliver: beforeSend, submittedAt, ...annotationFields })
-        }
-        // Each delivered after the one before it, to the same people.
-        for (const comments of moreComments) {
-          const id: string = crypto.randomUUID()
-          await onSend('', { ...sendOptions, clientMessageId: id, annotations: comments, ...(previous ? { dependsOn: previous } : {}) })
-          previous = id
+          carried = true
+          await follow(submission.id)
         }
         afterSend()
         return undefined
       } catch (error) {
-        return () => restore(error)
+        return carried ? () => resume(error) : () => restore(error)
       }
     }
     let release: ((accepted: boolean) => void) | undefined

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MESSAGE_ANNOTATIONS_MAX_BYTES, annotationsStoredBytes, messageAnnotationBatches, type TurnAnnotation } from './turnAnnotations';
+import { MESSAGE_ANNOTATIONS_MAX_BYTES, annotationFitsMessage, annotationsStoredBytes, messageAnnotationBatches, type TurnAnnotation } from './turnAnnotations';
 
 const comment = (number: number, words = 'Make it red', quoted = 'Hero'): TurnAnnotation => ({
   number, target: 'docs/index.html', comment: words,
@@ -41,14 +41,9 @@ describe('messageAnnotationBatches', () => {
     expect(messageAnnotationBatches([exact, comment(2)])).toEqual([[exact], [comment(2)]]);
   });
 
-  it('fits one oversized comment: its visible source first, then the words it quotes; the comment stays whole', () => {
+  it('refuses a comment too large for a message on its own instead of changing it', () => {
     const huge = comment(1, 'shorten this section', '页'.repeat(40_000));
-    const [[fitted]] = messageAnnotationBatches([huge]) as [[TurnAnnotation]];
-    expect(fitted.source).toBeUndefined();
-    expect(fitted.comment).toBe('shorten this section');
-    expect(fitted.promptText.startsWith('## User Comment 1\nHTML preview\nTarget: "页')).toBe(true);
-    expect(fitted.promptText.endsWith('…\nshorten this section')).toBe(true);
-    expect(annotationsStoredBytes([fitted])).toBeLessThanOrEqual(MESSAGE_ANNOTATIONS_MAX_BYTES);
-    expect(annotationsStoredBytes([fitted])).toBeGreaterThan(MESSAGE_ANNOTATIONS_MAX_BYTES * 0.9);
+    expect(annotationFitsMessage(huge)).toBe(false);
+    expect(() => messageAnnotationBatches([comment(2), huge])).toThrow(/comment 1 is larger than a message can hold/);
   });
 });

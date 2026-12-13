@@ -638,6 +638,28 @@ it('text sent with a file is delivered after that file, never before it', async 
   expect(send.mock.calls[0][3]).toBe('caption-text')
   f.wiring.dispose()
 })
+it('what follows the words follows them to the file that carries them when the last file is refused', async () => {
+  const f = wiringHarness('file-1')
+  vi.spyOn(attachmentEndpoint, 'commitPreparedChatAttachment').mockResolvedValue({ ...persistedMessage('file-1'), content_type: 'attachment' })
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const send = vi.spyOn(chatService, 'sendMessage').mockImplementation(async (_chat, _sender, _content, id) => persistedMessage(id!))
+  const [first, second] = ['file-1', 'file-2'].map(id => ({ ...optimisticMessage(id), content_type: 'attachment' as const }))
+  await f.wiring.stageAttachment(first!)
+  await f.wiring.stageAttachment(second!)
+  // The comments were queued behind the last file, which was to carry the words.
+  await f.wiring.enqueue({ ...enqueueInput('comments-2'), dependsOn: 'file-2' })
+  // The server refused the last file: the words go on the first, and so does what follows them.
+  await f.wiring.outbox.redirectDependents('file-2', 'file-1')
+  expect(outboxRows()).toContainEqual(expect.objectContaining({ clientMessageId: 'comments-2', dependsOn: 'file-1' }))
+  await f.wiring.failAttachmentUpload('file-2', new Error('too large'), 'refused', () => {})
+  await flushMicrotasks(30)
+  expect(send, 'the comments wait for the file that carries the words').not.toHaveBeenCalled()
+  await f.wiring.commitAttachment(first!, { local: new File(['bytes'], 'a.txt') }, nativeCommit('file-1', 'a.txt'))
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+  expect(send.mock.calls[0][3]).toBe('comments-2')
+  expect(outboxRows()).not.toContainEqual(expect.objectContaining({ clientMessageId: 'comments-2' }))
+  f.wiring.dispose()
+})
 it('a native publication that keeps failing is shown failed and resent from its row while this run holds the file', async () => {
   vi.useFakeTimers()
   const f = wiringHarness('native-refused')
