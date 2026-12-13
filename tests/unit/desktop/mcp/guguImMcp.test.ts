@@ -2228,12 +2228,12 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   // Owner 11-16 (msg:db712725): a reply in a group addresses the replied message's author, as in a DM; `to_user_ids: []`
   // addresses no one and is stored as {}, apart from "not given" (NULL); a reply to the agent's own message never
   // addresses the agent itself.
-  const groupReply = async (sourceSender: string, extra: Record<string, unknown> = {}) => {
+  const groupReply = async (sourceSender: string, extra: Record<string, unknown> = {}, kind: 'group' | 'topic' = 'group') => {
     const h = harness(['agent-1', 'owner-1'])
     replyHistory(h, [{ id: 'source-message', sender_user_id: sourceSender, is_whisper: false }])
     const restRpc = h.deps.restRpc
     h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => (
-      name === 'chat_facts' ? [{ id: '00000000-0000-4000-8000-000000000001', kind: 'group', source_chat_id: null, group_prompt: null }] : restRpc(name, body, profile)
+      name === 'chat_facts' ? [{ id: '00000000-0000-4000-8000-000000000001', kind, source_chat_id: kind === 'topic' ? 'source-group' : null, group_prompt: null }] : restRpc(name, body, profile)
     )
     const client = await connect(h.deps)
     const result = await client.callTool({
@@ -2243,6 +2243,17 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await client.close()
     return { result, inserts: h.calls.inserts }
   }
+  test.each([
+    { label: 'omitted', sender: 'owner-1', args: {}, expected: ['owner-1'] },
+    { label: 'explicitly empty', sender: 'owner-1', args: { to_user_ids: [] }, expected: [] },
+    { label: 'named other', sender: 'peer-1', args: { to_user_ids: ['user:owner-1'] }, expected: ['owner-1'] },
+    { label: 'own post', sender: 'agent-1', args: {}, expected: null },
+  ])('topic reply: $label recipients', async ({ sender, args, expected }) => {
+    const { result, inserts } = await groupReply(sender, args, 'topic')
+    expect(result.isError).not.toBe(true)
+    expect(inserts).toHaveLength(1)
+    expect(inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: expected })
+  })
   test('group reply with only reply_to_message_id addresses the replied message\'s author', async () => {
     const { result, inserts } = await groupReply('owner-1')
     expect(result.isError).not.toBe(true)

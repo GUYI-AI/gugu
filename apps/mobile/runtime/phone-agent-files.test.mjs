@@ -57,6 +57,39 @@ async function fixture({ maxBytes = 1024, confirmSticker = false } = {}) {
   return { root, store, job, artifact, cloud, requests, async close() { await rm(root, { recursive: true }) } }
 }
 
+for (const kind of ['group', 'topic', 'dm']) {
+  test(`message_send replies in a ${kind} preserve explicit recipients and only default to a public author`, async () => {
+    const fx = await fixture()
+    try {
+      const rpc = fx.cloud.rpc, writes = []
+      const original = 'dfa78ea2-be3d-4379-abff-2e567dd84bc9'
+      let sender = ownerId
+      fx.cloud.rpc = async (schema, name, args) => {
+        if (name === 'chat_facts') return [{ kind }]
+        if (name === 'messages_by_id_as') return [{ id: original, sender_user_id: sender, chat_id: chatId, is_whisper: false }]
+        if (name === 'send_message_idempotent') {
+          writes.push(args.p_to_user_ids)
+          return [{ id: args.p_message_id }]
+        }
+        return rpc(schema, name, args)
+      }
+      const tool = phoneCommunicationTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store,
+        emit: () => {}, authorize: async () => {} }).find(item => item.name === 'message_send')
+      const reply = { chat_id: chatId, reply_to_message_id: `msg:${original}`, text: 'Noted' }
+      await tool.execute('none', { ...reply, to_user_ids: [] })
+      sender = agent.agentUserId
+      await tool.execute('self', reply)
+      await tool.execute('explicit', { ...reply, to_user_ids: [`user:${ownerId}`] })
+      sender = ownerId
+      await tool.execute('default', reply)
+      await tool.execute('file', { ...reply, file_path: fx.artifact.data.file_path })
+      const shared = JSON.parse(fx.requests.find(([url]) => url.endsWith('/share'))[1].body).files[0]
+      assert.deepEqual(writes, [[], null, [ownerId], kind === 'dm' ? null : [ownerId]])
+      assert.deepEqual(shared.to_user_ids, kind === 'dm' ? [] : [ownerId])
+    } finally { await fx.close() }
+  })
+}
+
 test('native chunks become an owner-scoped complete artifact and private permission proof never reaches Pi text', async () => {
   const fx = await fixture()
   try {

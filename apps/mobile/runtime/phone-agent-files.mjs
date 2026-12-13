@@ -93,9 +93,8 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
   const place = async (args, saved) => {
     refuseFileSendArgs(args)
     const id = await access.chatId(args.chat_id)
-    const recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(access.userId)) : []
-    await access.beforeWrite(id, recipients)
-    const { replyToMessageId: replyTo, threadRootId } = await access.replyTarget(args.reply_to_message_id, id)
+    const { replyToMessageId: replyTo, threadRootId, recipients: targets } = await access.sendTarget(args, id)
+    const recipients = targets ?? []
     const { file, bytes } = saved ? await readSavedPicture(access, id, saved) : await artifact(args.file_path)
     const groups = [...new Set([...(job.usedGroups ?? []), ...file.groups])]
     await authorize(groups, file)
