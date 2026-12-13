@@ -43,6 +43,7 @@ function noticeLabel(data: TranscriptSessionNotice, translate: import('@session-
       if (data.code === 'effort-unavailable') {
         return translate('transcript.sessionNotice.effortUnavailable', { running: running ? effortName(running, translate) : '' });
       }
+      if (data.code === 'full-access-unavailable') return translate('transcript.sessionNotice.fullAccessUnavailable');
       if (data.code === 'auto-review-unavailable') return translate('transcript.sessionNotice.autoReviewUnavailable');
       if (data.code === 'model-leaks-tool-markers') {
         return translate('transcript.sessionNotice.modelLeaksToolMarkers', { running: running ?? '' });

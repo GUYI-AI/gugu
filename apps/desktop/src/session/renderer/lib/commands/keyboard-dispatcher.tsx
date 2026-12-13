@@ -134,8 +134,10 @@ function dispatchIn(event: KeyboardEvent, source: KeySource, start: HTMLElement 
  * the same listener, so the two never race; a layer does its own preventDefault when it acts.
  */
 type KeyLayer = (event: KeyboardEvent) => void;
-const layers = new Set<KeyLayer>();
-export function registerKeyLayer(layer: KeyLayer): () => void {
+const documentLayers = new WeakMap<Document, Set<KeyLayer>>();
+export function registerKeyLayer(layer: KeyLayer, doc = document): () => void {
+  const layers = documentLayers.get(doc) ?? new Set<KeyLayer>();
+  documentLayers.set(doc, layers);
   layers.add(layer);
   return () => { layers.delete(layer); };
 }
@@ -170,10 +172,8 @@ export function bindDocumentKeys(doc: Document, auxiliary?: (event: KeyboardEven
       if (!event.defaultPrevented && dispatchKey(event, 'aux')) return;
       if (!closesList && overrides?.vimNavigation && !commandRegistry.shortcutsPaused && !isImeComposing(event))
         auxiliary(event, getEffectiveHotkey('session.leaveComposer', overrides));
-      return;
-    }
-    dispatchKey(event, 'bubble');
-    if (!closesList) for (const layer of layers) layer(event);
+    } else dispatchKey(event, 'bubble');
+    if (!closesList) for (const layer of documentLayers.get(doc) ?? []) layer(event);
   };
   doc.addEventListener('keydown', capture, true);
   doc.addEventListener('keydown', bubble);
