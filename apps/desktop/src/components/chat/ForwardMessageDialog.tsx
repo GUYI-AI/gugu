@@ -204,10 +204,10 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
     <Sheet onClose={onBack} focusFrame={mobile} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
       <div className={cn('flex flex-col gap-3', mobile ? '!p-4' : '!p-5')}>
         <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('forward.sendTo')}</div>
-        {only && !mobile ? (
+        {only ? (
           <div className="flex min-w-0 items-center gap-3" data-forward-to={only.id}>
             {face(only)}
-            <span className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--fg)]">{name(only)}</span>
+            <span className={cn('min-w-0 text-[length:var(--font-body)] font-medium text-[var(--fg)]', mobile ? '[overflow-wrap:anywhere]' : 'truncate')}>{name(only)}</span>
           </div>
         ) : (
           <div className="flex flex-wrap gap-2">

@@ -63,7 +63,7 @@
   padding: calc(env(safe-area-inset-top) + 4px) 4px 4px;
   gap: 0;
   justify-content: space-evenly;
-  background: rgb(0 0 0 / 60%);
+  background: var(--bg-overlay-modal);
   color: var(--color-white);
 }
 
@@ -236,7 +236,7 @@
   justify-content: safe center;
   gap: 12px;
   padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
-  background: rgb(0 0 0 / 60%);
+  background: var(--bg-overlay-modal);
 }
 .gg-image-viewer__chrome[data-mobile] .gg-image-viewer__gallery button {
   flex-basis: 44px;

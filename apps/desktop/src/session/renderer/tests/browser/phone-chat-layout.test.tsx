@@ -132,12 +132,14 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
     : view === 'invite' ? <AddGroupMembers chatId={active.id} snapshot={roster} settings={settings.settings}
       canInviteHumans={!!settings.settings?.allow_member_invite} onClose={noop} onReload={done} />
     : view === 'receipt' ? <>
-      <Popover.Trigger handle={receiptHandle} payload="receipt-fixture" render={<button type="button" data-testid="message-read-receipt" style={{ margin: 28 }}>已读 14</button>} />
+      <Popover.Trigger handle={receiptHandle} payload="receipt-fixture" render={<button type="button" data-testid="message-read-receipt" style={{ margin: 28, alignSelf: 'start', height: 20 }}>已读 14</button>} />
       <ReadReceiptPopover handle={receiptHandle} receiptOf={() => ({ readers: receiptMembers(14), unreaders: receiptMembers(2, 14) })}
         testId="message-read-receipt-panel" />
       </>
     : view === 'forward' ? <ForwardMessageDialog chats={[group, chat({ id: 'target-a', name: '布局交流', kind: 'group' }),
-      chat({ id: 'target-b', name: '样例讨论', kind: 'group' })]}
+      chat({ id: 'target-b', name: '样例讨论', kind: 'group' }),
+      chat({ id: 'target-long-a', name: '年度财务计划讨论组甲', kind: 'group' }),
+      chat({ id: 'target-long-b', name: '年度财务计划讨论组乙', kind: 'group' })]}
       ownerId="user-1" sourceChatId="group" messages={[message({ content: '这是用来核对转发的示例消息。' })]}
       onForward={done} onClose={noop} />
     : view === 'gallery' ? <ImagePreviewProvider><button type="button" onClick={() => openImageViewer(galleryImages)}>打开样图</button></ImagePreviewProvider>
@@ -452,6 +454,28 @@ it('Lane B F32: selects several recipients and opens the real forwarding confirm
   await expect.element(page.getByTestId('forward-send')).toBeVisible()
 })
 
+it.each([
+  ['target-long-a', '年度财务计划讨论组甲'],
+  ['target-long-b', '年度财务计划讨论组乙'],
+])('Lane B F32: shows the final distinguishing character for %s before sending', async (id, name) => {
+  await mountLaneB('group', 'forward')
+  await page.getByTestId('forward-message-dialog').getByRole('option', { name, exact: true }).click()
+  const confirm = page.getByTestId('forward-confirm')
+  const label = confirm.getByText(name, { exact: true })
+  await expect.element(label).toBeVisible()
+  await expect.element(confirm.getByTestId('forward-send')).toBeEnabled()
+  const row = confirm.element().querySelector(`[data-forward-to="${id}"]`)
+  expect(row?.contains(label.element())).toBe(true)
+  const textNode = label.element().firstChild!
+  const suffix = document.createRange()
+  suffix.setStart(textNode, name.length - 1)
+  suffix.setEnd(textNode, name.length)
+  const glyph = suffix.getBoundingClientRect()
+  expect(glyph.width).toBeGreaterThan(0)
+  expect(glyph.right).toBeLessThanOrEqual(label.element().getBoundingClientRect().right)
+  expect(glyph.right).toBeLessThanOrEqual(confirm.element().getBoundingClientRect().right)
+})
+
 it('Lane B F35: exposes failure recovery without losing the status label', async () => {
   const { host } = await mountLaneB('group', 'failure')
   const trigger = page.getByTestId('message-send-failed')
@@ -499,6 +523,9 @@ it('Lane B F43: fits the image controls and opens the existing gallery', async (
   await captureLaneB('F43')
   await gallery.click()
   expect(document.querySelectorAll('.gg-image-viewer__gallery button')).toHaveLength(2)
+  await until('image viewer opening finished', () => Array.from(document.querySelectorAll<HTMLElement>('.gg-image-viewer .pswp__item')).filter(item => item.style.display === 'block').length === 3)
+  await page.getByTestId(ids.imagePreviewClose).click()
+  await expect.element(edit).not.toBeInTheDocument()
 })
 
 it('Lane B F24/F25: shows the active-agent menu and opens its mobile profile separately', async () => {
@@ -506,8 +533,9 @@ it('Lane B F24/F25: shows the active-agent menu and opens its mobile profile sep
   const { host } = await mount('group', 'details', true, 'zh-CN', 'light', true, undefined, laneBViewport)
   const row = host.querySelector<HTMLElement>('[data-member-row="profile-fixture-agent"]')!
   expect(row).toBeTruthy()
-  await userEvent.click(row.querySelector<HTMLElement>('[data-slot="dropdown-menu-trigger"]')!)
-  const menu = page.getByRole('menu', { name: i18n.t('messaging:group.memberList.manage', { name: '布局验收智能体' }) })
+  const manage = i18n.t('messaging:group.memberList.manage', { name: '布局验收智能体' })
+  await page.getByRole('button', { name: manage, exact: true }).click()
+  const menu = page.getByRole('menu', { name: manage, exact: true })
   await expect.element(menu.getByRole('menuitem', { name: i18n.t('messaging:group.memberList.setPassive') })).toBeVisible()
   await captureLaneB('F24')
   await userEvent.keyboard('{Escape}')
@@ -517,7 +545,7 @@ it('Lane B F24/F25: shows the active-agent menu and opens its mobile profile sep
   await expect.element(profile.getByText('布局验收智能体', { exact: true })).toBeVisible()
   await expect.element(profile).toHaveFocus()
   await captureLaneB('F25')
-  await profile.getByRole('button', { name: i18n.t('contacts:common.close') }).click()
+  await profile.getByRole('button', { name: i18n.t('contacts:common.close'), exact: true }).click()
   await expect.element(profile).not.toBeInTheDocument()
 })
 
