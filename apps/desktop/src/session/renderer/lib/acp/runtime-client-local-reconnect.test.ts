@@ -97,6 +97,20 @@ it.each(['state', 'draft'])('allows draft synchronization only after both reconn
   expect(ready).toHaveBeenCalledTimes(1);
 });
 
+it.each(['state', 'config'])('waits for both current permission snapshots on reconnect (%s last)', async last => {
+  const runtime = runtimePorts();
+  const session = await AcpLiveSession.create('mode-connection', { transcript: true });
+  cleanup.push(() => session.dispose());
+  expect(session.permissionReady).toBe(true);
+  const release = runtime.hold(last);
+  runtime.finishWhileDisconnected();
+  await vi.waitFor(() => expect(runtime.opens).toBe(2));
+  await vi.waitFor(() => expect(session.canSyncDraft()).toBe(last === 'config'));
+  expect(session.permissionReady).toBe(false);
+  release();
+  await vi.waitFor(() => expect(session.permissionReady).toBe(true));
+});
+
 it('reopens the local state port and replaces both stale streaming messages with the authoritative completed turn', async () => {
   const runtime = runtimePorts();
   const session = await AcpLiveSession.create('local-completed', { transcript: true });
