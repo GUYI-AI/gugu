@@ -205,6 +205,11 @@ export function createRosters(at: {
       at.moved(seats.map(seat => ({ chatId: id, memberId: seat.user_id, left: seat.left })))
       return true
     },
+    /**
+     * The newest roster version this account has of the room: held (read, or applied from events) or announced since.
+     * Every open of its conversation must answer at least this (@@@roster-delta); it moves with the window closed too.
+     */
+    version: (id: string): number => Math.max(get(id)?.v ?? -1, Number(table.owedVersion(rosterKey(id)) ?? -1)),
     /** Who sits in it as held, old or not; `null`: I have no seat in it; undefined: never read. */
     get,
     failed: (id: string) => looked.get(id)?.failed === true,

@@ -81,6 +81,8 @@ type ConversationPorts = {
    * `roster`: the version it must be as of for its members and reads to be taken (an older answer lands its rows only).
    */
   open: (roster: number) => Promise<{ ev: number; room: RoomVersions }>
+  /** The newest roster version the account has of it, with the window closed too and across a sign-in (rosterVersion). */
+  floor?: () => number
   /** Land events from just after `from` through `to`, gapless, in order. */
   land: (span: { from: number; to: number; events: readonly NumberedEvent[] }) => Promise<void>
   /** The numbered events after `ev` (events_since); `truncated` when there are more than it gives. */
@@ -142,8 +144,12 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   let overflowed = false
   /** The newest roster version heard and not applied (a skipped one, or one dropped past the bound). */
   let lacking = -1
-  /** What came is dropped unread: the rosters among it are owed by the next answer. */
-  const drop = (said: typeof early) => { for (const one of said) if ('room' in one && one.room === 'roster') lacking = Math.max(lacking, one.v) }
+  /** What came is dropped unread: the rosters among it are owed by the next answer, and said so the account keeps that. */
+  const drop = (said: typeof early) => {
+    const before = lacking
+    for (const one of said) if ('room' in one && one.room === 'roster') lacking = Math.max(lacking, one.v)
+    if (lacking > before) ports.room('roster', lacking, undefined)
+  }
   const keep = (said: (typeof early)[number]) => {
     if (early.length < EARLY_LIMIT) early.push(said)
     else { drop([...early, said]); early = []; overflowed = true }
@@ -169,8 +175,9 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
 
   const open = async () => {
     answering = true
-    // An answer is taken only as of a roster no older than any this client applied or heard and could not apply.
-    const atLeast = Math.max(rooms?.roster ?? -1, lacking)
+    // @@@roster-floor - an answer is taken only as of a roster no older than any this line applied or heard and could not
+    // apply, nor any the account has of it (its roster cell: what an earlier line, the head channel or a stored read had).
+    const atLeast = Math.max(rooms?.roster ?? -1, lacking, ports.floor?.() ?? -1)
     const opened = await ports.open(atLeast)
     if (stopped) return
     if (opened.room.roster < atLeast) throw new OlderAnswer(`${opened.room.roster} < ${atLeast}`)

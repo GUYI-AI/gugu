@@ -1253,6 +1253,42 @@ describe('roster deltas keep the rings current with no read', () => {
     } finally { for (const one of answers) one.resolve({}); g.harness.cleanup(); readSeqs.mockReset() }
   })
 
+  // Q1311: the floor is the account's (its roster cell), so a line built again (away and back, or after a version the head
+  // channel brought while it was closed) still refuses an older answer. Here the cell is fed as the account list feeds it:
+  // every version a line says (applied or heard), and the head channel's.
+  it.each(['away and back after a join', 'a head version while closed'])('a line built again takes no answer older than the account\'s roster (%s)', async mode => {
+    const { bindRosters } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+    const { subscribeRoomChanges } = await import('../../../../apps/desktop/src/lib/roomChanges')
+    const versions = new Map<string, number>()
+    const heard = subscribeRoomChanges((_viewer, chatId, kind, v) => { if (kind === 'roster') versions.set(chatId, Math.max(versions.get(chatId) ?? -1, v)) })
+    const unbind = bindRosters('user1', { failed: () => false, get: () => undefined, look: () => () => undefined, read: async () => null, stop: () => undefined,
+      version: chatId => versions.get(chatId) ?? -1 })
+    const id = 'q-account-floor-' + mode.split(' ')[0]
+    const g = await opened(id, [mine('m2', id, 2)], { a: 1, b: 2 })
+    const answers: Array<ReturnType<typeof deferred<Record<string, number>>>> = []
+    try {
+      const head = mode.startsWith('a head')
+      if (!head) await g.roster(1, [came('c', 0, 2)])
+      await act(async () => { select(null) })
+      if (head) versions.set(id, 1) // the head channel said v1 (c joined) while no line was open
+      readSeqs.mockReset().mockImplementation(async chatId => { if (chatId !== id) return {}; const next = deferred<Record<string, number>>(); answers.push(next); return next.promise })
+      joinSeqs.mockReset().mockImplementation((chatId): Record<string, number> => chatId === id && rosterV.current > 0 ? { c: 2 } : {})
+      messagesByChat[id] = [mine('m2', id, 2), mine('m3', id, 3)]
+      rosterV.current = 0 // a replica behind
+      await act(async () => { select(id) })
+      await vi.waitFor(() => expect(answers).toHaveLength(1), WAIT)
+      await g.read('a', 3); await g.read('b', 3)
+      await act(async () => { answers[0]!.resolve({ a: 1, b: 2 }); await answers[0]!.promise })
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+      expect(isConversationCurrent('user1', id)).toBe(false)
+      rosterV.current = 1
+      await vi.waitFor(() => expect(answers).toHaveLength(2), { timeout: 3_000 })
+      await act(async () => { answers[1]!.resolve({ a: 3, b: 3, c: 0 }); await conversationOpened('user1', id) })
+      await vi.waitFor(() => expect(g.ring('m3')).toBe('2/3'), WAIT)
+      expect(g.drawn('m3').filter(ring => ring.endsWith('read'))).toEqual([])
+    } finally { for (const one of answers) one.resolve({}); heard(); unbind(); g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
   it('a window opened again draws its last rings at once, newcomers still out of old messages', async () => {
     const id = 'delta-warm'
     const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1 })

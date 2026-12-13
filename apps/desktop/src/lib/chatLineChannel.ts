@@ -14,6 +14,7 @@ import { requests } from './connection/clock'
 import { link } from './connection/link'
 import { announceMessageGone } from './messageGone'
 import { attachConversationChannel, channelMessageWrite, type ConversationConnection, type NumberedEvent, type RoomKind } from './conversationChannel'
+import { rosterVersion } from './rosterChanges'
 import type { RosterSeat } from './sync/rosterSeats'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import { userChannel } from './chatChannelNames'
@@ -104,6 +105,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
       openedAt = Math.max(floor, ...rows.map(row => row.seq))
     },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
+    floor: () => rosterVersion(userId, chatId),
     read,
     room: (kind: RoomKind, v: number, seats?: readonly RosterSeat[], covered?: true) => {
       // Who sits in it decides whose read rings count (@@@roster-delta): its seats change them now; without them the
