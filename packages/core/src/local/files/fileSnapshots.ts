@@ -609,27 +609,34 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
  * hashes it again. One that no longer holds its sha (changed, moved or deleted) is no copy: a reader then reads it from where
  * else it is kept, and an upload still owing those bytes fails, saying so (`FileOriginChangedError`).
  */
-const originOf = (guguHome: string, sha256: string) => join(guguHome, 'file-origins', sha256)
+// External opens and uploads (including other processes) must never retire each other's records.
+type Origin = 'file-origins' | 'file-opened-paths'
+function originOf(home: string, sha: string, kind: Origin) {
+  if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error('Invalid stored file SHA-256')
+  return requireAgentFileAccess(join(home, kind, sha))
+}
 class FileOriginChangedError extends Error {
   readonly code = 'original_changed'
   constructor(readonly path: string) { super(`The original file changed or was removed before its upload finished: ${path}`) }
 }
-export async function recordFileOrigin(guguHome: string, sha256: string, path: string): Promise<void> {
-  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('Invalid stored file SHA-256')
-  const record = await requireAgentFileAccess(originOf(guguHome, sha256)), part = `${record}.${randomUUID()}.part`
+export async function recordFileOrigin(guguHome: string, sha256: string, path: string, kind: Origin = 'file-origins'): Promise<void> {
+  const record = await originOf(guguHome, sha256, kind), part = `${record}.${randomUUID()}.part`
   await mkdir(dirname(record), { recursive: true, mode: 0o700 })
   try { await writeFile(part, JSON.stringify({ path }), { mode: 0o600 }); await rename(part, record) }
   catch (error) { await rm(part, { force: true }); throw error }
 }
-/** Forget that `sha256` is at `path`, when that is still what is recorded for it. */
-export async function forgetFileOrigin(guguHome: string, sha256: string, path: string): Promise<void> {
-  if (await fileOriginPath(guguHome, sha256) === path) await rm(await requireAgentFileAccess(originOf(guguHome, sha256)), { force: true })
+export async function forgetOpenedOrigin(home: string, sha: string, path: string) {
+  const record = await originOf(home, sha, 'file-opened-paths')
+  if (await readOrigin(record) === path) await rm(record, { force: true })
 }
-/** Where the origin of `sha256` was recorded, unchecked: whether it still holds those bytes is the reader's to ask. */
-export async function fileOriginPath(guguHome: string, sha256: string): Promise<string | null> {
-  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('Invalid stored file SHA-256')
-  const text = await readFile(await requireAgentFileAccess(originOf(guguHome, sha256)), 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error })
+async function readOrigin(record: string): Promise<string | null> {
+  const text = await readFile(record, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error })
   return text === null ? null : (JSON.parse(text) as { path: string }).path
+}
+/** Unchecked location. Old external copies shared the upload index, so a reopen still checks its receipt. */
+export async function fileOriginPath(home: string, sha: string, first: Origin = 'file-origins') {
+  return await readOrigin(await originOf(home, sha, first))
+    ?? readOrigin(await originOf(home, sha, first === 'file-origins' ? 'file-opened-paths' : 'file-origins'))
 }
 /**
  * This machine's bytes of `sha256` and where they are: the store's copy, else the original it sent. `strict`: an original

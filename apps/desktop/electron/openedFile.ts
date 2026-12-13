@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { constants, createReadStream, type BigIntStats } from 'node:fs'
-import { copyFile, link, lstat, mkdtemp, readFile, rename, rm, rmdir } from 'node:fs/promises'
+import { copyFile, link, lstat, mkdir, mkdtemp, readFile, rename, rm, rmdir } from 'node:fs/promises'
 import { platform } from 'node:os'
-import { dirname, extname, isAbsolute, join, relative } from 'node:path'
-import { fileOriginPath, forgetFileOrigin, recordFileOrigin } from '@gugu/core/local/files/fileSnapshots'
+import { basename, dirname, extname, isAbsolute, join, relative } from 'node:path'
+import { fileOriginPath, forgetOpenedOrigin, recordFileOrigin } from '@gugu/core/local/files/fileSnapshots'
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { acquireStateLock } from '@gugu/core/local/state/fileLocks'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
@@ -32,7 +32,7 @@ async function writtenAt(home: string, path: string) {
 }
 
 async function currentCopy(home: string, root: string, sha: string) {
-  const path = await fileOriginPath(home, sha)
+  const path = await fileOriginPath(home, sha, 'file-opened-paths')
   if (!path || relative(root, path).startsWith('..') || isAbsolute(relative(root, path))) return null
   if ((await writtenAt(home, path))?.sha !== sha) return null
   await requireAgentFileAccess(path)
@@ -64,7 +64,7 @@ async function restore(original: string, path: string) {
   }
 }
 
-type Publication = { home: string; partial: string; sha: string; stamp: string }
+type Publication = { root: string; home: string; partial: string; sha: string; stamp: string }
 
 async function install({ home, partial, sha, stamp }: Publication, path: string, replacing: boolean) {
   const marker = await receipt(home, path)
@@ -78,12 +78,25 @@ async function install({ home, partial, sha, stamp }: Publication, path: string,
     try { await copyFile(partial, path, constants.COPYFILE_EXCL); return true }
     catch (cause) { if (code(cause) === 'EEXIST') return false; throw cause }
   }
-  await recordFileOrigin(home, sha, path)
+  await recordFileOrigin(home, sha, path, 'file-opened-paths')
   await atomicWriteText(marker, JSON.stringify({ sha, stamp }))
   return true
 }
 
+async function recoveryPath(root: string, path: string) {
+  const folder = join(await requireAgentFileAccess(root), 'Previous versions')
+  if (await requireAgentFileAccess(folder) !== folder) return null
+  await mkdir(folder, { recursive: true, mode: 0o700 })
+  const held = await inspect(folder)
+  return held?.isDirectory() && held.dev === (await lstat(path, { bigint: true })).dev ? join(folder, basename(path)) : null
+}
+
 async function replace(next: Publication, path: string, old: { sha: string; stamp: string }) {
+  const backup = await recoveryPath(next.root, path).catch(error => {
+    if (['EEXIST', 'ENOTDIR', 'EACCES', 'EPERM', 'EROFS'].includes(code(error) ?? '')) return null
+    throw error
+  })
+  if (!backup) return false
   const dir = await mkdtemp(join(dirname(path), '.open-')), original = join(dir, 'original')
   try {
     // Prove that no-clobber publication and restoration are possible before moving anything.
@@ -96,13 +109,15 @@ async function replace(next: Publication, path: string, old: { sha: string; stam
     try {
       // The name is no longer ours even if we find an edit and must restore it beside a new arrival.
       await rm(await receipt(next.home, path), { force: true })
-      await forgetFileOrigin(next.home, old.sha, path)
+      await forgetOpenedOrigin(next.home, old.sha, path)
       const moved = await lstat(original, { bigint: true })
       if (moved.isFile() && stamp(moved) === old.stamp && await fileSha256(original) === old.sha) {
         installed = await install(next, path, true)
         // A writer may still hold the previous inode while the registry is updated.
         if (installed && stamp(await lstat(original, { bigint: true })) === old.stamp) {
-          await rm(original)
+          // No stat can rule out a later save through an old handle. Keep that inode under
+          // a visible, non-clobbering name; only the person can decide when it may be removed.
+          await restore(original, backup)
           return true
         }
       }
@@ -111,7 +126,11 @@ async function replace(next: Publication, path: string, old: { sha: string; stam
       if (preserved !== path) throw new Error(String(error) + '; previous file preserved at ' + preserved, { cause: error })
       throw error
     }
-    await restore(original, path)
+    if (await restore(original, path) === path) {
+      // The empty stamp can never match stamp(held): this association is for reopening only.
+      await recordFileOrigin(next.home, old.sha, path, 'file-opened-paths')
+      await atomicWriteText(await receipt(next.home, path), JSON.stringify({ sha: old.sha, stamp: '' }))
+    }
     return installed
   } finally {
     // Never recursively remove an escrow: an unsuccessful recovery leaves the only copy there.
@@ -149,14 +168,22 @@ async function serialized<T>(root: string, work: () => Promise<T>) {
   try { return await work() } finally { await release() }
 }
 
-export function openedCopy(home: string, root: string, sha: string) {
-  return serialized(root, () => currentCopy(home, root, sha))
+type Handoff = (path: string) => Promise<void>
+
+export function openedCopy(home: string, root: string, sha: string, handoff?: Handoff) {
+  return serialized(root, async () => {
+    const path = await currentCopy(home, root, sha)
+    if (path) await handoff?.(path)
+    return path
+  })
 }
 
-export function publishOpenedCopy(home: string, root: string, path: string, sha: string, partial: string) {
+export function publishOpenedCopy(home: string, root: string, path: string, sha: string, partial: string, handoff?: Handoff) {
   return serialized(root, async () => {
     const previous = await currentCopy(home, root, sha)
-    if (previous) return { path: previous, saved: false }
-    return select({ home, partial, sha, stamp: stamp(await lstat(partial, { bigint: true })) }, path)
+    const opened = previous ? { path: previous, saved: false }
+      : await select({ root, home, partial, sha, stamp: stamp(await lstat(partial, { bigint: true })) }, path)
+    await handoff?.(opened.path)
+    return opened
   })
 }
