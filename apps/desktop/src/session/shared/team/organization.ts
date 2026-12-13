@@ -261,14 +261,3 @@ export function createTeamOrgApi(rpc: TeamOrgRpc = async () => { throw new TeamA
   }
 }
 export type TeamOrgApi = ReturnType<typeof createTeamOrgApi>
-
-export function departmentPath(nodes: Department[], id: string | null) {
-  const byId = new Map(nodes.map(node => [node.id, node]))
-  const parts = []
-  let node = id ? byId.get(id) : undefined
-  for (let depth = 0; node && depth < 8; depth++) {
-    parts.unshift(node.name)
-    node = node.parent_id ? byId.get(node.parent_id) : undefined
-  }
-  return parts
-}
