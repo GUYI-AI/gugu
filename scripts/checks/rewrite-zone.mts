@@ -84,7 +84,9 @@ function tokens(node: ts.Node, source: ts.SourceFile, self: ts.Symbol | undefine
 }
 
 function word(token: ts.Node, source: ts.SourceFile): string {
-  if (ts.isStringLiteral(token) || ts.isNoSubstitutionTemplateLiteral(token)) return `"${JSON.stringify(token.text)}"`
+  // A tagged template reads its raw text (`String.raw`), so it is compared raw, interpolated or not.
+  const tagged = ts.isNoSubstitutionTemplateLiteral(token) && ts.isTaggedTemplateExpression(token.parent)
+  if (ts.isStringLiteral(token) || (ts.isNoSubstitutionTemplateLiteral(token) && !tagged)) return `"${JSON.stringify(token.text)}"`
   if (ts.isTemplateLiteralToken(token)) return JSON.stringify(token.rawText ?? token.text)
   return token.getText(source)
 }
@@ -158,7 +160,8 @@ export function judge(manifest: Manifest, base: Read, head: Read, touched: strin
   const kept = whitelisted(manifest, of, errors)
   const moved = arrivals(touched, of)
   const unchanged: string[] = []
-  let checked = 0
+  // Zone entries may overlap (a file and a block of it): each block is held once.
+  const held = new Set<string>()
   for (const entry of manifest.zone) {
     const { file, name } = split(entry)
     const { base: before, head: after } = of(file)
@@ -167,15 +170,15 @@ export function judge(manifest: Manifest, base: Read, head: Read, touched: strin
     if (name && !zone.length) errors.push(`${entry}: no such block on the base`)
     for (const one of zone) {
       const id = `${file}#${one}`
-      if (kept.has(id) || unchanged.some(line => line === id || line.startsWith(`${id} →`))) continue
-      checked += 1
+      if (kept.has(id) || held.has(id)) continue
+      held.add(id)
       const block = before.get(one)!
       if (after.get(one)?.text === block.text) { unchanged.push(id); continue }
       const to = moved.get(block.nameless)?.find(target => target !== id)
       if (to) unchanged.push(`${id} → ${to}`)
     }
   }
-  return { unchanged, errors, checked }
+  return { unchanged, errors, checked: held.size }
 }
 
 function split(entry: string): { file: string; name: string | null } {

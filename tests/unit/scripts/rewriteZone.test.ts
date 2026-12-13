@@ -128,6 +128,17 @@ describe('judge', () => {
     expect(one('export const LINE = `a b`\n', 'export const LINE = `a\nb`\n')).toEqual([])
   })
 
+  test('a tagged template is compared by its raw text, interpolated or not', () => {
+    expect(one('export const RAW = String.raw`a\\nb`\n', 'export const RAW = String.raw`a\nb`\n')).toEqual([])
+    expect(one('export const RAW = String.raw`a\\nb${1}`\n', 'export const RAW = String.raw`a\nb${1}`\n')).toEqual([])
+    expect(one('export const RAW = String.raw`a b`\n', 'export const RAW = String.raw`a b`;\n')).toEqual(['f.ts#RAW'])
+  })
+
+  test('overlapping zone entries hold each block once', () => {
+    expect(judge({ pr: 1, zone: ['f.ts', 'f.ts#kept', 'f.ts#Holder'], keep: [] }, read({ 'f.ts': BASE }), read({ 'f.ts': HEAD })).checked)
+      .toBe(judge({ pr: 1, zone: ['f.ts'], keep: [] }, read({ 'f.ts': BASE }), read({ 'f.ts': HEAD })).checked)
+  })
+
   test('a recursive function renamed with its own call, in place or moved, is not a rewrite', () => {
     const base = 'export function count(n: number): number { return n ? count(n - 1) + 1 : 0 }\n'
     const renamed = 'export function tally(n: number): number { return n ? tally(n - 1) + 1 : 0 }\n'
