@@ -7,6 +7,7 @@ import { clippedElementBox, elementBox, isElementVisible } from '@/lib/platform/
 import { EdgeTrace } from '@/components/ui/EdgeTrace';
 import { deepActiveElement, sessionNavigationFocus } from '@renderer/features/sidebar/session-navigation-focus';
 import { heldPageElement } from '@renderer/features/browser/browser-host-focus';
+import { keysPressed } from '@renderer/lib/commands/keyboard-dispatcher';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import { hasOpenModalDialog } from '@renderer/lib/modal/modal-open';
 import { getPortalContainer } from '@renderer/lib/portal-container';
@@ -220,19 +221,17 @@ const READING = '[data-testid="chat-message-list"][role="status"]';
 const TAIL_WAIT_MS = 10_000;
 
 /**
- * A handoff still waiting belongs to the key that started it: any key or press after it, even where focus already is
- * (typing on in the box, clicking back into it), drops it. `quiet()` until then; `done()` stops listening.
+ * A handoff still waiting belongs to the key that started it: any key (a modifier alone is not one) or press after it,
+ * even where focus already is (typing on in the box, clicking back into it), drops it. Keys are counted by the
+ * dispatcher as they arrive; `quiet()` until then, `done()` stops listening for presses.
  */
 function untouched(doc: Document): { quiet: () => boolean; done: () => void } {
+  const keys = keysPressed(doc);
   let touched = false;
   const touch = () => { touched = true; done(); };
-  const done = () => {
-    doc.removeEventListener('keydown', touch, true);
-    doc.removeEventListener('pointerdown', touch, true);
-  };
-  doc.addEventListener('keydown', touch, true);
+  const done = () => doc.removeEventListener('pointerdown', touch, true);
   doc.addEventListener('pointerdown', touch, true);
-  return { quiet: () => !touched, done };
+  return { quiet: () => !touched && keysPressed(doc) === keys, done };
 }
 
 /**

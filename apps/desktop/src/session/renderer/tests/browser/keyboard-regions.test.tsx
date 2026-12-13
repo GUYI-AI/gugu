@@ -535,6 +535,28 @@ describe('back to the message box', () => {
       expect(at()).toBe('g3');
     });
 
+    it('a modifier pressed alone meanwhile leaves the handoff in place', async () => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}', '{Shift}');
+      release();
+      await until('the newest message takes the keyboard', at, (row) => row === 'g4');
+      await press('k');
+      expect(at()).toBe('g3');
+      expect(composer().textContent).toBe('');
+    });
+
+    it('Tab meanwhile drops the handoff', async () => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}', '{Tab}');
+      const after = document.activeElement;
+      release();
+      for (let n = 0; n < 6; n++) await twoFrames();
+      expect(document.activeElement).toBe(after);
+      expect(at()).not.toBe('g4');
+    });
+
     it.each([
       ['clicking back into the box and typing', true],
       ['typing on in the box', false],
