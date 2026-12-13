@@ -10,7 +10,7 @@ type WorkspaceHooks = {
   onDetach?: (workspace: Workspace) => Promise<void>;
 };
 
-export type WorkspaceAcquireResult = {
+type WorkspaceAcquireResult = {
   workspace: Workspace;
 };
 
