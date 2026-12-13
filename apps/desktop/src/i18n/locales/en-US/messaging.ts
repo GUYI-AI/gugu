@@ -848,6 +848,8 @@ export default {
     "topicSummary": "Topic · {{count}} people",
     "topicSummary_one": "Topic · {{count}} person",
     "topicSource": "From group “{{name}}”",
+    "directTopicSource": "From direct chat with {{name}}",
+    "backToDirect": "Back to direct chat",
     "backToGroup": "Back to group",
     "searchHistory": "Search",
     "searchChat": "Search",
