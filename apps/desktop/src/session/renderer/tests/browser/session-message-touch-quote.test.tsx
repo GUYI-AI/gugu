@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createChatContext, createChatState, createChatView, buildChatTheme, DEFAULT_CONFIG, type ChatAttachment } from '@gugu/session-chat-ui';
+import { createChatContext, createChatState, createChatView, buildChatTheme, DEFAULT_CONFIG } from '@gugu/session-chat-ui';
 import type { AcpChatStore } from '../../features/sessions/acp/acp-chat-store';
 import { useSessionMessageQuotes } from '../../features/sessions/acp/use-session-message-quotes';
 import { getSessionQuote } from '../../features/sessions/acp/session-quote-draft';
@@ -28,7 +28,9 @@ vi.mock('@/platform', () => ({ platform: { writeClipboardText: vi.fn() } }));
 let harness: ReturnType<typeof createReactHarness>;
 afterEach(() => { vi.useRealTimers(); harness?.cleanup(); document.getSelection()?.removeAllRanges(); });
 
-async function mountMessage(phone = true, shown: { text?: string; attachments?: ChatAttachment[] } = {}) {
+const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+
+async function mountMessage(phone = true, shown: { text?: string; attachments?: Array<{ id: string; name: string; mimeType: 'image/png' }> } = {}) {
   const store = { sessionId: 'task-a', setDraftText: vi.fn(), chatState: { transcript: { state: { committedTurns: [] } } } } as unknown as AcpChatStore;
   function Harness() {
     const parent = useRef<HTMLDivElement>(null);
@@ -37,7 +39,7 @@ async function mountMessage(phone = true, shown: { text?: string; attachments?: 
       const context = createChatContext({ locale: () => 'en-US', theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 48, agentConversation: true }) });
       const state = createChatState(context);
       state.transcript.history.seed([{ id: 'turn', seq: 1, initiator: 'user', items: [{ kind: 'message', id: 'source', role: 'user', seq: 0, text: shown.text ?? 'Original message words', ...(shown.attachments ? { attachments: shown.attachments } : {}) }] }]);
-      const view = createChatView({ context, state, parent: parent.current!, commands: { onMessageTextMount: quotes.onMessageTextMount, resolveAttachment: async (one: { id: string }) => shown.attachments?.find(each => each.id === one.id)?.dataUrl ?? null } });
+      const view = createChatView({ context, state, parent: parent.current!, commands: { onMessageTextMount: quotes.onMessageTextMount, resolveAttachment: async (one: { id: string }) => shown.attachments?.some(each => each.id === one.id) ? PNG : null } });
       return () => view.dispose();
     }, [quotes.onMessageTextMount]);
     return <div ref={parent} style={{ width: 390, height: 500 }} />;
@@ -173,7 +175,7 @@ it('keeps a held link the link when Android selects under the hold before its co
 
 // @@@message-menu-file: a task's own upload opens its menu from the hold itself, once, with or without Android's contextmenu.
 it.each([false, true])('opens a held upload\'s file menu from the hold (Android contextmenu after it: %s)', async native => {
-  const picture: ChatAttachment = { id: 'upload-1', name: 'photo.png', kind: 'image', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' };
+  const picture = { id: 'upload-1', name: 'photo.png', mimeType: 'image/png' as const };
   const { bubble } = await mountMessage(true, { attachments: [picture] });
   const chip = bubble.ownerDocument.querySelector<HTMLElement>('[data-message-file="upload-1"]')!;
   const capture = vi.fn((event: Event) => (event as CustomEvent<RendererMessageMenu>).detail);
