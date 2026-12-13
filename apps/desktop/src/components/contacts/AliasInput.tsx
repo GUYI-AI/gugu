@@ -3,17 +3,20 @@ import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/lib/ime'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
+import { cn } from '@/lib/cn'
 
 type Owned = 'value' | 'onChange' | 'onBlur' | 'onKeyDown' | 'disabled' | 'maxLength' | 'placeholder'
 
 /**
  * The private alias field (#5645, WeChat-style) for a person, an agent or a group: type straight into it,
- * Enter or blur saves, Esc restores, 80 characters (the database limit), empty clears it. A failed save stays in the
- * box, outlined in the danger colour and marked invalid with the reason as its title; typing again clears the mark.
+ * Enter or blur saves, Esc restores, 80 characters (the database limit), empty clears it. It reads as its row's value:
+ * no border, the host's font, colour and alignment; hover and focus only tint it, so nothing moves. A failed save stays
+ * in it in the danger colour over a thin danger underline, marked invalid with the reason as its title; typing again
+ * clears the mark.
  * An external update replaces the text only when there is no unsaved edit. Typing back to the saved value counts as
  * no edit.
  */
-export function AliasInput({ alias, onSave, ...input }: {
+export function AliasInput({ alias, onSave, className, ...input }: {
   alias: string | null | undefined
   onSave: (alias: string) => Promise<void> | void
 } & Omit<InputHTMLAttributes<HTMLInputElement>, Owned>) {
@@ -57,11 +60,12 @@ export function AliasInput({ alias, onSave, ...input }: {
       value={draft}
       disabled={saving}
       maxLength={80}
-      placeholder={t('profile.notSet')}
+      placeholder={t('profile.addAlias')}
       aria-invalid={!!failed || undefined}
       title={failed || input.title}
-      // The failure is visible on every host's look (some have no border): an outline drawn over the field's own style.
-      style={failed ? { ...input.style, outline: '1px solid var(--danger)', outlineOffset: 0 } : input.style}
+      className={cn('min-w-0 rounded-[var(--radius-document)] border-0 bg-transparent outline-none [font-family:inherit] placeholder:text-[var(--faint-fg)] hover:bg-[var(--bg-secondary)] focus:bg-[var(--bg-secondary)] focus:text-[var(--fg)]', className)}
+      // Inline, so it wins over any host colour: the failure keeps the value's look, only in the danger colour.
+      style={failed ? { ...input.style, color: 'var(--danger)', boxShadow: 'inset 0 -1px 0 var(--danger)' } : input.style}
       onChange={(event) => { setDraft(event.target.value); setFailure(null) }}
       onBlur={() => void save()}
       onKeyDown={(event) => {

@@ -92,9 +92,9 @@ export const profileCardStyles = {
   aliasRow: 'gg-c-cpane-alias mt-5 flex w-[360px] max-w-full items-center gap-4',
   aliasLabel: 'shrink-0 text-sm text-[var(--text-secondary)]',
   aliasBox:
-    'group/alias relative flex min-w-0 flex-1 items-center rounded-[var(--radius-control)] bg-transparent transition-[background] duration-[var(--dur-fast)] hover:[background:var(--bg-secondary)] focus-within:[background:var(--bg-secondary)]',
+    'group/alias relative flex min-w-0 flex-1 items-center',
   aliasInput:
-    'h-9 w-full min-w-0 border-0 bg-transparent pl-3 pr-9 text-sm text-[var(--fg)] outline-none [font-family:inherit] placeholder:text-[var(--muted-fg)]',
+    'h-9 w-full rounded-[var(--radius-control)] pl-3 pr-9 text-sm text-[var(--fg)]',
   // owner:铅笔悬停才出现;正在输入时也收起(它只是「可编辑」的提示,不是按钮)
   aliasPen:
     'pointer-events-none absolute right-3 text-[var(--faint-fg)] opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover/alias:opacity-100 group-focus-within/alias:opacity-0',

@@ -13,7 +13,7 @@ import '@/styles/tokens.css'
 import '@renderer/index.css'
 
 const { setAlias } = vi.hoisted(() => ({ setAlias: vi.fn() }))
-vi.mock('react-i18next', async (original) => ({ ...(await original<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => ({ 'profile.alias': 'Alias', 'profile.notSet': 'Not set' } as Record<string, string>)[key] ?? key }) }))
+vi.mock('react-i18next', async (original) => ({ ...(await original<typeof import('react-i18next')>()), useTranslation: () => ({ t: (key: string) => ({ 'profile.alias': 'Alias', 'profile.addAlias': 'Add' } as Record<string, string>)[key] ?? key }) }))
 vi.mock('@/lib/userFacingError', () => ({ messageForUser: (error: unknown) => String(error) }))
 vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'viewer' } }) }))
 vi.mock('@/store/chatContext', async (original) => ({ ...(await original<typeof import('@/store/chatContext')>()), useChatStore: () => ({ setAlias }) }))
@@ -49,7 +49,7 @@ describe('group alias row', () => {
 
   it('saves on Enter, clears with an empty value, and restores on Esc', async () => {
     root.render(<GroupAliasRow chat={chat(null)} />)
-    await expect.element(input()).toHaveAttribute('placeholder', 'Not set')
+    await expect.element(input()).toHaveAttribute('placeholder', 'Add')
     const row = container.querySelector<HTMLElement>('[data-testid="group-alias-row"]')!
     const field = container.querySelector<HTMLInputElement>('[data-testid="group-alias-input"]')!
     expect(field.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 0.5)
