@@ -52,6 +52,10 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
   // version — is not asked again from the same place: ❌ judged by the rows array, which changes on any update.
   const cursor = messages.reduce((oldest, row) => row.seq > 0 && row.seq < oldest ? row.seq : oldest, Number.POSITIVE_INFINITY)
   const asked = useRef<{ resetKey: string; cursor: number } | null>(null)
+  // The mark lives for one uninterrupted window: any change of conversation or window drops it — also a visit to another chat
+  // that never filled. A window opened again for the same chat restarts its view version, so its reset key can repeat the old
+  // one; the old mark would then hold back the only fill of a window that has no failure to retry.
+  useEffect(() => { asked.current = null }, [resetKey])
   const requestAtEdge = useCallback((edges: 'both' | 'bottom' | 'underfilled') => {
     if (!enabled || window?.loading) return
     // An automatic fill (no scroll asked for it) runs only on screen — one gate for both kinds below — and once per cursor.

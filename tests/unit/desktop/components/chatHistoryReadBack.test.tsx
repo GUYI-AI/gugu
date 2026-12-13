@@ -97,3 +97,45 @@ it('asks once per cursor: a page that only changes row versions is not asked for
   await frames()
   expect(fetchPage).toHaveBeenCalledTimes(1)
 })
+
+// Re-entering a chat in the same mounted panel: each open is a new window whose view version starts again, so its reset key can
+// repeat the earlier one. The once-per-cursor mark must not outlive the window it was made in.
+function panel() {
+  const seen: Array<ReturnType<typeof useChatHistoryPagination>> = []
+  const Probe = ({ history, resetKey, loadOlder }: { history: ChatHistoryWindow; resetKey: string; loadOlder: () => Promise<void> }) => {
+    const window = useSyncExternalStore(history.subscribe, history.getSnapshot)
+    seen.push(useChatHistoryPagination({ resetKey, messages: window.messages, enabled: true, shown: true, scroller: null, atBottom: true, loadOlder, window }))
+    return null
+  }
+  harness = createReactHarness()
+  const open = async (history: ChatHistoryWindow, resetKey: string, fetchPage: FetchHistoryPage) => {
+    await harness!.render(createElement(Probe, { history, resetKey, loadOlder: () => history.load('older', fetchPage).then(() => undefined) }))
+    await frames()
+  }
+  return { open, last: () => seen.at(-1)! }
+}
+const windowOf = (id: string, rows: MessageItem[]) => { const history = new ChatHistoryWindow(); history.reset(id, rows); return history }
+const other = [message({ id: 'b1', chat_id: 'b', seq: 1, content: 'b1' })]
+
+it('failed before leaving: back in the chat (a new window, the same reset key) it reads again', async () => {
+  const fetchA = vi.fn<FetchHistoryPage>().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([drawn(150)])
+  const { open, last } = panel()
+  await open(windowOf(chatId, newest()), `${chatId}#0#1`, fetchA)
+  expect(last().readBackError?.message).toBe('offline')
+  await open(windowOf('b', other), 'b#0#1', vi.fn<FetchHistoryPage>())
+  await open(windowOf(chatId, newest()), `${chatId}#0#1`, fetchA)
+  expect(fetchA).toHaveBeenCalledTimes(2)
+  expect(last().readBackError).toBeNull()
+})
+
+it('rejected while away: back in the chat (a new window, the same reset key) it reads again', async () => {
+  const pending = Promise.withResolvers<MessageItem[]>()
+  const fetchA = vi.fn<FetchHistoryPage>().mockReturnValueOnce(pending.promise).mockResolvedValueOnce([drawn(150)])
+  const { open, last } = panel()
+  await open(windowOf(chatId, newest()), `${chatId}#0#1`, fetchA)
+  await open(windowOf('b', other), 'b#0#1', vi.fn<FetchHistoryPage>())
+  await act(async () => { pending.reject(new Error('offline')) })
+  await open(windowOf(chatId, newest()), `${chatId}#0#1`, fetchA)
+  expect(fetchA).toHaveBeenCalledTimes(2)
+  expect(last().readBackError).toBeNull()
+})
