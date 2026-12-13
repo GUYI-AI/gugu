@@ -2855,6 +2855,16 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
   })
 
+  // A replacement keeps its name: deck.pdf put back from a path without a suffix stays a PDF.
+  test('file_put with file: a path without a suffix takes the type of the name the replaced file keeps', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-type-'))
+    const export_ = join(dir, 'export')
+    writeFileSync(export_, '%PDF-1.7')
+    await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: export_, file: `gugu-file://${W_FILE}`, stamp: '2026-06-18T00:00:00.000Z' }, h.deps)
+    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_FILE, content_type: 'application/pdf' }))
+  })
+
   test('file_put of a stored file: this machine reads it where it is afterwards (file-origins), never fetching it back', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-origin-'))
@@ -3439,6 +3449,18 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const content = String((h.calls.inserts[0][1] as Record<string, unknown>).content)
     expect(content).toContain('[附件] chart.PNG (image/png)')
     expect(content).toContain('[Kind] image')
+    await client.close()
+  })
+  // A path without a suffix says nothing of its type: the name it is stored under does. Named 演示.mp4 it is a video, or
+  // the preview cannot play it ("File unavailable right now").
+  test('message_send file_path → 盘上文件名不说类型时，按 file_name 的后缀定', async () => {
+    const h = harness(['agent-1'])
+    const client = await connect(h.deps)
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001',
+      file_path: fixtureFile('recording', Buffer.from([0, 0, 0, 24])), file_name: '演示.mp4' } })
+    expect(JSON.parse(text(r)).status).toBe('sent')
+    expect(h.calls.uploads[0][2]).toBe('video/mp4')
+    expect(String((h.calls.inserts[0][1] as Record<string, unknown>).content)).toContain('[附件] 演示.mp4 (video/mp4)')
     await client.close()
   })
   // #5828 的判据：传上去的字节必须和盘上那个文件逐字节相同。

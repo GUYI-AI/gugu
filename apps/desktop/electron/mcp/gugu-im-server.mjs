@@ -847,6 +847,15 @@ function clampLimit(v, def, lo, hi) {
 }
 // 附件叫什么：默认就是磁盘上那个文件名，要改名才传 file_name。
 // 传了路径还要求再手打一遍文件名是多余的，而多余的那一遍正是打错字的地方。
+/**
+ * The type a file from this computer goes up as: a specific mime_type; else what the file on disk is named (B5b: the name
+ * it is given is a label); else, when that name tells nothing (a path without a suffix), the name it is stored under
+ * (`storedName`: file_name, or the folder file a replacement keeps), so a recording named clip.mp4 is a video.
+ */
+function uploadContentType(args, storedName) {
+  const type = resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type)
+  return type === 'application/octet-stream' ? resolveAttachmentMimeType(storedName, type) : type
+}
 function resolveUploadName(args) {
   const explicit = typeof args?.file_name === 'string' ? args.file_name.trim() : ''
   if (explicit) return explicit
@@ -2813,7 +2822,7 @@ async function documentUploadBytes(label, args) {
 // (消息带文件索引先提交,字节随后,和人发附件同一条路);download_file = 按文件链接把群文件夹里的文件下到本机(downloadFile)。
 async function uploadForSend(args, deps, requestId, send) {
   const fileName = resolveUploadName(args)
-  const contentType = resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type)
+  const contentType = uploadContentType(args, fileName)
   const bytes = await uploadBlob('message_send_as_owner', args, contentType)
   const endpoint = await deps.attachmentsEndpoint()
   // Bind the permit to this send and its bytes. A separate send of the same file has its own message request ID.
@@ -2907,10 +2916,12 @@ async function localFileIntoFolder(label, args, deps, chatId) {
   // (publishHere, as a person's send from it is); only one it uploads may become a document (uploadedDocumentBytes).
   const documentBytes = replacement?.kind === 'document' ? await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES) : null
   const { target, size } = await uploadTarget(label, args)
+  const fileName = resolveUploadName(args)
   return {
     folderFile, documentBytes, target, size,
-    fileName: resolveUploadName(args),
-    contentType: resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type),
+    fileName,
+    // A replacement keeps the name it has: that name, not file_name, is the one it is stored under.
+    contentType: uploadContentType(args, replacement?.filename ?? fileName),
     next: folderFile ? { itemId: folderFile.itemId, expectedAt: stamp } : undefined,
   }
 }
