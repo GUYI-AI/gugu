@@ -22,7 +22,7 @@ function rowPropsFor(rows: ChatListRowItem[]): MessageListRowProps {
   return {
     rows, messages: rows.map(({ message }) => message), mobile: false, memberReadSeqs: {},
     deliveryWaits: new Map(), recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {},
-    isGroupChat: false, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop,
+    isRoomChat: false, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop,
     selectMode: false, selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: undefined,
     flashMessageId: null, readReceiptHandle: undefined, memberProfileOpener: undefined,
     onOpenTopic: undefined, topicAnchors: undefined, onOpenTopicAnchor: undefined, agentFloodNoticeMessageId: undefined,
@@ -109,7 +109,7 @@ describe('MessageList sender avatar mention', () => {
   }
   async function renderGroup(onMentionMember: (target: { id: string; name: string }) => void) {
     const rows = [row('hello', 10, { sender_user_id: 'peer', is_mine: false })]
-    await renderList(rows, { rowProps: { ...rowPropsFor(rows), isGroupChat: true, memberProfiles: { peer: sender }, onMentionMember } })
+    await renderList(rows, { rowProps: { ...rowPropsFor(rows), isRoomChat: true, memberProfiles: { peer: sender }, onMentionMember } })
   }
 
   it('mentions the sender on a touch long-press, where iOS sends no contextmenu', async () => {

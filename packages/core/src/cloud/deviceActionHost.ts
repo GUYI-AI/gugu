@@ -76,20 +76,26 @@ interface DeviceActionHostOptions {
 }
 
 export interface DeviceActionHost {
-  /** `device.action` 的 RPC 处理器:回「收到」,或开工前就判出来的终局结果。 */
-  handleCall(payload: unknown): Promise<DeviceRpcResponse<unknown>>
-  /** `device.action.result_ack` 的 RPC 处理器。 */
-  handleResultAck(payload: unknown): DeviceRpcResponse<unknown>
+  /**
+   * `device.action` 的 RPC 处理器:回「收到」,或开工前就判出来的终局结果。
+   * `remote`: the call came from another device; its progress and result go to `remote.publishEvent` (its asker's topic),
+   * and it only ever meets calls that also came from another device (a reused call_id never returns a local result).
+   */
+  handleCall(payload: unknown, remote?: { publishEvent: (payload: unknown) => Promise<unknown> | unknown }): Promise<DeviceRpcResponse<unknown>>
+  /** `device.action.result_ack` 的 RPC 处理器;`remote` 的只认另一台设备发来的调用。 */
+  handleResultAck(payload: unknown, remote?: boolean): DeviceRpcResponse<unknown>
   dispose(): void
 }
 
-type Finished = { result: DeviceActionResult; at: number; resend?: ReturnType<typeof setInterval>; resendUntil: number }
+/** Who a call_id belongs to: a repeat (retry, ack) must come from the same side and name the same action. */
+type CallOwner = { remote: boolean; action: string }
+type Finished = { result: DeviceActionResult; owner: CallOwner; at: number; resend?: ReturnType<typeof setInterval>; resendUntil: number }
 
 export function createDeviceActionHost(options: DeviceActionHostOptions): DeviceActionHost {
   const { provider } = options
   const now = options.now ?? (() => Date.now())
   const log = options.log
-  const running = new Map<string, Promise<void>>()
+  const running = new Map<string, { job: Promise<void>; owner: CallOwner }>()
   const finished = new Map<string, Finished>()
   let disposed = false
 
@@ -105,9 +111,10 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
           ...(outcome.confirm ? { confirm: outcome.confirm } : {}),
         }
 
-  const publish = (payload: unknown) => {
+  type Sink = DeviceActionHostOptions['publishEvent']
+  const publish = (sink: Sink, payload: unknown) => {
     try {
-      void Promise.resolve(options.publishEvent(payload)).catch((error: unknown) =>
+      void Promise.resolve(sink(payload)).catch((error: unknown) =>
         log?.warn({ err: error instanceof Error ? error.message : String(error) }, 'device action event publish failed'))
     } catch (error) {
       log?.warn({ err: error instanceof Error ? error.message : String(error) }, 'device action event publish failed')
@@ -128,11 +135,11 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     }
   }
 
-  const deliver = (result: DeviceActionResult) => {
-    const entry: Finished = { result, at: now(), resendUntil: now() + DEVICE_ACTION_RESULT_RESEND_FOR_MS }
+  const deliver = (result: DeviceActionResult, sink: Sink, owner: CallOwner) => {
+    const entry: Finished = { result, owner, at: now(), resendUntil: now() + DEVICE_ACTION_RESULT_RESEND_FOR_MS }
     finished.set(result.call_id, entry)
     prune()
-    const send = () => publish({ type: DEVICE_ACTION_RESULT_EVENT, v: DEVICE_ACTION_PROTOCOL_VERSION, call_id: result.call_id, result })
+    const send = () => publish(sink, { type: DEVICE_ACTION_RESULT_EVENT, v: DEVICE_ACTION_PROTOCOL_VERSION, call_id: result.call_id, result })
     send()
     // 没收到「结果收到」就每 5 秒再推一次,最多 10 分钟(广播会丢,调用方也可能刚重连)。
     entry.resend = setInterval(() => {
@@ -160,7 +167,7 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     }
   }
 
-  const execute = async (call: DeviceActionCallPayload): Promise<void> => {
+  const execute = async (call: DeviceActionCallPayload, sink: Sink, owner: CallOwner): Promise<void> => {
     const executionStarted = now()
     const startedAt = new Date(executionStarted).toISOString()
     const remainingMs = () => Math.max(0, executionStarted + call.timeout_ms - now())
@@ -185,7 +192,7 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
           controller.abort(new Error('revoked'))
           return
         }
-        publish({
+        publish(sink, {
           type: DEVICE_ACTION_PROGRESS_EVENT,
           v: DEVICE_ACTION_PROTOCOL_VERSION,
           state: 'running',
@@ -229,11 +236,11 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     const result = stamp(call.call_id, outcome)
     record(call, startedAt, result, new Date(now()).toISOString())
     log?.info({ callId: call.call_id, action: call.action, ok: result.ok, ...(result.ok ? {} : { code: result.code }) }, 'device action finished')
-    if (!disposed) deliver(result)
+    if (!disposed) deliver(result, sink, owner)
   }
 
   return {
-    async handleCall(payload) {
+    async handleCall(payload, remote) {
       const call = parseDeviceActionCallPayload(payload)
       if (!call) {
         const callId = payload && typeof payload === 'object' && typeof (payload as { call_id?: unknown }).call_id === 'string'
@@ -242,6 +249,11 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
         return { result: stamp(callId, { ok: false, code: 'invalid_args', message: '请求不完整(缺 call_id / action / deadline_at)' }) }
       }
       // 同一个 call_id 再来(调用方没收到「收到」重发了一次 / 重连后补问):在跑就再说一次收到,做完了就回那份结果。
+      const owner: CallOwner = { remote: !!remote, action: call.action }
+      const earlier = finished.get(call.call_id)?.owner ?? running.get(call.call_id)?.owner
+      if (earlier && (earlier.remote !== owner.remote || earlier.action !== owner.action)) {
+        return { result: stamp(call.call_id, { ok: false, code: 'invalid_args', message: 'call_id 已被这台设备上的另一次调用占用,换一个 call_id 再试' }) }
+      }
       const done = finished.get(call.call_id)
       if (done) return { result: done.result }
       if (running.has(call.call_id)) return { result: accepted(call.call_id) }
@@ -259,16 +271,17 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
       if (!permit.ok) return refuse({ ok: false, code: permit.code, message: permit.message })
       const early = await Promise.resolve(provider.preflight?.(call.action, call.args) ?? null)
       if (early) return refuse(early)
-      const job = execute(call)
+      const job = execute(call, remote?.publishEvent ?? options.publishEvent, owner)
         .catch((error: unknown) => log?.warn({ callId: call.call_id, err: error instanceof Error ? error.message : String(error) }, 'device action crashed'))
         .finally(() => running.delete(call.call_id))
-      running.set(call.call_id, job)
+      running.set(call.call_id, { job, owner })
       return { result: accepted(call.call_id) }
     },
-    handleResultAck(payload) {
+    handleResultAck(payload, remote = false) {
       const callId = payload && typeof payload === 'object' ? (payload as { call_id?: unknown }).call_id : undefined
       if (typeof callId !== 'string' || !callId) return { error: { code: 'invalid_args', message: 'call_id is required' } }
-      const entry = finished.get(callId)
+      const found = finished.get(callId)
+      const entry = found && found.owner.remote === remote ? found : undefined
       if (entry?.resend) {
         clearInterval(entry.resend)
         entry.resend = undefined

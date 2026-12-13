@@ -77,7 +77,7 @@ class MachineRegistry {
    * 这台电脑的项目 id(同一个库换了设备 id:换 tier、重新登记,旧行还挂着),跨机器的调用与应答也会带上本机的 id ——
    * 被记到那台名下,本机项目就被错路由到那台,那台被移除时它还会从项目表里被拿掉。
    */
-  private readonly local = new Set<string>();
+  private readonly local = observable.set<string>();
 
   /** 每台机器都有、id 写死的实体(见文件末尾的换名);它们本身永不登记。 */
   constructor(readonly fixedIds: readonly string[] = []) {
@@ -133,6 +133,12 @@ class MachineRegistry {
     const colon = id.indexOf(':');
     if (colon > 0) return this.owner.get(id.slice(0, colon)) ?? null;
     return null;
+  }
+
+  /** Unlike routing, storage must not guess local while the project list is still loading. */
+  sessionOwner(id: string, projectId: string): RoutedMachine | undefined {
+    return this.machineOf(id) ?? this.machineOf(projectId)
+      ?? (this.local.has(projectId) || this.fixedIds.includes(projectId) ? null : undefined);
   }
 
   /** 这次调用该走哪台机器。 */

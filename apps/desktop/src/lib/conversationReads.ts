@@ -25,7 +25,8 @@ function rows(value: unknown, what: string): unknown[] {
   return value
 }
 
-export type OpenedConversation = { ev: number; latestSeq: number; viewV: number; room: RoomVersions; reads: Record<string, number> }
+/** `joins`: where each member joined (seq at or below it is from before), for those the server knows it of. */
+export type OpenedConversation = { ev: number; latestSeq: number; viewV: number; room: RoomVersions; reads: Record<string, number>; joins?: Record<string, number> }
 
 /** What open_chat answered, as the store writes it: every row it gave, the ranges it confirmed, the tail it read. */
 export function openedBatch(chatId: string, viewerId: string, answer: unknown, sent: readonly ImMessageRange[]):
@@ -38,13 +39,13 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
   const changed = rows(raw.changed, `${what} changed`).map(row => messageFromChannelRow(row, viewerId))
   const latest = raw.latest === null ? null : rows(raw.latest, `${what} latest`).map(row => messageFromChannelRow(row, viewerId))
   for (const message of [...changed, ...latest ?? []]) if (message.chat_id !== chatId) throw new Error(`${what} has another conversation's row`)
-  const roomRaw = record(raw.room, `${what} room`)
-  const room = Object.fromEntries(ROOM_KINDS.map(kind => [kind, count(record(roomRaw[kind], `${what} room ${kind}`), 'v', `${what} room ${kind}`)])) as RoomVersions
-  const reads: Record<string, number> = {}
+  const room = roomVersions(raw.room, what)
+  const reads: Record<string, number> = {}, joins: Record<string, number> = {}
   for (const item of rows(raw.reads, `${what} reads`)) {
     const read = record(item, `${what} read`)
     if (typeof read.user_id !== 'string' || !read.user_id) throw new Error(`${what} read requires user_id`)
     reads[read.user_id] = count(read, 'last_read_seq', `${what} read`)
+    if (read.joined_seq !== undefined && read.joined_seq !== null) joins[read.user_id] = count(read, 'joined_seq', `${what} read`)
   }
   // The newest main-stream messages through the conversation's latest seq: a full page reaches back to its oldest row,
   // a short one to the start.
@@ -53,7 +54,7 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
     fromSeq: latest.length < OPEN_LATEST ? 1 : Math.min(...shown.map(message => message.seq), latestSeq), toSeq: latestSeq, ev }]
   return {
     batch: { writes: [{ type: 'chatAccess', access: { chatId, viewV } }, ...[...changed, ...latest ?? []].map(channelMessageWrite)],       verified: sent.map(range => ({ ...range, ev })), ranges: tail },
-    opened: { ev, latestSeq, viewV, room, reads },
+    opened: { ev, latestSeq, viewV, room, reads, joins },
     // Everyone the rows draw (senders, replied-to authors, addressees): their identity cells (@@@identity-cell).
     people: peopleFromRows(rows(raw.people, `${what} people`)),
   }
@@ -85,8 +86,15 @@ async function openWith(viewerId: string, chatId: string, ranges: readonly ImMes
   return opened
 }
 
-/** events_since's answer in the channel's shapes. */
-export function readEventsSince(chatId: string, viewerId: string, answer: unknown): { events: NumberedEvent[]; truncated: boolean } {
+function roomVersions(value: unknown, what: string): RoomVersions {
+  const raw = record(value, `${what} room`)
+  return Object.fromEntries(ROOM_KINDS.map(kind => [kind, count(record(raw[kind], `${what} room ${kind}`), 'v', `${what} room ${kind}`)])) as RoomVersions
+}
+
+type EventsSince = { events: NumberedEvent[]; truncated: boolean; room?: RoomVersions }
+
+/** events_since's answer in the channel's shapes; `room`, the versions now, where the server says them. */
+export function readEventsSince(chatId: string, viewerId: string, answer: unknown): EventsSince {
   const raw = record(answer, 'events_since answer')
   if (typeof raw.truncated !== 'boolean') throw new Error('events_since answer requires truncated')
   const events = rows(raw.events, 'events_since events').map(item => {
@@ -95,10 +103,10 @@ export function readEventsSince(chatId: string, viewerId: string, answer: unknow
     if (read.kind !== 'message' && read.kind !== 'hidden') throw new Error('events_since gives only numbered events')
     return read
   })
-  return { events, truncated: raw.truncated }
+  return { events, truncated: raw.truncated, ...(raw.room === undefined ? {} : { room: roomVersions(raw.room, 'events_since answer') }) }
 }
 
-export async function conversationEventsSince(viewerId: string, chatId: string, ev: number): Promise<{ events: NumberedEvent[]; truncated: boolean }> {
+export async function conversationEventsSince(viewerId: string, chatId: string, ev: number): Promise<EventsSince> {
   const { data, error } = await chatDb.rpc('events_since', { p_chat_id: chatId, p_ev: ev })
   if (error) throw new Error(error.message)
   return readEventsSince(chatId, viewerId, data)

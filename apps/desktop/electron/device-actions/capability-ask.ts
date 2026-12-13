@@ -2,7 +2,7 @@
  * An agent calls an action of a group this computer has not connected: instead of telling it to send the person to Settings,
  * the person is asked right there — an approval in the agent's own session (Ask source `device-capability`), the same chain an
  * App install uses across session, chat, phone and notifications. The first answer settles it. 「允许」 connects as in
- * Settings → Devices (including macOS permission) and continues the call. Other answers leave it unconnected and explain why.
+ * Settings → Device control (including macOS permission) and continues the call. Other answers leave it unconnected and explain why.
  */
 import { randomUUID } from 'node:crypto'
 import type { DeviceActionErrorCode } from '@gugu/core/shared/deviceActions'

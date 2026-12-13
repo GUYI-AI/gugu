@@ -1,6 +1,8 @@
 import type { RoomKind } from './conversationChannel'
+import type { RosterSeat } from './sync/rosterSeats'
 
-type Listener = (viewerId: string, chatId: string, kind: RoomKind, v: number) => void
+/** `seats`: a roster's whole change from the version before (@@@roster-delta), when its event carried it. */
+type Listener = (viewerId: string, chatId: string, kind: RoomKind, v: number, seats?: readonly RosterSeat[]) => void
 const listeners = new Set<Listener>()
 
 /**
@@ -25,6 +27,6 @@ export function lineShown(viewerId: string, chatId: string): () => void {
 }
 export const hasLine = (viewerId: string, chatId: string): boolean => lines.has(lineKey(viewerId, chatId))
 
-export function announceRoomChange(viewerId: string, chatId: string, kind: RoomKind, v: number): void {
-  for (const listener of listeners) listener(viewerId, chatId, kind, v)
+export function announceRoomChange(viewerId: string, chatId: string, kind: RoomKind, v: number, seats?: readonly RosterSeat[]): void {
+  for (const listener of listeners) listener(viewerId, chatId, kind, v, seats)
 }

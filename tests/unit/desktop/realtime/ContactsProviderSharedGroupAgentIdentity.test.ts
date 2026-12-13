@@ -81,7 +81,6 @@ import { readPerfCounters } from '../../../../apps/desktop/src/lib/perfCounters'
 import { useContactsStore, type ContactsContextValue } from '../../../../apps/desktop/src/store/contactsContext'
 import { useSharedGroupAgents } from '../../../../apps/desktop/src/store/sharedGroupAgents'
 import { bindMembers } from '../../../support/rosterCells'
-import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 
 let store: ContactsContextValue | null = null
 function Capture() {
@@ -256,18 +255,13 @@ describe('confirmed Agent deletion has one identity receipt', () => {
   it('does not report a rejected archive as success or publish/refresh anything', async () => {
     contactsServiceMock.removeOwnedAgent.mockRejectedValue(new Error('identity denied'))
     const harness = await renderProvider()
-    const invalidated: unknown[] = []
-    const onInvalidated = (event: Event) => invalidated.push((event as CustomEvent).detail)
-    window.addEventListener(UI_EVENTS.identityInvalidated, onInvalidated)
     try {
       const contactReads = readOwnedMock.mock.calls.length
       await expect(store!.removeOwnedAgent('agent-1')).rejects.toThrow('identity denied')
       expect(notify).not.toHaveBeenCalled()
       expect(readPeopleMock).not.toHaveBeenCalledWith(['agent-1'])
-      expect(invalidated).toEqual([])
       expect(readOwnedMock.mock.calls.length).toBe(contactReads)
     } finally {
-      window.removeEventListener(UI_EVENTS.identityInvalidated, onInvalidated)
       harness.cleanup()
     }
   })

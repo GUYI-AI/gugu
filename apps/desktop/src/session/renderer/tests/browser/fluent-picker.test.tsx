@@ -97,7 +97,7 @@ it('keeps the existing quick reaction choice static even when hovered', async ()
 })
 
 
-it('uses the shared picker on the compact sheet with still-only entries', async () => {
+it('uses the shared picker in the phone tray with still-only entries', async () => {
   await page.viewport(390, 680)
   await motion('no-preference')
   harness = createReactHarness()
@@ -108,7 +108,7 @@ it('uses the shared picker on the compact sheet with still-only entries', async 
   await search.fill('🫣')
   const peeking = page.getByRole('button', { name: /add face with peeking eye/i })
   await expect.element(peeking).toBeVisible()
-  await until('the static-only asset is decoded inside the sheet', () => !!document.querySelector('[data-fluent-still][data-ready]'))
+  await until('the static-only asset is decoded inside the tray', () => !!document.querySelector('[data-fluent-still][data-ready]'))
   expect(document.querySelector(playing)).toBeNull()
   await peeking.click()
   await search.fill('❓')

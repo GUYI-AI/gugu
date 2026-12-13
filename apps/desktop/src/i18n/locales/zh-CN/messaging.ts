@@ -14,7 +14,6 @@ export default {
     "pigeonPack": "鸽子表情包",
     "packSendFailed": "未能发送这张表情包。",
     "add": "将「{{name}}」加入草稿",
-    "close": "关闭",
     "loading": "载入中…"
   },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
@@ -845,6 +844,8 @@ export default {
     "topicSummary": "话题 · {{count}} 人",
     "topicSummary_one": "话题 · {{count}} 人",
     "topicSource": "来自群「{{name}}」",
+    "directTopicSource": "来自私聊「{{name}}」",
+    "backToDirect": "回到私聊",
     "backToGroup": "回到群",
     "searchHistory": "搜索聊天记录",
     "searchChat": "搜索对话",

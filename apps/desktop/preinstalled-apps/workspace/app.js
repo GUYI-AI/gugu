@@ -1,5 +1,5 @@
 import { markdownLiteral } from './markdown-literal.js'
-import { lineNumberSelection, previewSelectionLines, previewSelectionText } from './selection-lines.js'
+import { bindPreviewMathCopy, lineNumberSelection, previewSelectionLines, previewSelectionText } from './selection-lines.js'
 /* global gugu */ // window.gugu: the platform runtime puts it on the page before this module runs.
 // 文件 (code: workspace) — the built-in App for chat and computer files: the file list, a
 // markdown source editor with a preview, and JSON files as editable text. Several people and agents edit the same
@@ -1696,6 +1696,8 @@ function rootName() {
 function showSearch(open, focus = open) {
   $('search').hidden = !open
   $('search-toggle').setAttribute('aria-expanded', String(open))
+  // Search hides the place switch without resizing the bar. Measure again once the switch is back.
+  if (!open) fitTools($('place-switch').parentElement, $('sort-label'))
   if (focus) $('filter').focus()
 }
 
@@ -2647,8 +2649,8 @@ function fileMenu(li, open, entry) {
     if (event.pointerType !== 'touch') return
     cancel()
     held = false
-    from = { x: event.clientX, y: event.clientY }
-    timer = setTimeout(() => { timer = null; if (li.isConnected) { held = true; show(from) } }, 500)
+    from = { x: event.clientX, y: event.clientY, pointerId: event.pointerId }
+    timer = setTimeout(() => { timer = null; if (li.isConnected) { held = true; show({ x: from.x, y: from.y }) } }, 500)
   })
   open.addEventListener('pointermove', (event) => {
     if (from && (Math.abs(event.clientX - from.x) > 8 || Math.abs(event.clientY - from.y) > 8)) cancel()
@@ -2656,6 +2658,7 @@ function fileMenu(li, open, entry) {
   open.addEventListener('pointerup', cancel)
   open.addEventListener('pointercancel', () => { cancel(); held = false })
   open.addEventListener('click', (event) => {
+    if (event.detail > 0 && event.pointerId === from?.pointerId) cancel()
     if (!held) return
     held = false
     event.stopImmediatePropagation()
@@ -3458,6 +3461,7 @@ function showSourceState(current) {
   }
   if (state.current !== current) return
   document.body.classList.toggle('json-dirty', source.dirty)
+  if (state.picks.length) requestAnimationFrame(placeSelection)
   showSyncWord()
   const note = source.deleted ? state.t.deletedHere : source.tooLarge !== null ? fmt(state.t.grewTooLarge, { size: sizeOf(source.tooLarge) }) : null
   // A failed save's words stay until a save goes through.
@@ -3604,6 +3608,7 @@ function placeSelection() {
   const bar = $('sel-bar')
   bar.hidden = !shown || picksInPreview || !state.current?.view || state.current.view.state.readOnly
   if (bar.hidden) return
+  if (touchPane?.matches) return bar.removeAttribute('style')
   // Above the selection: the host's menu opens under it.
   const gap = 6
   const above = at.top - gap - bar.offsetHeight >= gap
@@ -3617,11 +3622,14 @@ function showToHost(shown) {
   if (!gugu.files.showSelection) return
   const current = state.current
   const picked = shown && current ? state.picks.filter((pick) => pick.lines && pick.text) : []
-  gugu.files.showSelection(picked.length ? {
+  const header = $('doc-selection')
+  header.toggleAttribute('data-file-selection-header', !!touchPane?.matches)
+  const located = !document.body.classList.contains('json-dirty') && !current?.view?.composing && picked.length === state.picks.length
+  gugu.files.showSelection(shown && current && state.picks.length ? {
     file: current.entry,
-    text: picked.map((pick) => pick.text).join('\n'),
+    text: state.picks.map((pick) => pick.text).join('\n'),
     // Each range its place, as a pill's link writes lines; the host names them (「第 3–4 行」).
-    places: picked.slice(0, 8).map(({ lines: [first, last] }) => ({ at: { lines: first === last ? `${first}` : `${first}-${last}` } })),
+    places: (located ? picked : []).map(({ lines: [first, last] }) => ({ at: { lines: first === last ? `${first}` : `${first}-${last}` } })),
     ...(current.file.type === 'text' ? {} : { code: true }),
     rect: { x: shown.from.left, y: shown.from.top, width: Math.max(0, (shown.at.right ?? shown.at.left) - shown.from.left), height: Math.max(0, shown.at.bottom - shown.from.top) },
   } : null)
@@ -3643,11 +3651,12 @@ function selectionWatch(cm) {
   })
 }
 
+bindPreviewMathCopy($('preview-doc'))
 // The preview's selection is the page's own; its lines are the source lines its ends fall on (`previewSelectionLines`),
 // its words a formula's TeX once (`previewSelectionText`).
 document.addEventListener('selectionchange', () => {
   const picked = document.getSelection()
-  if (picked && !picked.isCollapsed && $('preview').contains(picked.anchorNode)) {
+  if (picked && !picked.isCollapsed && $('preview').contains(picked.anchorNode) && $('preview').contains(picked.focusNode)) {
     const range = picked.getRangeAt(picked.rangeCount - 1)
     const pick = { text: previewSelectionText(range), lines: previewSelectionLines(range) }
     showSelection([pick], () => (range.endContainer.isConnected ? ([...range.getClientRects()].at(-1) ?? range.getBoundingClientRect()) : null), true, () => range.startContainer.isConnected ? range.getClientRects()[0] ?? range.getBoundingClientRect() : null)
@@ -3656,6 +3665,9 @@ document.addEventListener('selectionchange', () => {
   }
 })
 document.addEventListener('scroll', placeSelection, true)
+for (const type of ['compositionstart', 'compositionend']) document.addEventListener(type, () => {
+  if (state.picks.length) requestAnimationFrame(placeSelection)
+})
 
 // A place as the pill a cite makes (#7238): its lines (`at`: `{ lines, h }` — h finds them again once the file changes),
 // named by them; the file's name before them is gugu's. A preview block without lines names none: it points at the file.
