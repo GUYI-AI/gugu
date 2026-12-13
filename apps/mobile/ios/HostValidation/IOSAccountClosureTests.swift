@@ -120,7 +120,7 @@ final class IOSKeyboardShellTests: XCTestCase {
 
     /// The keyboard's end frame as UIKit gives it: in the screen's coordinates, with the screen as the object.
     private func keyboard(_ end: CGRect, on window: UIWindow) {
-        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: window.screen,
+        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: window.windowScene?.screen,
                                         userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
     }
 

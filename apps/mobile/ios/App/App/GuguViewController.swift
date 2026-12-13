@@ -92,8 +92,15 @@ final class GuguViewController: CAPBridgeViewController {
     // keyboardLayoutGuide instead animates the web view's frame, which slides the page the same way.
     private func endAtKeyboard(_ bottom: NSLayoutConstraint) {
         NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
-            guard let container = self?.view, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            bottom.constant = -max(0, container.bounds.maxY - container.safeAreaInsets.bottom - container.convert(end, from: nil).minY)
+            guard let container = self?.view, let screen = container.window?.windowScene?.screen,
+                  let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            // The frame is in the coordinates of the screen the notification names. Only the part over this window counts,
+            // and only when it rises from the window's bottom edge: a floating keyboard, or one beside or below a window
+            // that does not reach the screen's bottom, leaves the page whole. The web view already ends at the safe area.
+            let cover = (note.object as? UIScreen ?? screen) === screen
+                ? screen.coordinateSpace.convert(end, to: container).intersection(container.bounds) : .null
+            let docked = !cover.isNull && cover.height > 0 && cover.maxY >= container.bounds.maxY - 0.5
+            bottom.constant = docked ? -max(0, cover.height - container.safeAreaInsets.bottom) : 0
             UIView.performWithoutAnimation { container.layoutIfNeeded() }
         }
         documentPin = webView?.scrollView.observe(\.contentOffset) { scroller, _ in
