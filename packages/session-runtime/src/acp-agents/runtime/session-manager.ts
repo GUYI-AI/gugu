@@ -470,6 +470,11 @@ export class SessionManager implements InboundRouter {
       return acpErr.initializeFailed(toSerializedError(e));
     } finally {
       this.providerRoutes.endOpening(connection);
+      // Fork failures may return a result instead of throwing. Do not let a retry
+      // mistake a leftover starting cell for a successfully opened conversation.
+      if (record.phase === 'starting' && this.cells.get(input.sessionId) === record) {
+        this.removeRecord(input.sessionId, false, false, true);
+      }
     }
   }
 
@@ -765,26 +770,25 @@ export class SessionManager implements InboundRouter {
   ): Promise<StartupResult | null> {
     const { input, record, acquired, observeMetadata, startupNotices } = opening;
     const connection = acquired.value;
-    this.providerRoutes.addLoading(connection.key, input.sessionId);
-    // #5381 重放窗口开:这期间提交的回合是**重放回来的**,不是刚发生的。窗口由这里开合,
-    // ❌ 不去问状态机——`endReplay()` 先切 phase 后发变更,那一刻问 phase 会把最后一回合报错。
-    record.replaying = true;
-    record.cell.beginReplay();
-    // Replay resets the transcript. Seed the fork's reports afterwards, before a
-    // history-only load, so any later table in the load still takes precedence.
-    this.providerRoutes.registerOpening(connection, loadProviderSessionId, record);
-    if (opening.forkReply) {
-      const latest = record.cell.orderedConfig(opening.forkReply);
-      if (latest) record.cell.applySessionMeta(latest);
-    }
-    // #980 不重放(宿主说不要,或这一家只会 resume)⇒ 补投去重的那份「agent 收到过什么」由宿主从记录里读好
-    // 带进来,没带 = 读不出来;回合序号从宿主给的库尾接着数。
-    if (input.replayHistory === false || !reattach.replays) {
-      record.cell.useRecordedDeliveries(input.recordedDeliveryIds ?? null);
-      record.cell.continueTurnIndexAt(input.turnIndexBase ?? 0);
-    }
-
     try {
+      // #5381 重放窗口开:这期间提交的回合是**重放回来的**,不是刚发生的。窗口由这里开合,
+      // ❌ 不去问状态机——`endReplay()` 先切 phase 后发变更,那一刻问 phase 会把最后一回合报错。
+      record.replaying = true;
+      record.cell.beginReplay();
+      // Replay resets the transcript. Seed the fork's reports afterwards, before a
+      // history-only load, so any later table in the load still takes precedence.
+      this.providerRoutes.registerOpening(connection, loadProviderSessionId, record);
+      if (opening.forkReply) {
+        const latest = record.cell.orderedConfig(opening.forkReply);
+        if (latest) record.cell.applySessionMeta(latest);
+      }
+      // #980 不重放(宿主说不要,或这一家只会 resume)⇒ 补投去重的那份「agent 收到过什么」由宿主从记录里读好
+      // 带进来,没带 = 读不出来;回合序号从宿主给的库尾接着数。
+      if (input.replayHistory === false || !reattach.replays) {
+        record.cell.useRecordedDeliveries(input.recordedDeliveryIds ?? null);
+        record.cell.continueTurnIndexAt(input.turnIndexBase ?? 0);
+      }
+
       const loadingCell = record.cell;
       const response = await reattach.open(
         buildLoadSessionRequest(this.deps, input, loadProviderSessionId, connection)
@@ -836,7 +840,6 @@ export class SessionManager implements InboundRouter {
     } catch (error) {
       return await this.recoverReattachment(opening, loadProviderSessionId, resolvedFork, canStartFreshWhenMissing, error);
     } finally {
-      this.providerRoutes.removeLoading(connection.key, input.sessionId);
       // 重放窗口关。放在 finally:失败路径上也必须关,否则这条 record 之后所有真实回合
       // 都会被标成 replay,主进程按「库里有行就丢弃」的策略把它们全扔掉 —— 历史从此不再增长。
       // catch 里几条出口会先把 record 置空(那条 record 已经被移除),此处照顾到即可。
@@ -874,6 +877,7 @@ export class SessionManager implements InboundRouter {
     );
     opening.neverRanMissing = e;
     record.cell.abandonReplay(Date.now());
+    record.childProviderSessionIds.clear();
     return null;
   }
 
@@ -1028,8 +1032,7 @@ export class SessionManager implements InboundRouter {
   }
 
   private finishOpeningSession(opening: StartupOpening): StartupResult {
-    const { input, record, acquired, startupNotices } = opening;
-    const connection = acquired.value;
+    const { input, record, startupNotices } = opening;
     if (record.phase !== 'ready') {
       throw new Error(`SessionManager: session ${input.sessionId} did not reach ready phase`);
     }
@@ -1038,7 +1041,6 @@ export class SessionManager implements InboundRouter {
     for (const notice of [...startupNotices, ...record.announcedNotices.splice(0)]) {
       this.pushSessionNotice(record, notice);
     }
-    this.providerRoutes.registerRoute(connection.key, record.cell.acpSessionId, input.sessionId);
 
     this.syncRecord(record);
     return ok({ providerSessionId: record.cell.acpSessionId });
@@ -1450,8 +1452,8 @@ export class SessionManager implements InboundRouter {
     params: { sessionId: string; trace?: unknown },
     event: NormalizedEvent
   ): void {
-    const sessionId = this.providerRoutes.resolveSessionForProviderSession(connection.key, params.sessionId);
-    if (!sessionId) {
+    const record = this.providerRoutes.resolve(connection, params.sessionId);
+    if (!record) {
       if (this.providerRoutes.holdConfig(connection, params.sessionId, event)) return;
       // #5143 的第二半:**根因是登记太晚,而它能藏一整天是因为这里太安静。**
       // 一条本该到达的会话通知被丢掉,产品只留一行 warn ⇒ 症状("命令表是空的")与原因
@@ -1466,16 +1468,8 @@ export class SessionManager implements InboundRouter {
       return;
     }
 
-    const record = this.cells.get(sessionId);
-    if (!record) return;
-    // A route key may already belong to a replacement connection. Compare the actual spawned
-    // resource, including handles without a PID, so late events cannot enter its replacement.
-    if (record.connectionLease && record.connectionLease.value.process !== connection.process) return;
+    const { sessionId } = record.input;
     const fromChildSession = record.childProviderSessionIds.has(params.sessionId);
-    if (!fromChildSession && record.cell.acpSessionId !== params.sessionId) {
-      record.cell.setAcpSessionId(params.sessionId);
-      this.providerRoutes.registerRoute(connection.key, params.sessionId, sessionId);
-    }
     if (params.trace !== undefined) {
       record.cell.recordRaw({ kind: 'session_update', sessionId: params.sessionId, update: params.trace });
     }
@@ -1483,10 +1477,8 @@ export class SessionManager implements InboundRouter {
     if (!scoped) return this.publishOnTick(record);
     event = scoped;
     // 子智能体派生了:它自己的会话号从此路由回本会话(#5117)。路由随本会话一起注销
-    // (`unregisterRoutes` 按 conversationId 清)。
     if (event.kind === 'subagent' && event.subagentSessionId) {
       record.childProviderSessionIds.add(event.subagentSessionId);
-      this.providerRoutes.registerRoute(connection.key, event.subagentSessionId, sessionId);
     }
     let delivered = event;
     if (!fromChildSession && event.kind === 'commands') {
@@ -1595,9 +1587,8 @@ export class SessionManager implements InboundRouter {
     connection: AcpConnectionContext,
     params: AcpPermissionParams
   ): Promise<RequestPermissionResponse> {
-    const sessionId = this.providerRoutes.resolveSessionForProviderSession(connection.key, params.sessionId);
-    const record = sessionId ? this.cells.get(sessionId) : undefined;
-    if (!record || (record.connectionLease && record.connectionLease.value.process !== connection.process)) {
+    const record = this.providerRoutes.resolve(connection, params.sessionId);
+    if (!record) {
       return Promise.resolve({ outcome: { outcome: 'cancelled' } });
     }
     const response = record.cell.requestPermission(params);
@@ -1609,11 +1600,11 @@ export class SessionManager implements InboundRouter {
     connection: AcpConnectionContext,
     params: CreateTerminalRequest
   ): Promise<CreateTerminalResponse> {
-    const sessionId = this.providerRoutes.resolveSessionForProviderSession(connection.key, params.sessionId);
-    if (!sessionId) {
+    const record = this.providerRoutes.resolve(connection, params.sessionId);
+    if (!record) {
       throw new Error(`SessionManager: no session for ACP sessionId ${params.sessionId}`);
     }
-    return this.ports.terminals.createTerminal(sessionId, connection.cwd, params, connection.key);
+    return this.ports.terminals.createTerminal(record.input.sessionId, connection.cwd, params, connection.key);
   }
 
   onProcessClosed(processKey: string, exit: AdapterExit): void {
@@ -1624,6 +1615,7 @@ export class SessionManager implements InboundRouter {
       if (record.phase === 'starting' && record.processKey === processKey) record.startupProcessExit = exit;
       if (record.phase !== 'ready' || record.processKey !== processKey) continue;
       const sessionId = record.input.sessionId;
+      this.providerRoutes.unregister(record.connectionLease.value);
       removed.push(sessionId);
       const active = record.cell.machine.isWorking || record.cell.transcript.activeTurn !== null;
       this.processingProcessClose.add(sessionId);
@@ -2261,7 +2253,7 @@ export class SessionManager implements InboundRouter {
     if (record.transcriptTick) clearTimeout(record.transcriptTick);
     this.emitCommittedTurns(record);
     this.publishConversationActivity(record, true);
-    if (record.processKey) this.providerRoutes.unregisterRoutes(record.processKey, sessionId);
+    if (record.connectionLease) this.providerRoutes.unregister(record.connectionLease.value);
     this.cells.delete(sessionId);
     this.terminals.disposeSession(sessionId);
     this.terminalLiveRegistry.disposeSession(sessionId);

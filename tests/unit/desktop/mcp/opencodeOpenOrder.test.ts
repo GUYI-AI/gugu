@@ -6,6 +6,7 @@ import type { AcpClient } from '@gugu/session-core/agents/plugins';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { connectStdioAcp } from '../../../../packages/session-plugins/src/agents/helpers/acp-stdio';
 import { makeAcpHarness, makeStartInput } from '../../../../packages/session-runtime/src/acp-agents/acp-test-support';
+import { SessionCell } from '../../../../packages/session-runtime/src/acp-agents/session/cell';
 import { AcpRuntime } from '../../../../packages/session-runtime/src/acp-agents/runtime/runtime';
 
 // R = opening reply (or the setter acknowledgement), T = a whole table, S = a selection.
@@ -124,14 +125,14 @@ function openSession(rt: AcpRuntime, path: string, own: boolean) {
   return rt.resumeSession({ ...input, providerSessionId: native });
 }
 
-async function checkDecision(rt: AcpRuntime, client: AcpClient, automatic: boolean) {
+async function checkDecision(rt: AcpRuntime, client: AcpClient, automatic: boolean, conversation = sessionId) {
   const answer = client.requestPermission(decodePermissionRequest({
     sessionId: native, toolCall: { toolCallId: 'fixture', title: 'Read fixture metadata', kind: 'read' },
     options: [{ optionId: 'allow', name: 'Allow once', kind: 'allow_once' }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' }],
   }));
-  const pending = rt.sessionLiveModels(sessionId)!.states.state.snapshot().data.pendingPermissions;
+  const pending = rt.sessionLiveModels(conversation)!.states.state.snapshot().data.pendingPermissions;
   expect(pending).toHaveLength(automatic ? 0 : 1);
-  if (!automatic) rt.resolvePermission(sessionId, pending[0]!.requestId, 'reject');
+  if (!automatic) rt.resolvePermission(conversation, pending[0]!.requestId, 'reject');
   await expect(answer).resolves.toMatchObject({ outcome: { optionId: automatic ? 'allow' : 'reject' } });
 }
 
@@ -174,5 +175,145 @@ it.each(cases)('$phase:$order:$chunk:$path', async scenario => {
     timer.mockRestore();
     await fixture.close();
     vi.useRealTimers();
+  }
+});
+
+// All peers intentionally return the same native ID. No real tool is run.
+type Trial = 'table' | 'selection' | 'both' | 'parallel' | 'failure' | 'cancel' | 'drain' | 'capacity' | 'overflow';
+function loadBoundary(trial: Trial, path: string) {
+  const peers: { client: AcpClient; report: (data: string) => Promise<void>; targets: string[] }[] = [];
+  const pending = Promise.withResolvers<void>();
+  const sessions = makeAcpHarness({
+    liveSettings: pluginRegistry.get('opencode')!.capabilities.acp.liveSettings,
+    providerId: 'opencode',
+    autoApproveModes: { 'read-only': { id: 'build' }, 'full-access': { id: 'full-access' } },
+    acpBehavior: {
+      buildSpawn: () => ({ command: 'fixture', args: [], env: {} }),
+      connect: (_io, toClient) => {
+        const index = peers.length;
+        const stdin = new PassThrough();
+        const stdout = new PassThrough();
+        const send = (frames: string) => { stdout.write(frames); };
+        const targets: string[] = [];
+        const first = index === 0;
+        const response = options(trial === 'parallel' && !first);
+        sessions.lastChild.onExit(() => { stdout.end(); stdin.end(); });
+        stdin.on('data', (data: Buffer) => {
+          const { method, id, params } = JSON.parse(data.toString()) as { method: string; id: number; params: { value: string; sessionId: string } };
+          const reply = (result: object) => line({ id, result });
+          if (method === 'initialize') return send(reply({ protocolVersion: 1,
+            agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {} } } }));
+          if (method === 'session/set_config_option') {
+            targets.push(params.sessionId);
+            return send(reply({ configOptions: options(false, params.value) }));
+          }
+          const fresh = method === 'session/new' || (method === 'session/fork' && path === 'ephemeral');
+          if (first && (fresh || method === 'session/load')) {
+            if (trial === 'cancel') { send(foreign('table')); pending.resolve(); return; }
+            if (trial === 'failure') return send(foreign('selection') + line({ id, error: { code: -32603, message: 'fixture unavailable' } }));
+          }
+          if (fresh) {
+            return send(reply({ sessionId: native, configOptions: response }));
+          }
+          if (method === 'session/fork') return send((first ? earlyReports(trial) : '') + reply({ sessionId: native }));
+          if (method !== 'session/load') return send(reply({}));
+          const answer = reply({ configOptions: response });
+          if (first && trial === 'parallel') pending.resolve();
+          send(answer + foreign(trial));
+        });
+        return connectStdioAcp({ stdin, stdout }, agent => {
+          const client = toClient(agent);
+          let arrived: (() => void) | undefined;
+          peers.push({ client, targets, report: data => new Promise<void>(resolve => {
+            let left = data.trim().split('\n').length;
+            arrived = () => { if (--left === 0) resolve(); };
+            send(data);
+          }) });
+          return { ...client, sessionEvent(params) { client.sessionEvent(params); arrived?.(); } };
+        });
+      },
+    },
+  });
+  return { peers, rt: new AcpRuntime(sessions.deps), pending: pending.promise };
+}
+
+function earlyReports(trial: Trial) {
+  const early = update({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' });
+  if (trial === 'capacity' || trial === 'overflow') {
+    const reports = (early + foreign('selection')).repeat(128);
+    return reports + (trial === 'overflow' ? early : '');
+  }
+  return trial === 'drain' ? early : '';
+}
+
+function foreign(trial: Trial) {
+  const table = update({ sessionUpdate: 'config_option_update', configOptions: options(true, 'plan') }, 'other-id');
+  const selection = update({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' }, 'other-id');
+  return trial === 'table' ? table : trial === 'selection' ? selection : trial === 'both' ? table + selection : '';
+}
+
+const boundaries = [
+  ...(['table', 'selection', 'both', 'failure', 'cancel'] as const).flatMap(trial => ['load', 'fork'].map(path => ({ trial, path }))),
+  ...(['failure', 'cancel'] as const).flatMap(trial => ['new', 'ephemeral'].map(path => ({ trial, path }))),
+  ...(['drain', 'capacity', 'overflow'] as const).map(trial => ({ trial, path: 'fork' })),
+  { trial: 'parallel' as const, path: 'load' },
+];
+
+it.each(boundaries)('registration: $path $trial', async ({ trial, path }) => {
+  const { rt, pending, peers } = loadBoundary(trial, path);
+  const start = (id = sessionId) => {
+    const input = makeStartInput({ sessionId: id, providerId: 'opencode', permissionMode: 'full-access' });
+    // Retry a failed replay on new: no subsequent load may mask a leaked loading marker.
+    if (path === 'new' || (trial === 'drain' && peers.length)) return rt.startSession(input);
+    if (path === 'load') return rt.startSession({ ...input, providerSessionId: native });
+    return rt.startSession({ ...input, forkFromProviderSessionId: 'parent-native', sourceSessionId: path === 'ephemeral' ? 'parent' : undefined });
+  };
+  const timer = vi.spyOn(performance, 'now').mockReturnValue(0);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    if (['failure', 'cancel', 'drain', 'overflow'].includes(trial)) {
+      if (trial === 'drain') {
+        const push = SessionCell.prototype.push;
+        vi.spyOn(SessionCell.prototype, 'push').mockImplementation(function (this: SessionCell, event, submitted) {
+          if (event.kind === 'mode_selected') throw new Error('fixture drain');
+          return push.call(this, event, submitted);
+        });
+      }
+      const first = start();
+      if (trial === 'cancel') { await pending; await rt.stopSession(sessionId); }
+      const failed = await first;
+      expect(failed).toMatchObject({ success: false });
+      if (trial === 'overflow') expect(JSON.stringify(failed)).toContain('Too many configuration reports');
+      if (trial === 'drain') {
+        vi.mocked(SessionCell.prototype.push).mockRestore();
+        expect(JSON.stringify(failed)).toContain('fixture drain');
+      }
+    }
+    const ids = trial === 'parallel' ? [sessionId, 'second'] : [sessionId];
+    const expectedPeers = peers.length + ids.length;
+    const starts = [start()];
+    if (trial === 'parallel') { await pending; starts.push(start('second')); }
+    const results = await Promise.all(starts);
+    expect(peers).toHaveLength(expectedPeers);
+    for (const [i, id] of ids.entries()) {
+      const peer = peers[peers.length - ids.length + i]!;
+      expect.soft(results[i]).toMatchObject({ success: true, data: { providerSessionId: native } });
+      // Repeat the unknown ID after load has settled, then publish the coalesced state.
+      await peer.report(foreign(trial) || foreign('both'));
+      vi.runOnlyPendingTimers();
+      const state = rt.sessionLiveModels(id)!.states.config.snapshot().data;
+      expect.soft(state.modeOptions?.available.map(m => m.id)).toEqual(i ? ['build', 'plan', 'full-access'] : ['build', 'plan']);
+      expect.soft(state.modeOptions?.selected).toBe(i ? 'full-access' : 'build');
+      expect.soft(state.modelOptions?.selected).toBe(i ? 'mini' : 'pro');
+      expect.soft(JSON.stringify(rt.getChatHistory(id)).includes('full-access-unavailable')).toBe(!i);
+      await checkDecision(rt, peer.client, Boolean(i), id);
+      expect(await rt.setModeOption(id, 'plan')).toMatchObject({ success: true, data: { effectiveValue: 'plan' } });
+      expect(peer.targets.at(-1)).toBe(native);
+    }
+  } finally {
+    timer.mockRestore();
+    if (trial === 'drain') vi.restoreAllMocks();
+    vi.useRealTimers();
+    await rt.dispose();
   }
 });

@@ -2,16 +2,20 @@ import type { NormalizedEvent } from '@gugu/session-core/acp';
 import type { AcpConnectionContext } from '../connection/source';
 import type { SessionRecord } from './session-manager-record';
 
-export class ProviderSessionRoutes {
-  private readonly routes = new Map<string, Map<string, string>>();
-  private readonly loadingSessions = new Map<string, Set<string>>();
+type Process = AcpConnectionContext['process'];
+type Report = { id: string; event: NormalizedEvent };
+// A stalled opening must not keep an unbounded list, even across different reported IDs.
+const MAX_OPENING_REPORTS = 256;
 
-  // A new/fork RPC has no routable id yet. Keep the original wire-stamped events,
-  // scoped to this process instance, until its reply identifies the matching stream.
-  private readonly opening = new WeakMap<AcpConnectionContext['process'], Map<string, NormalizedEvent[]>>();
+export class ProviderSessionRoutes {
+  // Each conversation owns its adapter. Neither a reused process key nor a native
+  // ID seen in a notification identifies the owner of a different process.
+  private readonly active = new WeakMap<Process, SessionRecord>();
+  private readonly opening = new WeakMap<Process, Report[] | null>();
 
   beginOpening({ process }: AcpConnectionContext): void {
-    this.opening.set(process, new Map());
+    this.active.delete(process);
+    this.opening.set(process, []);
   }
 
   endOpening({ process }: AcpConnectionContext): void {
@@ -20,55 +24,30 @@ export class ProviderSessionRoutes {
 
   holdConfig({ process }: AcpConnectionContext, id: string, event: NormalizedEvent): boolean {
     const pending = this.opening.get(process);
-    if (!pending || (event.kind !== 'config' && event.kind !== 'modes_state' && event.kind !== 'mode_selected')) return false;
-    const updates = pending.get(id);
-    if (updates) updates.push(event);
-    else pending.set(id, [event]);
+    if (pending === undefined || (event.kind !== 'config' && event.kind !== 'modes_state' && event.kind !== 'mode_selected')) return false;
+    // On overflow release the data immediately and fail on binding; never use a partial table.
+    if (pending?.length === MAX_OPENING_REPORTS) this.opening.set(process, null);
+    else pending?.push({ id, event });
     return true;
   }
 
   registerOpening(connection: AcpConnectionContext, id: string, record: SessionRecord): void {
-    record.cell.setAcpSessionId(id);
-    this.registerRoute(connection.key, id, record.input.sessionId);
-    const updates = this.opening.get(connection.process)?.get(id);
+    const pending = this.opening.get(connection.process);
     this.endOpening(connection);
-    for (const update of updates ?? []) record.cell.push(update);
+    if (pending === null) throw new Error('Too many configuration reports before session registration');
+    record.cell.setAcpSessionId(id);
+    this.active.set(connection.process, record);
+    for (const report of pending ?? []) if (report.id === id) record.cell.push(report.event);
   }
 
-  resolveSessionForProviderSession(processKey: string, acpSessionId: string): string | null {
-    const route = this.routes.get(processKey)?.get(acpSessionId);
-    if (route) return route;
-    const pending = this.loadingSessions.get(processKey)?.values().next().value;
-    if (!pending) return null;
-    this.registerRoute(processKey, acpSessionId, pending);
-    return pending;
+  resolve({ process }: AcpConnectionContext, id: string): SessionRecord | undefined {
+    const record = this.active.get(process);
+    if (record && (record.cell.acpSessionId === id || record.childProviderSessionIds.has(id))) return record;
+    return undefined;
   }
 
-  registerRoute(processKey: string, acpSessionId: string, sessionId: string): void {
-    const byProviderSession = this.routes.get(processKey);
-    if (byProviderSession) byProviderSession.set(acpSessionId, sessionId);
-    else this.routes.set(processKey, new Map([[acpSessionId, sessionId]]));
-  }
-
-  unregisterRoutes(processKey: string, sessionId: string): void {
-    const bySession = this.routes.get(processKey);
-    if (!bySession) return;
-    for (const [providerSessionId, mappedSessionId] of bySession) {
-      if (mappedSessionId === sessionId) bySession.delete(providerSessionId);
-    }
-    if (bySession.size === 0) this.routes.delete(processKey);
-  }
-
-  addLoading(processKey: string, sessionId: string): void {
-    const loading = this.loadingSessions.get(processKey);
-    if (loading) loading.add(sessionId);
-    else this.loadingSessions.set(processKey, new Set([sessionId]));
-  }
-
-  removeLoading(processKey: string, sessionId: string): void {
-    const loading = this.loadingSessions.get(processKey);
-    if (!loading) return;
-    loading.delete(sessionId);
-    if (loading.size === 0) this.loadingSessions.delete(processKey);
+  unregister({ process }: AcpConnectionContext): void {
+    this.active.delete(process);
+    this.opening.delete(process);
   }
 }
