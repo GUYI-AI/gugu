@@ -239,42 +239,51 @@ it('keeps the star visible while the read receipt stays in the dev row slot', as
   expect(ringSlot()).toEqual(['100%', '0px', 'absolute'])
 })
 
-// Item 26 is the phone's: a desktop keeps a bubble's own time on a line of its own where it was, at the left.
-it.each([[390, true], [1100, false]])('at %ipx (phone: %s) my own photo\'s time ends at its bubble\'s right on a phone only; a received one stays at the left', async (width, phone) => {
+// A time on a line of its own ends at its bubble's right on a phone and a desktop alike, mine or received: under a
+// photo, a starred captioned photo and a file.
+it.each([[390, true], [1100, false]])('at %ipx (phone: %s) a time on a line of its own ends at its bubble\'s right, mine or received', async (width, phone) => {
   await page.viewport(width, 800)
   // As in the app, <html> says phone (@@@phone-root); a desktop never sets it.
   document.documentElement.toggleAttribute('data-phone-root', phone)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   harness.container.style.width = `${width}px`
-  // A photo bubble is wider than its time (the picture sets it); this fixture's picture is a pixel, so the width is given.
+  // Wide enough that a time at the left and one at the right are far apart (a fixture picture is a pixel).
   harness.container.style.setProperty('--gg-message-bubble-width', '240px')
   const props = { compactMobile: width < 500, onReaction: vi.fn(), onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn() }
-  const own = { ...picture('own-photo'), reply_to_message_id: null }
-  const received = { ...picture('received-photo'), reply_to_message_id: null, is_mine: false, sender_user_id: 'peer' }
-  files.set(own.id, staticImage)
-  files.set(received.id, staticImage)
-  await renderWithAppProviders(harness, <>
-    <div id="sent-photo"><MessageBubble msg={own} {...props} /></div>
-    <div id="received-photo"><MessageBubble msg={received} {...props} /></div>
-  </>)
-  await until('both photos decode', () => [...harness.container.querySelectorAll<HTMLImageElement>(image)]
-    .filter(img => img.complete && img.naturalWidth > 0).length === 2)
-  // The time row spans its bubble; the time and the star's slot after it sit at one end of the row.
-  const geometry = (row: string) => {
-    const target = harness.container.querySelector<HTMLElement>(`#${row} ${bubble}`)!
+  const kinds = {
+    photo: ['pigeon.png', 'image/png', undefined],
+    captioned: ['pigeon.png', 'image/png', 'A pigeon on the sill'],
+    file: ['notes.pdf', 'application/pdf', undefined],
+  } as const
+  const rows = Object.entries(kinds).flatMap(([kind, [name, mime, caption]]) => [true, false].map(mine => {
+    const id = `${mine ? 'sent' : 'received'}-${kind}`
+    return messageItemFromRow({
+      id, chat_id: 'room', sender_user_id: mine ? 'me' : 'peer', seq: 1, content_type: 'attachment',
+      file_item_id: 'group-file-' + id, content: attachmentEnvelope(name, 140, mime, caption), created_at: '2026-12-10T01:30:00Z',
+    }, 'me')!
+  }))
+  for (const row of rows) {
+    if (row.id.endsWith('photo') || row.id.endsWith('captioned')) files.set(row.id, staticImage)
+    if (row.id.endsWith('captioned')) starred.add(row.id)
+  }
+  await renderWithAppProviders(harness, <>{rows.map(row => <div key={row.id} id={row.id}><MessageBubble msg={row} {...props} /></div>)}</>)
+  await until('the photos decode', () => [...harness.container.querySelectorAll<HTMLImageElement>(image)]
+    .filter(img => img.complete && img.naturalWidth > 0).length === 4)
+  for (const row of rows) {
+    const target = harness.container.querySelector<HTMLElement>(`#${row.id} ${bubble}`)!
     expect(target.hasAttribute('data-message-bubbleless')).toBe(false)
     const time = target.querySelector<HTMLElement>(':scope > [data-message-time]:not([data-inline])')!
     const text = [...time.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())!
     const range = document.createRange()
     range.selectNodeContents(text)
-    return { row: time.getBoundingClientRect(), text: range.getBoundingClientRect(), slot: time.querySelector('.msg-star-slot')!.getBoundingClientRect() }
+    const at = { bubble: target.getBoundingClientRect(), text: range.getBoundingClientRect(), slot: time.querySelector('.msg-star-slot')!.getBoundingClientRect() }
+    expect(at.bubble.width - at.text.width - at.slot.width, `${row.id}: room to tell the two ends apart`).toBeGreaterThan(80)
+    // The time, and the star's slot after it, end at the bubble's right, inside its padding. A phone hides an empty
+    // star slot (no room kept for a star): the time itself ends the row there.
+    const end = (at.slot.width ? at.slot.right : at.text.right)
+    const inset = at.bubble.right - end
+    expect(inset, `${row.id}: the time ends at the right`).toBeGreaterThanOrEqual(0)
+    expect(inset, `${row.id}: the time ends at the right`).toBeLessThan(20)
   }
-  const sent = geometry('sent-photo')
-  expect(sent.row.width, 'the time row spans the bubble').toBeGreaterThan(sent.text.width + sent.slot.width + 40)
-  // A phone hides an empty star slot (no room kept for a star): the time itself ends the row there.
-  if (phone) expect(Math.abs((sent.slot.width ? sent.slot.right : sent.text.right) - sent.row.right), 'my time ends at the right').toBeLessThan(1)
-  else expect(Math.abs(sent.text.left - sent.row.left), 'a desktop keeps my time at the left').toBeLessThan(1)
-  const got = geometry('received-photo')
-  expect(Math.abs(got.text.left - got.row.left), 'a received time stays at the left').toBeLessThan(1)
 })
