@@ -357,6 +357,7 @@ describe('0046 network sources store before they return', () => {
   it('a view change replaces the stored rows with one request and one write: the list is never published emptied', async () => {
     await seedView(0)
     const calls = watch()
+    network.rpc.mockClear()
     // I hid message 2 on another device: my view is now 1, and only 3 is in it.
     network.rpc.mockImplementation(answerOpen)
     await openConversation('account', 'chat')
@@ -369,6 +370,7 @@ describe('0046 network sources store before they return', () => {
   it('rows stored before their view was known are read again from nothing, and still replaced in one write', async () => {
     await seedView()
     const calls = watch()
+    network.rpc.mockClear()
     network.rpc.mockImplementation(answerOpen)
     await openConversation('account', 'chat')
     expect(network.rpc.mock.calls.map(([, args]) => [(args as { p_tail_seq: number }).p_tail_seq, (args as { p_view_v: number | null }).p_view_v])).toEqual([[3, null], [0, null]])
