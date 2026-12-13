@@ -1,6 +1,6 @@
 import { endedTurnIds, ranFrom, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
-import { drawnWith, insertTurn, type HeldInsert } from './inserts';
+import { drawnWith, insertTurn, withoutRanInserts, type HeldInsert } from './inserts';
 import { InsertEchoes } from './insert-echoes';
 import { guguToolEvent } from '../acp/transport/gugu-tool-identity';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts } from './host-prompts';
@@ -1339,7 +1339,9 @@ class RecordTimeline implements SessionTimeline {
     // the session was sent before "continue in a new engine session" was clicked, and runs after the line that click wrote
     // (`restart@…`, dated at the click). Earlier builds sorted by send time, and a second restart on one copied that order
     // into the journal; read by run time, every restart line goes back above the first turn its session ran.
-    const lines = [...this.journalTurns.values(), ...[...this.undelivered.values()].map((insert) => this.ownInsertTurn(insert))]
+    // A held message's own turn, copied there by a restart while it was held, steps aside once the journal has the turn
+    // it ran in (`withoutRanInserts`), whichever restart copied it.
+    const lines = [...withoutRanInserts([...this.journalTurns.values()]), ...[...this.undelivered.values()].map((insert) => this.ownInsertTurn(insert))]
       .sort((a, b) => (ranFrom(a) ?? -Infinity) - (ranFrom(b) ?? -Infinity));
     const places: number[] = [];
     const starts = [...this.stored.startedAt, ...this.residentRows().map((turn) => turn.startedAt ?? null)];

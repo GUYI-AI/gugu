@@ -139,9 +139,25 @@ export function echoesIn(items: readonly TranscriptItem[], drawn: readonly Timel
 
 const inputIndexes = new WeakMap<readonly TimelineInsert[], ReturnType<typeof deliveryInputIndex>>();
 
+const insertTurnId = (id: string) => `pending:${id}:turn`;
+
+/**
+ * `turns` without a message's own turn (`insertTurn`) where another of them holds that message: the turn it went into.
+ * One message, drawn once, where it ran.
+ */
+export function withoutRanInserts(turns: readonly TranscriptTurn[]): TranscriptTurn[] {
+  const own = (turn: TranscriptTurn) => {
+    const only = turn.items.length === 1 ? turn.items[0]! : null;
+    return only?.kind === 'message' && turn.id === insertTurnId(only.id) ? only.id : null;
+  };
+  const ran = new Set(turns.flatMap((turn) => own(turn) !== null ? []
+    : turn.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.id] : [])));
+  return turns.filter((turn) => { const id = own(turn); return id === null || !ran.has(id); });
+}
+
 /** An insert that arrived while no turn ran, as a turn of its own (the page's own copy of a message on its way has this id too). */
 export function insertTurn(insert: TimelineInsert): TranscriptTurn {
-  return { id: `pending:${insert.id}:turn`, seq: 0, initiator: readDeliveryEnvelope(insert.text) ? 'agent' : 'user',
+  return { id: insertTurnId(insert.id), seq: 0, initiator: readDeliveryEnvelope(insert.text) ? 'agent' : 'user',
     ...(insert.sentAt !== undefined ? { startedAt: insert.sentAt } : {}), items: [insertItem(insert)] };
 }
 
