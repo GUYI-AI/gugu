@@ -65,7 +65,7 @@ export function AliasInput({ alias, onSave, className, ...input }: {
       title={failed || input.title}
       className={cn('min-w-0 rounded-[var(--radius-document)] border-0 bg-transparent outline-none [font-family:inherit] placeholder:text-[var(--faint-fg)] hover:bg-[var(--bg-secondary)] focus:bg-[var(--bg-secondary)] focus:text-[var(--fg)]', className)}
       // Inline, so it wins over any host colour: the failure keeps the value's look, only in the danger colour.
-      style={failed ? { ...input.style, color: 'var(--danger)', boxShadow: 'inset 0 -1px 0 var(--danger)' } : input.style}
+      style={failed ? { ...input.style, color: 'var(--danger-fg)', boxShadow: 'inset 0 -1px 0 var(--danger)' } : input.style}
       onChange={(event) => { setDraft(event.target.value); setFailure(null) }}
       onBlur={() => void save()}
       onKeyDown={(event) => {
