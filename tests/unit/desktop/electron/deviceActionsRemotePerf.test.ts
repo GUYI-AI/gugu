@@ -1,0 +1,63 @@
+// A request from another device of this account: perf.* runs and its result goes back on that asker's topic; every other
+// action is refused by this device itself, whatever the caller checked before sending.
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createDeviceActionsRuntime } from '../../../../apps/desktop/electron/device-actions/runtime'
+import { createClipboardFamily } from '../../../../apps/desktop/electron/device-actions/families/clipboard'
+import { createPerfFamily } from '../../../../apps/desktop/electron/device-actions/families/perf'
+import { DEVICE_ACTION_RESULT_ACK_RPC_TYPE, DEVICE_ACTION_RESULT_EVENT, DEVICE_ACTION_RPC_TYPE } from '@gugu/core/shared/deviceActions'
+import type { DeviceRpcHandlerContext } from '@gugu/core/cloud/deviceRpcResponder'
+
+let userData: string
+let runtime: ReturnType<typeof createDeviceActionsRuntime>
+const clipboardRead = vi.fn(() => 'secret')
+const capture = vi.fn(async (seconds: number) => ({ seconds, mainThreadBusyMs: 1, longTasks: 0, longTaskMs: 0, sessions: [] }))
+
+beforeEach(() => {
+  userData = mkdtempSync(join(tmpdir(), 'gugu-remote-perf-'))
+  runtime = createDeviceActionsRuntime({
+    userData, deviceId: async () => 'mac', platform: 'linux', serverMode: false, isPackaged: false, nativeDir: null,
+    families: [createPerfFamily(), createClipboardFamily()],
+    deps: { clipboardRead, perf: { snapshot: vi.fn(), history: vi.fn(), capture } } as unknown as Parameters<typeof createDeviceActionsRuntime>[0]['deps'],
+    openSystemSettings: async () => undefined, log: { info: vi.fn(), warn: vi.fn() },
+  })
+})
+afterEach(() => {
+  runtime.dispose()
+  rmSync(userData, { recursive: true, force: true })
+})
+
+const call = (action: string, callId: string) => ({ v: 1, call_id: callId, action, args: {}, timeout_ms: 30_000, deadline_at: new Date(Date.now() + 60_000).toISOString() })
+const remote = (publishEvent = vi.fn()) => ({ request: { type: DEVICE_ACTION_RPC_TYPE, request_id: 'r', user_id: 'u', payload: null }, env: {}, publishEvent }) as DeviceRpcHandlerContext & { publishEvent: ReturnType<typeof vi.fn> }
+
+it('runs a remote perf.capture and publishes its result on the asker topic, not the local sink', async () => {
+  await runtime.connect('perf')
+  const localSink = vi.fn()
+  runtime.setLocalEventSink(localSink)
+  const ctx = remote()
+  const handlers = runtime.rpcHandlers()
+  expect(await handlers[DEVICE_ACTION_RPC_TYPE](call('perf.capture', 'c1'), ctx)).toEqual({ result: { v: 1, call_id: 'c1', state: 'accepted' } })
+  await vi.waitFor(() => expect(ctx.publishEvent).toHaveBeenCalledWith(expect.objectContaining({ type: DEVICE_ACTION_RESULT_EVENT, call_id: 'c1', result: expect.objectContaining({ ok: true, data: expect.objectContaining({ seconds: 10 }) }) })))
+  expect(capture).toHaveBeenCalledWith(10)
+  expect(localSink).not.toHaveBeenCalled()
+  expect(await handlers[DEVICE_ACTION_RESULT_ACK_RPC_TYPE]({ call_id: 'c1' }, ctx)).toEqual({ result: { call_id: 'c1', acknowledged: true } })
+})
+
+it('refuses a remote non-perf action itself, even connected and sent by a caller that skipped its own check', async () => {
+  await runtime.connect('clipboard')
+  const ctx = remote()
+  const reply = await runtime.rpcHandlers()[DEVICE_ACTION_RPC_TYPE](call('clipboard.read', 'c2'), ctx)
+  expect(reply).toMatchObject({ error: { code: 'device_scope_mismatch' } })
+  expect(clipboardRead).not.toHaveBeenCalled()
+  expect(ctx.publishEvent).not.toHaveBeenCalled()
+  // The same action from this computer still runs.
+  expect(await runtime.callLocal(DEVICE_ACTION_RPC_TYPE, call('clipboard.read', 'c3'))).toMatchObject({ result: { state: 'accepted' } })
+  await vi.waitFor(() => expect(clipboardRead).toHaveBeenCalledOnce())
+})
+
+it('answers a remote perf call not_granted when this device has not connected perf', async () => {
+  const reply = await runtime.rpcHandlers()[DEVICE_ACTION_RPC_TYPE](call('perf.snapshot', 'c4'), remote())
+  expect(reply).toMatchObject({ result: { ok: false, code: 'not_granted' } })
+})

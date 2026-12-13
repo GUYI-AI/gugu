@@ -76,8 +76,12 @@ interface DeviceActionHostOptions {
 }
 
 export interface DeviceActionHost {
-  /** `device.action` 的 RPC 处理器:回「收到」,或开工前就判出来的终局结果。 */
-  handleCall(payload: unknown): Promise<DeviceRpcResponse<unknown>>
+  /**
+   * `device.action` 的 RPC 处理器:回「收到」,或开工前就判出来的终局结果。
+   * `publishEvent`: where this call's progress and result go when it came from another device (its asker's topic);
+   * omitted, the host's own `publishEvent`.
+   */
+  handleCall(payload: unknown, publishEvent?: (payload: unknown) => Promise<unknown> | unknown): Promise<DeviceRpcResponse<unknown>>
   /** `device.action.result_ack` 的 RPC 处理器。 */
   handleResultAck(payload: unknown): DeviceRpcResponse<unknown>
   dispose(): void
@@ -105,9 +109,10 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
           ...(outcome.confirm ? { confirm: outcome.confirm } : {}),
         }
 
-  const publish = (payload: unknown) => {
+  type Sink = DeviceActionHostOptions['publishEvent']
+  const publish = (sink: Sink, payload: unknown) => {
     try {
-      void Promise.resolve(options.publishEvent(payload)).catch((error: unknown) =>
+      void Promise.resolve(sink(payload)).catch((error: unknown) =>
         log?.warn({ err: error instanceof Error ? error.message : String(error) }, 'device action event publish failed'))
     } catch (error) {
       log?.warn({ err: error instanceof Error ? error.message : String(error) }, 'device action event publish failed')
@@ -128,11 +133,11 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     }
   }
 
-  const deliver = (result: DeviceActionResult) => {
+  const deliver = (result: DeviceActionResult, sink: Sink) => {
     const entry: Finished = { result, at: now(), resendUntil: now() + DEVICE_ACTION_RESULT_RESEND_FOR_MS }
     finished.set(result.call_id, entry)
     prune()
-    const send = () => publish({ type: DEVICE_ACTION_RESULT_EVENT, v: DEVICE_ACTION_PROTOCOL_VERSION, call_id: result.call_id, result })
+    const send = () => publish(sink, { type: DEVICE_ACTION_RESULT_EVENT, v: DEVICE_ACTION_PROTOCOL_VERSION, call_id: result.call_id, result })
     send()
     // 没收到「结果收到」就每 5 秒再推一次,最多 10 分钟(广播会丢,调用方也可能刚重连)。
     entry.resend = setInterval(() => {
@@ -160,7 +165,7 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     }
   }
 
-  const execute = async (call: DeviceActionCallPayload): Promise<void> => {
+  const execute = async (call: DeviceActionCallPayload, sink: Sink): Promise<void> => {
     const executionStarted = now()
     const startedAt = new Date(executionStarted).toISOString()
     const remainingMs = () => Math.max(0, executionStarted + call.timeout_ms - now())
@@ -185,7 +190,7 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
           controller.abort(new Error('revoked'))
           return
         }
-        publish({
+        publish(sink, {
           type: DEVICE_ACTION_PROGRESS_EVENT,
           v: DEVICE_ACTION_PROTOCOL_VERSION,
           state: 'running',
@@ -229,11 +234,11 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
     const result = stamp(call.call_id, outcome)
     record(call, startedAt, result, new Date(now()).toISOString())
     log?.info({ callId: call.call_id, action: call.action, ok: result.ok, ...(result.ok ? {} : { code: result.code }) }, 'device action finished')
-    if (!disposed) deliver(result)
+    if (!disposed) deliver(result, sink)
   }
 
   return {
-    async handleCall(payload) {
+    async handleCall(payload, publishEvent = options.publishEvent) {
       const call = parseDeviceActionCallPayload(payload)
       if (!call) {
         const callId = payload && typeof payload === 'object' && typeof (payload as { call_id?: unknown }).call_id === 'string'
@@ -259,7 +264,7 @@ export function createDeviceActionHost(options: DeviceActionHostOptions): Device
       if (!permit.ok) return refuse({ ok: false, code: permit.code, message: permit.message })
       const early = await Promise.resolve(provider.preflight?.(call.action, call.args) ?? null)
       if (early) return refuse(early)
-      const job = execute(call)
+      const job = execute(call, publishEvent)
         .catch((error: unknown) => log?.warn({ callId: call.call_id, err: error instanceof Error ? error.message : String(error) }, 'device action crashed'))
         .finally(() => running.delete(call.call_id))
       running.set(call.call_id, job)

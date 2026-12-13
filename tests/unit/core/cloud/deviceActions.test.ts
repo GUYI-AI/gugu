@@ -371,6 +371,56 @@ describe('调用方(DeviceActionCaller)', () => {
     })
     expect(await caller.call({ deviceId: 'mac', action: 'calendar.events.create' })).toMatchObject({ ok: true, data: 1 })
   })
+
+  describe('another device of this account', () => {
+    const withPerf: DeviceActionsCapability = {
+      ...manifest,
+      actions: [...manifest.actions, { name: 'perf.capture', group: 'perf', title: '录', description: '', risk: 'low', confirm: 'never', input_schema: { type: 'object' }, available: true }],
+    }
+    const devices = async () => [target({ device_id: 'here', actions: withPerf }), target({ device_id: 'air', label: 'Air', this_machine: false, actions: withPerf })]
+
+    it('sends perf.* there and takes its result; asks no grant of this computer for it', async () => {
+      const askGrant = vi.fn(async () => null)
+      const caller: DeviceActionCaller = createDeviceActionCaller({
+        listDevices: devices,
+        newCallId: () => 'p1',
+        rpc: vi.fn(async (deviceId: string, type: string) => {
+          if (type !== DEVICE_ACTION_RPC_TYPE) return { result: {} }
+          setTimeout(() => caller.onEvent(deviceId, { type: DEVICE_ACTION_RESULT_EVENT, call_id: 'p1', result: { v: 1, ok: true, call_id: 'p1', data: { seconds: 5 } } }), 5)
+          return { result: { v: 1, call_id: 'p1', state: 'accepted' } }
+        }),
+      })
+      expect(await caller.call({ deviceId: 'air', action: 'perf.capture', askGrant })).toMatchObject({ ok: true, data: { seconds: 5 } })
+      expect(askGrant).not.toHaveBeenCalled()
+    })
+
+    it('a device of another account is not in the list: unknown_device, nothing sent', async () => {
+      const rpc = vi.fn()
+      const caller = createDeviceActionCaller({ listDevices: devices, rpc })
+      expect(await caller.call({ deviceId: 'someone-elses-mac', action: 'perf.capture' })).toMatchObject({ ok: false, code: 'unknown_device' })
+      expect(rpc).not.toHaveBeenCalled()
+    })
+
+    it('any other action there stays device_scope_mismatch, nothing sent', async () => {
+      const rpc = vi.fn()
+      const askGrant = vi.fn(async () => null)
+      const caller = createDeviceActionCaller({ listDevices: devices, rpc })
+      expect(await caller.call({ deviceId: 'air', action: 'calendar.events.create', askGrant })).toMatchObject({ ok: false, code: 'device_scope_mismatch' })
+      expect(rpc).not.toHaveBeenCalled()
+      expect(askGrant).not.toHaveBeenCalled()
+    })
+
+    it('this computer is unchanged: any action goes out and its grant is asked here', async () => {
+      const rpc = vi.fn(async () => ({ result: { v: 1, ok: true, call_id: 'h', data: 1 } }))
+      const askGrant = vi.fn(async () => null)
+      const caller = createDeviceActionCaller({ listDevices: devices, rpc })
+      for (const action of ['calendar.events.create', 'perf.capture']) {
+        expect(await caller.call({ deviceId: 'here', action, askGrant })).toMatchObject({ ok: true })
+      }
+      expect(askGrant).toHaveBeenCalledTimes(2)
+      expect(rpc.mock.calls.filter((c) => c[1] === DEVICE_ACTION_RPC_TYPE).map((c) => c[0])).toEqual(['here', 'here'])
+    })
+  })
 })
 
 describe('登记清单的解析', () => {

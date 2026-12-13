@@ -9,6 +9,7 @@ import { enUSDeviceActionGroups, zhCNDeviceActionGroups } from '../../shared/loc
 import {
   DEVICE_ACTION_RESULT_ACK_RPC_TYPE,
   DEVICE_ACTION_RPC_TYPE,
+  crossDeviceAction,
   deviceScopeError,
   type DeviceActionsCapability,
 } from '@gugu/core/shared/deviceActions'
@@ -215,9 +216,15 @@ export function createDeviceActionsRuntime(input: {
     },
     connect,
     rpcHandlers: () => ({
-      // Remote requests never reach the provider, confirmation or action-result cache.
-      [DEVICE_ACTION_RPC_TYPE]: async () => ({ error: deviceScopeError(await input.deviceId()) }),
-      [DEVICE_ACTION_RESULT_ACK_RPC_TYPE]: async () => ({ error: deviceScopeError(await input.deviceId()) }),
+      // Another device of this account may run crossDeviceAction ones (decided here, whatever the caller checked);
+      // every other remote request never reaches the provider, confirmation or action-result cache.
+      [DEVICE_ACTION_RPC_TYPE]: async (payload, ctx) => {
+        const action = (payload as { action?: unknown } | null)?.action
+        if (typeof action === 'string' && crossDeviceAction(action)) return host.handleCall(payload, ctx.publishEvent)
+        return { error: deviceScopeError(await input.deviceId()) }
+      },
+      // Only stops re-sending a finished result; local calls' ids never leave this computer.
+      [DEVICE_ACTION_RESULT_ACK_RPC_TYPE]: async (payload) => host.handleResultAck(payload),
     }),
     async callLocal(type, payload) {
       if (type === DEVICE_ACTION_RPC_TYPE) return host.handleCall(payload)

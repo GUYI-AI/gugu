@@ -15,6 +15,7 @@ import {
   DEVICE_ACTION_RESULT_EVENT,
   DEVICE_ACTION_RPC_TYPE,
   clampDeviceActionTimeout,
+  crossDeviceAction,
   deviceScopeError,
   isDeviceActionAccepted,
   normalizeDeviceActionsCapability,
@@ -135,7 +136,7 @@ export function createDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
       return fail(callId, 'unsupported', `「${device.label}」是咕咕 server,不提供设备动作;要用屏幕、剪贴板、通知这些,请调用户自己的电脑或手机`)
     }
     // this_machine is computed by the host's device directory, not by model input.
-    if (device.this_machine !== true) {
+    if (device.this_machine !== true && !crossDeviceAction(input.action)) {
       const error = deviceScopeError(device.device_id)
       return fail(callId, error.code, error.message)
     }
@@ -257,7 +258,8 @@ export function createDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
       const deviceId = device.device_id
       const unavailable = unavailableAction(device, callId, input)
       if (unavailable) return unavailable
-      const refused = input.askGrant ? await input.askGrant() : null
+      // Only this computer's grants can be asked for here; another device answers not_granted for itself.
+      const refused = input.askGrant && device.this_machine === true ? await input.askGrant() : null
       if (refused) return fail(callId, refused.code, refused.message)
       const timeoutMs = clampDeviceActionTimeout(input.timeoutMs)
       const startedAt = now()
