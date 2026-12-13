@@ -285,7 +285,7 @@ export function initialSessionStream(key: TimelineCacheKey | null): SessionStrea
 }
 
 /** The fields one step of a stream changes, written together (one notify); fields that did not change write nothing. */
-export type StreamWrite<S> = Partial<S> | ((current: S) => Partial<S>)
+type StreamWrite<S> = Partial<S> | ((current: S) => Partial<S>)
 function writeStream<S extends object>(store: SelectStore<Readonly<Record<string, S>>>, id: string, initial: () => S, fields: StreamWrite<S>): void {
   const current = store.get()[id] ?? initial()
   const next = typeof fields === 'function' ? fields(current) : fields
