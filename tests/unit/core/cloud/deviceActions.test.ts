@@ -411,7 +411,7 @@ describe('调用方(DeviceActionCaller)', () => {
     })
 
     it('this computer is unchanged: any action goes out and its grant is asked here', async () => {
-      const rpc = vi.fn(async () => ({ result: { v: 1, ok: true, call_id: 'h', data: 1 } }))
+      const rpc = vi.fn(async (_deviceId: string, _type: string) => ({ result: { v: 1, ok: true, call_id: 'h', data: 1 } }))
       const askGrant = vi.fn(async () => null)
       const caller = createDeviceActionCaller({ listDevices: devices, rpc })
       for (const action of ['calendar.events.create', 'perf.capture']) {
