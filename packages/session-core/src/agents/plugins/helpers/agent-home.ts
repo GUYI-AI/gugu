@@ -63,6 +63,11 @@ function accountProfileDir(): string {
   return profileDirCache ??= userInfo().homedir;
 }
 
+/** A harness's own default root (`<harnessOsHome>/<userPath>`), for a reader that has no exported variable to use. */
+export function nativeDefaultRoot(spec: { userPath: string; osHome?: NativeOsHome }, osHomeDir: string): string {
+  return join(harnessOsHome(spec, osHomeDir), spec.userPath);
+}
+
 /**
  * 原生配置根的候选:环境变量那份在前、默认那份在后,去重。覆盖不是替换 —— 挪过家的机器上默认目录里
  * 还留着旧会话,扫记录的读者扫全部;只问「现在用哪一份」的读者取第一个。
@@ -73,7 +78,7 @@ export function nativeHomeRoots(
   osHomeDir: string
 ): string[] {
   const roots: string[] = [];
-  for (const root of [env[nativeHome.envVar]?.trim(), join(harnessOsHome(nativeHome, osHomeDir), nativeHome.userPath)]) {
+  for (const root of [env[nativeHome.envVar]?.trim(), nativeDefaultRoot(nativeHome, osHomeDir)]) {
     if (root && !roots.includes(root)) roots.push(root);
   }
   return roots;
@@ -137,7 +142,7 @@ export function resolveAgentHome(input: {
     envVar: spec.envVar,
     shadowHome,
     configRoot: join(input.guguHome, ...segments),
-    userConfigRoot: moved || join(harnessOsHome(spec, input.osHomeDir), spec.userPath),
+    userConfigRoot: moved || nativeDefaultRoot(spec, input.osHomeDir),
     legacyUserConfigRoot: moved || join(input.osHomeDir, spec.userPath),
     osHomeDir: input.osHomeDir,
     carryExclusions: spec.carryExclusions.map((entry) => entry.path),

@@ -30,6 +30,19 @@ function homeFor(providerId: string) {
     guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: { ...process.env, ...loginShellEnv() } });
 }
 /**
+ * A loop over harnesses goes on past one whose person's root cannot be resolved (the account's profile folder is
+ * unavailable): that harness is reported and left for its own session start to fail loudly, ❌ recorded as prepared.
+ */
+function homeOrDefer(providerId: string): ReturnType<typeof homeFor> {
+  try {
+    return homeFor(providerId);
+  } catch (error) {
+    log.error('Could not resolve the person\'s configuration root; deferring this harness', { providerId, error: error instanceof Error ? error.name : typeof error });
+    reportAgentHomeMigrationFailure(error, 'inventory');
+    return null;
+  }
+}
+/**
  * 咕咕替这一家管着的配置根(`configRoot`,在 GUGU_HOME 下)和它认会话记录的规则(`historySession`)。永久删除只在
  * `configRoot` 里删引擎记录;`userConfigRoot`(用户自己的 ~/.claude、~/.codex,导入的会话原件在那里)❌ 碰。
  */
@@ -63,7 +76,7 @@ function admitAutomaticImports(providers: ReadonlySet<string>): Promise<void> {
   spaceAdmission ??= (async () => {
     const entries = [];
     for (const providerId of providers) {
-      const home = homeFor(providerId);
+      const home = homeOrDefer(providerId);
       if (home && !await readAgentHomeMarker(home)) entries.push({ home, groups: new Set(defaultAgentHomeGroups(home.importGroups)) });
     }
     await checkAgentHomeImportSpace(entries);
@@ -113,7 +126,7 @@ export function initializeAgentHomeUpgrade(priorProfile: boolean): void {
   upgradeProfile = priorProfile;
   upgradeStartedAt = Date.now();
   setAgentHomeUpgradePreparation(prepareAutomaticImport);
-  startNativeCodexHistoryRelocation(homeFor('codex'), migrationAbort.signal);
+  startNativeCodexHistoryRelocation(homeOrDefer('codex'), migrationAbort.signal);
   void upgradeProviders()?.then((ids) => Promise.allSettled([...ids].map(prepareAutomaticImport))).catch((error: unknown) => {
     log.error('Could not plan the managed configuration upgrade');
     reportAgentHomeMigrationFailure(error, 'inventory');
@@ -191,13 +204,16 @@ async function carryGuguChats(home: AgentHome): Promise<void> {
     const selection = home.historyClosure ? await home.historyClosure(home.userConfigRoot, ids, migrationAbort.signal) : ids;
     // Every one of Gugu's own chats is carried; only free disk space bounds it (appendAgentHomeHistory checks).
     const plan = await planAgentHomeHistory(home, Number.POSITIVE_INFINITY, { sessionIds: selection, includeShared: false });
+    // A folder that could not be read may hold chats: carry what was read, but ❌ record the carry as done.
+    const unread = plan.issues.filter((issue) => issue.reason === 'unreadable').length;
     const result = plan.paths.length
       ? await appendAgentHomeHistory(home, plan.paths, { signal: migrationAbort.signal, validate: async () => {}, extend: true })
       : { added: [], preserved: [], extended: [] };
     // Codex resumes through its thread index; the manual task import prepares it the same way.
     if (home.providerId === 'codex' && plan.paths.length) await prepareManagedCodexHistory(home);
     log.info('Carried Gugu chats into the managed root', { providerId: home.providerId,
-      added: result.added.length, extended: result.extended.length, kept: result.preserved.length, overLimit: plan.skipped.length });
+      added: result.added.length, extended: result.extended.length, kept: result.preserved.length, overLimit: plan.skipped.length, unread });
+    if (unread) throw new AgentHomeMigrationFailure('history', new Error(`${unread} history paths could not be read; the carry runs again next start`));
   }
   await recordCarried(home.providerId);
 }
@@ -299,7 +315,7 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
     const providerId = plugin.metadata.id;
     if (providerIds && !providerIds.includes(providerId)) continue;
     if (availableOnly && localDependencyManager.get(providerId as DependencyId)?.status !== 'available') continue;
-    const home = homeFor(providerId);
+    const home = homeOrDefer(providerId);
     if (!home || (firstInstallOnly && !await hasFirstInstallSource(home))) continue;
     const row = await scanResolvedAgentHome(home, providerId, plugin.metadata.name, upgradedOnly);
     if (row) rows.push(firstInstallOnly ? { ...row, signedIn: await hasTerminalSignIn(home, providerId) } : row);

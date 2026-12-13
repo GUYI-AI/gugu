@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
-  root: '', oldSessions: false, rootMoved: false, kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
+  root: '', oldSessions: false, rootMoved: false, unresolvable: '', kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
   missingProviders: new Set<string>(), planHistory: vi.fn(), append: vi.fn(), recorded: [] as string[],
   importHome: vi.fn(), reference: vi.fn(), signedIn: vi.fn(), diff: vi.fn(), reimport: vi.fn(), probe: vi.fn(), report: vi.fn(), prepare: undefined as undefined | ((id: string) => Promise<void>),
 }));
@@ -17,13 +17,16 @@ vi.mock('@gugu/session-plugins/agents', () => ({
 vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
   AgentHomeSpaceError: class extends Error {}, AgentHomeMigrationFailure: class extends Error {},
   AGENT_HISTORY_LIMIT: 4 * 1024 ** 3,
-  resolveAgentHome: ({ providerId }: { providerId: string }) => ({
+  resolveAgentHome: ({ providerId }: { providerId: string }) => {
+    if (providerId === state.unresolvable) throw new Error('no profile folder for this account');
+    return {
     providerId, userConfigRoot: join(state.root, '.' + providerId), configRoot: join(state.root, 'managed', providerId),
     legacyUserConfigRoot: state.rootMoved ? join(state.root, 'userprofile', '.' + providerId) : join(state.root, '.' + providerId),
     ...(providerId === 'kimi' ? { signIn: { link: ['credentials/'] } } : {}),
     importGroups: [{ id: 'settings', paths: ['config'] }],
     historySession: (path: string) => ({ id: path.split('/')[0], primary: path.endsWith('record.jsonl') }),
-  }),
+    };
+  },
   readAgentHomeMarker: async ({ providerId }: { providerId: string }) => state.markers.get(providerId) ?? null,
   scanAgentHome: async ({ providerId }: { providerId: string }) => ({
     marker: state.markers.get(providerId) ?? null, sourceUpdated: false,
@@ -60,7 +63,7 @@ vi.mock('./codex-native-history', () => ({
 }));
 
 beforeEach(async () => {
-  vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldSessions = false; state.rootMoved = false; vi.clearAllMocks();
+  vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldSessions = false; state.rootMoved = false; state.unresolvable = ''; vi.clearAllMocks();
   state.missingProviders.clear(); state.recorded = [];
   state.planHistory.mockResolvedValue({ paths: [], issues: [], skipped: [], sessions: 0, sessionBytes: 0 });
   state.probe.mockResolvedValue(undefined); state.signedIn.mockResolvedValue(true);
@@ -199,6 +202,31 @@ it('carries again for a profile recorded under the old key, whose carry looked i
   await state.prepare!('codex');
   expect(state.append).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'codex' }), ['thread-a/record.jsonl'], expect.objectContaining({ extend: true }));
   expect(state.kv.get('carriedFromHarnessHome')).toEqual(['codex']);
+});
+
+it('does not record a carry that could not read part of the person\'s history', async () => {
+  state.kv.set('inventory', { codex: false, claude: false });
+  state.recorded = ['Thread-A'];
+  state.planHistory.mockResolvedValue({ paths: ['thread-a/record.jsonl'], issues: [{ path: 'sessions/2026', reason: 'unreadable' }], skipped: [], sessions: 1, sessionBytes: 5 });
+  state.append.mockResolvedValue({ added: ['thread-a/record.jsonl'], preserved: [], extended: [] });
+  const api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('codex');
+  expect(state.append).toHaveBeenCalledTimes(1);
+  expect(state.kv.get('carriedFromHarnessHome')).toBeUndefined();
+  expect(state.report).toHaveBeenCalled();
+});
+
+it('goes on past a harness whose person\'s root cannot be resolved, and reports it', async () => {
+  state.unresolvable = 'codex';
+  state.kv.set('inventory', { codex: false, claude: false });
+  const api = await import('./agent-homes');
+  expect(() => api.initializeAgentHomeUpgrade(true)).not.toThrow();
+  expect(state.report).toHaveBeenCalledWith(expect.any(Error), 'inventory');
+  await state.prepare!('claude');
+  expect(state.kv.get('carriedFromHarnessHome')).toEqual(['claude']);
+  await expect(state.prepare!('codex')).rejects.toThrow('no profile folder');
+  expect(state.kv.get('carriedFromHarnessHome')).toEqual(['claude']);
 });
 
 it('still carries Gugu\'s chats when the upgrade import fails, and reports the import failure', async () => {
