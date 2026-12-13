@@ -1449,12 +1449,15 @@ describe('roster deltas keep the rings current with no read', () => {
     // Q1395: the roster version orders who sits, not reads; a's read the line drew (3) is newer than the roster's (2).
     ['a join, and a read the roster is behind on', true, [['user1', null, 0], ['a', null, 2], ['b', null, 1], ['c', 3, 0]], { a: 3, b: 1, c: 0 }, { c: 3 }, '1/2'],
     ['a leave, and a read the roster is behind on', true, [['user1', null, 0], ['a', null, 2]], { a: 3 }, {}, '1/1 read'],
-  ] as const)('a whole read lands with %s after a reopened window drew its seed', async (mode, reads, seats, drawn, joins, answered) => {
+    // Q1395 r2: the seed was kept while the roster had five fields; a left and came back unseen, its join never recorded
+    // (null on both sides), b left. The first seven-field read is no proof a is the same seat: not drawn (it drew 1/1 read).
+    ['a left and came back, b left, across the upgrade to roster reads', 'upgrade', [['user1', null, 0], ['a', null, 0]], {}, {}, '0/1', { a: 0 }],
+  ] as const)('a whole read lands with %s after a reopened window drew its seed', async (mode, reads, seats, drawn, joins, answered, answers?: Record<string, number>) => {
     const { bindRosters, announceRosterCells } = await import('../../../../apps/desktop/src/lib/rosterChanges')
     let known = 0, held: ReadonlyArray<readonly [string, number | null, number]> = [['user1', null, 0], ['a', null, 3], ['b', null, 1]]
     const unbind = bindRosters('user1', { failed: () => false, look: () => () => undefined, read: async () => null, stop: () => undefined, version: () => known,
       get: chatId => ({ chat_id: chatId, v: known, seats: held.map(([user_id, joined_seq, last_read_seq]) => ({ user_id, role: 'member' as const, type: 'human', listen_mode: null,
-        ...(reads ? { joined_seq, last_read_seq } : {}) })) }) })
+        ...(reads === true || (reads === 'upgrade' && known > 0) ? { joined_seq, last_read_seq } : {}) })) }) })
     const id = 'q-seed-follows-' + mode.split(' ').slice(0, 3).join('-')
     const g = await opened(id, [mine('m2', id, 2), mine('m3', id, 3)], { a: 3, b: 1 })
     const answer = deferred<Record<string, number>>()
@@ -1470,7 +1473,7 @@ describe('roster deltas keep the rings current with no read', () => {
       expect(frame.memberJoinSeqs).toEqual(joins)
       rosterV.current = 1
       joinSeqs.mockReset().mockImplementation((chatId): Record<string, number> => chatId === id ? joins : {})
-      await act(async () => { answer.resolve(Object.keys(drawn).length ? drawn : { b: 1 }); await conversationOpened('user1', id) })
+      await act(async () => { answer.resolve(answers ?? (Object.keys(drawn).length ? drawn : { b: 1 })); await conversationOpened('user1', id) })
       await vi.waitFor(() => expect(g.ring('m3')).toBe(answered), WAIT)
     } finally { answer.resolve({}); unbind(); g.harness.cleanup(); readSeqs.mockReset() }
   })

@@ -38,8 +38,14 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   private readonly readSeeds = new Map<string, Pick<ConversationSnapshot, 'memberReadSeqs' | 'memberJoinSeqs'>>()
   /** The roster version a closed window's seed is as of: its line's when it closed. */
   private readonly seedRosters = new Map<string, number>()
-  private forgetSeed(chatId: string): void { this.readSeeds.delete(chatId); this.seedRosters.delete(chatId) }
-  clearReadSeeds(): void { this.readSeeds.clear(); this.seedRosters.clear() }
+  /**
+   * Seeds kept while the account's roster already carried each seat's join point and read (list_rosters' sixth and
+   * seventh). One kept before a backend sent them may hold a seat whose join was never recorded (null) and that was taken
+   * again since: a null join point on both sides is then no proof of the same seat, so such a seed is not followed.
+   */
+  private readonly seedsWithReads = new Set<string>()
+  private forgetSeed(chatId: string): void { this.readSeeds.delete(chatId); this.seedRosters.delete(chatId); this.seedsWithReads.delete(chatId) }
+  clearReadSeeds(): void { this.readSeeds.clear(); this.seedRosters.clear(); this.seedsWithReads.clear() }
   /**
    * A room's roster event (@@@roster-delta). A closed window's seed moves with its seats, so it opens again drawn with who
    * sits there now (their reads as of the event, never more); one it cannot carry on from (no seats, a skipped version)
@@ -68,7 +74,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     // point is a new seat and takes the roster's read. Seats without reads (a backend before roster reads) or not held at
     // that version: not drawn until the line writes.
     const seats = held?.v === known ? held.seats.filter(seat => seat.user_id !== this.accountId) : null
-    if (seats?.every(seat => seat.last_read_seq !== undefined && seat.joined_seq !== undefined)) {
+    if (this.seedsWithReads.has(chatId) && seats?.every(seat => seat.last_read_seq !== undefined && seat.joined_seq !== undefined)) {
       const read = (seat: HeldSeat) => seat.user_id in seed.memberReadSeqs && (seed.memberJoinSeqs[seat.user_id] ?? null) === seat.joined_seq
         ? Math.max(seed.memberReadSeqs[seat.user_id]!, seat.last_read_seq!) : seat.last_read_seq!
       this.readSeeds.set(chatId, {
@@ -219,7 +225,13 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
         history?.stopReading?.(); history?.window.invalidate(); history?.stop(); this.histories.delete(chatId)
         const rows = this.get(chatId)
         if (!rows?.length || !this.isGroup(chatId)) this.forgetSeed(chatId)
-        else if (roster !== null) this.seedRosters.set(chatId, roster)
+        else if (roster !== null) {
+          this.seedRosters.set(chatId, roster)
+          // Only a seed this opening's line wrote is of now; one it did not write keeps what it was kept with.
+          const held = this.account(chatId).held?.seats
+          if (history?.written && held?.length && held.every(seat => seat.last_read_seq !== undefined)) this.seedsWithReads.add(chatId)
+          else if (history?.written) this.seedsWithReads.delete(chatId)
+        }
         if (rows) super.set(chatId, trimToMessageWindow(rows))
       }
     }
