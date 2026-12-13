@@ -1005,7 +1005,7 @@ describe('打开会话的第一帧', () => {
     network.resolve()
     const second = deferred<Record<string, number>>(), third = deferred<Record<string, number>>()
     let n = 0
-    readSeqs.mockReset().mockImplementation(async chatId => chatId !== id ? {} : ++n === 1 ? { a: 2, b: 1, d: 1 } : n === 2 ? second.promise : third.promise)
+    readSeqs.mockReset().mockImplementation(async (chatId): Promise<Record<string, number>> => chatId !== id ? {} : ++n === 1 ? { a: 2, b: 1, d: 1 } : n === 2 ? second.promise : third.promise)
     const harness = await mount()
     const facts = { agentIds: new Set<string>(), wakes: new Map() }
     const ring = (frame: Frame) => {
@@ -1017,7 +1017,8 @@ describe('打开会话的第一帧', () => {
     try {
       await act(async () => { select(id) })
       await act(async () => { await conversationOpened('user1', id) })
-      frames.length = 0
+      // From the frame the first answer drew on: a frozen ring draws no new frame, so the last drawn one is counted too.
+      const drawn = framesOf(id).length - 1
       // D leaves (v1) and its open goes out; C joins (v2) before that open answers; then B reads.
       rosterV.current = 1
       await fire('room', { kind: 'roster', v: 1 })
@@ -1028,13 +1029,12 @@ describe('打开会话的第一帧', () => {
       // The answer for v1 ({a, b}: as many people, not the same ones) is not drawn: the v0 reads stand.
       await act(async () => { second.resolve({ a: 2, b: 1 }); await second.promise })
       await vi.waitFor(() => expect(n).toBe(3), WAIT)
-      expect(framesOf(id).length).toBeGreaterThan(0)
-      for (const frame of framesOf(id)) expect(ring(frame)).toMatch(/^1\/3 /)
+      for (const frame of framesOf(id).slice(drawn)) expect(ring(frame)).toMatch(/^1\/3 /)
       await act(async () => { third.resolve({ a: 2, b: 2, c: 1 }); await conversationOpened('user1', id) })
       expect(ring(framesOf(id).at(-1)!)).toMatch(/^2\/3 /)
       await fire('read', { user_id: 'c', last_read_seq: 2 })
       expect(ring(framesOf(id).at(-1)!)).toBe('3/3 read')
-      for (const frame of framesOf(id).slice(0, -1)) expect(ring(frame)).not.toMatch(/ read$/)
+      for (const frame of framesOf(id).slice(drawn, -1)) expect(ring(frame)).not.toMatch(/ read$/)
     } finally { second.resolve({}); third.resolve({}); harness.cleanup(); readSeqs.mockReset() }
   })
 
