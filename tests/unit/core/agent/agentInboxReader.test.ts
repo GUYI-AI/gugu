@@ -565,6 +565,26 @@ describe('an enqueuing host (session-life)', () => {
     expect(closed).toEqual([{ agentUserId: AGENT, messageIds: [row(1).id], reason: 'unknown' }])
   })
 
+  it('a sign-out while the chat is still being told ends that work: no close is said after it', async () => {
+    vi.useFakeTimers()
+    try {
+      const cloud = cloudWith(1)
+      let closes = 0
+      let told: (() => void) | undefined
+      const { deps } = makeDeps(cloud, {
+        postDisclosure: () => new Promise<void>(resolve => { told = resolve }),
+        closeRows: async () => { closes += 1; throw Object.assign(new Error('agent_inbox_mark failed'), { status: 503 }) },
+      })
+      const work = discloseInboxRowsFailed(AGENT, [{ row: row(1) } as never], deps, { kind: 'unknown' })
+      await vi.waitFor(() => expect(told).toBeDefined())
+      forgetInboxReceiptDebts()
+      told!()
+      await work
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(closes).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+
   it('a close that failed on a 5xx is said again without a pull: a closed row would never be pulled back', async () => {
     vi.useFakeTimers()
     try {

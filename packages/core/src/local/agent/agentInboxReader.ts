@@ -1231,8 +1231,12 @@ export async function discloseInboxRowsFailed(agentUserId: string, sources: read
   // Handed over, never resent, outcome unknown: said truthfully, then closed. A close that cannot land (an identity
   // removed by the archive may not mark its inbox) was logged and must not stop the unit from settling; one that failed
   // on the network or a 5xx is said again (bounded), since no pull will ever bring the chance back.
+  // The sign-in this work began under, read before anything is awaited: once the account has signed out, what is left
+  // of it does nothing more (the next sign-in says what is still owed).
+  const era = inboxReceiptEra()
   const said = await discloseBatchFailure(agentUserId, sources, deps, undefined, 'outcomeUnknown')
-  const debt = owed('closed', agentUserId, sources), era = inboxReceiptEra()
+  if (era !== inboxReceiptEra()) return said
+  const debt = owed('closed', agentUserId, sources)
   const close = (): Promise<void> => closeInboxRows(agentUserId, sources, deps, 'unknown').then(() => clearInboxReceiptRetry(debt), (error: unknown) => {
     if (isSqliteBusy(error)) throw error
     log.error({ agentUserId, err: error instanceof Error ? error.message : String(error) }, 'inbox rows with an unknown outcome could not be closed')
