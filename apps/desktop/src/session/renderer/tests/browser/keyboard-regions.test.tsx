@@ -66,11 +66,13 @@ const at = () => {
 };
 const J = '{Shift>}J{/Shift}', K = '{Shift>}K{/Shift}';
 const press = async (...keys: string[]) => { for (const key of keys) await userEvent.keyboard(key); };
-/** A real press on the middle of `list`'s drawn scrollbar; `release` drags it `dy` and lets go. */
+/** A real press on the middle of `list`'s scrollbar thumb, where its scroll puts it; `release` drags it `dy` and lets go. */
 const onBar = async (list: HTMLElement) => {
   const box = list.getBoundingClientRect(), bar = box.width - list.clientWidth;
   expect(bar).toBeGreaterThan(0);
-  const x = box.right - bar / 2, y = box.top + box.height / 2;
+  const { clientHeight: seen, scrollHeight: whole, scrollTop: top } = list;
+  const thumb = seen * seen / whole, thumbTop = (top / (whole - seen)) * (seen - thumb);
+  const x = box.right - bar / 2, y = box.top + list.clientTop + thumbTop + thumb / 2;
   await commands.pressMouse(x, y);
   return { release: (dy: number) => commands.releaseMouse(x, y + dy) };
 };
@@ -610,7 +612,10 @@ describe('back to the message box', () => {
       expect(composer().textContent).toBe('');
     });
 
-    it('a real drag on the message list\'s own scrollbar, then on the topics list\'s, keeps its ring: k walks on', async () => {
+    it.each([
+      ['the message list\'s own scrollbar, then the topics list\'s', true],
+      ['the topics list\'s scrollbar, then the message list\'s own', false],
+    ])('a real drag on %s keeps its ring: k walks on', async (_, ownFirst) => {
       // As in the app, the surface round the lists takes focus (tabindex -1): a press on a bar gives it focus.
       (screen.firstElementChild as HTMLElement).tabIndex = -1;
       const topics = $('[data-inner-sidebar-section="topics"]');
@@ -620,8 +625,7 @@ describe('back to the message box', () => {
       composer().focus();
       await press('{Escape}');
       expect(at()).toBe('m8');
-      // The list's own bar first: in the test browser a drag right after one on another list's bar does not scroll, ring or not.
-      for (const list of [messages, topics]) {
+      for (const list of ownFirst ? [messages, topics] : [topics, messages]) {
         const from = list.scrollTop;
         await (await onBar(list)).release(from > 0 ? -20 : 20);
         expect(list.scrollTop).not.toBe(from);
