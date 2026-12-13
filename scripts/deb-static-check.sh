@@ -12,6 +12,7 @@ PKG=$(dpkg-deb -f "$DEB" Package)
 case "$PKG" in gugu|gugu-beta) ;; *) fail "unexpected package name '$PKG'" ;; esac
 MAINTAINER=$(dpkg-deb -f "$DEB" Maintainer)
 case "$MAINTAINER" in *@invalid*|'') fail "placeholder Maintainer '$MAINTAINER'" ;; esac
+[ "$(dpkg-deb -f "$DEB" Homepage)" = https://gugu.nextmind.space ] || fail "Homepage is '$(dpkg-deb -f "$DEB" Homepage)'"
 APP="./opt/$PKG"
 LISTING=$(dpkg-deb -c "$DEB")
 

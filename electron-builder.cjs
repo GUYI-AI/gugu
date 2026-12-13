@@ -259,6 +259,9 @@ module.exports = {
     desktopName: `${t.artifactPrefix}.desktop`,
     guguBuildDistribution: buildDistribution,
     ...(buildVersion ? { version: buildVersion } : {}),
+    // fpm needs a package homepage; without one electron-builder takes the git remote's GitHub URL or fails.
+    // --prepackaged never rewrites the bundled package.json, so this only reaches the deb's control file.
+    ...(isDebBuild && { homepage: 'https://gugu.nextmind.space' }),
   },
   directories: {
     buildResources: 'build-resources',
