@@ -323,8 +323,8 @@ export default {
     "terminalTitle": "终端",
     "terminalSub": "习惯用命令行操作 Claude Code 或 Codex？开启后可以继续在终端里使用。",
     "terminalToggle": "启用终端",
-    "tourChoiceTitle": "建第一个智能体",
-    "tourChoiceSub": "带你建一个群，在群里说一件事，智能体就建好并开始干活。",
+    "tourChoiceTitle": "新建第一个智能体",
+    "tourChoiceSub": "先新建群聊，再在群里描述任务。咕咕会为你新建智能体并启动任务。",
     "tourChoiceStart": "开始",
     "tourChoiceSkip": "跳过导览",
     "skip": "跳过",
@@ -384,9 +384,9 @@ export default {
       "noMachines": "此账号下暂无机器。在电脑上安装咕咕并登录同一账号后，其中的文件夹将显示在此处。"
     },
     "machines": {
-      "loading": "正在读取机器…",
-      "empty": "此账号下暂无机器。在电脑上安装咕咕并登录同一账号后，该机器将显示在此处。",
-      "loadFailed": "读取机器列表失败",
+      "loading": "正在读取设备列表…",
+      "empty": "此账号下暂无设备。在电脑上安装咕咕并登录同一账号后，该设备将显示在此处。",
+      "loadFailed": "读取设备列表失败",
       "sessionCount": "{{count}} 个智能体",
       "online": "在线",
       "offline": "离线"
@@ -467,7 +467,7 @@ export default {
       "byMobile": "手机端"
     },
     "create": {
-      "pickMachine": "选择机器",
+      "pickMachine": "选择设备",
       "welcome": "在 {{machine}} 上新建智能体",
       "placeholder": "输入任务内容",
       "project": "文件夹",
@@ -493,11 +493,11 @@ export default {
       "modelGuguAllHidden": "咕咕模型已在设置中全部关闭",
       "modelHarnessState": {
         "ready": "此组暂无可选项",
-        "auth-required": "该 harness 在该设备上尚未登录，请在电脑上登录后重试",
-        "not-installed": "该设备未安装此 harness",
-        "unsupported": "此 harness 不支持读取模型列表",
+        "auth-required": "此设备上的引擎尚未登录，请在电脑上登录后重试",
+        "not-installed": "该设备未安装此引擎",
+        "unsupported": "此引擎不支持读取模型列表",
         "unknown": "该设备尚未完成检测，请稍后重试",
-        "unavailable": "此 harness 无法在该设备上启动"
+        "unavailable": "此引擎无法在该设备上启动"
       },
       "harnessStatus": {
         "not-detected": "未安装",
