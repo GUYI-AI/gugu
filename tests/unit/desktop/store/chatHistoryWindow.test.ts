@@ -98,6 +98,7 @@ it('drops a stretch the tail left behind at the tail, and keeps it for a reader 
   expect(atTail.getSnapshot().messages.map(item => item.seq)).toEqual(tail.map(value => value.seq))
   expect(reader.getSnapshot().messages.map(item => item.seq)).toEqual(stretch.map(value => value.seq))
   expect(reader.getSnapshot().hasNewer).toBe(true)
+})
 
 // @@@drawn-window: rows the list hides (pending-delivery notices) do not count against the window.
 const hidden = (seq: number) => message({ id: `n${seq}`, chat_id: chatId, seq, content_type: 'system', sender_user_id: 'agent', client_message_id: `turn-failure:n${seq}:undelivered` })
