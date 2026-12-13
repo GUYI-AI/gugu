@@ -450,6 +450,33 @@ describe('an enqueuing host (session-life)', () => {
       } finally { vi.useRealTimers() }
     })
 
+    it("a row that ran out of retries leaves a later row its own full count, and a row that lands leaves another's count alone", async () => {
+      vi.useFakeTimers()
+      try {
+        const cloud = cloudWith(1, 2, 3)
+        const said = new Map<string, number>()
+        let secondFails = true
+        const { deps } = makeDeps(cloud, { markRead: async (input) => {
+          said.set(input.messageId, (said.get(input.messageId) ?? 0) + 1)
+          if (input.messageId === row(1).id) throw failing(503)
+          if (input.messageId === row(2).id && secondFails) { secondFails = false; throw failing(503) }
+          await cloud.markRead(input)
+        } })
+        const source = (seq: number) => [{ row: row(seq) }] as never
+        const say = (seq: number) => { const again = (): void => void markInboxRowsRead(AGENT, source(seq), deps, again).catch(() => undefined); again() }
+        say(1)
+        // While the first is still owed, eight others land: its backoff is not started over (1 + 5 in all, no more).
+        for (let n = 0; n < 8; n++) { await vi.advanceTimersByTimeAsync(500); await markInboxRowsRead(AGENT, source(3), deps, () => {}) }
+        await vi.advanceTimersByTimeAsync(10 * 60_000)
+        expect(said.get(row(1).id)).toBe(1 + 5)
+        // The first ran out. A row accepted afterwards that fails once is said again after a second, as any row is.
+        say(2)
+        await vi.advanceTimersByTimeAsync(1_000)
+        await vi.waitFor(() => expect(cloud.readRows.has(`${row(2).id}:${AGENT}`)).toBe(true))
+        expect(said.get(row(2).id)).toBe(2)
+      } finally { vi.useRealTimers() }
+    })
+
     it('a refusal that is neither a network error nor a 5xx is not retried', async () => {
       vi.useFakeTimers()
       try {
