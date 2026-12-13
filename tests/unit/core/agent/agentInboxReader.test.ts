@@ -62,7 +62,7 @@ type CloudRow = {
   ingestSeq?: number
   fileItemId?: string | null
   fileBlobId?: string | null
-  /** A server-written system row's kind (@@@system-notice), as pull_agent_inbox_v2 returns it. */
+  /** A server-written system row's kind (@@@system-notice), as agent_inbox_pull returns it. */
   clientMessageId?: string | null
 }
 
@@ -123,7 +123,7 @@ class FakeCloud {
       if (row.senderUserId === input.agentUserId) continue
       if (row.seq <= Math.max(membership.lastReadSeq, input.afterSeq ?? 0)) continue
       if (input.scanAfter && (row.chatId < input.scanAfter.chatId || (row.chatId === input.scanAfter.chatId && row.seq <= input.scanAfter.seq))) continue
-      // #6327 扫描围栏(镜像 pull_agent_inbox_v2 的 `m.ingest_seq <= fence`)。
+      // #6327 扫描围栏(镜像 agent_inbox_pull 的 `m.ingest_seq <= fence`)。
       if ((row.ingestSeq ?? 0) > (input.scanFence ?? this.ingest)) continue
       // #5258 入群门(镜像 v2 的 `m.ingest_seq > cm.joined_ingest_seq`)。
       if ((row.ingestSeq ?? 0) <= membership.joinedIngestSeq) continue
@@ -134,7 +134,7 @@ class FakeCloud {
         chatId: row.chatId,
         chatKind: meta.kind,
         clientMessageId: row.clientMessageId ?? null,
-        // pull_agent_inbox_v2 `named_identities`: the recipients and the quoted sender it knows, never the sender.
+        // agent_inbox_pull `named_identities`: the recipients and the quoted sender it knows, never the sender.
         namedIdentities: new Map([...(row.toUserIds ?? []), row.replyToSenderUserId ?? '']
           .filter((id) => id !== row.senderUserId && this.identities.has(id))
           .map((id) => [id, this.identities.get(id)!])),
@@ -738,7 +738,7 @@ describe('reader 对 RPC 交来的行不做资格判断', () => {
     expect(buildAgentDeliveryEnvelope({ ...input, senderUserId: HUMAN, viaWebhook: { id: 'h', name: 'CI' } }, new Map(), chat, 'now')).toContain(`from_id="user:${HUMAN}"`)
   })
 
-  it('pull_agent_inbox_v2 names the webhook beside its id; an id without its name is a broken row', () => {
+  it('agent_inbox_pull names the webhook beside its id; an id without its name is a broken row', () => {
     const row = { chat_id: 'c', id: '10000000-0000-4000-8000-000000000032', seq: 1, content: 'x', created_at: '2026-11-26T00:00:00Z',
       file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, sender_user_id: null }
     expect(unreadRowFromRpc(row).viaWebhook).toBeNull()
@@ -1041,7 +1041,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     expect(injections[0]!.text).not.toContain('download_file')
   })
 
-  it('a pull_agent_inbox_v2 row without file_item_id / file_blob_id is refused (the database is older than this client)', () => {
+  it('a agent_inbox_pull row without file_item_id / file_blob_id is refused (the database is older than this client)', () => {
     const row = { chat_id: 'c', id: '10000000-0000-4000-8000-00000000000e', seq: 1, content: 'x', created_at: '2026-10-16T00:00:00Z', client_message_id: null, named_identities: {} }
     expect(() => unreadRowFromRpc(row)).toThrow('no file_item_id / file_blob_id')
     expect(() => unreadRowFromRpc({ ...row, file_item_id: null })).toThrow('database is older than this client')
@@ -1049,7 +1049,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     expect(unreadRowFromRpc({ ...row, file_item_id: null, file_blob_id: 'blob-1' })).toMatchObject({ fileItemId: null, fileBlobId: 'blob-1' })
   })
 
-  it('a pull_agent_inbox_v2 row carries its client_message_id and the named identities; without them it is refused', () => {
+  it('a agent_inbox_pull row carries its client_message_id and the named identities; without them it is refused', () => {
     const row = { chat_id: 'c', chat_kind: 'topic', id: '10000000-0000-4000-8000-00000000000e', seq: 1, content: 'x', created_at: '2026-10-16T00:00:00Z',
       file_item_id: null, file_blob_id: null }
     expect(() => unreadRowFromRpc(row)).toThrow('no client_message_id / named_identities')

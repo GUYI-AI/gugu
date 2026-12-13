@@ -78,7 +78,7 @@ export interface AgentInboxUnreadRow {
   /** 群 Webhook 送来的那一行(#3934,没有发送者):Webhook 的 id 与它此刻的名字。 */
   viaWebhook?: { id: string; name: string } | null
   /**
-   * #7290 附件消息指向群文件夹的条目(新式附件);条目删了 ⇒ itemId 为 null。从 pull_agent_inbox_v2 来的行一定带着
+   * #7290 附件消息指向群文件夹的条目(新式附件);条目删了 ⇒ itemId 为 null。从 agent_inbox_pull 来的行一定带着
    * (fileRefOf 要求库回这一列);本机会话直投的行不是附件,没有。
    */
   fileItemId?: string | null
@@ -270,16 +270,16 @@ async function fetchUnreadViaRpc(
   return rows.map(unreadRowFromRpc)
 }
 
-/** One read for a whole roster: the agents pull_agent_inbox_v2 has rows for. A waking host pulls only these. */
+/** One read for a whole roster: the agents agent_inbox_pull has rows for. A waking host pulls only these. */
 export async function agentsWithInbox(agentUserIds: readonly string[], accessToken: string): Promise<string[]> {
   const rows = (await identityRpc('agents_with_inbox', { p_agent_user_ids: agentUserIds }, accessToken)) as Array<{ agent_user_id: string }>
   return rows.map(row => row.agent_user_id)
 }
 
-/** pull_agent_inbox_v2 必须回这两列(gugu-supabase #129 的 delta):没回就是库和客户端不配套,❌ 当成「文件已删」悄悄交下去。 */
+/** agent_inbox_pull 必须回这两列(gugu-supabase #129 的 delta):没回就是库和客户端不配套,❌ 当成「文件已删」悄悄交下去。 */
 function fileRefOf(raw: Record<string, unknown>): { fileItemId: string | null; fileBlobId: string | null } {
   if (!('file_item_id' in raw) || !('file_blob_id' in raw)) {
-    throw new Error('pull_agent_inbox_v2 row has no file_item_id / file_blob_id: the database is older than this client')
+    throw new Error('agent_inbox_pull row has no file_item_id / file_blob_id: the database is older than this client')
   }
   return {
     fileBlobId: typeof raw.file_blob_id === 'string' ? raw.file_blob_id : null,
@@ -287,11 +287,11 @@ function fileRefOf(raw: Record<string, unknown>): { fileItemId: string | null; f
   }
 }
 
-/** pull_agent_inbox_v2 returns the webhook's name beside its id; an id without a name is a broken row. */
+/** agent_inbox_pull returns the webhook's name beside its id; an id without a name is a broken row. */
 function webhookOf(raw: Record<string, unknown>): AgentInboxUnreadRow['viaWebhook'] {
   if (raw.via_webhook === null || raw.via_webhook === undefined) return null
   if (typeof raw.via_webhook !== 'string' || typeof raw.via_webhook_name !== 'string' || !raw.via_webhook_name) {
-    throw new Error('pull_agent_inbox_v2 returned a webhook message without its webhook name')
+    throw new Error('agent_inbox_pull returned a webhook message without its webhook name')
   }
   return { id: raw.via_webhook, name: raw.via_webhook_name }
 }
@@ -346,10 +346,10 @@ export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnread
   }
 }
 
-/** pull_agent_inbox_v2 returns the row's client_message_id and the named identities with each row; absent = the database is older. */
+/** agent_inbox_pull returns the row's client_message_id and the named identities with each row; absent = the database is older. */
 function deliveryContextOf(raw: Record<string, unknown>): { clientMessageId: string | null; namedIdentities: Map<string, GuguIdentity> } {
   if (!('client_message_id' in raw) || !('named_identities' in raw)) {
-    throw new Error('pull_agent_inbox_v2 row has no client_message_id / named_identities: the database is older than this client')
+    throw new Error('agent_inbox_pull row has no client_message_id / named_identities: the database is older than this client')
   }
   const named = raw.named_identities && typeof raw.named_identities === 'object' ? raw.named_identities as Record<string, Record<string, unknown>> : {}
   return {
@@ -606,11 +606,11 @@ function advanceScanCursor(
 ): { scanAfter: { chatId: string; seq: number }; scanFence: number } {
   const tail = fetchedRows[fetchedRows.length - 1]!
   if (scanAfter && (tail.chatId < scanAfter.chatId || (tail.chatId === scanAfter.chatId && tail.seq <= scanAfter.seq))) {
-    throw new Error('pull_agent_inbox_v2 scan cursor did not advance')
+    throw new Error('agent_inbox_pull scan cursor did not advance')
   }
   const fence = scanFence ?? tail.scanFence
   if (fence === undefined || !Number.isFinite(fence)) {
-    throw new Error('pull_agent_inbox_v2 page has no server scan fence')
+    throw new Error('agent_inbox_pull page has no server scan fence')
   }
   return { scanAfter: { chatId: tail.chatId, seq: tail.seq }, scanFence: fence }
 }
