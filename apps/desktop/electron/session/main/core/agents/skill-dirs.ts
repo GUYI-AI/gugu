@@ -5,6 +5,9 @@ import { harnessOsHome, nativeHomeRoot, resolveAgentHome } from '@gugu/session-c
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { loginShellEnv } from '@main/utils/userEnv';
 import { readSkillFolders, type SkillFolder } from './skill-folders';
+import { createLogger } from '../../../../foundation/lib/logger';
+
+const log = createLogger('skills/dirs');
 
 /**
  * #1800 Where one harness reads skills, as folders on this machine: the harness's own `skills` declaration
@@ -42,9 +45,14 @@ export function harnessSkillDirsOf(
   const add = (dir: string, scope: HarnessSkillDir['scope']) => { if (!dirs.some((row) => row.dir === dir)) dirs.push({ dir, scope }); };
   if (input.projectDir) for (const path of skills.project) add(join(input.projectDir, path), 'project');
   if (configRoot) for (const path of skills.configRoot ?? []) add(join(configRoot, path), 'config');
-  // The shared home folders hang off the same OS home as the harness's own root (Codex: `dirs::home_dir`).
-  const skillHome = harnessOsHome(bundle.nativeHome ?? bundle.configRoot ?? {}, osHome);
-  for (const path of skills.home ?? []) add(join(skillHome, path), 'home');
+  // The shared home folders hang off the same OS home as the harness's own root (Codex: `dirs::home_dir`), resolved only
+  // when asked for; one that cannot be resolved costs only itself, not the project and config skills above.
+  if (skills.home?.length) {
+    let skillHome: string | null = null;
+    try { skillHome = harnessOsHome(bundle.nativeHome ?? bundle.configRoot ?? {}, osHome); }
+    catch (error) { log.error({ error: error instanceof Error ? error.message : String(error) }, 'Could not resolve the shared skill home; listing the other skill folders'); }
+    if (skillHome) for (const path of skills.home) add(join(skillHome, path), 'home');
+  }
   return { dirs, builtIn: configRoot ? (skills.builtIn ?? []).map((path) => join(configRoot, path)) : [] };
 }
 

@@ -5,6 +5,10 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createSessionRecordSource, createSessionTimeline } from '@gugu/session-core/session-record';
 import { locateSessionRecord } from './locate';
+import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+
+const requireNativeHomeRoot = () => pluginRegistry.get('codex')!.capabilities.sessionBundle!.configRoot!;
 
 // Codex's default root hangs off the account's profile folder on Windows (`harnessOsHome`, via `os.userInfo()`): keep it
 // on a fixture folder so no run reads the real user's ~/.codex.
@@ -247,17 +251,29 @@ it('loads a subagent from a legacy store while the parent uses its reported file
     .toMatchObject({ agentStatus: 'completed', outputText: 'CHILD_RESULT', reasoningText: 'CHILD_THOUGHT' });
 });
 
-it('still looks in the managed root when the default root cannot be resolved (no profile folder on Windows)', () => {
+it('reads a two-turn record from Gugu\'s managed root when the person\'s profile folder is unavailable (Windows)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'codex-no-profile-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const bytes = await readFile(new URL('./__fixtures__/codex-0173-directory-mismatch.jsonl', import.meta.url));
+  const providerSessionId = JSON.parse(bytes.toString().split('\n')[0]).payload.id;
+  const managed = join(root, 'gugu', 'agent-homes', 'codex', '.codex');
+  const dir = join(managed, 'sessions', '2026', '12', '03');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, `rollout-2026-12-03T00-00-00-${providerSessionId}.jsonl`), bytes);
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   Object.defineProperty(process, 'platform', { value: 'win32' });
   profile.unavailable = true;
-  try {
-    const location = locateSessionRecord({ provider: 'codex', providerSessionId: '019a0000-0000-7000-8000-000000000000',
-      managedConfigRoot: join(tmpdir(), 'managed-codex'), env: {}, homeDir: join(tmpdir(), 'moved-userprofile') });
-    expect(location.supported).toBe(true);
-    expect(JSON.stringify(location)).toContain(JSON.stringify(join(tmpdir(), 'managed-codex', 'sessions')).slice(1, -1));
-  } finally {
-    profile.unavailable = false;
-    Object.defineProperty(process, 'platform', platform);
-  }
+  cleanups.push(() => { profile.unavailable = false; Object.defineProperty(process, 'platform', platform); });
+  // The managed root resolves without the profile folder; only reading the person's own root needs it.
+  const home = resolveAgentHome({ providerId: 'codex', injectionMode: 'managed-config-root', configRoot: requireNativeHomeRoot(),
+    guguHome: join(root, 'gugu'), osHomeDir: join(root, 'moved-userprofile'), sourceEnv: {} })!;
+  expect(home.configRoot).toBe(managed);
+  expect(() => home.userConfigRoot).toThrow('no profile folder');
+  const location = locateSessionRecord({ provider: 'codex', providerSessionId, managedConfigRoot: managed, env: {}, homeDir: join(root, 'moved-userprofile') });
+  if (!location.supported) throw new Error(location.reason);
+  const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }), { sessionId: 'no-profile' });
+  cleanups.push(() => timeline.dispose());
+  const messages = timeline.getSnapshot().turns.flatMap(turn => turn.items)
+    .flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []);
+  expect(messages).toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成']);
 });

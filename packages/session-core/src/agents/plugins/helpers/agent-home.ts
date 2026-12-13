@@ -145,13 +145,11 @@ export function resolveAgentHome(input: {
   const shadowSegments = segments.slice(0, 2);
   const shadowHome = join(input.guguHome, ...shadowSegments);
   const moved = input.sourceEnv?.[spec.envVar]?.trim();
-  return {
+  const home = {
     providerId: input.providerId,
     envVar: spec.envVar,
     shadowHome,
     configRoot: join(input.guguHome, ...segments),
-    userConfigRoot: moved || nativeDefaultRoot(spec, input.osHomeDir),
-    legacyUserConfigRoot: moved || join(input.osHomeDir, spec.userPath),
     osHomeDir: input.osHomeDir,
     carryExclusions: spec.carryExclusions.map((entry) => entry.path),
     importGroups: spec.importGroups.map((group) => ({ ...group, paths: group.paths.map((entry) => {
@@ -167,6 +165,13 @@ export function resolveAgentHome(input: {
     seedFiles: (spec.seedFiles ?? []).map((seed) => ({ path: seed.path, content: seed.content })),
     firstRunState: spec.firstRunState ?? [],
   };
+  // @@@lazy-user-root - The person's root is resolved on first read: it may need the account's profile folder, and a
+  // reader of Gugu's own root (session rows, record lookup, scans) must not fail when that folder is unavailable.
+  let userConfigRoot: string | undefined;
+  return Object.defineProperties(home, {
+    userConfigRoot: { enumerable: true, get: () => userConfigRoot ??= moved || nativeDefaultRoot(spec, input.osHomeDir) },
+    legacyUserConfigRoot: { enumerable: true, get: () => moved || join(input.osHomeDir, spec.userPath) },
+  }) as typeof home & Pick<ResolvedAgentHome, 'userConfigRoot' | 'legacyUserConfigRoot'>;
 }
 
 export type AgentHomeSeed = 'already-present';
