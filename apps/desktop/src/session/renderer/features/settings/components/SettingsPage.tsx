@@ -8,7 +8,6 @@ import { queryClient } from '@/lib/replica';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { ThemePackSettings } from '@renderer/features/library/themes/themes-library-page';
 import { BrowserSettingsCard } from './BrowserSettingsCard';
-import HiddenToolsSettingsCard from './HiddenToolsSettingsCard';
 import InterfaceSettingsCard from './InterfaceSettingsCard';
 import KeyboardSettingsCard from './KeyboardSettingsCard';
 import NotificationSettingsCard from './NotificationSettingsCard';
@@ -83,9 +82,6 @@ function InterfaceSettingsPage() {
       <InterfaceSettingsCard />
       <SettingsGroup title={translate('settings.keyboardShortcuts')}>
         <KeyboardSettingsCard />
-      </SettingsGroup>
-      <SettingsGroup title={translate('settings.tools')}>
-        <HiddenToolsSettingsCard />
       </SettingsGroup>
     </SettingsPage>
   );

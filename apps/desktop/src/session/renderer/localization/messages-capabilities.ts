@@ -235,13 +235,6 @@ export const enUSCapabilityMessages = {
   'keyboard.categoryView': 'View',
 
   // ── settings · hidden tools ────────────────────────────────────────────────
-  'hiddenTools.detected': 'Detected',
-  'hiddenTools.notDetected': 'Not detected',
-  'hiddenTools.hideToggle': 'Hide {tool} in open menu',
-  'hiddenTools.showToggle': 'Show {tool} in open menu',
-  'hiddenTools.installToShow': 'Install this tool to show it in menu',
-  'hiddenTools.hideFromMenu': 'Hide from menu',
-  'hiddenTools.showInMenu': 'Show in menu',
 
   // ── settings · account ─────────────────────────────────────────────────────
 
@@ -1189,13 +1182,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'keyboard.categoryView': '视图',
 
   // ── 设置 · 打开方式工具 ─────────────────────────────────────────────────────
-  'hiddenTools.detected': '已检测到',
-  'hiddenTools.notDetected': '未检测到',
-  'hiddenTools.hideToggle': '在打开菜单中隐藏 {tool}',
-  'hiddenTools.showToggle': '在打开菜单中显示 {tool}',
-  'hiddenTools.installToShow': '安装该工具后才会出现在菜单中',
-  'hiddenTools.hideFromMenu': '从菜单中隐藏',
-  'hiddenTools.showInMenu': '在菜单中显示',
 
   // ── 设置 · 账户 ─────────────────────────────────────────────────────────────
 
