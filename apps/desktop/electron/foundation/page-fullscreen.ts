@@ -29,8 +29,13 @@ function windowOf(contents: WebContents): BrowserWindow | null {
 }
 
 function fill(win: BrowserWindow, on: boolean): void {
-  if (process.platform === 'darwin') win.setSimpleFullScreen(on)
-  else win.setFullScreen(on)
+  if (process.platform !== 'darwin') return win.setFullScreen(on)
+  // @@@simple-fullscreen-restore — leaving simple fullscreen puts the window at the frame Electron last recorded.
+  // Entering never records it (Electron 45 marks the window simple-fullscreen before asking whether it is normal), and
+  // a person resizing or zooming the window does not either: a window resized since launch came back at launch's size.
+  // setBounds records the frame the window has now, whatever its state, so leaving goes straight back to it.
+  if (on) win.setBounds(win.getBounds())
+  win.setSimpleFullScreen(on)
 }
 
 function followPage(contents: WebContents): void {

@@ -28,6 +28,21 @@ it('a store re-read of unchanged rows keeps the published rows and does not publ
   expect(publish).toHaveBeenCalledTimes(2)
 })
 
+// @@@contiguous-window: the cache only adds what is published. Across a hole (the store's call), what was published
+// before is named as left behind with the new stretch; a window merely moving on names nothing.
+it('names what was published before as left behind only when the next window starts across a hole', () => {
+  initializeMessageWindows('viewer')
+  const publish = vi.fn()
+  publishMessageWindows('viewer', publish)
+  setMessageWindow('viewer', 'room', null, [row('jumped', 21)])
+  const tail = Array.from({ length: 30 }, (_, i) => row('tail' + i, 41 + i))
+  setMessageWindow('viewer', 'room', null, tail, true)
+  expect(publish.mock.calls.at(-1)).toEqual(['room', tail, undefined, ['jumped']])
+  const later = Array.from({ length: 30 }, (_, i) => row('later' + i, 81 + i))
+  setMessageWindow('viewer', 'room', null, later)
+  expect(publish.mock.calls.at(-1)).toEqual(['room', later, undefined, undefined])
+})
+
 // @@@selected-change: a write to other tables must not call an identities subscriber again with the same map. The chat
 // store feeds it to a React setter, which keeps every same-value call queued until the provider renders again.
 it('calls a repository subscriber again only when what it selected changed', async () => {

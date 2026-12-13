@@ -1,4 +1,5 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { isPendingDelivery } from '@gugu/core/shared/ui/systemNotice'
 
 // @@@chat-window (#504) - cap the in-memory message window. A long-open chat (realtime appending all
 // @@@small-window (#946 回港 #4644/#5b) - cap initial render/cache to ~tens, not hundreds:Virtuoso 首屏过取
@@ -16,13 +17,24 @@ export const INITIAL_PAGE = 30
 // @@@msg-cache-incremental (#621) - max NEW messages fetched in one incremental gap-heal (seq > maxSeq).
 // A chat away for a long time could accrue many; page ceiling matches the older-history page.
 
-export function trimToMessageWindow(messages: MessageItem[]): MessageItem[] {
-  if (messages.length <= MESSAGE_WINDOW) return messages
-  const settled = messages.filter(row => row.seq > 0)
-  const capacity = Math.max(0, MESSAGE_WINDOW - (messages.length - settled.length))
-  const kept = new Set((capacity ? settled.slice(-capacity) : []).map(row => row.id))
-  return messages.filter(row => row.seq < 1 || kept.has(row.id))
+/** The rows of a window the list draws: settled, and not a row it hides (pending-delivery notices, chatRows.ts). */
+export const drawnRowCount = (rows: readonly MessageItem[]): number => rows.filter(row => row.seq > 0 && !isPendingDelivery(row)).length
+
+/**
+ * @@@drawn-window - Keep at most `limit` rows the list draws, taken from `edge` (unsent rows, seq < 1, always stay and take their
+ * places). Rows the list does not draw ride along free, between and beyond the kept ones: the cap is for what is laid out, and
+ * counted, a run of hidden notices filled the window and left the reader a few rows with nothing to scroll and no history above.
+ */
+export function boundRows(rows: MessageItem[], limit: number, edge: 'head' | 'tail' = 'tail'): MessageItem[] {
+  const pending = rows.filter(row => row.seq < 1).length
+  const drawn = rows.filter(row => row.seq > 0 && !isPendingDelivery(row))
+  const capacity = Math.max(0, limit - pending)
+  if (drawn.length <= capacity) return rows
+  const cut = capacity === 0 ? null : edge === 'head' ? drawn[capacity - 1]!.seq : drawn[drawn.length - capacity]!.seq
+  return rows.filter(row => row.seq < 1 || (cut !== null && (edge === 'head' ? row.seq <= cut : row.seq >= cut)))
 }
+
+export const trimToMessageWindow = (messages: MessageItem[]): MessageItem[] => boundRows(messages, MESSAGE_WINDOW)
 
 // 窗口(缓存)已落定行的最大 seq。seq 从 1 起(004_chat_extensions.sql:next_message_seq DEFAULT 1、
 // RETURNING next-1),所以 0 = 「没有已验证尾」;乐观行(seq<0)不参与。
