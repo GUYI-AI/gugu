@@ -12,7 +12,18 @@
 //   · 少一个 provider 映射 → 导入时拿到 undefined provider，会话建出来连不上引擎
 //   · 少一个 label        → 面板筛选里少一档，用户以为「这家没有历史」
 //   · 插件声明了 native、core 没接 → 就是 #3813 要挡的「声明了做不到」
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// Codex's default root hangs off the account's profile folder on Windows (`harnessOsHome`), read through
+// `os.userInfo()`. Point it at the fixture home so no run reads the real user's ~/.codex.
+const profileHome = vi.hoisted(() => ({ dir: '' }))
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>()
+  const userInfo = ((options?: Parameters<typeof os.userInfo>[0]) => {
+    const info = os.userInfo(options)
+    return profileHome.dir ? { ...info, homedir: profileHome.dir } : info
+  }) as typeof os.userInfo
+  return { ...os, default: { ...os, userInfo }, userInfo }
+})
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -367,11 +378,13 @@ describe('扫描根来自插件的 nativeHome（B3）', () => {
     dir = await mkdtemp(join(tmpdir(), 'gugu-native-home-'))
   })
   afterEach(async () => {
+    profileHome.dir = ''
     await rm(dir, { recursive: true, force: true })
   })
 
   it('CODEX_HOME 下的 rollout 列得出来,默认目录里的旧会话也还在', async () => {
     const home = join(dir, 'home')
+    profileHome.dir = home
     const codexHome = join(dir, 'moved-codex')
     const moved = join(codexHome, 'sessions', '2026', '10', '17', 'rollout-2026-10-17T00-00-00-moved.jsonl')
     const old = join(home, '.codex', 'sessions', '2026', '01', '01', 'rollout-2026-01-01T00-00-00-old.jsonl')
