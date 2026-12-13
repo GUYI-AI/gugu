@@ -266,6 +266,14 @@ describe('MessageBubble touch menu', () => {
     expect(window.getSelection()?.toString()).toBe('')
     expect(document.querySelector('[data-testid="message-selection-bar"]')).toBeNull()
   })
+  it('keeps a held link\'s menu when Android sends its own contextmenu for the hold too', async () => {
+    await renderMessage(undefined, true, vi.fn(), { content: 'before https://example.com/path after' })
+    const link = messageBubble().querySelector('a')!
+    await longPress(link)
+    await act(async () => { link.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 240 })) })
+    expect(document.querySelector('[data-testid="message-action-copyLink"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="message-action-reply"]')).toBeNull()
+  })
   it('keeps external-link copying without resource actions on ordinary messages', async () => {
     const writeText = vi.fn(async (_text: string) => {})
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })

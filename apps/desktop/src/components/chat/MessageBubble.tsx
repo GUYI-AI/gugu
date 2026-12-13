@@ -195,9 +195,9 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   const openMenuAt = (x: number, y: number) => {
-    // A menu with no press before it (the keyboard's) is about what is selected now.
+    // A menu with no press before it (the keyboard's) is about what is selected now. The press stays: Android opens a hold's
+    // menu twice (its own contextmenu and the hold), and both are about what was pressed.
     const bubble = bubbleRef.current!, pressed = press.current ?? { target: null, before: pressedSelection(bubble) }
-    press.current = null
     const target = messageMenuTarget(pressed.target, pressed.before) ?? ABOUT_MESSAGE
     if (compactMobile) phone.captureAt(bubble, x, y)
     else dropPressSelection(bubble, target)
