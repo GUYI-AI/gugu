@@ -228,7 +228,8 @@ for (const group of [true, false]) {
         expect(first.top).toBeGreaterThanOrEqual(0)
         expect(first.bottom).toBeLessThanOrEqual(innerHeight + 1)
       }
-      const glide = motion
+      // Set inside the animate spy, which TypeScript cannot see from this loop.
+      const glide = motion as Animation | undefined
       if (!glide) {
         reachable(input, 0, innerHeight)
         continue
