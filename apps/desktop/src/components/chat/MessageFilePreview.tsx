@@ -266,6 +266,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     else setAttempt(n => n + 1)
   }
   useHolderBack(waitingFor, () => { setWaitingFor(null); setBesideOffline(null); setAttempt((n) => n + 1) })
+  /** A failure the line caused is said (the read's, or a shown video's renewal): the link's next return reads again. */
+  const waitingOnLine = useRef(false)
   const itemId = file.source.kind === 'item' ? file.source.itemId : null
   const at = useFilePlace(itemId)
   const hostedHtml = file.source.kind === 'hosted' ? file.source.registerHtml : undefined
@@ -295,10 +297,11 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     const source = readingFile.source
     // @@@link-back - one listener for this read and what it says, from its start to the next read: no timer guesses when.
     // A return while the transfer still spends its retries is marked (`backWhileReading`); once a failure the line caused is
-    // said (`waitingOnLine`), the next return reads it again. No moment between the two goes unheard.
-    let backWhileReading = false, waitingOnLine = false
+    // said (`waitingOnLine`: the read's, or a shown video's renewal), the next return reads it again. No moment goes unheard.
+    let backWhileReading = false
+    waitingOnLine.current = false
     const stopBack = source.kind === 'hosted' ? () => undefined
-      : link.onReadAgain(() => { if (!live) return; if (waitingOnLine) { waitingOnLine = false; setAttempt((n) => n + 1) } else backWhileReading = true })
+      : link.onReadAgain(() => { if (!live) return; if (waitingOnLine.current) { waitingOnLine.current = false; setAttempt((n) => n + 1) } else backWhileReading = true })
     // A read that lands after the preview closed is released below; a failure then is not read again.
     if (refusal) { void shownRelease.current?.(); shownRelease.current = undefined; setRead(previewFailure(refusal, t)) }
     else if (readingKind !== 'unsupported' || readsUnknown) void readOnce(async () => {
@@ -350,7 +353,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         const offline = error instanceof OfflinePreviewRead ? error.holder : null
         setWaitingFor(offline)
         const failure = offline !== null ? { content: null, errorStatus: 'failed' as const, error: holderText(offline) } : previewFailure(previewRefusal(error) ?? error, t)
-        waitingOnLine = offline === null && failure.transient === true
+        waitingOnLine.current = offline === null && failure.transient === true
         setRead(failure)
       },
     )
@@ -360,7 +363,12 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const renewVideo = async (video: HTMLVideoElement) => {
     const current = read
     if (video.dataset.renewing) return
-    const fail = (error?: unknown) => setRead(row => row === current ? { ...row, ...previewFailure(error, t) } : row)
+    const fail = (error?: unknown) => {
+      const failure = previewFailure(error, t)
+      // A renewal the line failed is read again on the link's return, as a read the line failed is (`@@@link-back`).
+      if (failure.transient && file.source.kind !== 'hosted') waitingOnLine.current = true
+      setRead(row => row === current ? { ...row, ...failure } : row)
+    }
     // The lease's expiry is on the backend's clock (`@@@server-clock`).
     if (!current?.renew || serverNow() < (current.expiresAt ?? Infinity)) { fail(); return }
     video.dataset.renewing = 'true'
