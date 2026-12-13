@@ -19,7 +19,7 @@ type SourceFact = {
   bytesPerSecond?: number;
 };
 export type InstallSourceCandidate = { registry?: string; distribution?: MiseDistribution };
-export type InstallSourceSelection = {
+type InstallSourceSelection = {
   attempts: InstallSourceCandidate[];
   report: { reason: string; selected: string | null; sources: SourceFact[] };
 };
@@ -30,7 +30,7 @@ type Dependencies = {
   now: () => number;
 };
 
-export type InstallSourceProbe = SourceFact & { order: number };
+type InstallSourceProbe = SourceFact & { order: number };
 
 export function rankInstallSources(probes: readonly InstallSourceProbe[], fallback?: string): string[] {
   const usable = probes.filter((probe) => probe.status !== 'missing' && probe.status !== 'older-version');
