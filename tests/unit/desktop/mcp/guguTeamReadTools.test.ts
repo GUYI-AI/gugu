@@ -18,7 +18,7 @@ function sample(role: 'superadmin' | 'admin' | 'member' | 'personal', hidden = f
   const captured: string[] = []
   const rosterRequests: Array<Record<string, unknown>> = []
   const billingRequests: URLSearchParams[] = []
-  const person = { id: peerSeat, identity_id: peer, role: 'member', name: 'QA peer', email: 'not-requested@example.test', gugu_number: 45, avatar: null, unit_id: null, revision: 1,
+  const person = { id: peerSeat, identity_id: peer, role: 'member', name: 'QA peer', email: 'not-requested@example.test', gugu_number: 45, avatar: null, unit_ids: [team], revision: 1,
     ...(hidden ? { agent_count_bucket: 'dozens', agent_counts: { agent_count: 47, working: 9, waiting: 0, idle: 38 } } : { agent_counts: { agent_count: 1, working: 1, waiting: 0, idle: 0 } }) }
   const matchingOtherMembers = Array.from({ length: 100 }, (_, index) => ({
     ...person, id: `20000000-0000-4000-8000-${String(index + 10).padStart(12, '0')}`,
