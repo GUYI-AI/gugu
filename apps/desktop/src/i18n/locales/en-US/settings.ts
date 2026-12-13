@@ -561,7 +561,7 @@ export default {
         "notification": "Used to show system notifications on this computer.",
         "url": "Used to open web pages in this computer's default browser.",
         "shortcuts": "Used to list and run your Shortcuts (asks you before every run).",
-        "perf": "Used to read Gugu's own resource monitor (numbers only, no titles or content) and to record a short performance trace of Gugu's main window."
+        "perf": "Used to read Gugu's own resource monitor (numbers only, no titles or content) and to record a short performance trace of Gugu's main window. Once connected, agents on your other devices can also read these numbers and record a trace on this computer."
       }
     },
     "cloud": {

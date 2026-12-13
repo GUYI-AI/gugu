@@ -57,7 +57,8 @@ it('refuses a remote non-perf action itself, even connected and sent by a caller
   await vi.waitFor(() => expect(clipboardRead).toHaveBeenCalledOnce())
 })
 
-it('answers a remote perf call not_granted when this device has not connected perf', async () => {
+it('answers a remote perf call not_granted, pointing to Device control, when this device has not connected perf', async () => {
   const reply = await runtime.rpcHandlers()[DEVICE_ACTION_RPC_TYPE](call('perf.snapshot', 'c4'), remote())
-  expect(reply).toMatchObject({ result: { ok: false, code: 'not_granted' } })
+  // Says where to connect it on that device: Device control, the page with the Connect button.
+  expect(reply).toMatchObject({ result: { ok: false, code: 'not_granted', message: expect.stringMatching(/On that computer, open 咕咕 → Settings → Device control → ".*" → Connect\./) } })
 })
