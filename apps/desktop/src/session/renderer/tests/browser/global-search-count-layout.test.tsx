@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { i18n } from '@/i18n'
+import { followRendererSession } from '@/lib/replica'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { GlobalSearch } from '@renderer/features/global-search/global-search'
 import { EVERYWHERE, forgetSearches, rememberSearch, resetSearchSession } from '@renderer/features/global-search/search-session'
@@ -151,6 +152,7 @@ it('shows phone recent searches as vertical touch rows and clears history', asyn
   await i18n.changeLanguage('zh-CN')
   document.documentElement.dataset.theme = 'light'
   resetSearchSession()
+  followRendererSession('SIGNED_IN', 'fixture-phone-search')
   forgetSearches(EVERYWHERE)
   search.mockReturnValue({ query: '', scopes: [], unresolved: null, hits: [], counts: null,
     capped: false, elsewhere: null, loading: false, awaitsCloud: false, error: null, stale: false })
@@ -188,5 +190,6 @@ it('shows phone recent searches as vertical touch rows and clears history', asyn
     await expect.element(recent).not.toBeInTheDocument()
   } finally {
     forgetSearches(EVERYWHERE)
+    followRendererSession('SIGNED_OUT', null)
   }
 })

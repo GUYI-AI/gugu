@@ -63,6 +63,7 @@ export function ShareIntakeSheet({ share, open, onDone, onClosed }: {
     'chats', 'identitiesById', 'profilesById', 'activeChatId', 'drafts', 'draftAttachments', 'writeDraft', 'setDraftAttachments',
   )
   const [query, setQuery] = useState('')
+  const staged = useRef<IncomingShare | null>(null)
   const { user } = useAuth()
   const displayName = useCallback(
     (chat: ChatItem) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name),
@@ -82,6 +83,9 @@ export function ShareIntakeSheet({ share, open, onDone, onClosed }: {
   }
 
   const sendTo = (chatId: string) => {
+    // Two rapid taps can arrive before the exiting picker goes inert. Stage this delivery only once.
+    if (!open || staged.current === share) return
+    staged.current = share
     const next = mergeShareIntoDraft({ text: '', attachments: draftAttachments[chatId] ?? [] }, share, () => crypto.randomUUID())
     if (next.text) writeDraft(chatId, { at: 'end', text: next.text })
     setDraftAttachments(chatId, next.attachments)

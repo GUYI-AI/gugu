@@ -4,7 +4,7 @@ import { createReactHarness, renderWithAppProviders } from '../../../../../../..
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { i18n, LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n';
 import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite';
-import type { PublicGroupInviteGroup } from '@gugu/core/shared/types/contacts';
+import type { ContactUser, PublicGroupInviteGroup } from '@gugu/core/shared/types/contacts';
 import { CameraPermissionSheet } from '@/components/CameraPermissionSheet';
 import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition';
 import '@/mobile/phone-shell.css';
@@ -82,7 +82,7 @@ it('opens the existing desktop Requests page from an outside request without cli
 
 it('opens the same Requests page in the phone Partners stack', async () => {
   await page.viewport(390, 844);
-  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User' };
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
   harness = createReactHarness();
   await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onPushedChange={vi.fn()} scanSeed={{ route: { nav: 'new_requests' }, token: 1 }} />, { contacts: {} });
   await expect.element(page.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab'), selected: true })).toBeInTheDocument();
@@ -121,7 +121,7 @@ it('shows the phone scanner permission sheet with a separate cancel and enable a
 it('shows group-only load failure separately from an empty phone directory and retries chats', async () => {
   await preparePhone();
   const refreshChats = vi.fn(async () => {});
-  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User' };
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
   const draw = (groupChatsStatus: 'error' | 'ready') => renderWithAppProviders(
     harness,
     <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
@@ -162,4 +162,51 @@ it('confirms a phone invite directly on the existing token-gated card', async ()
   await card.getByRole('button', { name: /申请加入/ }).click();
   await expect.element(card).toHaveAttribute('data-state', 'pending');
   expect(inviteRpc.request).toHaveBeenCalledExactlyOnceWith(group.public_id, 'fixture-token');
+});
+
+
+it('opens existing phone request and add-contact pages from Partners', async () => {
+  await preparePhone();
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
+  await renderWithAppProviders(harness, <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+    <PhonePartnersPage user={user} active onPushedChange={() => {}} />
+  </div></LocalizationProvider>, {
+    auth: user, contacts: { contacts: [], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
+  });
+  await page.getByTestId('phone-partners-requests').click();
+  const requests = page.locator('[data-partner-page=requests]');
+  await expect.element(requests.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab') })).toBeVisible();
+  await capture('F12');
+  await requests.getByRole('button', { name: i18n.t('contacts:common.back') }).click();
+  await page.getByTestId('phone-partners-add').click();
+  const add = page.locator('[data-partner-page=add]');
+  await expect.element(add.getByTestId('friend-search-my-id')).toBeVisible();
+  await capture('F13');
+});
+
+it('shows the phone friend and external-agent details and reopens the same external contact', async () => {
+  await preparePhone();
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User', gugu_number: 100000 };
+  const agent: ContactUser = { id: 'agent-1', type: 'agent', owner_user_id: 'another-user', gugu_number: 100001, display_name: '设计助手', avatar: null };
+  const friend: ContactUser = { id: 'friend-1', type: 'human', gugu_number: 100002, display_name: '好友样例', avatar: null, email: 'friend@example.test' };
+  const draw = (externalContact?: { id: string }) => renderWithAppProviders(harness,
+    <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+      <PhonePartnersPage user={user} active externalContact={externalContact} onPushedChange={() => {}} />
+    </div></LocalizationProvider>, {
+      auth: user, contacts: { contacts: [agent, friend], groupChats: [], contactsStatus: 'ready', groupChatsStatus: 'ready' },
+    });
+  const profile = page.locator('[data-phone-directory-profile]');
+  const back = () => profile.getByRole('button', { name: i18n.t('contacts:panel.backToContactList') }).click();
+  await draw({ id: agent.id });
+  await expect.element(profile).toHaveTextContent(agent.display_name);
+  await capture('F15');
+  await back();
+  await expect.element(profile).not.toBeInTheDocument();
+  await draw({ id: agent.id });
+  await expect.element(profile).toHaveTextContent(agent.display_name);
+  await back();
+  await page.getByTestId('phone-partners-friend').click();
+  await expect.element(profile.getByTestId('contacts-detail-alias-input')).toBeVisible();
+  await expect.element(profile.getByTestId('contacts-detail-send-message-button')).toBeVisible();
+  await capture('F16');
 });
