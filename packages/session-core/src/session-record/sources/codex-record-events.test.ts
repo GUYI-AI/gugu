@@ -197,6 +197,56 @@ describe('a Codex record not written yet', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it.for([true, false])('recovers an off-date rollout after a missed event (hint day watched: %s)',
+    { timeout: 30_000 }, async (hintWatched, { signal }) => {
+      directoryDelivery.enabled = false;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      vi.setSystemTime(Date.UTC(2026, 10, 30, 12));
+      const s = await setup();
+      if (hintWatched) await mkdir(dirname(s.file), { recursive: true });
+      const { timeline, published, onError } = await awaitingTimeline(s, 'codex-off-date');
+      expect(directoryDelivery.watches.some(w => w.root === dirname(s.file))).toBe(hintWatched);
+      expect(timeline.getSnapshot().turns).toEqual([]);
+      // A resumed thread's first visible segment can fall outside the UUID and today's hint windows.
+      const day = join(s.root, '2026', '11', '27');
+      await mkdir(day, { recursive: true });
+      await writeFile(join(day, `rollout-${THREAD}.jsonl`), meta + turnLines('turn', 'Hello?', 'Here.'));
+      await vi.advanceTimersByTimeAsync(4_000);
+      vi.useRealTimers();
+      await awaitFact('off-date rollout delivered by a startup check', () => {
+        signal.throwIfAborted();
+        return published.length || undefined;
+      });
+      expect(texts(timeline.getSnapshot().turns)).toEqual([['Hello?', 'Here.']]);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+  it('locates a rollout created after its hinted day was checked but before the last probe drains',
+    { timeout: 30_000 }, async () => {
+      const { locator, file } = await setup();
+      const month = dirname(dirname(file));
+      const day = join(month, '23');
+      const rollout = join(day, `rollout-${THREAD}.jsonl`);
+      await mkdir(month, { recursive: true });
+      const read = Promise.withResolvers<string>();
+      const watched = new Set<string>();
+      const driver = new CodexRecordEvents(locator, read.reject, path => ({
+        async ready() {
+          watched.add(path);
+          // The 23rd was still missing when checked. It appears while installing the 24th's watch.
+          if (path === dirname(file)) { await mkdir(day); await writeFile(rollout, meta); }
+        },
+        async dispose() { watched.delete(path); },
+      }));
+      cleanups.push(() => driver.stop());
+      await driver.ready();
+      driver.activate(async () => { read.resolve(await readFile(rollout, 'utf8')); });
+      await mkdir(dirname(file));
+      driver.checkFirstRollout();
+      expect(await read.promise).toBe(meta);
+      expect(watched.has(day)).toBe(false);
+    });
+
   it('stops checking for a missing rollout after startup or disposal', { timeout: 30_000 }, async () => {
     directoryDelivery.enabled = false;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
