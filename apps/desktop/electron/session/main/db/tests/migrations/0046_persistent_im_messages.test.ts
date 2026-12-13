@@ -2,6 +2,7 @@ import { openFixture } from '@tooling/utils/db'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { applyMigrations, bundledMigrations, initializeDatabase } from '../../initialize'
 import { createImMessageStore } from '../../../core/im-messages/store'
 import { createMemoryLocalSyncDb } from '../../../../../../src/lib/localSyncDb'
@@ -362,11 +363,11 @@ describe('0046 network sources store before they return', () => {
     const calls = watch()
     vi.spyOn(store, 'windows').mockImplementationOnce(() => { throw new Error('local read failed') })
     await expect(ingestMessages('account', { writes: [{ type: 'delete', chatId: 'chat', id: 'chat-130' }, { type: 'delete', chatId: 'chat', id: 'chat-131' },
-      { type: 'put', message: peer(131) }] })).rejects.toThrow('local read failed')
+      { type: 'put', message: { ...peer(129), content: 'edited' } }] })).rejects.toThrow('local read failed')
     expect(calls).toEqual([{ seqs: [], removed: ['chat-130', 'chat-131'], run: 1 }])
     await ingestMessages('account', { writes: [] })
-    expect(calls.at(-1)?.seqs?.slice(-2)).toEqual([129, 131])
-    expect(stored().map(row => row.seq)).not.toContain(130)
+    expect(calls.at(-1)?.seqs?.slice(-2)).toEqual([128, 129])
+    expect(messageWindow('account', 'chat')!.at(-1)?.content).toBe('edited')
   })
 
   it('a window read a later commit to its conversation overtook is not published', async () => {
@@ -374,9 +375,11 @@ describe('0046 network sources store before they return', () => {
     const calls = watch()
     const real = store.windows.bind(store), gate = Promise.withResolvers<void>()
     // The prefetch reads the window, then is held while the commit lands and publishes its own.
-    vi.spyOn(store, 'windows').mockImplementationOnce((...args) => { const rows = real(...args); return gate.promise.then(() => rows) })
+    // The IPC answer is awaited, so a held promise stands for a slow local read.
+    vi.spyOn(store, 'windows').mockImplementationOnce((...args) => { const rows = real(...args); return gate.promise.then(() => rows) as unknown as MessageItem[] })
     const prefetch = prefetchMessages('account', ['chat'])
-    await ingestMessages('account', { writes: [{ type: 'delete', chatId: 'chat', id: 'chat-131' }, { type: 'put', message: peer(132) }] })
+    await ingestMessages('account', { channel: { chatId: 'chat', from: 159, to: 160 },
+      writes: [{ type: 'delete', chatId: 'chat', id: 'chat-131' }, { type: 'put', message: peer(132) }] })
     gate.resolve()
     await prefetch
     expect(seqs().slice(-2)).toEqual([130, 132])
