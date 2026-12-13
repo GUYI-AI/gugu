@@ -1,4 +1,5 @@
-import { asc, eq, like, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
+import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { db } from '@main/db/client';
 import { kv, projects, sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
@@ -68,7 +69,7 @@ export function viewStateSnapshot(): Record<string, unknown> {
   const hasTable = db.all(sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kv'`).length > 0;
   const result: Record<string, unknown> = {};
   if (hasTable) {
-    const rows = db.select().from(kv).where(like(kv.key, `${NAMESPACE}%`)).orderBy(asc(kv.updatedAt)).all();
+    const rows = db.select().from(kv).where(kvKeyPrefix(NAMESPACE)).orderBy(asc(kv.updatedAt)).all();
     for (const row of rows) {
       const key = row.key.slice(NAMESPACE.length);
       if (pending.has(key)) continue;
@@ -127,6 +128,6 @@ export const viewStateService = {
     pending.clear();
     if (flushTimer) clearTimeout(flushTimer);
     flushTimer = null;
-    db.delete(kv).where(like(kv.key, `${NAMESPACE}%`)).run();
+    db.delete(kv).where(kvKeyPrefix(NAMESPACE)).run();
   },
 };

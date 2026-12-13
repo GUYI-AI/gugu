@@ -93,11 +93,11 @@ describe('the answered-Ask record', () => {
     await statusWritesSettled(agentStatusWriter, id);
     await deliver(event(id, 'start'));
     await deliver(event(id, 'stop'));
-    expect(readAnsweredAsks().get(id)).toEqual(ANSWER);
+    expect(readAnsweredAsks([id]).get(id)).toEqual(ANSWER);
     expect(vi.mocked(events.emit)).not.toHaveBeenCalledWith(sessionChangedChannel, expect.objectContaining({ changes: { lastAnswered: true } }));
 
     await deliver(event(id, 'start'));
-    expect(readAnsweredAsks().has(id)).toBe(false);
+    expect(readAnsweredAsks([id]).has(id)).toBe(false);
     expect(vi.mocked(events.emit)).toHaveBeenCalledWith(sessionChangedChannel, { sessionId: id, projectId: 'p1', changes: { lastAnswered: true } });
   });
 });

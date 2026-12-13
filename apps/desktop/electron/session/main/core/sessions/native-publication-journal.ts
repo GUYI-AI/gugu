@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { db, type AppDb } from '@main/db/client';
 import { kv, sessions } from '@main/db/schema';
 
@@ -60,12 +61,12 @@ export function queueNativeInput(context: NativePublicationContext, sessionId: s
 
 /** Read the existing admission alias; publication pause state is never stored. */
 export function nativePublicationInputId(id: string): string[] {
-  return db.select({ key: kv.key }).from(kv).where(and(like(kv.key, 'native-personal-input:%'), eq(kv.value, JSON.stringify(id)))).all()
+  return db.select({ key: kv.key }).from(kv).where(and(kvKeyPrefix('native-personal-input:'), eq(kv.value, JSON.stringify(id)))).all()
     .map(row => (JSON.parse(row.key.slice('native-personal-input:'.length)) as [string, string])[1]);
 }
 
 export function pendingNativePublications(source: PublicationDb = db): NativePublication[] {
-  return source.select({ value: kv.value }).from(kv).where(like(kv.key, PREFIX + '%')).all()
+  return source.select({ value: kv.value }).from(kv).where(kvKeyPrefix(PREFIX)).all()
     .map(row => JSON.parse(row.value) as NativePublication).filter(entry => !entry.ack).sort((a, b) => a.order - b.order);
 }
 

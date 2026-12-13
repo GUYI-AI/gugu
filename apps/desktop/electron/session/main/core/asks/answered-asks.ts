@@ -1,4 +1,4 @@
-import { eq, inArray, like } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { AnsweredAsk, Settlement } from '@gugu/session-core/session-record/contract';
 import { db } from '@main/db/client';
 import { kv } from '@main/db/schema';
@@ -35,9 +35,10 @@ export function clearAnsweredAsk(sessionId: string): boolean {
   return db.delete(kv).where(eq(kv.key, `${PREFIX}${sessionId}`)).run().changes > 0;
 }
 
-/** These sessions' records (every session's when omitted) in one read, for the session list. */
-export function readAnsweredAsks(sessionIds?: readonly string[]): Map<string, AnsweredAsk> {
+/** These sessions' records in one read, for the session list. */
+export function readAnsweredAsks(sessionIds: readonly string[]): Map<string, AnsweredAsk> {
+  if (!sessionIds.length) return new Map();
   const rows = db.select({ key: kv.key, value: kv.value }).from(kv)
-    .where(sessionIds ? inArray(kv.key, sessionIds.map(id => `${PREFIX}${id}`)) : like(kv.key, `${PREFIX}%`)).all();
+    .where(inArray(kv.key, sessionIds.map(id => `${PREFIX}${id}`))).all();
   return new Map(rows.map(row => [row.key.slice(PREFIX.length), JSON.parse(row.value) as AnsweredAsk]));
 }

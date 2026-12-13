@@ -183,7 +183,8 @@ function sessionList(agents: ReadonlyMap<string, { agentId: string; chatId: stri
   const rows = readSessionRows(false, inArray(sessions.projectId, visibleProjects.map(project => project.id)), limit);
   const projectById = new Map<string, SessionpageProjectSummary>();
   const summaries: SessionpageSessionSummary[] = [];
-  const ids = limit === undefined ? undefined : rows.map(({ session }) => session.id);
+  // Only the listed rows' schedules and answers: ❌ every automation / answer on the machine (archived sessions' too) per list.
+  const ids = rows.map(({ session }) => session.id);
   const schedules = withSchedules ? schedulesBySession(listSessionSchedules(ids)) : new Map<string, SessionSchedule[]>();
   const answered = readAnsweredAsks(ids);
 
@@ -652,8 +653,6 @@ export function setSessionStatusFeed(feed: SessionStatusFeed | null): void {
   sessionStatusFeed = feed;
 }
 
-const sessionsSubscriptions = new Map<string, { stop: () => void }>();
-
 /** 状态可能连着跳好几下（working → needs_user）；合并到一帧再推，❌ 一次变化推一份列表。 */
 const SESSIONS_PUSH_DEBOUNCE_MS = 200;
 
@@ -672,6 +671,74 @@ function changesSessionList(channel: string, data: unknown): boolean {
   return LISTED_FIELDS.some((field) => field in changes);
 }
 
+/** One subscriber: the list it was last sent; deltas are computed against it. null until its base is out. */
+type SessionsSubscriber = { emit: (event: SessionpageSessionsEvent) => void; last: SessionpageSessionsListResult | null };
+const sessionsSubscriptions = new Map<string, SessionsSubscriber>();
+
+/**
+ * @@@one-list-per-change - Every subscriber shares one change listener, one debounce and one `listSessions()` per change;
+ * each gets its own delta against what it was last sent. ❌ A listener and a full list per subscriber: N viewers made
+ * every status change cost N synchronous list builds back to back on the host main thread.
+ */
+let sessionsWatch: { stop: () => void } | null = null;
+let sessionsTimer: ReturnType<typeof setTimeout> | null = null;
+/** One list at a time, pushed in order: two interleaved pushes would let the later list arrive first and scramble clients. */
+let sessionsPushing: Promise<void> = Promise.resolve();
+/** Changes seen so far: a subscriber whose base was computed across a change asks for one more push. */
+let sessionsChanges = 0;
+
+function pushSessions(): void {
+  sessionsTimer = null;
+  sessionsPushing = sessionsPushing.then(async () => {
+    const ready = [...sessionsSubscriptions].filter(([, subscriber]) => subscriber.last);
+    if (!ready.length) return;
+    const startedAt = performance.now();
+    let next: SessionpageSessionsListResult;
+    try {
+      next = await listSessions();
+    } catch (error) {
+      // 列不出来(名录读坏了)响亮记下,这一份不推;下一次变化再列。❌ 推一份缺行的冒充整份。
+      log.error('sessionTimeline: 会话列表推送列不出来', { subscribers: ready.length, error: String(error) });
+      return;
+    }
+    log.debug('sessionTimeline: session list pushed', { subscribers: ready.length, listMs: Math.round(performance.now() - startedAt) });
+    for (const [subscriptionId, subscriber] of ready) {
+      if (sessionsSubscriptions.get(subscriptionId) !== subscriber) continue;
+      const delta = sessionListDelta(subscriber.last!, next);
+      subscriber.last = next;
+      if (delta) subscriber.emit({ subscriptionId, ...delta });
+    }
+  });
+}
+
+function scheduleSessionsPush(): void {
+  if (sessionsTimer || !sessionsSubscriptions.size) return;
+  sessionsTimer = setTimeout(pushSessions, SESSIONS_PUSH_DEBOUNCE_MS);
+  sessionsTimer.unref();
+}
+
+function sessionsChanged(): void {
+  sessionsChanges += 1;
+  scheduleSessionsPush();
+}
+
+function watchSessions(feed: SessionStatusFeed): void {
+  if (sessionsWatch) return;
+  const stops = [
+    feed(sessionsChanged),
+    tapMainEvents((channel, data) => { if (changesSessionList(channel, data)) sessionsChanged(); }),
+  ];
+  sessionsWatch = { stop: () => { for (const off of stops) off(); } };
+}
+
+function unwatchSessionsWhenIdle(): void {
+  if (sessionsSubscriptions.size || !sessionsWatch) return;
+  sessionsWatch.stop();
+  sessionsWatch = null;
+  if (sessionsTimer) clearTimeout(sessionsTimer);
+  sessionsTimer = null;
+}
+
 /**
  * 整台机器的会话列表订阅。订上那一刻的整份是订阅的一部分:先算出它,算不出来就把错误照常交回(客户端的退避接住),
  * ❌ 回一个「订上了」再永远不推。算出来了就拿它当底推出去,之后只推变了的行(sessionListDelta)。
@@ -686,82 +753,35 @@ export async function subscribeSessions(
     // 那样手机会一直等一个不会来的提醒，而屏幕上看不出任何异常。
     return fail('status_feed_missing', '宿主没有接入会话状态事实源');
   }
-
-  let stopped = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  /** 底还没算出来时来的变化:先记下,底推出去之后补一次。 */
-  let ready = false;
-  let dirty = false;
-  /** 这条订阅上一次推出去的那份:增量就是拿它与这一份比出来的。 */
-  let last: SessionpageSessionsListResult | null = null;
-  /** 一次只算一份,按顺序推:两份交错推出去,后算的先到,客户端就合乱了。 */
-  let pushing: Promise<void> = Promise.resolve();
-  const push = (): void => {
-    timer = null;
-    pushing = pushing.then(async () => {
-      if (stopped || !last) return;
-      let next: SessionpageSessionsListResult;
-      try {
-        next = await listSessions();
-      } catch (error) {
-        // 列不出来(名录读坏了)响亮记下,这一份不推;下一次变化再列。❌ 推一份缺行的冒充整份。
-        log.error('sessionTimeline: 会话列表推送列不出来', { subscriptionId, error: String(error) });
-        return;
-      }
-      if (stopped) return;
-      const delta = sessionListDelta(last, next);
-      last = next;
-      if (delta) emit({ subscriptionId, ...delta });
-    });
-  };
-  const schedule = (): void => {
-    if (!ready) {
-      dirty = true;
-      return;
-    }
-    if (stopped || timer) return;
-    timer = setTimeout(push, SESSIONS_PUSH_DEBOUNCE_MS);
-    timer.unref();
-  };
-  // 先挂上变化来源再算底:算的那一会儿里的变化不会漏(记成 dirty,底推出去后补一次)。
-  const stops = [
-    sessionStatusFeed(schedule),
-    tapMainEvents((channel, data) => { if (changesSessionList(channel, data)) schedule(); }),
-  ];
-  const mine = {
-    stop: () => {
-      if (stopped) return;
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      for (const off of stops) off();
-    },
-  };
-  // 先登记再算底:算的那一会儿里线断了 / 退订了,拆的就是这一条,回来时不再推(❌ 给死掉的线留一条孤儿)。
+  // 先登记、挂上变化来源再算底:算的那一会儿里来了变化,那次推送可能在底出来之前跑而跳过这条(last 还是 null),
+  // 所以底推出去之后补排一次。算的那一会儿里退订了,拆的就是这一条(❌ 给死掉的线留一条孤儿)。
+  const mine: SessionsSubscriber = { emit, last: null };
   sessionsSubscriptions.set(subscriptionId, mine);
+  watchSessions(sessionStatusFeed);
+  const changesBefore = sessionsChanges;
 
+  let base: SessionpageSessionsListResult;
   try {
-    last = await listSessions();
+    base = await listSessions();
   } catch (error) {
-    mine.stop();
-    if (sessionsSubscriptions.get(subscriptionId) === mine) sessionsSubscriptions.delete(subscriptionId);
+    if (sessionsSubscriptions.get(subscriptionId) === mine) unsubscribeSessions(subscriptionId);
     return fail('sessions_list_failed', `会话列表列不出来: ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (stopped) return fail('unsubscribed', '订阅在建好之前就被退掉了');
-  emit({ subscriptionId, full: last });
-  ready = true;
-  if (dirty) schedule();
+  if (sessionsSubscriptions.get(subscriptionId) !== mine) return fail('unsubscribed', '订阅在建好之前就被退掉了');
+  mine.last = base;
+  emit({ subscriptionId, full: base });
+  if (sessionsChanges !== changesBefore) scheduleSessionsPush();
   return { ok: true, value: { subscriptionId } };
 }
 
 export function unsubscribeSessions(subscriptionId: string): void {
-  const active = sessionsSubscriptions.get(subscriptionId);
-  if (!active) return;
-  sessionsSubscriptions.delete(subscriptionId);
-  active.stop();
+  if (!sessionsSubscriptions.delete(subscriptionId)) return;
+  unwatchSessionsWhenIdle();
 }
 
 export function unsubscribeAllSessions(): void {
-  for (const id of [...sessionsSubscriptions.keys()]) unsubscribeSessions(id);
+  sessionsSubscriptions.clear();
+  unwatchSessionsWhenIdle();
 }
 
 type InputAdmissionResult = SessionTimelineResult<{ accepted: 'started' | 'queued'; clientMessageId?: string; admission: 'accepted' }>;

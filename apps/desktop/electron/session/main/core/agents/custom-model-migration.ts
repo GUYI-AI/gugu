@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { eq, like } from 'drizzle-orm';
+import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import type { AppDb } from '@main/db/client';
 import { providerAccounts, sessions, automations, kv, appSettings } from '@main/db/schema';
 import { customModelOptionId, customModelRefFromOption, type ModelProtocol } from '@gugu/session-core/models/custom-model';
@@ -61,7 +62,7 @@ export function migrateCustomModels(database: AppDb, vendorKeyProviders: Readonl
       return [[customModelOptionId({ connectionId: id, modelId: harnessDefault }), customModelOptionId({ connectionId: id, modelId: listed[0] })] as const];
     }));
     if (legacyRows.length === 0 && misread.size === 0) return;
-    const platformRows = new Map(tx.select().from(kv).where(like(kv.key, 'sessionpage-platform-model:%')).all().map((row) => [row.key.slice('sessionpage-platform-model:'.length), JSON.parse(row.value) as { platformModel?: unknown }]));
+    const platformRows = new Map(tx.select().from(kv).where(kvKeyPrefix('sessionpage-platform-model:')).all().map((row) => [row.key.slice('sessionpage-platform-model:'.length), JSON.parse(row.value) as { platformModel?: unknown }]));
     const automationRows = tx.select().from(automations).all();
     const sessionRows = tx.select().from(sessions).all();
     for (const row of legacyRows) {
