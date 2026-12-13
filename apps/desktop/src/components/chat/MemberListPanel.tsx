@@ -249,7 +249,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const people = useMemo(() => unified.filter((member) => member.type === 'human'), [unified])
   const agentMembers = useMemo(() => unified.filter((member) => member.type === 'agent'), [unified])
 
-  const ownSettings = useGroupChatSettings(settingsState ? null : chatId, snapshot ? groupRoleRevision(snapshot) : undefined)
+  const ownSettings = useGroupChatSettings(settingsState ? null : chatId, snapshot ? groupRoleRevision(snapshot, user?.id) : undefined)
   const { settings, error: settingsError, reload: reloadSettings } = settingsState ?? ownSettings
   const reload = useCallback(async () => { reloadSettings(); await load() }, [reloadSettings, load])
   const group = useGroupMemberPanelControls({

@@ -12,7 +12,7 @@ vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
 
 const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
 const { createMemoryLocalSyncDb, openLocalSyncDb } = await import('../../../../../apps/desktop/src/lib/localSyncDb')
-const { lookAtRosters, heldRoster, rosterCell } = await import('../../../../../apps/desktop/src/lib/rosterChanges')
+const { lookAtRosters, heldRoster, rosterCell, rosterVersion } = await import('../../../../../apps/desktop/src/lib/rosterChanges')
 const { link } = await import('../../../../../apps/desktop/src/lib/connection/link')
 const { imSelectors } = await import('../../../../../apps/desktop/src/lib/imRepository')
 const { subscribeChatRemovals } = await import('../../../../../apps/desktop/src/lib/chatRemovalBridge')
@@ -360,6 +360,26 @@ describe('a last message that quotes another', () => {
 
 describe('who sits in a room', () => {
   const seats = (v: number, ...ids: string[]) => backend.rosters.set('g1', { v, seats: ids.map(id => [id, 'member', 'human', null]) })
+  // @@@roster-floor: every open of a conversation must answer at least the roster version the account has of it.
+  it('the account\'s roster version moves with a head event while no line is open, and a stored read survives a new start', async () => {
+    seats(1, 'me', 'ann')
+    await start(); await wait(1_000)
+    const stop = lookAtRosters(['g1'])
+    try {
+      await rosterCell('me', 'g1')
+      expect(rosterVersion('me', 'g1')).toBe(1)
+      push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v: 2, seats: [{ user_id: 'bob', type: 'human', left: false, role: 'member', listen_mode: null, last_read_seq: 0, joined_seq: 1, joined_at: '2026-12-13T05:00:09+00:00' }] } }])
+      await wait(500)
+      expect(rosterVersion('me', 'g1')).toBe(2) // applied from the head channel, no line open
+      push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v: 4 } }])
+      await wait(200)
+      expect(rosterVersion('me', 'g1')).toBe(4) // announced, not read yet: still owed by any open
+    } finally { stop() }
+    await at!.stop(); at = null
+    await start(); await wait(1_000)
+    expect(rosterVersion('me', 'g1')).toBeGreaterThanOrEqual(2) // the stored roster, as of what was applied
+  })
+
   describe('roster identity storage', () => {
     beforeEach(async () => {
       vi.stubGlobal('IDBKeyRange', IDBKeyRange)
@@ -676,7 +696,7 @@ describe('a message that cannot be read', () => {
     counts()
     const failed = vi.fn()
     const stop = attachChatLine({ userId: 'me', chatId: 'g2', open: () => openConversation('me', 'g2'), failed, current: vi.fn(), threadRootId: () => null, setThreadMessages: vi.fn(),
-      noteCommittedMessages: vi.fn(), memberReadSeqsChatRef: { current: null }, setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) })
+      noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) })
     const held = async (): Promise<string[]> => {
       let rows: string[] | null = null
       void readMessagePage('me', { chatId: 'g2', limit: 50 }).then(page => { rows = page.rows.map(row => `${row.id}${row.unreadable ? ' unreadable' : ''}`).sort((a, b) => parseInt(a.slice(1)) - parseInt(b.slice(1))) })
@@ -725,7 +745,7 @@ describe('a network that lets HTTP through and no socket (SPEC scenario 16)', ()
     const open = async (chatId: string) => {
       let done = false
       closing.push(attachChatLine({ userId: 'me', chatId, open: () => openConversation('me', chatId).then(opened => { done = true; return opened }), failed: vi.fn(), current: vi.fn(),
-        threadRootId: () => null, setThreadMessages: vi.fn(), noteCommittedMessages: vi.fn(), memberReadSeqsChatRef: { current: null }, setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
+        threadRootId: () => null, setThreadMessages: vi.fn(), noteCommittedMessages: vi.fn(), setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
       await vi.waitFor(async () => { await wait(); expect(done).toBe(true) })
     }
     const held = async (chatId: string) => {
