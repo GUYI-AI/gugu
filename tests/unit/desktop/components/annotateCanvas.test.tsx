@@ -71,6 +71,21 @@ describe('annotation canvas interaction', () => {
     expect(top + height).toBeLessThanOrEqual(332 + 1e-6)
   })
 
+  it('fits a whole quarter-turned picture by its upright size (the editor draws the source upright)', async () => {
+    // A 900×1800 portrait the viewer shows turned once: a 390×195 landscape rectangle.
+    await harness.render(createNode(Probe, { key: 'turned', size: [900, 1800], viewerPicture: () => ({ rect: new DOMRect(20, 60, 390, 195), whole: true }) }))
+    const left = 216 + editor.view.x - 900 * editor.scale / 2, top = 166 + editor.view.y - 1800 * editor.scale / 2
+    expect(left).toBeGreaterThanOrEqual(-1e-6); expect(left + 900 * editor.scale).toBeLessThanOrEqual(432 + 1e-6)
+    expect(top).toBeGreaterThanOrEqual(-1e-6); expect(top + 1800 * editor.scale).toBeLessThanOrEqual(332 + 1e-6)
+  })
+  it('keeps a whole picture inside the stage when the viewer rounded its sides separately', async () => {
+    // 846×2400 drawn 298×844: width and height round differently, so neither side alone gives the scale.
+    await harness.render(createNode(Probe, { key: 'rounded', size: [846, 2400], viewerPicture: () => ({ rect: new DOMRect(46, 0, 298, 844), whole: true }) }))
+    const top = 166 + editor.view.y - 2400 * editor.scale / 2
+    expect(top).toBeGreaterThanOrEqual(-1e-6)
+    expect(top + 2400 * editor.scale).toBeLessThanOrEqual(332 + 1e-6)
+  })
+
   it('creates one editable rectangle per drag, moves it, recolors it, and undoes the changes', async () => {
     await pointer('pointerdown', 20, 20); await pointer('pointermove', 100, 80); await pointer('pointerup', 100, 80)
     expect(editor.history.past).toHaveLength(1)

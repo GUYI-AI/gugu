@@ -96,15 +96,19 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
       // @@@viewer-picture - the editor opens on the picture where the viewer drew it. A picture the viewer showed whole
       // stays whole: kept at its size if it fits between the editor's bars, else shrunk just enough to fit, and moved only as
       // far as it needs to sit inside the stage. A picture the viewer showed in part (zoomed in, or a long screenshot at
-      // full width) is carried over as it is.
+      // full width) is carried over at the viewer's scale around the same centre.
+      // The viewer's scale comes from the rectangle's area, so a quarter-turned view (the viewer rotates its display only;
+      // the editor draws the source upright) and PhotoSwipe's per-side rounding do not skew it; the fit is capped against
+      // the source's own size on both stage sides.
       const { rect, whole } = picture, stageBox = element.getBoundingClientRect(), width = element.clientWidth, height = element.clientHeight
-      const shrink = whole ? Math.min(1, width / rect.width, height / rect.height) : 1
+      const viewed = Math.sqrt(rect.width * rect.height / (initialWidth * initialHeight))
+      const scale = whole ? Math.min(viewed, width / initialWidth, height / initialHeight) : viewed
       const place = (center: number, start: number, extent: number, half: number) =>
         (whole ? Math.min(Math.max(center, start + half), start + extent - half) : center) - start - extent / 2
       setView({
-        zoom: rect.width * shrink / initialWidth / fitFor({ width, height }, { width: initialWidth, height: initialHeight }),
-        x: place(rect.left + rect.width / 2, stageBox.left, width, rect.width * shrink / 2),
-        y: place(rect.top + rect.height / 2, stageBox.top, height, rect.height * shrink / 2),
+        zoom: scale / fitFor({ width, height }, { width: initialWidth, height: initialHeight }),
+        x: place(rect.left + rect.width / 2, stageBox.left, width, initialWidth * scale / 2),
+        y: place(rect.top + rect.height / 2, stageBox.top, height, initialHeight * scale / 2),
       })
     }
     return () => observer.disconnect()
