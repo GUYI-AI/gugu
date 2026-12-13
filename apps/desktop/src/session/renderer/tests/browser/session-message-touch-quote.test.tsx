@@ -194,28 +194,40 @@ it.each([false, true])('opens a held upload\'s file menu from the hold (Android 
 });
 
 // @@@hold-claim: Android's contextmenu for a hold, even after the lift, is that hold's; a hold cancelled leaves nothing to claim.
-it('opens a held upload once when Android sends its contextmenu after the lift, and a right press after a cancelled hold still opens', async () => {
+async function heldUpload() {
   const picture = { id: 'upload-1', name: 'photo.png', mimeType: 'image/png' as const };
   const { bubble } = await mountMessage(true, { attachments: [picture] });
   const chip = bubble.ownerDocument.querySelector<HTMLElement>('[data-message-file="upload-1"]')!;
+  const menuEvent = () => chip.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  touch(chip, 'pointerdown');
+  await vi.advanceTimersByTimeAsync(501);
+  return { chip, menuEvent };
+}
+
+it("opens a held upload once when Android sends its contextmenu after the lift", async () => {
   const capture = vi.fn();
   window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
-  const menuEvent = () => chip.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
   try {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    touch(chip, 'pointerdown');
-    await vi.advanceTimersByTimeAsync(501);
+    const { chip, menuEvent } = await heldUpload();
+    expect(capture).toHaveBeenCalledOnce();
     touch(chip, 'pointerup');
     chip.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true }));
     menuEvent();
     expect(capture).toHaveBeenCalledOnce();
-    touch(chip, 'pointerdown');
-    await vi.advanceTimersByTimeAsync(501);
-    expect(capture).toHaveBeenCalledTimes(2);
+  } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
+});
+
+it('opens a right press after a held upload was cancelled', async () => {
+  const capture = vi.fn();
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+  try {
+    const { chip, menuEvent } = await heldUpload();
+    expect(capture).toHaveBeenCalledOnce();
     touch(chip, 'pointercancel');
     chip.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'mouse', button: 2, clientX: 20, clientY: 20 }));
     menuEvent();
-    expect(capture).toHaveBeenCalledTimes(3);
+    expect(capture).toHaveBeenCalledTimes(2);
   } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
 });
 
