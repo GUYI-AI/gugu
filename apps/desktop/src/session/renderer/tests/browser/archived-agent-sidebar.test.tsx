@@ -47,9 +47,9 @@ it.each([['keep', true], ['keep', false], ['remove', true], ['remove', false]] a
   const other = displayIdentity('other', { type: 'agent', owner_user_id: 'someone-else', display_name: '共享助手', session_archived_at: at })
   const group = chat({ id: 'group', kind: 'group', name: '设计讨论', last_message_preview: '下一版图标放这里' })
   await repository.transaction(tx => {
-    for (const p of [original, other]) { tx.putIdentity(p); tx.putChat('dm-' + p.id, { ...dm(p.id), is_pinned: mode === 'remove' && p.id === original.id }) }
-    tx.putChat(group.id, group)
+    for (const p of [original, other]) tx.putIdentity(p)
   })
+  const listed = [group, ...[original, other].map(p => ({ ...dm(p.id), is_pinned: mode === 'remove' && p.id === original.id }))]
   publishDirectoryDevices([device(home, [], { is_online: true })])
   directory(original.id)
   uninstall = installOwnedAgentEntry({ owns: id => id === 'original' || id === 'replacement', open: () => false })
@@ -59,7 +59,7 @@ it.each([['keep', true], ['keep', false], ['remove', true], ['remove', false]] a
     const state = repository.snapshot()
     ui.container.style.cssText = 'width:360px;height:600px;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);'
     await renderWithAppProviders(ui, <><ChatListPanel mobile={!desktop} placement={desktop ? 'sidebar' : 'page'} /><PhoneAnchor /></>, {
-      auth: { id: owner }, chat: { chats: imSelectors.chats(state), identitiesById: imSelectors.identitiesById(state) },
+      auth: { id: owner }, chat: { chats: [...listed], profilesById: imSelectors.profilesById(state), identitiesById: imSelectors.identitiesById(state) },
     })
   }
   const rows = () => [...ui.container.querySelectorAll<HTMLElement>('[data-chat-row]')].map(el => el.dataset.chatRow)
@@ -83,7 +83,8 @@ it.each([['keep', true], ['keep', false], ['remove', true], ['remove', false]] a
   expect.soft(anchor(), 'phone session sidebar after cold start').toBe('')
   // A removed identity is terminal; restoring its task provisions a NEW agent. A retained identity is reused.
   const restored = mode === 'keep' ? original : agent('replacement')
-  await repository.transaction(tx => { tx.putIdentity(restored); tx.putChat('dm-' + restored.id, dm(restored.id)) })
+  await repository.putIdentities([restored])
+  if (mode === 'remove') listed.push(dm(restored.id))
   directory(restored.id)
   await draw()
   expect(rows()).toContain('dm-' + restored.id)

@@ -1,12 +1,10 @@
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
-import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
-import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { appsService } from '@main/core/apps/apps-root';
 import { appIdentityOf, appKey, type AppIdentity } from '@shared/extensions/app-identity';
 import { enablementChatOf, readEnablements, setEnablement } from '@shared/extensions/app-enablements-core';
 import { currentAccountAccessToken, log } from '../session-extension-services';
-import { givesAgentTools, hereGives, isHerePlace, placesOfChats, type PlaceChat, type PlaceIdentity } from '@shared/extensions/app-places';
-import { HERE_ALL, type EnablePlace, type InstallGrant } from '@shared/extensions/host-actions';
+import { givesAgentTools, hereGives, isHerePlace } from '@shared/extensions/app-places';
+import { HERE_ALL, type AppGiven, type InstallGrant } from '@shared/extensions/host-actions';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 
 /**
@@ -24,62 +22,13 @@ async function me(): Promise<{ token: string; userId: string }> {
   return { token, userId };
 }
 
-/**
- * The person's chats as the chat list draws them (their groups, their private chats, the topics grown out of them) and
- * each private chat's other one — who is an agent of theirs among them (`agentOf`).
- */
-async function placeChats(token: string, userId: string): Promise<{ chats: PlaceChat[]; identities: Record<string, PlaceIdentity> }> {
-  const chat = createBearerSupabaseClient(token, 'chat');
-  const mine = await chat.from('active_members').select('chat_id').eq('user_id', userId);
-  if (mine.error) throw new Error(mine.error.message);
-  const ids = [...new Set(((mine.data as { chat_id: string }[] | null) ?? []).map((row) => row.chat_id))];
-  type Row = { id: string; kind: PlaceChat['kind']; status: PlaceChat['status']; name: string | null; avatar_url: string | null; last_message_at: string | null; source_chat_id: string | null };
-  const rows = await fetchInChunks(ids, async (chunk) => {
-    const { data, error } = await chat.from('chats').select('id, kind, status, name, avatar_url, last_message_at, source_chat_id').in('id', chunk);
-    if (error) throw new Error(error.message);
-    return (data as Row[] | null) ?? [];
-  });
-  const drawn = rows.filter((row) => row.status === 'active' && (row.kind === 'group' || row.kind === 'dm')).map((row) => row.id);
-  const members = await fetchInChunks(drawn, async (chunk) => {
-    const { data, error } = await chat.from('active_members').select('chat_id, user_id').in('chat_id', chunk);
-    if (error) throw new Error(error.message);
-    return (data as { chat_id: string; user_id: string }[] | null) ?? [];
-  });
-  const memberIds = new Map<string, string[]>();
-  for (const row of members) memberIds.set(row.chat_id, [...(memberIds.get(row.chat_id) ?? []), row.user_id]);
-  const chats: PlaceChat[] = rows.map((row) => ({
-    id: row.id,
-    kind: row.kind,
-    status: row.status,
-    name: row.name ?? '',
-    avatar: row.avatar_url,
-    member_user_ids: memberIds.get(row.id) ?? [],
-    last_message_at: row.last_message_at,
-    source_chat_id: row.source_chat_id,
-    peer_user_id: row.kind === 'dm' ? (memberIds.get(row.id) ?? []).find((id) => id !== userId) ?? null : null,
-  }));
-  const faces = [...new Set(chats.flatMap((one) => (one.kind === 'dm' && one.peer_user_id ? [one.peer_user_id] : [])))];
-  const identity = createBearerSupabaseClient(token, 'identity');
-  const users = await fetchInChunks(faces, async (chunk) => {
-    const { data, error } = await identity.from('users').select('id, display_name, avatar, type, owner_user_id').in('id', chunk);
-    if (error) throw new Error(error.message);
-    return (data as { id: string; display_name: string | null; avatar: string | null; type: string | null; owner_user_id: string | null }[] | null) ?? [];
-  });
-  const identities: Record<string, PlaceIdentity> = {};
-  for (const user of users) {
-    identities[user.id] = { display_name: user.display_name ?? user.id.slice(0, 8), avatar: user.avatar, agentOf: user.type === 'agent' ? user.owner_user_id : null };
-  }
-  return { chats, identities };
-}
-
-/** The places an App can be given at on its row in 「App」, ticked where it is given now (none recorded here: every agent). */
-export async function appPlaces(appId: string): Promise<EnablePlace[]> {
+/** Who an App is given to (D-30): this computer's half, none recorded here being every agent here, and the account's rows. */
+export async function appGiven(appId: string): Promise<AppGiven> {
   const { token, userId } = await me();
   const identity = appsService().identityOf(appId);
-  const on = new Set<string>(identity ? hereGivenOf(identity) : [HERE_ALL]);
-  if (identity) for (const row of await readEnablements(token, userId)) if (appKey(row.app) === appKey(identity)) on.add(row.chatId);
-  const { chats, identities } = await placeChats(token, userId);
-  return placesOfChats(chats, identities, { me: userId, enabled: on, here: true });
+  const hereGiven = identity ? hereGivenOf(identity) : [HERE_ALL];
+  const enabled = identity ? (await readEnablements(token, userId)).filter((row) => appKey(row.app) === appKey(identity)).map((row) => row.chatId) : [];
+  return { hereGiven, enabled };
 }
 
 /** This computer's places for an App; none recorded (installed before anyone chose) is every agent here (`hereGives`). */

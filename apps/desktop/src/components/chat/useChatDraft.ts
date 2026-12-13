@@ -196,7 +196,7 @@ export function useChatDraftState(chatId: string | null | undefined): ChatDraftS
   }, [cancelFlush, flushTo])
 
   const clear = useCallback((sent = '') => {
-    // The caller has waited for file authors. This key and these picks belong to the submitted draft.
+    // This key and these picks belong to the submitted draft.
     writeDraft(key, { clearIf: sent, preserveSuffix: true })
     const unsentMention = (m: DraftMention) => !mentionTargets.includes(m)
     const unsentFile = (file: DraftAttachment) => !attachments.some(submitted => submitted.id === file.id)

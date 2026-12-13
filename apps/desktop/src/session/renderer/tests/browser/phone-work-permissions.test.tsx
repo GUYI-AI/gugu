@@ -32,12 +32,12 @@ vi.mock('@/components/session-watch/sessionTimelineClient', async original => ({
   ...await original<typeof import('@/components/session-watch/sessionTimelineClient')>(),
   conversationOptionClient: () => {
     const read = () => ({
-      mode: host.supported ? { selected: host.selected, available: [{ id: ':workspace', name: '编辑', description: '工作区权限' }, { id: ':danger-full-access', name: '完全访问', description: '保留原生权限含义' }, ...(host.review ? [{ id: 'auto-review', name: '自动模式', description: '原生审查' }] : [])] } : null,
-      modeMap: { edit: { id: ':workspace' }, 'full-access': { id: ':danger-full-access' }, 'ai-review': { id: 'auto-review' } },
-      model: { selected: 'native-model', available: [{ id: 'native-model', name: 'Native Codex model' }] },
+      mode: host.selected === 'plan' ? { selected: 'plan', available: [{ id: 'default', name: 'Ask' }] } : host.supported ? { selected: host.selected, available: [{ id: ':workspace', name: '编辑', description: '工作区权限' }, { id: ':danger-full-access', name: '完全访问', description: '保留原生权限含义' }, ...(host.review ? [{ id: 'auto-review', name: '自动模式', description: '原生审查' }] : [])] } : null,
+      modeMap: host.selected === 'plan' ? { plan: { id: 'plan' }, 'read-only': { id: 'default' } } : { edit: { id: ':workspace' }, 'full-access': { id: ':danger-full-access' }, 'ai-review': { id: 'auto-review' } },
+      model: { selected: 'native-model', available: [{ id: 'native-model', name: host.selected === 'plan' ? 'Claude' : 'Native Codex model' }] },
       effort: { selected: 'xhigh', available: [{ id: 'xhigh', name: 'Xhigh' }, { id: 'adaptive', name: 'Adaptive profile' }] },
       fast: null,
-      modelMenu: { agentName: 'Codex', conversationSelection: null, platformModels: [], ownCatalog: null, ownAuth: null },
+      modelMenu: { agentName: host.selected === 'plan' ? 'Claude' : 'Codex', conversationSelection: null, platformModels: [], ownCatalog: null, ownAuth: null },
     })
     return { read: async () => read(), set: async (dimension: string, value: string) => {
       host.set(dimension, value)
@@ -54,7 +54,7 @@ let bodyStyle: string | null = null
 const Conversation = observer(({ withWork = true }: { withWork?: boolean }) => {
   const sidebar = usePhoneSessionSidebar({ sessionId: 'room-task', entry: 'chat:room' })
   return <AgentWatchScreen title="权限验收任务" testId="permission-phone-work" bodyFill><SessionConversation
-    timeline={emptyAgentWatchTimeline()} deviceId="qa-permission-device" sessionId="room-task" agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp"
+    timeline={emptyAgentWatchTimeline()} deviceId="qa-permission-device" sessionId="room-task" agentName={host.selected === 'plan' ? 'Claude' : 'Codex'} harness={host.selected === 'plan' ? 'claude' : 'codex'} nativeRecord sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} permissionsInWork
     composerControls={withWork && sidebar.anchor ? (modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} /> : undefined}
@@ -75,7 +75,7 @@ async function mount({ withWork = true, width = 390 }: { withWork?: boolean; wid
   dispose = installOwnedAgentEntry({ open: () => false, owns: () => true })
   publishDirectoryDevices([device('qa-permission-device', [], { is_online: true })])
   updateDeviceSessions('qa-permission-device', { projects: [{ id: 'workspace', name: 'Tasks', path: '', kind: 'workspace' }], sessions: [
-    { conversationId: 'room-task', title: '权限验收任务', agent: { userId: 'room-agent' }, bornInChatId: 'room', projectId: 'workspace', harness: 'codex', runtime: 'acp', agentStatus: 'idle' } as SessionpageSessionSummary,
+    { conversationId: 'room-task', title: '权限验收任务', agent: { userId: 'room-agent' }, bornInChatId: 'room', projectId: 'workspace', harness: host.selected === 'plan' ? 'claude' : 'codex', runtime: 'acp', agentStatus: 'idle' } as SessionpageSessionSummary,
   ], cached: false, loading: false, error: null })
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', padding: '16px' })
@@ -103,6 +103,19 @@ async function openPermissions() {
   expect(document.querySelector('[data-slot="composer-permission-mode"]')).toBeNull()
   await drill.click()
 }
+
+it('shows the active Plan mode in Work without making it a permission tier', async () => {
+  host.selected = 'plan'
+  await mount({ width: 375 })
+  await page.getByTestId('agent-watch-create-model-device').click()
+  await expect.element(page.getByRole('button', { name: /思考强度.*超高/ })).toBeVisible()
+  const drill = document.querySelector<HTMLButtonElement>('[data-dimension="permission"][data-testid="agent-watch-create-options-drill"]')!
+  expect(drill.textContent).toContain('计划')
+  await page.getByRole('button', { name: /权限.*计划/ }).click()
+  await expect.element(page.getByRole('radio', { name: /每次询问/ })).toBeVisible()
+  expect(page.getByRole('radio', { name: /计划/ }).elements()).toHaveLength(0)
+  expect(host.set).not.toHaveBeenCalled()
+})
 
 it('moves the actual phone conversation permissions into Work and sends the original native mode id once', async () => {
   await mount()

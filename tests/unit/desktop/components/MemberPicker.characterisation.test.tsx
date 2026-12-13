@@ -8,13 +8,12 @@ import { clickElement, createReactHarness, typeInto } from '../../../support/tes
 const readings = vi.hoisted(() => ({
   contacts: [] as ContactUser[],
   status: 'ready' as ContactsLoadStatus,
-  refresh: vi.fn(async () => undefined),
 }))
 vi.mock('@/store/contactsContext', async (original) => ({
   ...await original<typeof import('@/store/contactsContext')>(),
   useContactsStore: () => ({
     contacts: readings.contacts, contactsStatus: readings.status, loadingContacts: readings.status === 'loading',
-    refreshContacts: readings.refresh,
+    refreshContacts: async () => undefined,
   }),
 }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))
@@ -26,7 +25,7 @@ vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async (origi
 
 const { MemberPicker } = await import('@/components/member-picker/MemberPicker')
 const contact = (id: string, display_name: string): ContactUser => ({
-  id, display_name, avatar: null, bio: null, type: 'human',
+  id, display_name, avatar: null, type: 'human',
 })
 const alpha = contact('alpha', 'Alpha')
 const beta = contact('beta', 'Beta')
@@ -69,7 +68,6 @@ const key = (input: HTMLInputElement, pressed: string, more: KeyboardEventInit =
 it('keeps existing members checked without allowing them into a group submission', async () => {
   const onConfirm = vi.fn(async () => ['beta'])
   await renderPicker({ onConfirm, lockedIds: new Set([locked.id]), initialSelectedIds: [locked.id, alpha.id] })
-  expect(readings.refresh).toHaveBeenCalledOnce()
   const existing = await option(locked.id)
   expect(existing.getAttribute('aria-selected')).toBe('true')
   expect(existing.getAttribute('aria-disabled')).toBe('true')

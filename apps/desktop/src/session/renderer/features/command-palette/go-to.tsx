@@ -41,7 +41,7 @@ const ROWS_SHOWN = 20;
 
 function useGoToDestinations(search: string, tasksSettled: boolean) {
   const { translate } = useSessionMessages();
-  const named = useNamedItems();
+  const named = useNamedItems(!!search.trim());
   const conversations = useOrderAtOpen(named.conversations);
   const listed = useSidebarConversations();
   const summaries = useChatSummaries();

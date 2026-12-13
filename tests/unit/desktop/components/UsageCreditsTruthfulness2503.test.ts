@@ -17,6 +17,7 @@ import { createNode, createReactHarness, renderWithAppProviders, typeInto } from
 // Keep the shared store and components real; replace only the v2 network batch boundary.
 vi.mock('../../../../apps/desktop/src/lib/billing/v2/runtime', () => ({ readCreditV2Account: vi.fn() }))
 import { readCreditV2Account } from '../../../../apps/desktop/src/lib/billing/v2/runtime'
+import { followConnection } from '../../../../apps/desktop/src/lib/connection'
 import { onPlanChange } from '../../../../apps/desktop/src/lib/billing/useSpendingPower'
 import { creditDecimal } from '@gugu/core/billing/creditAmount'
 import type { QuotaWindows } from '@gugu/core/billing'
@@ -30,6 +31,8 @@ import { fetchLedgerPage, type LedgerRow } from '../../../../apps/desktop/src/li
 // The package is installed only under apps/desktop: the bare name does not resolve from tests/, so a mock
 // registered under it never matches the product import, and the lazily loaded real chart fails in Node.
 vi.mock('../../../../apps/desktop/node_modules/@visactor/react-vchart', () => ({ VChart: () => null }))
+
+followConnection() // a return to the app is heard from the app's entry
 
 const ledger = (rows: LedgerRow[]) => ({ rows, total: rows.length })
 const RANGE = { from: '2026-08-25', to: '2026-09-23', days: 30 }
@@ -386,6 +389,23 @@ describe('#2503 用量与订阅积分的诚实性', () => {
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
       expect(badge()).toBe('Pro')
     } finally { harness.cleanup() }
+  })
+
+  it('nobody looks at the credits or follows the plan: a return to the app reads nothing; shown again, they are read', async () => {
+    const harness = await renderMembership()
+    harness.cleanup({ keepReads: true })
+    vi.mocked(readCreditV2Account).mockClear()
+    const shown = vi.spyOn(document, 'visibilityState', 'get')
+    for (const state of ['hidden', 'visible'] as const) {
+      shown.mockReturnValue(state)
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+    }
+    shown.mockRestore()
+    await flush()
+    expect(readCreditV2Account).not.toHaveBeenCalled()
+    const again = await renderMembership()
+    expect(readCreditV2Account).toHaveBeenCalledTimes(1)
+    again.cleanup()
   })
 
   it('a return that finds another plan says the plan changed (the model catalog follows it, #7056); the same plan does not', async () => {

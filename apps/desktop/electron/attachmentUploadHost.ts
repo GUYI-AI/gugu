@@ -1,7 +1,7 @@
 import { openAsBlob } from 'node:fs'
 import { readUploadFile, uploadFileInfo } from './uploadFileRead'
 import { attachmentSha256, declareAttachment, type AttachmentsEndpoint, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
-import { createDeclaredUploads, type DeclaredUploadProgress } from '@gugu/core/cloud/declaredUploads'
+import { createDeclaredUploads, type DeclaredUploadProgress, type UploadRetry } from '@gugu/core/cloud/declaredUploads'
 import { localCopy, recordFileOrigin, storeBytes } from '@gugu/core/local/files/fileSnapshots'
 import type { SelectedProjectFile } from './projectFilePublication'
 
@@ -11,6 +11,22 @@ export interface AttachmentUploadIpc {
   invoke(channel: 'attachments:drop' | 'attachments:retry', request: { messageId: string }): Promise<void>
 }
 export type AttachmentProgressEvent = DeclaredUploadProgress & { messageId: string; done?: boolean }
+const RETRY_FIRST_MS = 5_000, RETRY_MAX_MS = 600_000
+/** Main has no link to tell it of a break: it asks less and less often, and `resume` at sign-in or on recovery goes at once. */
+function doublingRetry(): UploadRetry {
+  let timer: ReturnType<typeof setTimeout> | null = null, delay = 0
+  return {
+    failed(run) {
+      if (timer) return
+      delay = Math.min(delay ? delay * 2 : RETRY_FIRST_MS, RETRY_MAX_MS)
+      timer = setTimeout(() => { timer = null; run() }, delay)
+    },
+    done() {
+      if (timer) clearTimeout(timer)
+      timer = null; delay = 0
+    },
+  }
+}
 export function createAttachmentUploadHost(deps: {
   account(): Promise<{ id: string; home: string; endpoint(): Promise<AttachmentsEndpoint> } | null>
   progress(event: AttachmentProgressEvent): void
@@ -24,6 +40,7 @@ export function createAttachmentUploadHost(deps: {
     if (current?.id !== account?.id) { current?.queue.dispose(); current = null; latest.clear() }
     if (!account) return null
     if (!current) current = { id: account.id, home: account.home, queue: createDeclaredUploads({
+      again: doublingRetry(),
       endpoint: async () => {
         const now = await deps.account()
         if (now?.id !== account.id) throw new Error('Attachment upload account changed')

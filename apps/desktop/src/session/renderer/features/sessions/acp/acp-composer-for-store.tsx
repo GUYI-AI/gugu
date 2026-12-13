@@ -277,17 +277,15 @@ export const ComposerForStore = observer(function ComposerForStore({
     ? customReading.value.find((record) => record.id === runningCustomModel.connectionId)?.models.find(({ id }) => id === runningCustomModel.modelId)
     : undefined;
   const acceptsImages = !runningCustomModel || customModelAcceptsImages(customFeatures);
-  const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements);
+  const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements,
+    note => store.setDraftText(appendToDraft(store.draftText, note)));
   const resolveHostAsk = hostBand?.resolve;
   const permissionRequest =
     hostBand?.request ?? toComposerPermission(store.permissionQueue[0], translate, (id) => store.hasActiveToolCall(id), hostSession?.data.providerId);
   const permissionRequestId = permissionRequest?.requestId;
   const handleResolvePermission = useCallback(
     (optionId: string, note?: string) => {
-      if (resolveHostAsk) {
-        resolveHostAsk(optionId);
-        return;
-      }
+      if (resolveHostAsk) return resolveHostAsk(optionId, note);
       if (!permissionRequestId) return;
       return store.resolvePermission(permissionRequestId, optionId, note);
     },
@@ -449,9 +447,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   const permissionGroup = usePermissionMenu({ provider: liveOpenCode ? null : providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
     machine: machineRegistry.machineOf(store.projectId),
     model: composerSelectedOptionId({ platformModel: platformCatalog.sessionSelection?.modelId, model: store.model, customModel: runningCustomModel }) ?? null });
-  // Stopped OpenCode sessions can still record legacy edit, which now asks before edits.
-  // Show the effective tier while metadata is cold, without selecting a native row.
-  const detachedPermissionTier = stoppedOpenCode ? store.detachedPermissionTier : null;
+  // Stopped OpenCode and Kilo sessions can still record legacy Edit, now Ask. Don't select a live row.
+  const detachedPermissionTier = stoppedOpenCode || providerId === 'kilocode' ? store.detachedPermissionTier : null;
   const sessionPermissionOptions = sessionPermissionModeOptions(
     liveOpenCode ? (!awaitingReport && store.session?.permissionReady ? store.permissionModeOptions : null)
       : permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
