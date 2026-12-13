@@ -24,6 +24,19 @@ function composer(to = vi.fn(async () => ({ chatId: 'agent-dm', owner: 'owner' }
 }
 
 describe('session composer files', () => {
+  it('labels the whole percent reached during upload', async () => {
+    const { uploads, chips } = composer();
+    let meta: string | undefined;
+    placeFolderFile.mockReset().mockImplementation(async (file: File, _to: unknown, options: { onProgress: (sent: number, total: number) => void }) => {
+      options.onProgress(57, file.size);
+      meta = chips()[0]?.meta;
+      return { itemId: 'item-1', name: file.name };
+    });
+    const file = new File(['a'.repeat(100)], 'brief.txt');
+    await uploads.add({ id: 'chip', name: file.name, kind: 'file' }, file);
+    expect(meta).toContain('57%');
+  });
+
   it('places each dropped file into the agent DM with the shared placement; the turn links that folder file', async () => {
     const placed = { itemId: 'item-1', name: 'brief.txt' };
     placeFolderFile.mockReset().mockImplementation(async (_file: File, _to: unknown, options: { onProgress?: (sent: number, total: number) => void }) => {
