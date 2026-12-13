@@ -96,9 +96,9 @@ type Entry = {
   stale: number
   readOf: number
   /**
-   * @@@presence-pushed: pushes applied, and the count at the last one without a timestamp (not_found). A result without a
-   * timestamp from a read is ordered by these: one asked before a push since says nothing newer, nor does a success asked
-   * before that not_found. A result with one is ordered by it (`newerPresence`).
+   * @@@presence-pushed: pushes applied, and the count at the last one without a revision (not_found). A result without a
+   * revision from a read is ordered by these: one asked before a push since says nothing newer, nor does a success asked
+   * before that not_found. A result with one is ordered by it (@@@presence-revision).
    */
   told: number
   untimed: number
@@ -475,7 +475,8 @@ function answerFor(agentUserId: string, results: Record<string, unknown> | null)
   if (status === 'unauthorized') return 'Agent presence is not viewable by current user'
   if (status === 'not_found') return `Agent presence not found: ${agentUserId}`
   if (status !== 'presence') return `Unknown agent presence batch status for ${agentUserId}`
-  return parseAgentPresencePayload({ presence }) ?? 'Invalid agent presence snapshot'
+  const payload = parseAgentPresencePayload({ presence })
+  return payload?.presenceRevision != null ? payload : 'Invalid agent presence snapshot'
 }
 
 async function readPresence(due: readonly Entry[]): Promise<void> {
@@ -498,7 +499,7 @@ async function readPresence(due: readonly Entry[]): Promise<void> {
   for (const { entry, stale, told } of asked) {
     if (entries.get(entry.agentUserId) !== entry) continue
     entry.reading = false
-    // A push landed while it was out: a result of it without a timestamp is older than that push. Whether this computer
+    // A push landed while it was out: a result of it without a revision is older than that push. Whether this computer
     // holds the agent was asked of it just now, whatever won (@@@presence-pushed).
     const behind = entry.told !== told
     const answer = answers?.get(entry)
@@ -584,20 +585,8 @@ function shouldApplyAgentPresencePayload(
   current: AgentPresencePayload | null,
   incoming: AgentPresencePayload,
 ): boolean {
-  if (!current) return true
-  if (current.accountStatus === 'removed') return incoming.accountStatus === 'removed' && newerPresence(incoming, current)
-  if (incoming.accountStatus === 'removed') return true
-  return newerPresence(incoming, current)
-}
-
-/** Strictly newer, to the microsecond Postgres gives (a millisecond's parse would tie .0009 with .0001, and a tie is no newer). */
-function newerPresence(incoming: AgentPresencePayload, current: AgentPresencePayload): boolean {
-  return microsOf(incoming.updatedAt) > microsOf(current.updatedAt)
-}
-
-function microsOf(stamp: string): number {
-  const fraction = /\.(\d+)/.exec(stamp)?.[1] ?? ''
-  return Date.parse(stamp.replace(/\.\d+/, '')) * 1_000 + Number(fraction.padEnd(6, '0').slice(0, 6))
+  // @@@presence-revision: in commit order, a removal's too; equal keeps what is drawn (updated_at orders nothing).
+  return !current || incoming.presenceRevision! > current.presenceRevision!
 }
 
 function applyError(entry: Entry, message: string): void {

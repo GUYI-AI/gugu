@@ -44,8 +44,9 @@ const wireRow = (chatId: string, m: { id: string; seq: number; sender: string; w
 })
 /** A whisper between others is only its number. */
 /** What get_agent_presence_batch answers of an agent now; an agent_presence_changed event carries the same (presences[id]). */
+let presenceRevision = 0
 export const presenceAnswer = (id: string) => ({ status: 'presence', presence: {
-  agent_user_id: id, account_status: 'active', updated_at: new Date().toISOString(), desired_status: 'online', device_status: 'online', agent_type: 'codex', model_name: backend.model,
+  agent_user_id: id, account_status: 'active', updated_at: new Date().toISOString(), presence_revision: ++presenceRevision, desired_status: 'online', device_status: 'online', agent_type: 'codex', model_name: backend.model,
 } })
 
 function eventsAfter(chatId: string, after: number) {

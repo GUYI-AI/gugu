@@ -55,6 +55,8 @@ export type AgentPresencePayload = {
   // @@@1402 null = 未上报/未知（旧主机或 payload 未带该字段）→ badge 不亮（不当成 0=已知旧）。
   hostRuntimeCapability: number | null
   updatedAt: string
+  /** Strictly greater with each change, in commit order (every push stamps one); 0 if never stamped. null: not said. */
+  presenceRevision: number | null
 }
 
 type RawPresence = {
@@ -76,6 +78,7 @@ type RawPresence = {
   device_status?: unknown
   host_runtime_capability?: unknown
   updated_at?: unknown
+  presence_revision?: unknown
 }
 
 function asString(value: unknown): string | null {
@@ -140,6 +143,8 @@ export function parseAgentPresencePayload(raw: unknown): AgentPresencePayload | 
   if (!updatedAt) return null
   const status = asStatusView(presence.agent_status, presence.agent_status_detail)
   if (status === undefined) return null
+  const revision = presence.presence_revision ?? null
+  if (revision !== null && !(Number.isSafeInteger(revision) && (revision as number) >= 0)) return null
 
   return {
     agentUserId,
@@ -160,5 +165,6 @@ export function parseAgentPresencePayload(raw: unknown): AgentPresencePayload | 
     // @@@1402 不要 `?? 0`：未上报 → null（未知）透传，而非伪装成 0（已知旧）→ 否则旧主机/缺字段永远误报 stale。
     hostRuntimeCapability: asNumber(presence.host_runtime_capability),
     updatedAt,
+    presenceRevision: revision as number | null,
   }
 }

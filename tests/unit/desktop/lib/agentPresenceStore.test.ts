@@ -34,15 +34,16 @@ vi.mock('../../../../apps/desktop/src/lib/connection', () => ({
   },
 }))
 
-function wirePresence(id: string, updatedAt = '2026-11-27T01:00:00Z', model = 'Fixture model', device = 'device-1') {
+/** `revision`: presence_revision, the order a value is in (updated_at orders nothing). */
+function wirePresence(id: string, revision = 1, model = 'Fixture model', device = 'device-1') {
   return {
-    agent_user_id: id, account_status: 'active', updated_at: updatedAt, device_id: device,
+    agent_user_id: id, account_status: 'active', updated_at: '2026-11-27T01:00:00Z', presence_revision: revision, device_id: device,
     desired_status: 'online', device_status: 'online', agent_type: 'codex', model_name: model,
   }
 }
 
-function snapshot(id: string, updatedAt?: string, model?: string, device?: string) {
-  return { status: 'presence', presence: wirePresence(id, updatedAt, model, device) }
+function snapshot(id: string, revision?: number, model?: string, device?: string) {
+  return { status: 'presence', presence: wirePresence(id, revision, model, device) }
 }
 
 function response(results: Record<string, unknown>) {
@@ -50,11 +51,11 @@ function response(results: Record<string, unknown>) {
 }
 
 /** Answers every asked id with a presence row. */
-const echo = (updatedAt?: string, model?: string, device?: string) => async (_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) =>
-  response(Object.fromEntries(p_agent_user_ids.map(id => [id, snapshot(id, updatedAt, model, device)])))
+const echo = (revision?: number, model?: string, device?: string) => async (_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) =>
+  response(Object.fromEntries(p_agent_user_ids.map(id => [id, snapshot(id, revision, model, device)])))
 const asked = () => rpc.mock.calls.map(([, args]) => args.p_agent_user_ids as string[])
 /** An agent_presence_changed event: each id with what get_agent_presence_batch answers of it now. */
-const pushes = (ids: readonly string[], answer: (id: string) => unknown = id => snapshot(id, '2026-11-27T02:00:00Z', 'Pushed')) =>
+const pushes = (ids: readonly string[], answer: (id: string) => unknown = id => snapshot(id, 2, 'Pushed')) =>
   bus.topic!.deliver({ agent_user_ids: ids, presences: Object.fromEntries(ids.map(id => [id, answer(id)])) })
 const says = (...ids: string[]) => pushes(ids)
 const look = (ids: readonly string[]) => { const offs = ids.map(id => subscribeAgentPresence(id, vi.fn())); return () => { for (const off of offs) off() } }
@@ -106,7 +107,7 @@ it('a change pushed while a read is out: its value is drawn, the older answer do
   const stop = await listening(), away = look([id])
   try {
     await started.promise
-    pushes([id], () => snapshot(id, '2026-11-27T03:00:00Z', 'After the change'))
+    pushes([id], () => snapshot(id, 3, 'After the change'))
     expect(getAgentPresenceSnapshot(id)?.payload?.modelName).toBe('After the change')
     pending.resolve(response({ [id]: snapshot(id) }))
     await new Promise(resolve => setTimeout(resolve, 20))
@@ -147,7 +148,7 @@ describe('read only while looked at and not fresh', () => {
     bus.topic!.onSubscribed!(); await pass(0)
     expect(asked()).toEqual([known.slice(0, 10)])
     expect(getAgentPresenceSnapshot('known-0')?.payload?.modelName).toBe('Fixture model')
-    answer.resolve(response(Object.fromEntries(known.slice(0, 10).map(id => [id, snapshot(id, '2026-11-27T02:00:00Z', 'After back')]))))
+    answer.resolve(response(Object.fromEntries(known.slice(0, 10).map(id => [id, snapshot(id, 2, 'After back')]))))
     await pass()
     expect(getAgentPresenceSnapshot('known-0')?.payload?.modelName).toBe('After back')
     look(known.slice(290))(); await pass()
@@ -229,12 +230,12 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     for (let round = 0; round < 3; round++) {
       for (let first = 0; first < ids.length; first += 50) {
         const part = ids.slice(first, first + 50)
-        bus.topic!.deliver({ agent_user_ids: part, presences: Object.fromEntries(part.map(id => [id, snapshot(id, '2026-11-27T02:00:00Z', 'Changed')])), id: round })
+        bus.topic!.deliver({ agent_user_ids: part, presences: Object.fromEntries(part.map(id => [id, snapshot(id, 2, 'Changed')])), id: round })
       }
     }
     pushes(['never-observed'])
     bus.topic!.deliver({ agent_user_ids: ['burst-0'] })
-    bus.topic!.deliver({ agent_user_ids: ['burst-1', 'burst-2'], presences: { 'burst-1': snapshot('burst-1', '2026-11-27T05:00:00Z', 'Dropped') } })
+    bus.topic!.deliver({ agent_user_ids: ['burst-1', 'burst-2'], presences: { 'burst-1': snapshot('burst-1', 5, 'Dropped') } })
     await vi.advanceTimersByTimeAsync(1_000)
     expect(rpc).not.toHaveBeenCalled()
     expect(ids.map(id => getAgentPresenceSnapshot(id)?.payload?.modelName)).toEqual(ids.map(() => 'Changed'))
@@ -245,8 +246,8 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
   it('an older value does not undo a newer one; a removed agent\'s answer is drawn as the read\'s is', async () => {
     const away = look(['ordered', 'gone']), stop = await listening()
     await vi.runAllTimersAsync()
-    pushes(['ordered'], id => snapshot(id, '2026-11-27T04:00:00Z', 'Newer'))
-    pushes(['ordered'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Older'))
+    pushes(['ordered'], id => snapshot(id, 4, 'Newer'))
+    pushes(['ordered'], id => snapshot(id, 3, 'Older'))
     pushes(['gone'], () => ({ status: 'not_found' }))
     expect(getAgentPresenceSnapshot('ordered')?.payload?.modelName).toBe('Newer')
     expect(getAgentPresenceSnapshot('gone')?.error).toBe('Agent presence not found: gone')
@@ -275,8 +276,8 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     const held = getAgentPresenceSnapshot('holding')!.status, unheld = getAgentPresenceSnapshot('control')!.status
     expect(unheld, 'a cell read unheld shows otherwise').not.toBe(held)
     const answer = await readOut('holding', 'unheld')
-    pushes(['holding'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Pushed'))
-    answer(snapshot('holding', '2026-11-27T02:00:00Z', 'Older read'))
+    pushes(['holding'], id => snapshot(id, 3, 'Pushed'))
+    answer(snapshot('holding', 2, 'Older read'))
     await vi.advanceTimersByTimeAsync(10)
     expect(getAgentPresenceSnapshot('holding')).toMatchObject({ status: unheld, payload: { modelName: 'Pushed' } })
     away(); stop()
@@ -288,7 +289,7 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     await vi.runAllTimersAsync()
     const answer = await readOut('deleted', 'held')
     pushes(['deleted'], () => ({ status: 'not_found' }))
-    answer(snapshot('deleted', '2026-11-27T02:00:00Z', 'Older read'))
+    answer(snapshot('deleted', 2, 'Older read'))
     await vi.advanceTimersByTimeAsync(10)
     expect(getAgentPresenceSnapshot('deleted')?.error).toBe('Agent presence not found: deleted')
     away(); stop()
@@ -302,7 +303,7 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     rpc.mockImplementationOnce(() => failed.promise)
     bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(0)
     const before = rpc.mock.calls.length
-    pushes(['failing-out'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Pushed'))
+    pushes(['failing-out'], id => snapshot(id, 3, 'Pushed'))
     failed.resolve({ data: null, error: { message: 'Failed to fetch' } })
     await vi.advanceTimersByTimeAsync(10)
     expect(getAgentPresenceSnapshot('failing-out')).toMatchObject({ error: null, payload: { modelName: 'Pushed' } })
@@ -316,22 +317,41 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     const away = look(['newer-read']), stop = await listening()
     await vi.runAllTimersAsync()
     const answer = await readOut('newer-read', 'held')
-    pushes(['newer-read'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Pushed v1'))
-    answer(snapshot('newer-read', '2026-11-27T04:00:00Z', 'Read v2'))
+    pushes(['newer-read'], id => snapshot(id, 5, 'Pushed rev 5'))
+    answer(snapshot('newer-read', 6, 'Read rev 6'))
     await vi.advanceTimersByTimeAsync(10)
-    expect(getAgentPresenceSnapshot('newer-read')?.payload?.modelName).toBe('Read v2')
+    expect(getAgentPresenceSnapshot('newer-read')?.payload?.modelName).toBe('Read rev 6')
     away(); stop()
   })
 
-  it('timestamps are ordered to the microsecond: a push at .000900 is not rolled back by a read at .000100 of the same millisecond', async () => {
-    const away = look(['precise']), stop = await listening()
+  it('a read that was out answers the revision the push that landed meanwhile had: what is drawn stays', async () => {
+    ipc.api = holdingIpc('held')
+    const away = look(['same-revision']), stop = await listening()
     await vi.runAllTimersAsync()
-    pushes(['precise'], id => snapshot(id, '2026-11-27T03:00:00.000900+00:00', 'Pushed later'))
-    rpc.mockImplementation(echo('2026-11-27T03:00:00.0001+00:00', 'Read earlier'))
-    bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(10) // its channel stood again: read, no push meanwhile
-    expect(getAgentPresenceSnapshot('precise')?.payload?.modelName).toBe('Pushed later')
-    pushes(['precise'], id => snapshot(id, '2026-11-27T03:00:00.000900+00:00', 'Same instant'))
-    expect(getAgentPresenceSnapshot('precise')?.payload?.modelName, 'a tie is no newer: not applied').toBe('Pushed later')
+    const answer = await readOut('same-revision', 'held')
+    pushes(['same-revision'], id => snapshot(id, 5, 'Pushed rev 5'))
+    answer(snapshot('same-revision', 5, 'Read rev 5'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('same-revision')?.payload?.modelName).toBe('Pushed rev 5')
+    away(); stop()
+  })
+
+  it('updated_at orders nothing: a later push with an older updated_at but a greater revision is drawn', async () => {
+    const away = look(['clockless']), stop = await listening()
+    await vi.runAllTimersAsync()
+    pushes(['clockless'], id => ({ status: 'presence', presence: { ...wirePresence(id, 2, 'Greater revision'), updated_at: '2026-11-26T00:00:00Z' } }))
+    expect(getAgentPresenceSnapshot('clockless')?.payload?.modelName).toBe('Greater revision')
+    away(); stop()
+  })
+
+  it('a revision that is not a non-negative safe integer makes the value malformed', async () => {
+    const away = look(['bad-revision', 'no-revision']), stop = await listening()
+    await vi.runAllTimersAsync()
+    pushes(['bad-revision', 'no-revision'], id => id === 'bad-revision'
+      ? { status: 'presence', presence: { ...wirePresence(id, 2), presence_revision: 2 ** 53 } }
+      : { status: 'presence', presence: { ...wirePresence(id, 2), presence_revision: undefined } })
+    expect(getAgentPresenceSnapshot('bad-revision')?.error).toBe('Invalid agent presence snapshot')
+    expect(getAgentPresenceSnapshot('no-revision')?.error).toBe('Invalid agent presence snapshot')
     away(); stop()
   })
 
@@ -340,20 +360,21 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     const away = look(['missing-late']), stop = await listening()
     await vi.runAllTimersAsync()
     const answer = await readOut('missing-late', 'held')
-    pushes(['missing-late'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Pushed'))
+    pushes(['missing-late'], id => snapshot(id, 3, 'Pushed'))
     answer({ status: 'not_found' })
     await vi.advanceTimersByTimeAsync(10)
     expect(getAgentPresenceSnapshot('missing-late')).toMatchObject({ error: null, payload: { modelName: 'Pushed' } })
     away(); stop()
   })
 
-  it('an older push from another device is ordered first: it neither clears the holding nor reads', async () => {
+  it('a late push of rev 4 from the old device is ordered first: it neither clears the holding nor reads', async () => {
     ipc.api = { invoke: vi.fn(async () => ({ 'old-push': 'unheld' })) }
+    rpc.mockImplementation(echo(5))
     const away = look(['old-push']), stop = await listening()
     await vi.runAllTimersAsync()
     const unheld = getAgentPresenceSnapshot('old-push')!.status
     const reads = rpc.mock.calls.length
-    pushes(['old-push'], id => snapshot(id, '2026-11-27T00:30:00Z', 'Older, elsewhere', 'device-2'))
+    pushes(['old-push'], id => snapshot(id, 4, 'Older, elsewhere', 'device-2')) // the old device's rev 4, late
     await vi.advanceTimersByTimeAsync(1_000)
     expect(rpc.mock.calls.length).toBe(reads)
     expect(getAgentPresenceSnapshot('old-push')).toMatchObject({ status: unheld, payload: { modelName: 'Fixture model' } })
@@ -365,18 +386,18 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     const away = look(['warm', 'warm-control']), stop = await listening()
     await vi.runAllTimersAsync()
     ipc.api.invoke.mockImplementation(async () => ({ 'warm-control': 'unheld' }))
-    pushes(['warm-control'], id => snapshot(id, '2026-11-27T02:00:00Z', 'Moved', 'device-2'))
-    rpc.mockImplementation(echo('2026-11-27T02:00:00Z', 'Moved', 'device-2'))
+    pushes(['warm-control'], id => snapshot(id, 2, 'Moved', 'device-2'))
+    rpc.mockImplementation(echo(2, 'Moved', 'device-2'))
     await vi.runAllTimersAsync()
     const unheld = getAgentPresenceSnapshot('warm-control')!.status
     const answer = Promise.withResolvers<ReturnType<typeof response>>()
     rpc.mockImplementationOnce(() => answer.promise)
     ipc.api.invoke.mockImplementation(async () => ({ warm: 'unheld' }))
-    pushes(['warm'], id => snapshot(id, '2026-11-27T02:00:00Z', 'Moved here', 'device-2')) // a new device: read
+    pushes(['warm'], id => snapshot(id, 2, 'Moved here', 'device-2')) // a new device: read
     await vi.advanceTimersByTimeAsync(0)
     expect(rpc.mock.calls.at(-1)?.[1].p_agent_user_ids).toContain('warm')
-    pushes(['warm'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Working here', 'device-2'))
-    answer.resolve(response({ warm: snapshot('warm', '2026-11-27T02:00:00Z', 'Moved here', 'device-2') }))
+    pushes(['warm'], id => snapshot(id, 3, 'Working here', 'device-2'))
+    answer.resolve(response({ warm: snapshot('warm', 2, 'Moved here', 'device-2') }))
     await vi.advanceTimersByTimeAsync(10)
     expect(getAgentPresenceSnapshot('warm')).toMatchObject({ status: unheld, payload: { modelName: 'Working here' } })
     away(); stop()
@@ -387,9 +408,9 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     const away = look(['other-device']), stop = await listening()
     await vi.runAllTimersAsync()
     const answer = await readOut('other-device', 'held')
-    pushes(['other-device'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Elsewhere now', 'device-2'))
-    rpc.mockImplementation(echo('2026-11-27T03:00:00Z', 'Elsewhere now', 'device-2'))
-    answer(snapshot('other-device', '2026-11-27T02:00:00Z', 'Older read'))
+    pushes(['other-device'], id => snapshot(id, 3, 'Elsewhere now', 'device-2'))
+    rpc.mockImplementation(echo(3, 'Elsewhere now', 'device-2'))
+    answer(snapshot('other-device', 2, 'Older read'))
     await vi.advanceTimersByTimeAsync(10)
     const asked = ipc.api.invoke.mock.calls.map(([, agents]) => (agents as Array<{ agentUserId: string; deviceId: string }>).find(agent => agent.agentUserId === 'other-device')?.deviceId)
     expect(asked.at(-1), 'its holding asked for the device it is on now').toBe('device-2')
@@ -401,8 +422,8 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     const away = look(['removed']), stop = await listening()
     await vi.runAllTimersAsync()
     const answer = await readOut('removed', 'held')
-    pushes(['removed'], id => ({ status: 'presence', presence: { ...wirePresence(id, '2026-11-27T03:00:00Z'), account_status: 'removed' } }))
-    answer(snapshot('removed', '2026-11-27T02:00:00Z', 'Older read'))
+    pushes(['removed'], id => ({ status: 'presence', presence: { ...wirePresence(id, 3), account_status: 'removed' } }))
+    answer(snapshot('removed', 2, 'Older read'))
     await vi.advanceTimersByTimeAsync(10)
     expect(getAgentPresenceSnapshot('removed')?.payload?.accountStatus).toBe('removed')
     away(); stop()
@@ -414,13 +435,13 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     await vi.runAllTimersAsync()
     expect(asked()).toEqual([['moving']])
     expect(ipc.api.invoke).toHaveBeenCalledOnce()
-    pushes(['moving'], id => snapshot(id, '2026-11-27T02:00:00Z', 'Same device'))
+    pushes(['moving'], id => snapshot(id, 2, 'Same device'))
     await vi.advanceTimersByTimeAsync(1_000)
     expect(getAgentPresenceSnapshot('moving')?.payload?.modelName).toBe('Same device')
     expect(asked()).toHaveLength(1)
     expect(ipc.api.invoke).toHaveBeenCalledOnce()
-    rpc.mockImplementation(echo('2026-11-27T03:00:00Z', 'Read on the other device', 'device-2'))
-    pushes(['moving'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Other device', 'device-2'))
+    rpc.mockImplementation(echo(3, 'Read on the other device', 'device-2'))
+    pushes(['moving'], id => snapshot(id, 3, 'Other device', 'device-2'))
     await vi.advanceTimersByTimeAsync(1_000)
     expect(asked()).toEqual([['moving'], ['moving']])
     expect(ipc.api.invoke).toHaveBeenCalledTimes(2)
@@ -431,7 +452,7 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
 it('reads every observed agent again whenever the topic is (re)subscribed', async () => {
   const id = 'resubscribed'
   rpc.mockResolvedValueOnce(response({ [id]: snapshot(id) }))
-  rpc.mockResolvedValueOnce(response({ [id]: snapshot(id, '2026-11-27T02:00:00Z', 'Changed while away') }))
+  rpc.mockResolvedValueOnce(response({ [id]: snapshot(id, 2, 'Changed while away') }))
   const unsubscribe = subscribeAgentPresence(id, vi.fn())
   const stop = subscribeAgentPresenceChanges('fixture-owner')
   try {

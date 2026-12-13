@@ -46,7 +46,7 @@ beforeEach(() => {
   setPresenceBusContext({ currentUserId: 'me' })
   rpc.mockReset().mockImplementation(async (_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) => ({
     data: { results: Object.fromEntries(p_agent_user_ids.map(id => [id, { status: 'presence', presence: {
-      agent_user_id: id, account_status: 'active', updated_at: '2026-12-09T00:00:00Z', desired_status: 'online', device_status: 'online', agent_type: engineOf(id),
+      agent_user_id: id, account_status: 'active', updated_at: '2026-12-09T00:00:00Z', presence_revision: 1, desired_status: 'online', device_status: 'online', agent_type: engineOf(id),
     } }])) },
     error: null,
   }))

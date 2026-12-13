@@ -21,6 +21,7 @@ const fakePayload: AgentPresencePayload = {
   deviceStatus: 'online',
   hostRuntimeCapability: null,
   updatedAt: '2026-07-20T00:00:00.000Z',
+  presenceRevision: 1,
 }
 
 /** 粗分类 → 真 store 会给出的那个 presentation(替身只知道粗分类;等你一律当「需要你处理」)。 */
