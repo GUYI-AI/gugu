@@ -591,6 +591,24 @@ describe('back to the message box', () => {
       expect(composer().textContent).toBe('');
     });
 
+    it('a press on a sidebar\'s resize handle meanwhile leaves the handoff in place', async () => {
+      const release = olderStretch();
+      const handle = $('[data-region="inner-sidebar"]').appendChild(document.createElement('div'));
+      handle.dataset.panelResizeHandle = '';
+      handle.style.cssText = 'height:40px;width:4px';
+      handle.tabIndex = 0;
+      // As PanelResizeHandle: its drag starts on pointerdown, which keeps focus where it was.
+      handle.addEventListener('pointerdown', (event) => event.preventDefault());
+      composer().focus();
+      await press('{Escape}');
+      await userEvent.click(handle);
+      release();
+      await until('the newest message takes the keyboard', at, (row) => row === 'g4');
+      await press('k');
+      expect(at()).toBe('g3');
+      expect(composer().textContent).toBe('');
+    });
+
     it('a right press there meanwhile drops the handoff', async () => {
       const release = olderStretch();
       composer().focus();
