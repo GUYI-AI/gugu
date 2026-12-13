@@ -2,12 +2,13 @@
  * owner 10-28 手机试用:底部菜单没选中的那格看不清,图标和字没上下居中,切换时一点动静都没有。
  * 真 Chromium、真 tokens / 咕咕页渐变 / 手机壳样式,挂产品同一个 PhoneTabBar,347 宽。
  */
-import { createRef } from 'react'
+import { createRef, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterAll, afterEach, expect, it } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { cdp, page, userEvent } from 'vitest/browser'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
+import { MobileTabPager } from '@/mobile/MobileTabPager'
 import { PhoneTabBar } from '@/mobile/PhoneTabBar'
 import { commandRegistry } from '@renderer/lib/commands/registry'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -34,8 +35,8 @@ afterEach(() => {
 const VIEWPORT = { viewportHeight: 844, viewportOffsetTop: 0, inputFocused: false, keyboardVisible: null }
 const TABS = ['chats', 'contacts', 'settings'] as const
 
-async function mountBar(theme: 'dark' | 'light', activeTab: (typeof TABS)[number] = 'chats') {
-  await page.viewport(347, 844)
+async function mountBar(theme: 'dark' | 'light', activeTab: (typeof TABS)[number] = 'chats', { width = 347, height = 844, requests = 0 } = {}) {
+  await page.viewport(width, height)
   setLocalePreference('zh-CN')
   if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light')
   const shell = document.body.appendChild(document.createElement('div'))
@@ -47,7 +48,7 @@ async function mountBar(theme: 'dark' | 'light', activeTab: (typeof TABS)[number
   const render = (tab: (typeof TABS)[number]): void => root!.render(
     <LocalizationProvider>
       <PhoneSearchButton />
-      <PhoneTabBar activeTab={tab} onTabChange={(next) => render(next as (typeof TABS)[number])} pendingContactsCount={0} barRef={barRef} tabs={TABS} viewport={VIEWPORT} />
+      <PhoneTabBar activeTab={tab} onTabChange={(next) => render(next as (typeof TABS)[number])} pendingContactsCount={requests} barRef={barRef} tabs={TABS} viewport={{ ...VIEWPORT, viewportHeight: height }} />
     </LocalizationProvider>,
   )
   render(activeTab)
@@ -209,4 +210,53 @@ it.each(['light', 'dark'] as const)('%s: pressing search preserves the glyph as 
     await userEvent.keyboard('{/Space}')
   }
   expect(reading()).toEqual(before)
+})
+
+
+it('shows the pending request count on the Partners destination', async () => {
+  const { items } = await mountBar('light', 'contacts', { width: 348, height: 694, requests: 4 })
+  const badges = items.map((item) => item.querySelector('.gg-phone-nav-badge')?.textContent)
+  expect(badges).toEqual([undefined, '4', undefined])
+  expect(innerWidth).toBe(348)
+  expect(innerHeight).toBe(694)
+  if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
+    path: `__screenshots__/phone-2694-a/F02-tabbar-${innerWidth}x${innerHeight}.png`, animations: 'disabled',
+  })
+})
+
+
+it('settles a Chromium touch drag to the next root without crossing two tabs', async () => {
+  const { shell } = await mountBar('light', 'chats', { width: 348, height: 694, requests: 4 })
+  function PagerFixture() {
+    const [tab, setTab] = useState<(typeof TABS)[number]>('chats')
+    const barRef = useRef<HTMLElement>(null)
+    const onSettle = (next: string) => setTab(next as (typeof TABS)[number])
+    return <LocalizationProvider><div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <MobileTabPager mobile tabs={TABS} activeTab={tab} swipeable onSettle={onSettle} tabBarRef={barRef}
+        pages={{ chats: <h1>消息</h1>, contacts: <h1>伙伴</h1>, settings: <h1>我的</h1> }} />
+      <PhoneTabBar tabs={TABS} activeTab={tab} onTabChange={onSettle} barRef={barRef}
+        pendingContactsCount={4} viewport={{ ...VIEWPORT, viewportHeight: 694 }} />
+    </div></LocalizationProvider>
+  }
+  root!.render(<PagerFixture />)
+  await until('the phone pager is mounted', () => !!shell.querySelector('[data-mobile-tab-pager]'))
+  const frame = window.frameElement!.getBoundingClientRect()
+  const session = cdp() as unknown as { send: (method: string, params: object) => Promise<unknown> }
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number) =>
+    session.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x: frame.left + x * frame.width / innerWidth, y: frame.top + 280 * frame.height / innerHeight }],
+    })
+  const selected = (tab: string) => shell.querySelector(`[data-mobile-tab-page="${tab}"]:not([inert])`)
+  expect(selected('chats')).not.toBeNull()
+  await touch('touchStart', 290)
+  for (const x of [250, 210, 170, 130, 90, 50]) await touch('touchMove', x)
+  await touch('touchEnd', 50)
+  await until('the swipe settles in the middle cell', () => !!selected('contacts'))
+  expect(selected('settings')).toBeNull()
+  expect(innerWidth).toBe(348)
+  expect(innerHeight).toBe(694)
+  if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
+    path: `__screenshots__/phone-2694-a/F65-pager-${innerWidth}x${innerHeight}.png`, animations: 'disabled',
+  })
 })

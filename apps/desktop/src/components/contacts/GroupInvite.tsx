@@ -1,3 +1,4 @@
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { useGroupDisplayName } from '../../hooks/useGroupDisplayName'
 import { messageForUser } from '@/lib/userFacingError';
 /**
@@ -170,18 +171,29 @@ function PublicGroupInviteSearchResult({
   joining,
   joinError,
   onJoin,
+  direct = false,
 }: {
   lookup: PublicGroupInviteLookupResult | null
   canJoin: boolean
   joining: boolean
   joinError: string | null
   onJoin: () => void
+  direct?: boolean
 }) {
   const { t } = useTranslation('contacts')
   if (!lookup) return null
   if (lookup.status === 'not_found' || !lookup.group) {
     return <div style={{ padding: 16, color: 'var(--text-secondary)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)' }}>{t('groupInvite.notFound')}</div>
   }
+  if (direct) return <GroupInviteCard
+    group={lookup.group}
+    density="list"
+    className="gg-phone-join-invite"
+    joinTokenAvailable={canJoin}
+    joining={joining}
+    joinError={joinError}
+    onJoin={canJoin ? onJoin : undefined}
+  />
   return <PublicGroupInviteRow group={lookup.group} canJoin={canJoin} joining={joining} joinError={joinError} onJoin={onJoin} />
 }
 
@@ -199,6 +211,7 @@ export function GroupInviteJoinModal({
   onClose: () => void
 }) {
   const { t } = useTranslation('contacts')
+  const mobile = useMobileShell()
   const reading = useReplica(publicGroupInvite, [publicId])
   const { joining, joinError, join } = useGroupInviteJoin()
   const group = reading.state === 'value' ? reading.value.group : null
@@ -219,12 +232,14 @@ export function GroupInviteJoinModal({
     <Sheet
       onClose={onClose}
       desktopWidth="380px"
+      mobileFitContent
+      testId={mobile ? AUTOMATION_TEST_IDS.groupJoinConfirmDialog : undefined}
       ariaLabel={t('groupInvite.joinTitle')}
     >
-      <div
+      <div className="gg-group-invite-sheet-body"
         style={{ position: 'relative', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}
       >
-        <div style={{ padding: 16, borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div className="gg-group-invite-sheet-header" style={{ ...(mobile ? {} : { padding: 16, borderBottom: '1px solid var(--border-subtle)' }), display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600, color: 'var(--fg)' }}>{t('groupInvite.joinTitle')}</span>
           <IconButton aria-label={t('common.close')} onClick={onClose}><X size={16} /></IconButton>
         </div>
@@ -237,7 +252,7 @@ export function GroupInviteJoinModal({
           </div>
         ) : (
           <>
-            <PublicGroupInviteSearchResult lookup={reading.value} canJoin={joinToken != null} joining={joining} joinError={joinError} onJoin={onJoin} />
+            <PublicGroupInviteSearchResult direct={mobile} lookup={reading.value} canJoin={joinToken != null} joining={joining} joinError={joinError} onJoin={onJoin} />
             {/* Looked up before, its lookup again failing: what was read stays, the failure said with a retry (❌ drawn as current). */}
             {reading.error ? <div className="px-4 pb-4"><RefreshFailed reading={reading} /></div> : null}
           </>

@@ -84,10 +84,12 @@ function CommonGroups({
 
 function HumanDetail({
   contact,
+  phoneDirectory,
   onSwitchToChat,
   onOpenGroupChat,
 }: {
   contact: ContactUser
+  phoneDirectory: boolean
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
 }) {
@@ -97,7 +99,7 @@ function HumanDetail({
 
   return (
     <>
-      <div className="flex items-start gap-4">
+      <div className="flex items-start gap-4 gg-directory-profile-identity">
         <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="lg" />
         <div className="min-w-0 flex-1">
           <h2 className={detailTitleClass}>{name}</h2>
@@ -106,26 +108,34 @@ function HumanDetail({
               {ct('profile.originalName')}：{contact.display_name}
             </div>
           ) : null}
-          {contact.email ? (
+          {!phoneDirectory && contact.email ? (
             <div className="!mt-2 flex items-center gap-2 text-sm text-[var(--muted-fg)]">
               <Mail size={14} />
               <span>{contact.email}</span>
             </div>
           ) : null}
-          <PersonAliasField contact={contact} />
+          {!phoneDirectory ? <PersonAliasField contact={contact} /> : null}
         </div>
       </div>
 
-      <div className="!mt-4 flex flex-wrap gap-2">
+      {phoneDirectory ? (
+        <>
+          {contact.email ? <FieldList className="gg-directory-profile-fields">
+            <FieldRow label={ct('profile.email')} value={contact.email} />
+          </FieldList> : null}
+          <PersonAliasField contact={contact} />
+        </>
+      ) : null}
+      <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
         <ActionButton
           primary
-          icon={<MessageCircle size={15} />}
+          icon={phoneDirectory ? null : <MessageCircle size={15} />}
           label={ct('common.sendMessage')} testId={AUTOMATION_TEST_IDS.contactsDetailSendMessageButton}
           onClick={() => onSwitchToChat?.(contact)}
         />
       </div>
 
-      <FieldList className={detailBlockClass}>
+      <FieldList className={cn(detailBlockClass, 'gg-directory-profile-fields')}>
         <FieldRow
           label={ct('common.guguNumber')}
           value={
@@ -136,7 +146,7 @@ function HumanDetail({
             )
           }
         />
-        {hasFields && contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
+        {!phoneDirectory && hasFields && contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
         {hasFields && bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
       </FieldList>
 
@@ -221,7 +231,7 @@ function AgentDetail({
 
   return (
     <>
-      <div className="flex items-start gap-4">
+      <div className="flex items-start gap-4 gg-directory-profile-identity">
         <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size="lg" isAgent />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -239,7 +249,7 @@ function AgentDetail({
         </div>
       </div>
 
-      {(allowsLiveActions && isOwned) || canOpenCommonGroup || (!commonGroup && requestState) ? <div className="!mt-4 flex flex-wrap gap-2">
+      {(allowsLiveActions && isOwned) || canOpenCommonGroup || (!commonGroup && requestState) ? <div className="!mt-4 flex flex-wrap gap-2 gg-directory-profile-actions">
         {allowsLiveActions && isOwned ? <ActionButton
           primary
           icon={<MessageCircle size={15} />}
@@ -303,7 +313,7 @@ function AgentDetail({
         {tAgents('settings.profile.pauseFailed')}
       </div>}
 
-      <FieldList className={detailBlockClass}>
+      <FieldList className={cn(detailBlockClass, 'gg-directory-profile-fields')}>
         <FieldRow
           label={ct('common.guguNumber')}
           value={
@@ -351,6 +361,7 @@ export function ContactDetail({
   requestingAgentId,
   groupChats,
   mobile = false,
+  phoneDirectory = false,
   onBack,
   onSwitchToChat,
   onOpenGroupChat,
@@ -364,6 +375,7 @@ export function ContactDetail({
   requestingAgentId: string | null
   groupChats: ContactGroupChat[]
   mobile?: boolean
+  phoneDirectory?: boolean
   onBack?: () => void
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
@@ -386,10 +398,10 @@ export function ContactDetail({
       })
     : null
   return (
-    <Pane paneRole="detail" mobile={mobile}>
+    <Pane paneRole="detail" mobile={mobile} data-phone-directory-profile={phoneDirectory ? '' : undefined}>
       {/* @@@1238-top 详情列头与会话头同高同线(--pane-header-h + divider),标题走 PaneHeader 的字阶。 */}
       <PaneHeader
-        divider
+        divider={!phoneDirectory}
         mobile={mobile}
         title={shownName}
         leading={mobile && onBack ? <PaneBackButton label={ct('panel.backToContactList')} onBack={onBack} /> : undefined}
@@ -412,6 +424,7 @@ export function ContactDetail({
           ) : (
             <HumanDetail
               contact={contact}
+              phoneDirectory={phoneDirectory}
               onSwitchToChat={onSwitchToChat}
               onOpenGroupChat={onOpenGroupChat}
             />

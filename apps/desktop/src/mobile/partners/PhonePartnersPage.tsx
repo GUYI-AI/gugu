@@ -6,7 +6,7 @@ import { AddFriendSearch } from '@/components/AddFriendSearch'
 import { Avatar } from '@/components/Avatar'
 import { NewFriendsPanel } from '@/components/NewFriendsPanel'
 import { ContactDetail } from '@/components/contacts/ContactDetail'
-import { ContactsSectionState } from '@/components/contacts/ContactsSectionState'
+import { ContactsGroupSectionState, ContactsSectionState } from '@/components/contacts/ContactsSectionState'
 import { AgentContactRow } from '@/components/contacts/AgentContactRow'
 import { useAgentRowActions } from '@/hooks/useAgentRowActions'
 import { useReadContacts } from '@/hooks/useReadContacts'
@@ -61,7 +61,7 @@ function RoomRow({ room, open }: { room: ContactGroupChat; open?: (room: Contact
 export function PhonePartnersPage({
   user,
   active,
-  externalContactId,
+  externalContact,
   scanSeed,
   onPushedChange,
   onSwitchToChat,
@@ -70,7 +70,7 @@ export function PhonePartnersPage({
   user: AuthUser
   /** 「伙伴」这一格此刻在屏上(切走 = 回到首页)。 */
   active: boolean
-  externalContactId?: string
+  externalContact?: { id: string }
   scanSeed?: { route: QrScanRoute; token: number } | null
   onPushedChange: (pushed: boolean) => void
   onSwitchToChat?: (target: ContactUser) => void
@@ -78,7 +78,7 @@ export function PhonePartnersPage({
 }) {
   const { t } = useTranslation('main')
   const { t: ct } = useTranslation('contacts')
-  const { contacts, contactsStatus, refreshContacts, groupChats, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus } = useContactsStore()
+  const { contacts, contactsStatus, refreshContacts, groupChats, groupChatsStatus, pendingRequestCount, sentRequests, sendRequest, setAgentPublic, setAgentDesiredStatus } = useContactsStore()
   useReadContacts(active)
   const sharedGroupAgents = useSharedGroupAgents(active)
   const [stack, setStack] = useState<PartnersPage[]>([])
@@ -93,9 +93,9 @@ export function PhonePartnersPage({
   // 常驻在横滑分页器里:切走这一格就回到首页(同 ContactsPanel #6730)。
   useEffect(() => { if (!active) setStack([]) }, [active])
   useEffect(() => {
-    if (!externalContactId) return
-    setStack([{ kind: 'friend', contactId: externalContactId }])
-  }, [externalContactId])
+    if (!externalContact) return
+    setStack([{ kind: 'friend', contactId: externalContact.id }])
+  }, [externalContact])
   // 扫码:一个人的咕咕号 → 添加联系人并带上它;群邀请 → 入群确认(同 ContactsPanel @@@scan-seed)。
   useEffect(() => {
     if (!scanSeed) return
@@ -106,8 +106,10 @@ export function PhonePartnersPage({
   }, [scanSeed])
 
   const { friends, grouped, rest } = usePartnerDirectory(active, contacts, groupChats, user.id)
-  const sectionTitle = (label: string, count: number) => t('partners.section', { label, count })
   const groupAgents = useMemo(() => partnerGroupAgents(contacts, sharedGroupAgents, user.id), [contacts, sharedGroupAgents, user.id])
+  const contactsEmpty = friends.length === 0 && groupAgents.length === 0 && grouped.every(({ agents }) => agents.length === 0)
+  const roomsEmpty = rest.length === 0 && grouped.every(({ rooms }) => rooms.length === 0)
+  const sectionTitle = (label: string, count: number) => t('partners.section', { label, count })
   // This page lives in the pager behind the other tabs: it opens when its tab is the one shown (@@@profile-read-on-show).
   const shownAgentIds = useMemo(() => (active ? groupAgents.map((agent) => agent.id) : []), [active, groupAgents])
   useReadShownProfiles(shownAgentIds)
@@ -142,6 +144,7 @@ export function PhonePartnersPage({
             requestingAgentId={requestingAgentId}
             groupChats={groupChats}
             mobile
+            phoneDirectory
             onBack={pop}
             onSwitchToChat={onSwitchToChat}
             onOpenGroupChat={onOpenGroupChat}
@@ -166,7 +169,21 @@ export function PhonePartnersPage({
               <NavRow icon={<Search size={20} />} label={ct('panel.addContact')} testId="phone-partners-add" onClick={() => push({ kind: 'add', seed: null })} />
             </div>
             <div className="gg-partners-list">
-              {friends.length === 0 && groupAgents.length === 0 && !grouped.length && !rest.length ? <ContactsSectionState status={contactsStatus} isEmpty onRetry={() => { void refreshContacts() }} align="center" /> : null}
+              {contactsEmpty && contactsStatus !== 'ready' ? (
+                <div className="gg-partners-status" data-testid="phone-partners-contacts-status">
+                  <ContactsSectionState status={contactsStatus} isEmpty onRetry={() => { void refreshContacts() }} align="start" />
+                </div>
+              ) : null}
+              {roomsEmpty && groupChatsStatus !== 'ready' && (contactsStatus === 'ready' || groupChatsStatus === 'error') ? (
+                <div className="gg-partners-status" data-testid="phone-partners-groups-status">
+                  <ContactsGroupSectionState isEmpty />
+                </div>
+              ) : null}
+              {contactsEmpty && roomsEmpty && contactsStatus === 'ready' && groupChatsStatus === 'ready' ? (
+                <div className="gg-partners-status" data-testid="phone-partners-empty">
+                  <ContactsSectionState status="ready" isEmpty emptyLabel={ct('panel.noContacts')} />
+                </div>
+              ) : null}
               {grouped.map(({ key, label, agents, rooms }) => (
                 <section key={key} data-testid="phone-partners-device">
                   <SectionLabel>{sectionTitle(label, agents.length + rooms.length)}</SectionLabel>

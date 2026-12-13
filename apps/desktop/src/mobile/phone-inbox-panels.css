@@ -67,3 +67,51 @@
   color: var(--muted-fg);
   font-weight: 400;
 }
+
+:root[data-phone-root] [data-testid='camera-permission-sheet'],
+:root[data-phone-root] [data-testid='group-join-confirm-dialog'] {
+  margin-inline: 8px;
+  margin-block-end: max(8px, env(safe-area-inset-bottom));
+  border-radius: 32px;
+}
+:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions {
+  flex-direction: column;
+}
+:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions > button {
+  min-height: 44px;
+  width: 100%;
+  justify-content: flex-start;
+}
+:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions > button:first-child {
+  padding-inline: 0;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+:root[data-phone-root] [data-testid='camera-permission-sheet'] .gg-camera-permission-actions > button:last-child {
+  border-radius: 100px;
+  padding-inline: 20px;
+}
+
+:root[data-phone-root] [data-testid='group-join-confirm-dialog'] .gg-group-invite-sheet-header {
+  padding: 16px 20px 0;
+}
+:root[data-phone-root] .gg-phone-join-invite[data-density='list'] {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: 16px 20px 20px !important;
+  border: 0 !important;
+}
+:root[data-phone-root] .gg-phone-join-invite[data-density='list'] > button {
+  grid-column: 1 / -1;
+  min-height: 44px;
+  justify-self: start;
+  border-radius: 100px;
+  padding-inline: 16px;
+}

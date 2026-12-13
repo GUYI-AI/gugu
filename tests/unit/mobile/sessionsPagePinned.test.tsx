@@ -144,9 +144,9 @@ describe('ProjectsPage — 置顶分区与父子树(对齐桌面侧栏)', () => 
     expect(parts('bare')[0]).toBe('codex')
   })
 
-  it('没有置顶的会话就没有「置顶」分区', async () => {
+  it('shows the pinned section with count zero when there are other sessions', async () => {
     await renderOnline([summary('plain', 2)])
-    expect(pinnedSection()).toBeNull()
+    expect(pinnedSection()?.querySelector('.gg-aw-group-count')?.textContent).toBe('0')
   })
 
   it('子会话默认展开、缩进一层;点父行的开关收起', async () => {
@@ -201,7 +201,8 @@ describe('ProjectsPage — 置顶分区与父子树(对齐桌面侧栏)', () => 
 
     const plainDevice = offline(digest({}))
     await renderPage([plainDevice])
-    expect(pinnedSection()).toBeNull()
+    expect(row(pinnedSection(), 'offline-1')).toBeNull()
+    expect(pinnedSection()?.querySelector('.gg-aw-group-count')?.textContent).toBe('0')
     expect(row(projectSection(), 'offline-1')).not.toBeNull()
   })
 

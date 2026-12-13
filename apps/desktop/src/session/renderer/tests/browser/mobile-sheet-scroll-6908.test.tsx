@@ -19,7 +19,8 @@ import { RequestDetailSheet } from '@/components/requests/RequestDetailSheet';
 import { ShareIntakeSheet } from '@/mobile/share-intake/ShareIntakeSheet';
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 import type { ChatItem } from '@gugu/core/shared/types/chat';
-import '@/i18n';
+import { getLocaleSnapshot, LocalizationProvider, setLocalePreference } from '@/i18n';
+import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
 import '@/components/session-watch/agent-watch.css';
 
@@ -36,12 +37,16 @@ vi.mock('@/store/auth', async (original) => ({ ...(await original<object>()), us
 vi.mock('@/store/contactsContext', async (original) => ({ ...(await original<object>()), useContactsStore: () => ({ contacts: [], updateContactAlias: async () => {} }) }));
 vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await original<object>()), useAgentDisplayStatus: () => ({ presence: { presentation: null } }) }));
 
+const previousLocale = getLocaleSnapshot().preference;
 let root: Root | null = null;
 beforeEach(() => page.viewport(412, 842));
 afterEach(() => {
   root?.unmount();
   root = null;
   document.body.replaceChildren();
+  document.documentElement.removeAttribute('data-phone-root');
+  document.documentElement.removeAttribute('data-theme');
+  setLocalePreference(previousLocale);
 });
 const mount = (node: ReactNode) => {
   root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -116,4 +121,24 @@ it('share intake, mixed: text + 3 images + 25 files keep the text and the thumbn
   expect.soft(textBox.getBoundingClientRect().height, 'the text keeps its three lines').toBeGreaterThanOrEqual(3 * parseFloat(getComputedStyle(textBox).fontSize));
   expect.soft(thumbs.getBoundingClientRect().height, 'the thumbnails keep their 56 px').toBeGreaterThanOrEqual(56);
   await until('the first chat to send to is on screen', () => inside(box.querySelector('[data-pick-row]')!, box));
+});
+
+
+it('shows the Android-share destination chooser without sending anything on arrival', async () => {
+  await page.viewport(348, 694);
+  setLocalePreference('zh-CN');
+  document.documentElement.dataset.theme = 'light';
+  document.documentElement.setAttribute('data-phone-root', '');
+  const onDone = vi.fn();
+  mount(<LocalizationProvider><ShareIntakeSheet share={{
+    text: null, files: [new File(['sample'], '样例文档.txt', { type: 'text/plain' })], failures: [],
+  }} open onDone={onDone} onClosed={() => {}} /></LocalizationProvider>);
+  const row = page.locator('[data-testid=share-intake-sheet] [data-pick-row]');
+  await expect.element(row).toBeVisible();
+  expect(onDone).not.toHaveBeenCalled();
+  expect(innerWidth).toBe(348);
+  expect(innerHeight).toBe(694);
+  if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
+    path: `__screenshots__/phone-2694-a/F66-${innerWidth}x${innerHeight}.png`, animations: 'disabled',
+  });
 });

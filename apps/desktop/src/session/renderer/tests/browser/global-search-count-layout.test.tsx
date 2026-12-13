@@ -5,7 +5,7 @@ import { page, userEvent } from 'vitest/browser'
 import { i18n } from '@/i18n'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { GlobalSearch } from '@renderer/features/global-search/global-search'
-import { resetSearchSession } from '@renderer/features/global-search/search-session'
+import { EVERYWHERE, forgetSearches, rememberSearch, resetSearchSession } from '@renderer/features/global-search/search-session'
 import type { SearchView } from '@renderer/features/global-search/use-global-search'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { PhoneMessageSearch } from '@/mobile/chat/PhoneMessageSearch'
@@ -143,3 +143,50 @@ for (const language of ['en-US', 'zh-CN']) {
     })
   }
 }
+
+
+it('shows phone recent searches as vertical touch rows and clears history', async () => {
+  native.enabled = true
+  await page.viewport(348, 694)
+  await i18n.changeLanguage('zh-CN')
+  document.documentElement.dataset.theme = 'light'
+  resetSearchSession()
+  forgetSearches(EVERYWHERE)
+  search.mockReturnValue({ query: '', scopes: [], unresolved: null, hits: [], counts: null,
+    capped: false, elsewhere: null, loading: false, awaitsCloud: false, error: null, stale: false })
+  try {
+    flushSync(() => root.render(<PhoneSearchFixture />))
+    flushSync(() => commands.current.find(command => command.id === 'app.searchPanel')!.execute())
+    const capture = async (flow: string) => {
+      const sheet = document.querySelector('[data-testid=phone-message-search]')!
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      await waitForEntranceSettled(sheet)
+      await document.fonts.ready
+      if (import.meta.env.VITE_PHONE_2694_A_CAPTURE) await page.screenshot({
+        path: `__screenshots__/phone-2694-a/${flow}-${innerWidth}x${innerHeight}.png`, animations: 'disabled',
+      })
+    }
+    await until('quick search entry is visible', () => document.querySelectorAll('[data-quick]').length >= 5)
+    expect(innerWidth).toBe(348)
+    expect(innerHeight).toBe(694)
+    await capture('F09')
+    for (const words of ['键盘', '签名', '回归记录']) rememberSearch(EVERYWHERE, words)
+    flushSync(() => resetSearchSession({ text: '' }))
+    const recent = page.getByTestId('global-search-recent')
+    await expect.element(recent).toBeVisible()
+    const rows = [...document.querySelectorAll<HTMLButtonElement>('[data-testid=global-search-recent] > button')]
+    expect(rows).toHaveLength(3)
+    for (const [index, row] of rows.entries()) {
+      const bounds = row.getBoundingClientRect()
+      expect(bounds.height).toBeGreaterThanOrEqual(44)
+      expect(bounds.width).toBe(rows[0]!.getBoundingClientRect().width)
+      expect(getComputedStyle(row.querySelector('svg')!).display).not.toBe('none')
+      if (index > 0) expect(bounds.top).toBeGreaterThanOrEqual(rows[index - 1]!.getBoundingClientRect().bottom)
+    }
+    await capture('F10')
+    await page.getByTestId('global-search-recent-clear').click()
+    await expect.element(recent).not.toBeInTheDocument()
+  } finally {
+    forgetSearches(EVERYWHERE)
+  }
+})

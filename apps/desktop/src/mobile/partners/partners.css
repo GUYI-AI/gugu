@@ -15,6 +15,17 @@
 }
 
 .gg-partners .gg-partners-navrows { padding-bottom: 8px; }
+.gg-partners .gg-partners-status > div { padding: 12px 0; }
+.gg-partners .gg-partners-status button {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 20px;
+  border-radius: 100px;
+  background: var(--fg);
+  color: var(--bg);
+}
+.gg-partners .gg-partners-status button:hover { background: color-mix(in srgb, var(--fg) 86%, var(--bg)); }
 .gg-partners .gg-partners-navrow {
   position: relative;
   display: flex;
@@ -116,3 +127,44 @@
   line-height: var(--phone-label-line);
   color: var(--muted-fg);
 }
+
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-identity {
+  align-items: center;
+  min-height: 56px;
+  margin-bottom: 4px;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-identity h2 {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-actions > button {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  border-radius: 100px;
+  padding-inline: 20px;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > [data-field-cell] {
+  min-height: 48px;
+  border-bottom: 0;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > [data-field-cell]:nth-child(odd) {
+  color: var(--fg);
+  font-weight: 500;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > [data-field-cell]:nth-child(even) {
+  justify-content: flex-end;
+  color: var(--muted-fg);
+  text-align: end;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias {
+  width: 100%;
+  justify-content: space-between;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias > div { flex: 0 1 60%; }
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias input {
+  min-height: 44px;
+  border-radius: 100px;
+  background: var(--muted);
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias svg { opacity: 1; }

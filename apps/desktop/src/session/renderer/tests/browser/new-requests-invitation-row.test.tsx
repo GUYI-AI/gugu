@@ -2,7 +2,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
-import { i18n } from '@/i18n';
+import { i18n, LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n';
+import { GroupInviteJoinModal } from '@/components/contacts/GroupInvite';
+import type { PublicGroupInviteGroup } from '@gugu/core/shared/types/contacts';
+import { CameraPermissionSheet } from '@/components/CameraPermissionSheet';
+import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition';
+import '@/mobile/phone-shell.css';
+import '@/mobile/phone-look.css';
+import '@/mobile/phone-inbox-panels.css';
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom';
 import type { GroupInvitation } from '@/lib/groupInvitations';
 import '@/i18n/registerMainCatalog';
@@ -15,11 +22,26 @@ import '@renderer/index.css';
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@/lib/chat', () => import('../../../../../../../tests/support/contactsChatServiceTestDouble'));
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'));
+const inviteRpc = vi.hoisted(() => ({ lookup: vi.fn(), request: vi.fn() }));
+vi.mock('@/lib/contacts', async (original) => {
+  const actual = await original<typeof import('@/lib/contacts')>();
+  return { ...actual, contactsService: new Proxy(actual.contactsService, {
+    get: (service, method, receiver) => method === 'lookupPublicGroupInvite' ? inviteRpc.lookup
+      : method === 'requestGroupJoin' ? inviteRpc.request : Reflect.get(service, method, receiver),
+  }) };
+});
+
 const { ContactsPanel } = await import('@/components/ContactsPanel');
 const { PhonePartnersPage } = await import('@/mobile/partners/PhonePartnersPage');
 let harness: ReturnType<typeof createReactHarness>;
 beforeEach(async () => { await page.viewport(1100, 760); });
-afterEach(() => { harness?.cleanup(); });
+const previousLocale = getLocaleSnapshot().preference;
+afterEach(() => {
+  harness?.cleanup();
+  document.documentElement.removeAttribute('data-phone-root');
+  document.documentElement.removeAttribute('data-theme');
+  setLocalePreference(previousLocale);
+});
 
 // A shared Agent's invitation in the Contacts modal: the row ends in two buttons, and its name and the line naming the
 // group must still be readable next to them (the list column used to keep 400px free for the drawer: ~240px were left).
@@ -64,4 +86,80 @@ it('opens the same Requests page in the phone Partners stack', async () => {
   harness = createReactHarness();
   await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onPushedChange={vi.fn()} scanSeed={{ route: { nav: 'new_requests' }, token: 1 }} />, { contacts: {} });
   await expect.element(page.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab'), selected: true })).toBeInTheDocument();
+});
+
+
+async function preparePhone() {
+  await page.viewport(348, 694);
+  setLocalePreference('zh-CN');
+  document.documentElement.dataset.theme = 'light';
+  document.documentElement.setAttribute('data-phone-root', '');
+  harness = createReactHarness();
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex;background:var(--bg)';
+  expect(innerWidth).toBe(348);
+  expect(innerHeight).toBe(694);
+}
+async function capture(flow: string) {
+  if (!import.meta.env.VITE_PHONE_2694_A_CAPTURE) return;
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  await document.fonts.ready;
+  await page.screenshot({ path: `__screenshots__/phone-2694-a/${flow}-${innerWidth}x${innerHeight}.png`, animations: 'disabled' });
+}
+
+it('shows the phone scanner permission sheet with a separate cancel and enable action', async () => {
+  await preparePhone();
+  const onClose = vi.fn();
+  await harness.render(<LocalizationProvider><CameraPermissionSheet onClose={onClose} /></LocalizationProvider>);
+  const sheet = document.querySelector('[data-testid=camera-permission-sheet]')!;
+  await waitForEntranceSettled(sheet);
+  await expect.element(page.getByTestId('camera-permission-sheet')).toBeVisible();
+  await capture('F03');
+  await page.getByRole('button', { name: i18n.t('main:shell.cameraPermission.cancel'), exact: true }).click();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('shows group-only load failure separately from an empty phone directory and retries chats', async () => {
+  await preparePhone();
+  const refreshChats = vi.fn(async () => {});
+  const user = { id: 'user-1', email: 'user@example.test', nickname: 'User' };
+  const draw = (groupChatsStatus: 'error' | 'ready') => renderWithAppProviders(
+    harness,
+    <LocalizationProvider><div data-phone-shell="" style={{ display: 'flex', flex: 1 }}>
+      <PhonePartnersPage user={user} active onPushedChange={() => {}} />
+    </div></LocalizationProvider>,
+    { auth: user, contacts: { contacts: [], groupChats: [], contactsStatus: 'ready', groupChatsStatus, pendingRequestCount: 4 }, chat: { refreshChats } },
+  );
+  await draw('error');
+  const failure = page.getByTestId('phone-partners-groups-status');
+  await expect.element(failure).toBeVisible();
+  await expect.element(page.getByTestId('phone-partners-empty')).not.toBeInTheDocument();
+  await expect.element(page.getByTestId('phone-partners-requests')).toHaveTextContent('4');
+  await capture('F17-groups-failed');
+  await failure.getByRole('button', { name: i18n.t('contacts:common.retry') }).click();
+  expect(refreshChats).toHaveBeenCalledTimes(1);
+  await draw('ready');
+  await expect.element(failure).not.toBeInTheDocument();
+  await expect.element(page.getByTestId('phone-partners-empty')).toBeVisible();
+  await capture('F17-empty');
+});
+
+
+it('confirms a phone invite directly on the existing token-gated card', async () => {
+  await preparePhone();
+  const group: PublicGroupInviteGroup = {
+    id: 'fixture-group', public_id: 12345, kind: 'group', name: '测试群', member_count: 17, is_member: false,
+    is_muted: null, join_mode: 'approval', join_request_status: null,
+  };
+  inviteRpc.lookup.mockResolvedValue({ status: 'available', group });
+  inviteRpc.request.mockResolvedValue({ status: 'pending', group: { ...group, join_request_status: 'pending' } });
+  await renderWithAppProviders(harness, <LocalizationProvider>
+    <GroupInviteJoinModal publicId={group.public_id} joinToken="fixture-token" onClose={() => {}} />
+  </LocalizationProvider>);
+  const sheet = page.getByTestId('group-join-confirm-dialog');
+  const card = sheet.getByTestId('group-invite-card');
+  await expect.element(card).toBeVisible();
+  await capture('F14');
+  await card.getByRole('button', { name: /申请加入/ }).click();
+  await expect.element(card).toHaveAttribute('data-state', 'pending');
+  expect(inviteRpc.request).toHaveBeenCalledExactlyOnceWith(group.public_id, 'fixture-token');
 });

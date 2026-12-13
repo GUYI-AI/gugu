@@ -139,7 +139,7 @@ export function sessionSections(
 
   const groups = [...ordered, ...sessions].map(({ section }) => section)
   pinned.sort((a, b) => lastActive(b.item.session) - lastActive(a.item.session))
-  return pinned.length > 0
+  return pinned.length > 0 || groups.length > 0
     ? [{ pinned: true, cloudComputer: false, project: null, projectIds: [], deviceId: null, key: PINNED_SECTION_KEY, roots: pinned, folded: 0, count: countSessions(pinned) }, ...groups]
     : groups
 }

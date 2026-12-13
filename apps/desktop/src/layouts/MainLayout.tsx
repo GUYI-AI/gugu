@@ -706,7 +706,7 @@ type ShellView = {
   showSessionCreate: boolean
   phoneRootTab: SidebarTab
   watchParentTab: SidebarTab | null
-  externalContactId: string | undefined
+  externalContact: { id: string } | undefined
   openContactRequests: () => void
   setPartnersPushed: SetState<boolean>
   handleSwitchToChat: SwitchToChat
@@ -807,7 +807,7 @@ function renderPhoneSettingsPage({
 function renderPagerPages(view: ShellView) {
   const {
     mobile, activeTab, user, phoneChatShown, phoneRootTab, watchParentTab,
-    externalContactId, scanSeed, setPartnersPushed, handleSwitchToChat, handleOpenGroupChat,
+    externalContact, scanSeed, setPartnersPushed, handleSwitchToChat, handleOpenGroupChat,
     settingsSection, settingsPane, setSettingsPane,
   } = view
   return {
@@ -823,7 +823,7 @@ function renderPagerPages(view: ShellView) {
           <PhonePartnersPage
             user={user}
             active={activeTab === 'contacts' || (activeTab === 'settings' && phoneRootTab === 'contacts') || (phoneChatShown && phoneRootTab === 'contacts') || (activeTab === 'tasks' && watchParentTab === 'contacts')}
-            externalContactId={externalContactId}
+            externalContact={externalContact}
             scanSeed={scanSeed}
             onPushedChange={setPartnersPushed}
             onSwitchToChat={handleSwitchToChat}
@@ -1013,7 +1013,7 @@ function renderDirectChatPicker({
 }
 
 function renderContactsDialog({
-  contactsModal, selectTab, pageUnderContacts, t, externalContactId, scanSeed,
+  contactsModal, selectTab, pageUnderContacts, t, externalContact, scanSeed,
   contactsSwitchToChat, contactsOpenGroupChat, openAgentCreateDraftFromContacts,
 }: ShellView) {
   return (
@@ -1022,7 +1022,7 @@ function renderContactsDialog({
         {/* The ✕ takes the modal's top-right corner (--pane-corner-reserve): headers at the edge and the drawer's close leave
             it that room (tokens.css, ContactsPageFrame). */}
         <div data-contacts-modal="" className="relative flex min-h-0 flex-1 flex-col [--pane-corner-reserve:calc(var(--control-h-lg)+var(--spacing-lg)+4px-var(--pane-pad-x))]">
-          <ContactsPanel externalContactId={externalContactId} mobile={false} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
+          <ContactsPanel externalContactId={externalContact?.id} mobile={false} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
           <ModalClose floating onClose={() => selectTab(pageUnderContacts.current)} />
         </div>
       </Sheet>
@@ -1320,9 +1320,9 @@ function InnerLayout({
   // 手机的根 tab、会话页此刻开没开,都由 shellTab 推导(@@@phone-chat-layer);这里只读。
   const phoneRootTab = useSyncExternalStore(shellTab.subscribe, shellTab.root)
   const phoneChatShown = useSyncExternalStore(shellTab.subscribe, shellTab.chatShown)
-  const [externalContactId, setExternalContactId] = useState<string>()
+  const [externalContact, setExternalContact] = useState<{ id: string }>()
   useEffect(() => {
-    const open = (event: Event) => { setExternalContactId((event as CustomEvent<string>).detail); setActiveTab('contacts') }
+    const open = (event: Event) => { setExternalContact({ id: (event as CustomEvent<string>).detail }); setActiveTab('contacts') }
     window.addEventListener(UI_EVENTS.openContact, open)
     return () => window.removeEventListener(UI_EVENTS.openContact, open)
   }, [setActiveTab])
@@ -1426,7 +1426,7 @@ function InnerLayout({
     shellTab, activeChatId, focusComposerForUserEntry,
   }), [setActiveTab, shellTab, activeChatId, focusComposerForUserEntry, mobile])
   const openContactRequests = useCallback(() => {
-    setExternalContactId(undefined)
+    setExternalContact(undefined)
     shellTab.setChatFrom(null)
     openScanRoute({ nav: 'new_requests' })
   }, [openScanRoute, shellTab])
@@ -1500,7 +1500,7 @@ function InnerLayout({
     selectTab, pendingRequestCount, sessionHostAvailable, screenTab, tabs, pagerTab,
     phoneLayerOpen, phoneChatShown, tabBarVisible, tabBarMounted, chatsAreBlocks, activeTab, showCreateSurface,
     chatListHidden, setSessionCreateOpen, shellTab, focusComposerForUserEntry, openAgentCreateDraftFromContacts, showSessionCreate,
-    phoneRootTab, watchParentTab, externalContactId, openContactRequests,
+    phoneRootTab, watchParentTab, externalContact, openContactRequests,
     setPartnersPushed, handleSwitchToChat, settingsSection,
     settingsPane, setSettingsPane, phoneChatPage, activeChatId, leavePhoneChat, shownChatId,
     chatOpenNonce, exitPhoneSessions, watchCreateRequest, watchCreateFromCurrentRoute, watchOpenRequest, addCustomModel,
