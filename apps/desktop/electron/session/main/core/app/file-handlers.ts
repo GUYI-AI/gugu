@@ -12,7 +12,7 @@ import { execFileCommand, execFileOutput } from './utils';
  * - Linux:GIO(gio info 查类型,gio mime 列默认程序和登记了这个类型的程序),id = .desktop 文件路径,用 gio launch 打开。
  * 默认程序排第一。打开时 id 必须是这一刻系统对这个文件说的那些之一:渲染层不能借它起任意程序。
  */
-export interface FileHandler {
+interface FileHandler {
   /** Where the program is: a macOS .app, a Windows exe, a Linux .desktop file. */
   id: string;
   label: string;
