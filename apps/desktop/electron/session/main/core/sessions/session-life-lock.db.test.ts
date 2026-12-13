@@ -302,6 +302,16 @@ it('discarding a failed or unknown row removes it and its message for good', asy
   expect(again.dispatch).not.toHaveBeenCalled();
 });
 
+it('a failed first turn is not resent (a start renders it, not a resend) but can be discarded, and the session goes on', async () => {
+  const seq = lifeStore.enqueue({ sessionId: 's', messageId: 'first', text: 'first words', kind: 'ordinary', turn: { kind: 'chat-page-first-turn' } }).seq;
+  lifeStore.commit('s', [{ e: 'write-receipt', seq, receipt: { state: 'failed', cause: { name: 'FirstTurnNotLanded', message: 'not sent' } } }]);
+  const r = rig(); await r.owner.signIn('A');
+  expect(r.owner.read('s').pending.items[0]).toMatchObject({ state: 'failed', failure: 'not sent', resendable: false, discardable: true });
+  await r.owner.discardRow('s', 'first');
+  expect(r.owner.read('s').pending.items).toEqual([]);
+  expect(r.dispatch).not.toHaveBeenCalled();
+});
+
 it('a failed inbox batch is not resent (its sources were told) but can be let go', async () => {
   refused('batch', 'inbox-batch'); const r = rig(); await r.owner.signIn('A');
   const row = r.owner.read('s').pending.items[0]!;

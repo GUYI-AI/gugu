@@ -1246,9 +1246,12 @@ export interface InboxRowsClosed { agentUserId: string; messageIds: readonly str
 export async function closeInboxRows(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps,
   reason: InboxRowsClosed['reason']): Promise<void> {
   const messageIds = sources.filter(source => !source.row.app).map(source => source.row.id)
-  const close = deps.closeRows ?? ((input: InboxRowsClosed) => identityRpc('agent_inbox_mark', {
-    p_agent_user_id: input.agentUserId, p_message_ids: input.messageIds, p_what: 'closed', p_reason: input.reason,
-  }, deps.accessToken).then(() => undefined))
+  // One call a row: the cloud function holds one row's lock and nothing else, so it cannot deadlock with another writer.
+  const close = deps.closeRows ?? (async (input: InboxRowsClosed) => {
+    for (const messageId of input.messageIds) {
+      await identityRpc('agent_inbox_mark', { p_agent_user_id: input.agentUserId, p_message_id: messageId, p_what: 'closed', p_reason: input.reason }, deps.accessToken)
+    }
+  })
   if (messageIds.length) await close({ agentUserId, messageIds, reason })
   await advanceCursor(agentUserId, sources.filter(source => source.row.app).map((source) => ({ ...source, envelope: '' })), deps)
 }

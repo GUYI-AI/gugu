@@ -146,15 +146,17 @@ function same(a: Gen, b: Gen): boolean { return a.auth === b.auth && a.attempt =
 function terminal(life: Life): boolean { return life.kind === 'dormant' || life.kind === 'failed' || life.kind === 'archived'; }
 /**
  * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may let it
- * go; a first turn stays out (the run needs it). An inbox batch is let go too, ❌ kept for good: its sources were told it
- * failed, so only its resend stays out (`resendable`), and the row has no other way to leave.
+ * go, whatever it was: a first turn too (a queued one stays, the run needs it; a settled one no run will ever render, and
+ * a row that says "send it again" and cannot be removed is a dead end). An inbox batch is let go too, ❌ kept for good:
+ * its sources were told it failed, so only its resend stays out (`resendable`), and the row has no other way to leave.
  */
 function settledByHand(row: PendingRow): boolean {
-  return (row.state === 'failed' || row.state === 'unknown') && row.turn.kind === 'prompt';
+  return row.state === 'failed' || row.state === 'unknown';
 }
-/** A failed row never reached the provider, so a person may send it again; an inbox batch's sources already heard it failed. */
+/** A failed row never reached the provider, so a person may send it again; an inbox batch's sources already heard it
+ * failed, and a first turn is rendered by a start, not by a resend. */
 function resendableFailure(row: PendingRow): boolean {
-  return row.state === 'failed' && settledByHand(row) && row.kind !== 'inbox-batch';
+  return row.state === 'failed' && row.turn.kind === 'prompt' && row.kind !== 'inbox-batch';
 }
 
 function claimResendConfirmation(
