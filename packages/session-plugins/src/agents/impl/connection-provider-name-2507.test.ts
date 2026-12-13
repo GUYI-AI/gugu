@@ -11,6 +11,7 @@ import { openCodeFamilyModelConfig } from '../helpers/opencode-family-model-conf
 import { pluginRegistry, PRODUCT_CAPABILITY_PACKAGES } from '../registry';
 import { OPENCODE_FAMILY_MODEL_SPEC } from './opencode/session-bundle';
 import { materializePiModelConfig } from './pi/session-bundle';
+import { PI_EXTENSION_CONTENT } from './pi/plugin-file';
 
 const GUGU_HOME = '/fixed/gugu-home';
 
@@ -79,7 +80,7 @@ describe('a Gugu-model (platform) session: launch values byte-for-byte as before
             "compat": {
               "supportsStrictMode": true
             },
-            "baseUrl": "https://relay.example/v1",
+            "baseUrl": "http://127.0.0.1:9/gugu-pi-platform-base-url-is-set-by-the-gugu-extension",
             "apiKey": "\${GUGU_PI_API_KEY}",
             "authHeader": true,
             "models": [
@@ -107,6 +108,8 @@ describe('a Gugu-model (platform) session: launch values byte-for-byte as before
           ],
           "env": {
             "GUGU_PI_API_KEY": "sk-session",
+            "GUGU_PI_PLATFORM_BASE_URL": "https://relay.example/v1",
+            "GUGU_PI_PLATFORM_PROVIDER": "gugu-platform",
             "PI_CODING_AGENT_DIR": "<session view>",
           },
         },
@@ -121,7 +124,7 @@ describe('a Gugu-model (platform) session: launch values byte-for-byte as before
             "compat": {
               "supportsStrictMode": true
             },
-            "baseUrl": "https://relay.example/v1",
+            "baseUrl": "http://127.0.0.1:9/gugu-pi-platform-base-url-is-set-by-the-gugu-extension",
             "apiKey": "\${GUGU_PI_API_KEY}",
             "authHeader": true,
             "models": [
@@ -149,6 +152,8 @@ describe('a Gugu-model (platform) session: launch values byte-for-byte as before
           ],
           "env": {
             "GUGU_PI_API_KEY": "sk-session",
+            "GUGU_PI_PLATFORM_BASE_URL": "https://relay.example/v1",
+            "GUGU_PI_PLATFORM_PROVIDER": "gugu-platform",
             "PI_CODING_AGENT_DIR": "<session view>",
           },
         },
@@ -178,6 +183,16 @@ describe('a Gugu-model (platform) session: launch values byte-for-byte as before
     `);
   });
 
+  it('pi: the per-session relay route rides the process env into the Gugu extension, never the shared models.json', () => {
+    // models.json is shared by every session of the agent on that leg; two sessions writing their own route there would
+    // bill each other. The extension overrides the URL per process (pi `registerProvider(id, { baseUrl })`).
+    for (const [surface, config] of Object.entries(pi(declare('pi')))) {
+      const models = config.artifacts.find((artifact) => artifact.path.endsWith('models.json'))!
+      expect(models.content, surface).not.toContain('relay.example')
+      expect(config.env, surface).toMatchObject({ GUGU_PI_PLATFORM_BASE_URL: 'https://relay.example/v1', GUGU_PI_PLATFORM_PROVIDER: 'gugu-platform' })
+    }
+    expect(PI_EXTENSION_CONTENT).toContain('pi.registerProvider(provider, { baseUrl: platformBaseUrl })')
+  })
   it('pi terminal leg: the argv that picks the model', () => {
     const materialized = pluginRegistry.get('pi')!.behavior.sessionBundle!.materialize(
       { surface: 'tui', lifecycle: 'fresh', cwd: '/fixed/cwd' },

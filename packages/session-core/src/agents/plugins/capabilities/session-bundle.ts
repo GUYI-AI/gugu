@@ -84,6 +84,7 @@ export {
   type ModelConfigDialect,
   type PlatformCallableRoutes,
   type SessionAutonomyCapability,
+  type PlatformProvider,
   type SessionMcpServer,
   type SessionModelCapability,
   type SessionPromptBlocks,
@@ -446,14 +447,7 @@ const sessionRuntimeCompatibilitySchema = z.discriminatedUnion('kind', [
 ]);
 
 const sessionCredentialLifecycleSchema = z.object({
-  delivery: z.enum([
-    'child-process-env',
-    'process-config',
-    'child-process-env+process-config',
-    'credential-helper',
-    'credential-proxy',
-  ]),
-  originalProcessRefresh: z.enum(['supported', 'unsupported']),
+  delivery: z.enum(['credential-proxy', 'credential-helper']),
   recovery: z.enum(['reopen', 'none']),
   inferenceOwner: z.enum(['provider-process', 'app-server-process-thread', 'serve-process-descendants']),
   reopenEntry: z.literal('host-session-reload'),
