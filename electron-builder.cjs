@@ -604,6 +604,10 @@ module.exports = {
       afterRemove: 'build-resources/linux/deb-postrm.sh',
       appArmorProfile: 'build-resources/linux/apparmor-profile',
       maintainer: 'Gugu <lexicalmathical@gmail.com>',
+      // Without these the control file has an empty Description and Section "default".
+      synopsis: 'Gugu desktop chat client',
+      description: 'Chat with people and AI agents. Installs to /opt and is updated through APT.',
+      packageCategory: 'net',
       // 24.04 has no libappindicator3-1 (electron-builder's default).
       recommends: ['libayatana-appindicator3-1'],
       // fpm's single-threaded xz took 10+ minutes on a native x86 host and the CI build runs under emulation;

@@ -13,6 +13,8 @@ case "$PKG" in gugu|gugu-beta) ;; *) fail "unexpected package name '$PKG'" ;; es
 MAINTAINER=$(dpkg-deb -f "$DEB" Maintainer)
 case "$MAINTAINER" in *@invalid*|'') fail "placeholder Maintainer '$MAINTAINER'" ;; esac
 [ "$(dpkg-deb -f "$DEB" Homepage)" = https://gugu.nextmind.space ] || fail "Homepage is '$(dpkg-deb -f "$DEB" Homepage)'"
+[ -n "$(dpkg-deb -f "$DEB" Description | head -1 | tr -d ' ')" ] || fail "empty Description"
+[ "$(dpkg-deb -f "$DEB" Section)" = net ] || fail "Section is '$(dpkg-deb -f "$DEB" Section)'"
 APP="./opt/$PKG"
 LISTING=$(dpkg-deb -c "$DEB")
 
