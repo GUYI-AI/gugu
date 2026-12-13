@@ -510,6 +510,11 @@ describe('reveal and Open in, to a program of this computer', () => {
     await openAppFileIn(page(), { ref: { workspace, id: '.' }, app: 'vscode' });
     expect(f.openIn).toHaveBeenCalledWith({ app: 'vscode', path: f.root });
     expect(f.rememberOpenIn).toHaveBeenCalledWith('vscode');
+    // A program that fails to open is not remembered.
+    f.rememberOpenIn.mockClear();
+    f.openIn.mockRejectedValueOnce(new Error('no such program'));
+    await expect(openAppFileIn(page(), { ref: { workspace, id: '.' }, app: 'xcode' })).rejects.toMatchObject({ code: 'failed' });
+    expect(f.rememberOpenIn).not.toHaveBeenCalled();
     await expect(revealAppFile(page(), { ref: { workspace, id: '.' } })).rejects.toThrow(/No file/);
     expect(f.shown).toEqual([]);
   });

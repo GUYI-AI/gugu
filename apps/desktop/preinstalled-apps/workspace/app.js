@@ -45,7 +45,6 @@ const STRINGS = {
     copyPath: '复制路径',
     copyRelativePath: '复制相对路径',
     tooLargeToCopy: '文件太大，不能复制内容',
-    revealFile: '在文件管理器中显示',
     openIn: '打开方式',
     openTerminal: '在此文件夹开终端',
     symlink: '符号链接',
@@ -308,7 +307,6 @@ const STRINGS = {
     copyPath: 'Copy path',
     copyRelativePath: 'Copy relative path',
     tooLargeToCopy: 'Too large to copy its contents',
-    revealFile: 'Show in file manager',
     openIn: 'Open in',
     openTerminal: 'Open terminal here',
     symlink: 'Symbolic link',
@@ -2492,8 +2490,8 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ]),
     // Another App: a file's, not a folder's.
     ...(folder ? [] : [{ separator: true }, { text: t.anotherApp, alone: t.openWith, run: () => openInHost(entry, true) }]),
-    ...(copy && onThisComputer() && !touch ? [{ separator: true }, ...openInPrograms(entry),
-      ...(gugu.files.reveal ? [{ text: t.revealFile, run: () => gugu.files.reveal(entry).catch(failed) }] : [])] : []),
+    // The file manager is one of the programs (Finder, Explorer or Files, with its icon): it shows a file in its folder.
+    ...(copy && onThisComputer() && !touch ? [{ separator: true }, ...openInPrograms(entry)] : []),
   ]
   return [
     // Open: what a file is right-clicked for most. Left out of the open file's ⋯: it is open.
