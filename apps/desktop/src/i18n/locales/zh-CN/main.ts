@@ -481,9 +481,7 @@ export default {
         "full-access": { "name": "完全访问", "desc": "改文件、跑命令都不问" },
         "own": { "name": "用 harness 自己的设置", "desc": "按 harness 自己的权限设置运行" }
       },
-      "permissionDefaultHint": "未指定时使用「完全访问」",
       "effort": "推理档",
-      "effortDefaultHint": "未指定时使用引擎的默认强度",
       "permissionLabel": "权限档",
       "lastUsedDropped": "上次使用的{{items}}在此机器上不可用，已恢复默认。",
       "lastUsedJoiner": "、",
@@ -533,15 +531,6 @@ export default {
     },
     "notify": {
       "status": "{{name}} {{status}}"
-    },
-    "options": {
-      "pick": "选择{{name}}",
-      "back": "返回",
-      "unknownValue": "未知",
-      "close": "收起",
-      "title": "智能体选项",
-      "mode": "权限档",
-      "effort": "推理档"
     }
   },
   "auth": {

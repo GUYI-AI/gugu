@@ -162,6 +162,7 @@ export default {
       "upload": "上传图片",
       "uploadHint": "PNG、JPEG、GIF 或 WebP，最大 5 MB"
     },
+    "profileUnread": "读不到这个智能体的资料。",
     "share": {
       "copied": "已复制",
       "copy": "复制",

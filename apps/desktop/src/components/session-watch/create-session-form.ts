@@ -1,5 +1,4 @@
 import { customModelRefFromOption, runtimeModelId, matchCustomModel } from '@gugu/session-core/models/custom-model'
-import { metadataSeparator } from '@/i18n/format'
 import { readingFromStatus, type InstallationReading } from '@gugu/session-core/deps/runtime/types'
 import type {
   SessionpageHarnessOption,
@@ -177,15 +176,6 @@ export function createModelNeedsSignIn(selection: CreateSelection, models: Sessi
     && (selection.model === null || models.models.some((choice) => choice.id === selection.model && choice.source === 'harness'))
 }
 
-/** 摘要行上推理档那一格写什么:选了写名字(目录没到写 id);没选 null。 */
-export function selectedEffortName(
-  models: SessionpageSessionCreateModels | null,
-  selection: CreateSelection,
-): string | null {
-  if (selection.effort === null) return null
-  return models?.efforts.find((e) => e.id === selection.effort)?.name ?? selection.effort
-}
-
 /** 胶囊 / 摘要行上模型那一格写什么:选了写收起名(咕咕的是「咕咕 X」);没选写 null,由界面按「默认」措辞。 */
 export function selectedModelName(
   models: SessionpageSessionCreateModels | null,
@@ -194,21 +184,6 @@ export function selectedModelName(
   if (selection.model === null) return null
   // 目录没到 / 目录里没有:退回写 id —— 选了就得看得见选了什么,❌ 不留空冒充「默认」。
   return (models ? createModelName(models, selection.model) : null) ?? runtimeModelId(selection.model) ?? null
-}
-
-/** 胶囊上写**值**(harness 名 · 模型 · 推理档),照会话选项胶囊的口径;一个都没有就 null(不画)。 */
-export function createPillLabel(
-  options: SessionpageSessionCreateOptions,
-  selection: CreateSelection,
-  models: SessionpageSessionCreateModels | null = null,
-  phoneAgentLabel?: string,
-): string | null {
-  const harness = options.harnesses.find((h) => h.id === selection.harness)
-  // 模型只在**选了**时上胶囊:默认档不写「默认」二字 —— 胶囊只写值,没值就不占位。
-  const model = selectedModelName(models, selection)
-  const effort = selectedEffortName(models, selection)
-  const parts = (phoneAgentLabel ? [phoneAgentLabel, model, effort] : [harness?.name, model, effort]).filter((x): x is string => !!x)
-  return parts.length > 0 ? parts.join(metadataSeparator()) : null
 }
 
 type CreateBlocker = 'no_usable_harness' | 'pick_harness'

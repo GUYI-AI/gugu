@@ -76,7 +76,7 @@ export function navigationPart(raw: RawHost): Record<string, unknown> {
 }
 
 /** `gugu.pages`, `surfaces`, `projection` and `modal`: what the host has of each, as a page's or a program's. */
-export function viewsPart(host: GuguHost, raw: RawHost): Record<string, unknown> {
+export function viewsPart(host: GuguHost, raw: RawHost, selectionKey: (event: KeyboardEvent) => void): Record<string, unknown> {
   const api: Record<string, unknown> = {};
   if (host.program && host.pages && host.onTaskPage) api.pages = taskPagesApi(host);
   else if (host.pages) api.pages = Object.freeze({ mount: (element: HTMLElement, id: string, options?: Parameters<typeof mountTaskPage>[3]) => mountTaskPage(host, element, id, options) });
@@ -85,7 +85,7 @@ export function viewsPart(host: GuguHost, raw: RawHost): Record<string, unknown>
   else if (host.projection && host.onProjection) api.projection = {
     mount: (element: HTMLElement, id: string, options?: Parameters<typeof mountProjection>[3]) => mountProjection(host, element, id, options),
   };
-  if (raw.modal) api.modal = createModalApi(raw);
+  if (raw.modal) api.modal = createModalApi(raw, selectionKey);
   return api;
 }
 
@@ -119,20 +119,10 @@ export function readersPart(raw: RawHost): Record<string, unknown> {
   const api: Record<string, unknown> = {};
   // Called straight through, not deferred: the preload checks the person's gesture on this very call.
   if (raw.clipboard) api.clipboard = Object.freeze({ writeText: coded(raw.clipboard.writeText) });
-  // `gugu.bindings` (`chat:unread`; `list` / `read`, 40: `chat:files`; `surface` / `setPanel` / `onSurface`, 41:
-  // `chat:surface`): the one conversation the person chose, by its name.
   if (raw.bindings) {
-    const { get, list, read, surface, setPanel, onSurface } = raw.bindings;
+    const { get, list, read } = raw.bindings;
     api.bindings = Object.freeze({
       get: coded(get), ...(list ? { list: coded(list) } : {}), ...(read ? { read: coded(read) } : {}),
-      ...(surface && setPanel && onSurface ? {
-        surface: coded(surface),
-        setPanel: coded(setPanel),
-        onSurface: (listener: unknown) => {
-          if (typeof listener !== 'function') throw guguError('invalid', 'gugu.bindings.onSurface(fn) takes a function');
-          return onSurface(listener as Parameters<typeof onSurface>[0]);
-        },
-      } : {}),
       ...boundSchedules(raw),
     });
   }

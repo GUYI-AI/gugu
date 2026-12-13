@@ -37,7 +37,6 @@ vi.mock('../../../apps/desktop/src/lib/groups/groupMounts', async original => ({
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
 }))
-vi.mock('../../../apps/desktop/src/components/session-watch/CreateOptionsPill', () => ({ CreateOptionsPill: () => null }))
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
   SessionpageRpcError: class SessionpageRpcError extends Error { readonly code = 'test' },
   fetchCreateOptions: rpc.options,

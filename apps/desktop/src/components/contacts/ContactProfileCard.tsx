@@ -90,7 +90,7 @@ export function AgentContactProfileCard({
   onRequest?: () => void
   onOpenGroup?: () => void
 }) {
-  const shownName = useShownAgentName({ name: contact.display_name, agentType: contact.agent_type, createdAt: contact.created_at ?? undefined })
+  const shownName = useShownAgentName({ name: contact.display_name, createdAt: contact.created_at ?? undefined })
   const { t } = useTranslation('contacts')
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { allowsLiveActions } = agentContactPresentation(status)

@@ -346,6 +346,9 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     void emdashBoot.then(() => { state.desktopClosureBootReady = true; desktopClosureReady.resolve(); state.deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
     watchPlatformCredentialsBoot(emdashBoot)
     // Task names are projected during boot; adopting names (cloud, then the one-time legacy ones) follows it.
+    // @@@task-name-adopt — names are adopted at boot, on an account token change and when a session-page client
+    // connects; not when another device renames an agent (the main process hears no agent changes). A computer with no
+    // window (a cloud computer) shows another device's rename from its next boot, token change or client connect.
     void emdashBoot
       .then(() => { state.adoptCloudSessionNames = adoptSessionNames; return adoptSessionNames() })
       .catch((error: unknown) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting task names failed'))

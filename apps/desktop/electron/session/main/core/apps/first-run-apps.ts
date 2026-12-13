@@ -41,8 +41,6 @@ function deviceDeps(): FirstRunDeps {
         .filter((id) => origins[id] !== undefined);
     },
     usable: () => true,
-    // The assistant App is not in every new profile; a machine its assistant lives on still gets it from the ensure step that
-    // follows the set (`firstRunAtBoot`).
     required: [],
     install: async (id, version) => {
       const { installAppFromMarket } = await import('./app-market-install');

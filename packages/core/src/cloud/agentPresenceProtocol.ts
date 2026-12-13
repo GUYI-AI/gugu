@@ -17,7 +17,6 @@ export type AgentPresencePayload = {
   agentUserId: string
   accountStatus: AgentAccountStatus
   sessionArchivedAt?: string | null
-  sessionLifecycleRevision?: number
   // 在不在线 = 设备行(deviceStatus)+ owner 意图(desiredStatus)。载荷里的 runtime_status / derived_status 不读:
   // desired=online 时它们的 offline 本来就改不了结果,后端也已不再计算 / 不再听它们。
   desiredStatus: 'online' | 'offline' | null
@@ -50,8 +49,6 @@ export type AgentPresencePayload = {
    * 各端「按最近活动排 agent」读它;null = 宿主还没报过(老宿主)。❌ 拿 lastActionAt 代替:那是近 5 分钟的工具调用。
    */
   lastInteractedAt: string | null
-  windowTitle: string | null
-  pid: number | null
   deviceId: string | null
   deviceStatus: 'online' | 'offline' | null
   // @@@host-runtime-capability (#647) - the agent host's gugu runtime capability level. The renderer
@@ -64,7 +61,6 @@ type RawPresence = {
   agent_user_id?: unknown
   account_status?: unknown
   session_archived_at?: unknown
-  session_lifecycle_revision?: unknown
   desired_status?: unknown
   activity_status?: unknown
   agent_status?: unknown
@@ -76,11 +72,8 @@ type RawPresence = {
   recent_actions?: unknown
   last_action_at?: unknown
   last_interacted_at?: unknown
-  window_title?: unknown
-  pid?: unknown
   device_id?: unknown
   device_status?: unknown
-  device_last_seen_at?: unknown
   host_runtime_capability?: unknown
   updated_at?: unknown
 }
@@ -99,12 +92,6 @@ function asTimestamp(value: unknown): string | null {
 function asNumber(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value
   return null
-}
-
-// @@@2175 计数字段:非负整数才可信,其余(缺失/负数/小数/非数)→ null 由调用侧定语义。
-function asNonNegativeInt(value: unknown): number | null {
-  const n = asNumber(value)
-  return n !== null && Number.isInteger(n) && n >= 0 ? n : null
 }
 
 // 库里这两列有 CHECK 约束,词表外的值到不了这里;真到了是协议被破坏 ⇒ `undefined`,整份载荷作废(与其它必填字段
@@ -158,7 +145,6 @@ export function parseAgentPresencePayload(raw: unknown): AgentPresencePayload | 
     agentUserId,
     accountStatus: presence.account_status,
     sessionArchivedAt: asTimestamp(presence.session_archived_at),
-    sessionLifecycleRevision: asNonNegativeInt(presence.session_lifecycle_revision) ?? 0,
     desiredStatus: asOnlineOffline(presence.desired_status),
     activityStatus: isAgentActivityStatus(presence.activity_status) ? presence.activity_status : 'idle',
     status,
@@ -169,8 +155,6 @@ export function parseAgentPresencePayload(raw: unknown): AgentPresencePayload | 
     recentActions: asStringArray(presence.recent_actions),
     lastActionAt: asString(presence.last_action_at),
     lastInteractedAt: asString(presence.last_interacted_at),
-    windowTitle: asString(presence.window_title),
-    pid: asNumber(presence.pid),
     deviceId: asString(presence.device_id),
     deviceStatus: asDeviceStatus(presence.device_status),
     // @@@1402 不要 `?? 0`：未上报 → null（未知）透传，而非伪装成 0（已知旧）→ 否则旧主机/缺字段永远误报 stale。

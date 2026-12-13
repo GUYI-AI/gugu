@@ -14,7 +14,9 @@ const B = 'bbbbbbbb-0000-4000-8000-000000000002'
 describe('open_chat\'s answer as the store writes it', () => {
   it('lands every row it gave, confirms the ranges it was sent, and covers the tail it read through the latest seq', () => {
     const sent = [{ chatId: CHAT, threadRootId: null, fromSeq: 1, toSeq: 2, ev: 2 }]
-    const { batch, opened } = openedBatch(CHAT, B, samples.open_chat, sent)
+    const { batch, opened, people } = openedBatch(CHAT, B, samples.open_chat, sent)
+    // Everyone the rows draw, as identity cells (absent fields are null).
+    expect(people.map(person => [person.id, person.display_name, person.avatar])).toEqual([[A, 'A', null], [B, 'B', null]])
     expect(opened).toEqual({ ev: 5, latestSeq: 3, viewV: 0, room: { roster: 3, settings: 1, tasks: 1, announcements: 0 }, reads: { [A]: 0, [B]: 2 } })
     // changed: seq 2 was deleted after ev 2; latest: the whisper to b (seq 3).
     expect(batch.writes).toEqual([
@@ -35,6 +37,7 @@ describe('open_chat\'s answer as the store writes it', () => {
   it('an answer outside the contract fails loudly', () => {
     expect(() => openedBatch(CHAT, B, { ...samples.open_chat, room: { roster: { v: 1 } } }, [])).toThrow('room settings')
     expect(() => openedBatch('another-chat', B, samples.open_chat, [])).toThrow('another conversation')
+    expect(() => openedBatch(CHAT, B, { ...samples.open_chat, people: undefined }, [])).toThrow('people is not a list')
   })
 })
 

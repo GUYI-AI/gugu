@@ -1,14 +1,32 @@
 import { createHash } from 'node:crypto'
-// The store's fallbacks need a link or a rename to fail on a filesystem that would not fail them.
-const fsHooks = vi.hoisted(() => ({} as { link?: (from: string, to: string) => Promise<void>; rename?: (from: string, to: string) => Promise<void> }))
+// Arrange filesystem failures and order real operations without timers.
+const fsHooks = vi.hoisted(() => ({} as {
+  link?: (from: string, to: string) => Promise<void>
+  rename?: (from: string, to: string) => Promise<void>
+  listing?: { dir: string; sampled?: Promise<unknown>; release: () => Promise<void> }
+}))
 vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
   return { ...fs,
     link: (from: string, to: string) => (fsHooks.link ?? fs.link)(from, to),
     rename: (from: string, to: string) => (fsHooks.rename ?? fs.rename)(from, to),
+    stat: (...args: Parameters<typeof fs.stat>) => {
+      const read = fs.stat(...args)
+      if (fsHooks.listing && args[0] === fsHooks.listing.dir) fsHooks.listing.sampled = read
+      return read
+    },
+    readdir: async (...args: Parameters<typeof fs.readdir>) => {
+      const entries = await fs.readdir(...args)
+      const listing = fsHooks.listing
+      if (listing && args[0] === listing.dir) {
+        await listing.sampled // If a stat raced the listing, let it finish before the release.
+        await listing.release()
+      }
+      return entries
+    },
     __actualRename: fs.rename }
 })
-import { chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -412,7 +430,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
   })
 })
 beforeEach(async () => {
-  delete fsHooks.link; delete fsHooks.rename
+  delete fsHooks.link; delete fsHooks.rename; delete fsHooks.listing
   home = await mkdtemp(join(tmpdir(), 'gugu-project-file-access-'))
   root = join(home, 'project'); tempRoot = join(home, 'snapshots')
   env = { GUGU_HOME: home }; accountId = 'owner'
@@ -777,6 +795,56 @@ describe('what the window reads over the network is kept in this machine\'s file
     await again.dispose()
     expect(writes.a).toBe(2)
     expect(await cache.read('f'.repeat(64))).toBeNull()
+  })
+  it('keeps the last copy used when the filesystem coalesces file access stamps', async () => {
+    const directory = join(home, 'file-cache'), cache = createFileCache(directory, 2)
+    const sha = (name: string) => digest(Buffer.from(name))
+    const put = async (name: string) => {
+      const dir = join(directory, sha(name))
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, name), name)
+    }
+    // Seed two one-byte copies with b newer than a. Simulate a filesystem returning the first
+    // atime in the second even after a second successful access stamp, without sleeping.
+    const first = new Date(1_700_000_000_100), next = new Date(1_700_000_000_200)
+    for (const [name, time] of [['a', first], ['b', next]] as const) {
+      await put(name)
+      await utimes(join(directory, sha(name), name), time, time)
+      await utimes(join(directory, sha(name)), time, time)
+    }
+    const a = (await cache.read(sha('a')))!
+    await a.dispose()
+    await utimes(a.path, first, first)
+    const c = (await cache.read(sha('c'), () => put('c')))!
+    await c.dispose()
+    await cache.idle()
+    expect(await cached()).toEqual([sha('a'), sha('c')].sort())
+  })
+  it('keeps a copy released before its cache listing returns', async () => {
+    const directory = join(home, 'file-cache'), cache = createFileCache(directory, 2)
+    const sha = (name: string) => digest(Buffer.from(name))
+    const put = async (name: string, time?: number) => {
+      const dir = join(directory, sha(name)), path = join(dir, name)
+      await mkdir(dir, { recursive: true })
+      await writeFile(path, name)
+      if (time) await utimes(path, time, time)
+    }
+    // Pin A before B on both clocks. Only releasing A can make it newer.
+    const first = 1_700_000_000, next = first + 10
+    await put('a', first); await put('b', next)
+    const a = (await cache.read(sha('a')))!
+    const b = (await cache.read(sha('b')))!
+    await b.dispose()
+    await utimes(dirname(a.path), first, first)
+    await utimes(dirname(b.path), next, next)
+    const release = vi.fn(a.dispose)
+    fsHooks.listing = { dir: join(directory, sha('a')), release }
+    const c = (await cache.read(sha('c'), () => put('c')))!
+    try {
+      await cache.idle()
+      expect(release).toHaveBeenCalledOnce()
+      expect(await cached()).toEqual([sha('a'), sha('c')].sort())
+    } finally { await c.dispose() }
   })
   it('reads a copy over the network once when two ask for it at the same time', async () => {
     const content = Buffer.alloc(200_000, 6), sha = digest(content), cache = createFileCache(join(home, 'file-cache'))

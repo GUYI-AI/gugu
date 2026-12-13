@@ -49,6 +49,7 @@ const gugu = {
       if (place.workspace) hear = fn
       return () => {}
     }),
+    mkdir: vi.fn(),
     open: vi.fn(),
     openWith: vi.fn(async () => {}),
     canDelete: vi.fn(async () => [false]),
@@ -322,6 +323,30 @@ describe('a session\'s tab: one folder, two roots', () => {
     contextChanged!(context)
     switchRoot('chat')
     await until('settled on the chat', () => names().includes('plan.md'))
+  })
+
+  test('candidate keys do not close the working copy name field or create a folder', async () => {
+    switchRoot('workspace')
+    await until('computer files shown', () => names().includes('README.md'))
+    try {
+      $('new-doc').click()
+      await menu.pick('新建文件夹')
+      const edit = document.querySelector<HTMLInputElement>('.rename-input')!
+      edit.value = 'notes'
+      for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+        for (const key of ['Enter', 'Escape']) {
+          edit.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...init }))
+          expect(gugu.files.mkdir).not.toHaveBeenCalled()
+          expect(document.activeElement).toBe(edit)
+        }
+      }
+      edit.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      expect(gugu.files.mkdir).toHaveBeenCalledExactlyOnceWith({ workspace: WS, path: 'notes' })
+      await until('name accepted', () => !edit.isConnected)
+    } finally {
+      switchRoot('chat')
+      await until('chat files shown', () => names().includes('plan.md'))
+    }
   })
 
   test('phone computer files stay read-only, with no desktop navigation or draggable rows', async () => {

@@ -315,11 +315,6 @@ export function onAppProgramNotification(listener: ProgramNotificationListener):
   return () => void notificationListeners.delete(listener);
 }
 
-/** A notification gugu sends for an App's program itself (the assistant panel), delivered as a stdio program's is: to the App's pages. */
-export function notifyFromNativeProgram(program: Pick<AppProgram, 'extensionId' | 'server'>, notification: Notification): void {
-  for (const listener of notificationListeners) listener(program.extensionId, program.server, notification);
-}
-
 const useListeners = new Set<(appId: string) => void>();
 
 /**
