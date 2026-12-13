@@ -100,7 +100,8 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
       <div ref={setShade} className="gg-phone-composer-shade"
         onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onClose} />
       <Dialog.Popup ref={setPopup} className={['gg-phone-composer-sheet', taskPicker && 'gg-phone-task-picker', className].filter(Boolean).join(' ')} data-testid={testId} data-compact={compact || undefined}
-        initialFocus={true} finalFocus={false} aria-modal={false}
+        // Controlled opens can have no Base UI trigger metadata; start on the frame unless opened by keyboard.
+        initialFocus={interaction => interaction === 'keyboard' ? true : popup.current} finalFocus={false} aria-modal={false}
         onPointerDownCapture={preservePanelComposerFocus} onMouseDownCapture={preservePanelComposerFocus}>
         {!compact && <div className="gg-phone-composer-sheet-handle" aria-hidden="true" />}
         <div className="gg-phone-composer-sheet-head">

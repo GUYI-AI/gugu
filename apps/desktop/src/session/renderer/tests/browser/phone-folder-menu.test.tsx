@@ -153,6 +153,7 @@ it('search appears from the 11th folder, takes no focus, and stays with the list
   await open([computer('mini')], { mounts: Array.from({ length: 11 }, (_, n) => folder('mini', `/home/me/project-${n}`, n)) })
   await openMenu()
   const search = sheet().querySelector<HTMLInputElement>('input[type=search]')!
+  await until('the tapped picker starts focus on its frame', () => document.activeElement === sheet())
   expect(document.activeElement).not.toBe(search)
   await page.elementLocator(search).click()
   await page.viewport(360, 444)
