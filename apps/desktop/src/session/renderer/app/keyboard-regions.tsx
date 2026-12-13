@@ -140,7 +140,7 @@ function light(next: { frame: HTMLElement; row: HTMLElement | null } | null): vo
  * press's task is through or a key comes: a later focus change is someone else's.
  */
 let pressing: {
-  held: { frame: HTMLElement; row: HTMLElement | null }; pressed: Element; passive: HTMLElement | null; early: boolean;
+  held: { frame: HTMLElement; row: HTMLElement | null }; pressed: Element; passive: HTMLElement | null; early: () => boolean;
 } | null = null;
 const watched = new WeakSet<Document>();
 function watch(doc: Document): void {
@@ -155,15 +155,15 @@ function watch(doc: Document): void {
     const held = lit.get();
     if (!held) return;
     if (!onChrome(event)) { light(null); return; }
-    const now: NonNullable<typeof pressing> = { held, pressed: event.target as Element, passive: null, early: true };
+    // Keys as the dispatcher counts them: a key ends the window as surely as the press's task does.
+    const keys = keysPressed(doc);
+    let task = true;
+    doc.defaultView!.setTimeout(() => { task = false; });
+    const now: NonNullable<typeof pressing> = { held, pressed: event.target as Element, passive: null, early: () => task && keysPressed(doc) === keys };
     pressing = now;
-    const late = () => { now.early = false; };
-    doc.defaultView!.setTimeout(late);
-    doc.addEventListener('keydown', late, true);
     const through = () => {
       doc.removeEventListener('pointerup', through, true);
       doc.removeEventListener('pointercancel', through, true);
-      doc.removeEventListener('keydown', late, true);
       if (pressing === now) pressing = null;
       const home = held.row ?? held.frame, at = focused(doc);
       if (lit.get() !== held || at === home) return;
@@ -177,7 +177,7 @@ function watch(doc: Document): void {
     const now = lit.get();
     const target = event.composedPath()[0];
     if (now && now === pressing?.held) {
-      if (pressing.early && isDom(target, 'HTMLElement') && target.contains(pressing.pressed)) pressing.passive = target;
+      if (pressing.early() && isDom(target, 'HTMLElement') && target.contains(pressing.pressed)) pressing.passive = target;
       return;
     }
     if (!now || now.frame.ownerDocument !== doc || !isDom(target, 'HTMLElement') || target.closest(OVERLAY)) return;
