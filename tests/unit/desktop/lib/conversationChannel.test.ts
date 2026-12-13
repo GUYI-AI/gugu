@@ -58,7 +58,7 @@ function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async
     open: vi.fn(async () => { if (down && ports.open.mock.calls.length === 1) throw new Error('offline'); return opened }),
     land: vi.fn(async (span: Parameters<Ports['land']>[0]) => { landed.push({ from: span.from, to: span.to, evs: span.events.map(event => event.ev) }) }),
     eventsSince: vi.fn(since),
-    read: vi.fn(), room: vi.fn(), failed: vi.fn(), current: vi.fn(),
+    read: vi.fn(), room: vi.fn(), heard: vi.fn(), failed: vi.fn(), current: vi.fn(),
   }
   const link = { breaks: () => 0, onLook: (listener: () => void) => { wakes.add(listener); return () => { wakes.delete(listener) } } }
   const { stop, reopen } = attachConversationChannel(CHAT, B, { ...bus, link, clock: createClock(() => !down) }, ports)

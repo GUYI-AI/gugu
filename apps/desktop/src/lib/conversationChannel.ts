@@ -81,6 +81,8 @@ type ConversationPorts = {
   read: (userId: string, lastReadSeq: number) => void
   /** Room information of this kind moved past what the open read (to `v`): read it again. */
   room: (kind: RoomKind, v: number) => void
+  /** A room version came while the first open is out, before it is known whether that open covers it. */
+  heard: (kind: RoomKind, v: number) => void
   /** Something outside the contract or a failed read: said loudly; the conversation is opened again on its next use. */
   failed: (error: unknown) => void
   /** It is current again (@@@current): what asks for that may go now. */
@@ -213,7 +215,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   }
 
   const noteRoom = (room: RoomKind, v: number) => {
-    if (!rooms) { earlyRooms.push({ room, v }); return }
+    if (!rooms) { earlyRooms.push({ room, v }); ports.heard(room, v); return }
     if (v <= rooms[room]) return
     rooms[room] = v
     ports.room(room, v)

@@ -85,6 +85,8 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
       if (kind === 'roster') channel.reopen()
       announceRoomChange(userId, chatId, kind, v)
     },
+    // Said at once: the open now out may answer from before it, and its reads must not be drawn as the room's (@@@read-seed).
+    heard: (kind: RoomKind, v: number) => { if (kind === 'roster') announceRoomChange(userId, chatId, kind, v) },
     failed: line.failed,
     current: line.current,
   })

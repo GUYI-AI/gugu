@@ -961,7 +961,7 @@ describe('打开会话的第一帧', () => {
     }finally{answer.resolve({});h.cleanup();readSeqs.mockReset()}
   })
 
-  it('keeps the drawn reads standing when the roster moves before the first open answers', async () => {
+  it('does not draw an open answer from before a roster move heard while it was out', async () => {
     const { deriveMessageSendState, deriveReadReceipt } = await import('@gugu/core/shared/ui/messageState')
     const id = 'roster-before-answer'
     list.rows = [{ ...chatA, id, kind: 'group' }]
@@ -984,18 +984,58 @@ describe('打开会话的第一帧', () => {
       // The roster moves (a newcomer joins) while the first open, asked before it, is out.
       rosterV.current = 1
       await fire('room', { kind: 'roster', v: 1 })
+      // An old member reads before the old answer lands: that answer cannot be drawn as the room's.
+      await fire('read', { user_id: 'b', last_read_seq: 2 })
       await act(async () => { first.resolve({ a: 2, b: 1 }); await first.promise })
       await vi.waitFor(() => expect(n).toBe(2), WAIT)
-      expect(now().painted).toEqual({ a: 2, b: 1 })
-      // An old member reading on cannot complete the old denominator.
-      await fire('read', { user_id: 'b', last_read_seq: 2 })
-      expect(now().painted).toEqual({ a: 2, b: 1 })
-      expect(now().sent).not.toBe('read')
+      await fire('read', { user_id: 'a', last_read_seq: 3 })
+      for (const frame of framesOf(id)) expect(frame.memberReadSeqs).toEqual({})
       await act(async () => { second.resolve({ a: 2, b: 1, new: 1 }); await conversationOpened('user1', id) })
       expect(now().receipt).toMatchObject({ readCount: 2, totalRecipients: 3 })
       await fire('read', { user_id: 'new', last_read_seq: 2 })
       expect(now()).toMatchObject({ receipt: { readCount: 3, totalRecipients: 3 }, sent: 'read' })
     } finally { first.resolve({}); second.resolve({}); harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('keeps the drawn reads through a leave and a join answered out of order', async () => {
+    const { deriveMessageSendState, deriveReadReceipt } = await import('@gugu/core/shared/ui/messageState')
+    const id = 'leave-then-join'
+    list.rows = [{ ...chatA, id, kind: 'group' }]
+    messagesByChat = { [id]: [message({ id: 'mine2', chat_id: id, seq: 2, sender_user_id: 'user1', is_mine: true, content: 'two', to_user_ids: [] })] }
+    network.resolve()
+    const second = deferred<Record<string, number>>(), third = deferred<Record<string, number>>()
+    let n = 0
+    readSeqs.mockReset().mockImplementation(async chatId => chatId !== id ? {} : ++n === 1 ? { a: 2, b: 1, d: 1 } : n === 2 ? second.promise : third.promise)
+    const harness = await mount()
+    const facts = { agentIds: new Set<string>(), wakes: new Map() }
+    const ring = (frame: Frame) => {
+      const row = frame.messages.find(x => x.id === 'mine2')!
+      const receipt = deriveReadReceipt(row, frame.memberReadSeqs, facts)!
+      return `${receipt.readCount}/${receipt.totalRecipients} ${deriveMessageSendState(row, frame.memberReadSeqs, facts)}`
+    }
+    const fire = (event: string, payload: unknown) => act(async () => { for (const receive of channelListeners.get('chat:' + id + '|*')!) receive(payload, event) })
+    try {
+      await act(async () => { select(id) })
+      await act(async () => { await conversationOpened('user1', id) })
+      frames.length = 0
+      // D leaves (v1) and its open goes out; C joins (v2) before that open answers; then B reads.
+      rosterV.current = 1
+      await fire('room', { kind: 'roster', v: 1 })
+      await vi.waitFor(() => expect(n).toBe(2), WAIT)
+      rosterV.current = 2
+      await fire('room', { kind: 'roster', v: 2 })
+      await fire('read', { user_id: 'b', last_read_seq: 2 })
+      // The answer for v1 ({a, b}: as many people, not the same ones) is not drawn: the v0 reads stand.
+      await act(async () => { second.resolve({ a: 2, b: 1 }); await second.promise })
+      await vi.waitFor(() => expect(n).toBe(3), WAIT)
+      expect(framesOf(id).length).toBeGreaterThan(0)
+      for (const frame of framesOf(id)) expect(ring(frame)).toMatch(/^1\/3 /)
+      await act(async () => { third.resolve({ a: 2, b: 2, c: 1 }); await conversationOpened('user1', id) })
+      expect(ring(framesOf(id).at(-1)!)).toMatch(/^2\/3 /)
+      await fire('read', { user_id: 'c', last_read_seq: 2 })
+      expect(ring(framesOf(id).at(-1)!)).toBe('3/3 read')
+      for (const frame of framesOf(id).slice(0, -1)) expect(ring(frame)).not.toMatch(/ read$/)
+    } finally { second.resolve({}); third.resolve({}); harness.cleanup(); readSeqs.mockReset() }
   })
 
   it('does not attach the previous chat’s watermarks to bodies painted before the new watermarks arrive', async () => {

@@ -111,17 +111,18 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     const entry = this.histories.get(chatId)
     if (!entry || Object.entries(patch).every(([key, value]) => Object.is(entry.view[key as keyof ConversationSnapshot], value))) return
     if (patch.memberReadSeqs && this.accountId) {
-      // @@@read-seed - what is painted: the last complete answer (an open, reader null), whose members alone are the
-      // denominator. A read advances a member of it; a read of anyone else (a member who joined since) is not painted
-      // until the next open answers, and the painted reads stay meanwhile. Once the roster moves past the answer, the
-      // seed only stands: its old members reading on would complete a denominator that lacks the newcomer (a false
-      // full ring). A borrowed seed never shares its object with the new window, whose live reads start empty.
+      // @@@read-seed - what is painted: the last complete answer (an open, reader null) at the newest roster heard, whose
+      // members alone are the denominator. A read advances a member of it; a read of anyone else (a member who joined
+      // since) is not painted until the next open answers, and the painted reads stay meanwhile. Once the roster moves
+      // past the answer, the seed only stands, and an answer from before the move does not replace it: old members'
+      // reads on an old member set would complete a denominator that lacks the newcomer (a false full ring). A borrowed
+      // seed never shares its object with the new window, whose live reads start empty.
       const seed = this.readSeeds.get(chatId)
       if (reader === null) {
-        this.readSeeds.set(chatId, patch.memberReadSeqs)
-        if (roster !== undefined) {
-          const seen = this.seedRosters.get(chatId)?.seen ?? roster
-          this.seedRosters.set(chatId, { answered: roster, seen: Math.max(seen, roster) })
+        const seen = Math.max(this.seedRosters.get(chatId)?.seen ?? -1, roster ?? -1)
+        if (roster === undefined || roster >= seen) {
+          this.readSeeds.set(chatId, patch.memberReadSeqs)
+          if (roster !== undefined) this.seedRosters.set(chatId, { answered: roster, seen })
         }
       } else if (seed && !this.seedOutdated(chatId) && Object.hasOwn(seed, reader) && Object.hasOwn(patch.memberReadSeqs, reader)) {
         this.readSeeds.set(chatId, advanceMemberReadSeq(seed, reader, patch.memberReadSeqs[reader]!))
