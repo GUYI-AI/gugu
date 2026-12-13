@@ -33,6 +33,11 @@ export function SubscriptionModelRows({ agent, connections, onRetry, error, noti
   </>;
 }
 
+function quotaDisplay(connection: HarnessConnection, provider: string, enabled: boolean) {
+  if (!enabled) return 'hidden';
+  return provider === 'claude' && connection.kind === 'native' && connection.terminal ? 'terminal' : 'read';
+}
+
 function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRemove, removable, onSelect, onRename, multiple }: Omit<Parameters<typeof SubscriptionModelRows>[0], 'connections' | 'error' | 'onRetry' | 'notice'> & { connection: HarnessConnection; multiple: boolean }) {
   const { translate } = useSessionMessages();
   const [renaming, setRenaming] = useState(false);
@@ -46,6 +51,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const paysOutsidePlan = plan?.payer === 'api-key' || plan?.payer === 'custom-endpoint';
   const native = connection.kind === 'native';
   const provider = agent.id === 'antigravity' || agent.id === 'claude' ? agent.id : 'codex';
+  const usage = quotaDisplay(connection, provider, !!signedIn && !paysOutsidePlan);
   const signedOut = status?.kind === 'unauthenticated';
   const expired = signedOut && status.reason === 'expired';
   const choosable = multiple || native || provider === 'antigravity';
@@ -55,13 +61,13 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
     : <ConnectionLine id={connection.id} product={signInAccount(agent.id).product} plan={connection.name || provider === 'antigravity' ? planLabel(plan ?? undefined, translate) ?? undefined : undefined} native={native}
       current={choosable && !!connection.current && !signedOut && !paysOutsidePlan} signedOut={signedOut} expired={expired} />;
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
-    account={signedIn?.account} plan={plan?.plan} enabled={!!signedIn && !paysOutsidePlan}>
+    account={signedIn?.account} plan={plan?.plan} enabled={usage === 'read'}>
     {(quota, brand) => <SettingsRow data-subscription-model={`${agent.id}:${connection.id}`} data-coding-provider={agent.id === 'codex' ? 'chatgpt-subscription' : `${agent.id}-subscription`} leading={<AccountMark agent={agent.id} />}
       title={<InlineConnectionName name={connection.name || defaultName(brand)} busy={busy} editing={renaming} setEditing={setRenaming}
         onRename={name => onRename(connection.id, name)} />}
       description={description}
       control={<div className="gg-model-row-actions">
-        {quota}
+        {usage === 'terminal' ? <span className="text-xs text-foreground-muted">{translate('subscriptions.unavailable.terminalClaude')}</span> : quota}
         {signedOut
           ? <Button size="sm" variant="outline" disabled={busy} data-testid={`model-sign-in-${connection.id}`} onClick={() => onSignIn(connection.id)}>
             {/* The terminal's own login is signed in from the terminal; here a signed-out one leads to adding an account. */}

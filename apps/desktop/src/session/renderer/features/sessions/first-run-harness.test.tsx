@@ -112,6 +112,16 @@ describe('first-run agent selection (#7582)', () => {
     expect(host.querySelector('[data-testid="first-run-bring"]')).toBeNull();
   });
 
+  it('uses a detected Claude terminal sign-in without importing settings', async () => {
+    f.homes.mockResolvedValue([home('claude', true, [])]);
+    await render();
+    await until('the sign-in is available', () => Boolean(row('claude')));
+    expect(line('claude')).toBe('firstRun.bringSignIn');
+    await act(async () => next().click());
+    await until('the page is done', () => f.done.mock.calls.length > 0);
+    expect(f.bring.mock.calls.map(([input]) => input)).toEqual([{ providerId: 'claude', groups: [], signInSource: 'terminal' }]);
+  });
+
   it('brings every ticked agent with its sign-in and records the unticked one as starting fresh', async () => {
     f.homes.mockResolvedValue([home('codex', true, ['settings', 'hooks', 'rules']), home('claude', false, ['skills']), home('qwen', false, ['rules'])]);
     await render();

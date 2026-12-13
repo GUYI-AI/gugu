@@ -1074,6 +1074,31 @@ it('refreshes usage for every saved subscription without selecting an account', 
   expect(control.selected).toBe('');
 });
 it.each([
+  ['zh-CN', '咕咕无法显示这份终端登录的用量', '来自终端'],
+  ['en-US', 'Gugu can’t show usage for this terminal sign-in.', 'from terminal'],
+] as const)('explains terminal Claude usage only on the linked row: %s', async (locale, note, origin) => {
+  await setLocalePreference(locale);
+  control.connectionsByProvider.claude = [
+    { id: 'native', kind: 'native', name: '', current: true, terminal: true },
+    { id: 'saved', kind: 'account', name: 'Other', current: false },
+  ];
+  control.usageAnswerByConnection.native = { kind: 'unavailable', reason: 'not-reported', readAt: Date.now() };
+  root.render(<ModelsFixture />);
+  const native = '[data-subscription-model="claude:native"]';
+  const saved = '[data-subscription-model="claude:saved"]';
+  await until('current terminal login and saved plan meters', () =>
+    !!host.querySelector(native + ' [data-testid="model-current-native"]') && !!host.querySelector(saved + ' [role="meter"]'));
+  const row = host.querySelector(native)!;
+  expect(row.textContent).toContain(origin);
+  expect(row.textContent).toContain('Claude Max 20x');
+  expect(row.textContent).not.toContain('me@example.test');
+  expect(row.querySelector('.gg-model-row-actions')?.textContent).toContain(note);
+  expect(row.querySelector('[role="meter"]')).toBeNull();
+  expect(control.usageReads.native).toBeUndefined();
+  expect(host.querySelector(saved)!.textContent).not.toContain(note);
+});
+
+it.each([
   ['environment'], ['config-file'], [undefined],
 ] as const)('keeps the active native connection without a redundant origin label: %s', async (origin) => {
   await setLocalePreference('zh-CN');
