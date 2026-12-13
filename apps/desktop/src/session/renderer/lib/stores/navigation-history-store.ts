@@ -133,6 +133,6 @@ export class NavigationHistoryStore {
     const currentEntry = this.entries[this.index];
     this.entries = flatten(this.entries.filter((e) => !predicate(e)));
     const newIndex = currentEntry ? this.entries.indexOf(currentEntry) : -1;
-    this.index = newIndex !== -1 ? newIndex : Math.max(0, this.entries.length - 1);
+    this.index = newIndex !== -1 ? newIndex : this.entries.length - 1;
   }
 }
