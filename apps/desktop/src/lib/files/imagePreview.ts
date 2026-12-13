@@ -40,9 +40,28 @@ export function imageSize(file: Blob): Promise<ImageSize | undefined> {
 }
 
 async function decodedSize(file: Blob): Promise<ImageSize | undefined> {
+  if (file.type === 'image/svg+xml') return svgSize(await file.text())
   let bitmap: ImageBitmap
   try { bitmap = await createImageBitmap(file) } catch { return undefined }
   try { return { width: bitmap.width, height: bitmap.height } } finally { bitmap.close() }
+}
+
+/**
+ * An SVG's size as its own markup states it (`createImageBitmap` decodes no SVG): its width and height in px, else its
+ * viewBox's, a missing one of the two taken from the viewBox's shape. One with only a viewBox has no size of its own and
+ * is drawn 0×0 by its pixels alone, so the message carries this one. None: neither says.
+ */
+function svgSize(text: string): ImageSize | undefined {
+  const root = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement
+  if (root.localName !== 'svg') return undefined
+  const length = (name: string) => { const value = root.getAttribute(name)?.trim() ?? ''; return /^(\d*\.)?\d+(px)?$/.test(value) ? parseFloat(value) : undefined }
+  const box = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number).slice(2)
+  const ratio = box.length === 2 && box[0]! > 0 && box[1]! > 0 ? box[0]! / box[1]! : undefined
+  let width = length('width'), height = length('height')
+  if (ratio && width === undefined && height === undefined) [width, height] = box
+  else if (ratio && height === undefined && width !== undefined) height = width / ratio
+  else if (ratio && width === undefined && height !== undefined) width = height * ratio
+  return width && height ? { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) } : undefined
 }
 
 type LocalSource = { url: string; holders: number }
