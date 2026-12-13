@@ -115,3 +115,14 @@
   border-radius: 100px;
   padding-inline: 16px;
 }
+
+:root[data-phone-root] :is([data-testid='camera-permission-sheet'], [data-testid='group-join-confirm-dialog'])::before {
+  content: '';
+  display: block;
+  flex: none;
+  width: 32px;
+  height: 4px;
+  margin: 8px auto 0;
+  border-radius: 100px;
+  background: var(--border);
+}

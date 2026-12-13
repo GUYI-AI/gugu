@@ -168,3 +168,25 @@
   background: var(--muted);
 }
 [data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias svg { opacity: 1; }
+
+[data-phone-shell] [data-phone-directory-profile] .gg-pane-header[data-inline] {
+  padding-inline: 12px 20px;
+  gap: 12px;
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-pane-header[data-inline] > [data-slot='icon-button'] {
+  flex: 0 0 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  background: var(--phone-glass);
+  box-shadow: var(--phone-glass-shadow);
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row {
+  min-height: 56px;
+  padding-inline: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+}
+[data-phone-shell] [data-phone-directory-profile] .gg-directory-group-row .gg-list-row-title {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}

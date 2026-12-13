@@ -141,8 +141,8 @@
   height: 16px;
   padding-inline: 4px;
   border-radius: 100px;
-  color: white;
-  background: var(--phone-alarm);
+  color: var(--color-white);
+  background: var(--danger-solid);
   font-size: var(--phone-meta);
   line-height: var(--phone-meta-line);
   font-weight: 600;

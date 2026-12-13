@@ -16,7 +16,7 @@ import { ListRow } from '../ui/ListRow'
 import { IconButton as UiIconButton } from '../ui/IconButton'
 import { useBackLayer } from '../ui/sheetStack'
 import { Chip } from '../ui/Chip'
-import { BellOff, ChevronLeft, Eye, EyeOff, Mail, MessageCircle, Power, SquareTerminal, UserPlus } from '@/lib/icons'
+import { BellOff, ChevronLeft, ChevronRight, Eye, EyeOff, Mail, MessageCircle, Power, SquareTerminal, UserPlus } from '@/lib/icons'
 import { useAuth } from '../../store/auth'
 import { ActionButton, AgentContactStatusChip, FieldList, FieldRow } from '../contactsDetailControls'
 import { Avatar } from '../Avatar'
@@ -48,9 +48,11 @@ export function PaneBackButton({ label, onBack }: { label: string; onBack: () =>
 
 function CommonGroups({
   contactId,
+  phoneDirectory,
   onOpenGroupChat
 }: {
   contactId: string
+  phoneDirectory: boolean
   onOpenGroupChat?: (group: ContactGroupChat) => void
 }) {
   // My groups whose roster holds the contact (@@@roster-cell): the same rows the contacts list draws.
@@ -66,7 +68,7 @@ function CommonGroups({
           {memberships.state === 'ready' ? ct('commonGroups.empty') : <RosterNotice state={memberships.state} />}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--input-bg)]">
+        <div className={phoneDirectory ? undefined : 'overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--input-bg)]'}>
           {groups.map((group) => (
             <GroupChatRow
               key={group.id}
@@ -74,6 +76,7 @@ function CommonGroups({
               selected={false}
               onSelect={() => onOpenGroupChat?.(group)}
               cardId={group.id}
+              directoryMobile={phoneDirectory}
             />
           ))}
         </div>
@@ -152,6 +155,7 @@ function HumanDetail({
 
       <CommonGroups
         contactId={contact.id}
+        phoneDirectory={phoneDirectory}
         onOpenGroupChat={onOpenGroupChat}
       />
     </>
@@ -160,6 +164,7 @@ function HumanDetail({
 
 function AgentDetail({
   contact,
+  phoneDirectory,
   humanContacts,
   onSwitchToChat,
   onOpenGroupChat,
@@ -170,6 +175,7 @@ function AgentDetail({
   commonGroup,
 }: {
   contact: ContactUser
+  phoneDirectory: boolean
   humanContacts: ContactUser[]
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
@@ -340,6 +346,7 @@ function AgentDetail({
       </FieldList>
       <CommonGroups
         contactId={contact.id}
+        phoneDirectory={phoneDirectory}
         onOpenGroupChat={onOpenGroupChat}
       />
       {showShareModal ? (
@@ -412,6 +419,7 @@ export function ContactDetail({
           {contact.type === 'agent' ? (
             <AgentDetail
               contact={contact}
+              phoneDirectory={phoneDirectory}
               humanContacts={humanContacts}
               onSwitchToChat={onSwitchToChat}
               onOpenGroupChat={onOpenGroupChat}
@@ -453,6 +461,7 @@ export function GroupChatRow({
   pinned = false,
   onSelect,
   cardId,
+  directoryMobile = false,
   menu,
 }: {
   group: ContactGroupChat
@@ -460,18 +469,25 @@ export function GroupChatRow({
   pinned?: boolean
   onSelect: () => void
   cardId?: string
+  directoryMobile?: boolean
   menu?: ContactRowMenuActions
 }) {
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
   const kindLabel = ct('common.groupChat')
   const publicId = chatPublicId(group)
+  const mutedLabel = ct('groupDetail.muted')
+  const mutedIndicator = group.is_muted ? (
+    <span aria-label={mutedLabel} title={mutedLabel} className="flex text-[var(--muted-fg)]">
+      <BellOff size={14} strokeWidth={1.8} aria-hidden="true" />
+    </span>
+  ) : null
   return (
     <>
       <ListRow
         role="button"
         tabIndex={0}
         data-common-group-card={cardId}
-        className="!rounded-none border-b border-[var(--border)]"
+        className={directoryMobile ? 'gg-directory-group-row' : '!rounded-none border-b border-[var(--border)]'}
         selected={selected}
         pinned={pinned}
         emphasis={selected}
@@ -483,13 +499,12 @@ export function GroupChatRow({
             <GroupMemberCount id={group.id} />
           </>
         }
-        trailing={
-          group.is_muted ? (
-            <span aria-label={ct('groupDetail.muted')} title={ct('groupDetail.muted')} className="flex text-[var(--muted-fg)]">
-              <BellOff size={14} strokeWidth={1.8} aria-hidden="true" />
-            </span>
-          ) : undefined
-        }
+        trailing={directoryMobile ? (
+          <span className="flex items-center gap-2 text-[var(--muted-fg)]">
+            {mutedIndicator}
+            <ChevronRight size={16} aria-hidden="true" />
+          </span>
+        ) : mutedIndicator ?? undefined}
         onClick={onSelect}
         onKeyDown={rowKeyActivate(onSelect)}
         onContextMenu={menu ? onContextMenu : undefined}
