@@ -62,24 +62,30 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
 
 /**
  * Open a conversation: one request carrying what is stored, so the answer is only what changed since. If my own view
- * of it changed since the rows were stored (@@@view-v), they go and the conversation opens as for the first time.
+ * of it changed since the rows were stored (@@@view-v), that answer is not written: the conversation is read from
+ * nothing, and that one answer replaces the stored rows (their drop and the new rows in one write), so the list is
+ * never shown emptied between the two reads.
  */
 export async function openConversation(viewerId: string, chatId: string): Promise<OpenedConversation> {
   const coverage = await readMessageCoverage(viewerId, chatId)
-  const opened = await openWith(viewerId, chatId, coverage.ranges)
-  if (opened.viewV === coverage.viewV) return opened
-  // The first answer's chatAccess write dropped the stale rows and coverage; read the conversation from nothing.
-  return coverage.ranges.length ? openWith(viewerId, chatId, []) : opened
+  const first = await askOpen(viewerId, chatId, coverage.ranges)
+  if (first.opened.viewV === coverage.viewV || !coverage.ranges.length) return land(viewerId, first)
+  return land(viewerId, await askOpen(viewerId, chatId, []))
 }
 
-async function openWith(viewerId: string, chatId: string, ranges: readonly ImMessageRange[]): Promise<OpenedConversation> {
+type OpenAnswer = ReturnType<typeof openedBatch> & { sent: number }
+
+async function askOpen(viewerId: string, chatId: string, ranges: readonly ImMessageRange[]): Promise<OpenAnswer> {
   const stored = [...ranges].sort((a, b) => b.toSeq - a.toSeq).slice(0, OPEN_RANGES)
   const tail = Math.max(0, ...stored.filter(range => !range.threadRootId).map(range => range.toSeq))
   const sent = askPeople()
   const { data, error } = await chatDb.rpc('open_chat', { p_chat_id: chatId, p_tail_seq: tail,
     p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })) })
   if (error) throw new Error(error.message)
-  const { batch, opened, people } = openedBatch(chatId, viewerId, data, stored)
+  return { ...openedBatch(chatId, viewerId, data, stored), sent }
+}
+
+async function land(viewerId: string, { batch, opened, people, sent }: OpenAnswer): Promise<OpenedConversation> {
   // The people first, so the rows paint with their names (a first open no longer waits for a second read).
   if (people.length) await (await openedImRepository(viewerId)).putIdentities(people, sent)
   await ingestMessages(viewerId, batch)

@@ -7,17 +7,18 @@ import { createImMessageStore } from '../../../core/im-messages/store'
 import { createMemoryLocalSyncDb } from '../../../../../../src/lib/localSyncDb'
 import { confirmSentMessage, openImRepository } from '../../../../../../src/lib/imRepository'
 import { initializeMessages, ingestMessages, prefetchMessages } from '../../../../../../src/lib/messageIngest'
+import { openConversation } from '../../../../../../src/lib/conversationReads'
 import { clearMessageWindows, messageWindow, publishMessageWindows } from '../../../../../../src/lib/messageWindows'
 import { chatService } from '../../../../../../src/lib/chat'
 import { fetchChatHistoryPage, readMainMessageAt, restoreChatHistoryAnchor } from '../../../../../../src/store/chatWindowPublication'
 import { ChatHistoryWindow } from '../../../../../../src/store/chatHistoryWindow'
 import { loadMessageOverlays } from '../../../../../../src/lib/chatMessageRevalidation'
 
-const network = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], reactions: [] as Record<string, unknown>[], from: vi.fn() }))
+const network = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], reactions: [] as Record<string, unknown>[], from: vi.fn(), rpc: vi.fn() }))
 vi.mock('@main/db/client', () => ({ db: {}, sqlite: {} }))
 vi.mock('../../../../../../src/platform', () => ({ platform: { localMessages: 'sqlite' } }))
 vi.mock('../../../../../../src/lib/supabase', () => ({
-  chatDb: { from: network.from }, identityDb: {}, dataClient: {}, syncSchemaClientSession: vi.fn(), getCurrentAuthUserId: vi.fn(),
+  chatDb: { from: network.from, rpc: network.rpc }, identityDb: {}, dataClient: {}, syncSchemaClientSession: vi.fn(), getCurrentAuthUserId: vi.fn(),
 }))
 vi.mock('../../../../../../src/lib/chatCanonicalStorage', () => ({ forwardCanonicalMessage: vi.fn(), uploadCanonicalGroupAvatar: vi.fn() }))
 
@@ -326,6 +327,60 @@ describe('0046 network sources store before they return', () => {
       ranges: [{ chatId: 'chat', fromSeq: 400, toSeq: 459, ev: 180 }] })
     expect(messageWindow('account', 'chat')!.map(row => row.seq)).toEqual(Array.from({ length: 60 }, (_, i) => 400 + i))
     expect(behind).toEqual(Array.from({ length: 120 }, (_, i) => `chat-${212 + i}`))
+  })
+
+  // @@@commit-publication: what the viewport cache is told, in order, and whether the calls came in one synchronous run
+  // (one run draws one frame: a removal and its rows apart would draw the list emptied between).
+  const watch = () => {
+    const calls: { seqs: number[] | null; removed?: string[]; run: number }[] = []
+    let run = 0, open = false
+    publishMessageWindows('account', (chatId, rows, removed) => {
+      if (chatId !== 'chat') return
+      if (!open) { open = true; run += 1; queueMicrotask(() => { open = false }) }
+      calls.push({ seqs: rows && rows.map(row => row.seq), ...removed ? { removed: [...removed] } : {}, run })
+    })
+    return calls
+  }
+  const channelRow = (seq: number) => ({ ...raw(seq), id: `chat-${seq}`, sender_user_id: 'peer', reactions: [], deliveries: [], delivery_blocks: [], deleted_at: null, ev: seq })
+  const room = { roster: { v: 0 }, settings: { v: 0 }, tasks: { v: 0 }, announcements: { v: 0 } }
+
+  it('a view change replaces the stored rows with one read and one write: the list is never published emptied', async () => {
+    await ingestMessages('account', { writes: [{ type: 'chatAccess', access: { chatId: 'chat', viewV: 0 } }, ...[peer(2), peer(3)].map(value => ({ type: 'put' as const, message: value }))],
+      ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 3, ev: 3 }] })
+    const calls = watch()
+    // I hid message 2 on another device: my view is now 1, and only 3 is in it.
+    network.rpc.mockImplementation(async (_name: string, args: { p_tail_seq: number }) => ({ error: null, data: { ev: 4, latest_seq: 3, view_v: 1, room,
+      changed: [], reads: [], people: [], latest: args.p_tail_seq ? null : [channelRow(3)] } }))
+    await openConversation('account', 'chat')
+    expect(network.rpc.mock.calls.map(([, args]) => (args as { p_tail_seq: number }).p_tail_seq)).toEqual([3, 0])
+    expect(stored().map(row => row.seq)).toEqual([3])
+    expect(calls).toEqual([{ seqs: [], removed: ['chat-2', 'chat-3'], run: 1 }, { seqs: [3], run: 1 }])
+  })
+
+  it('a failed read-back still removes what its commit removed, and the next commit, even an empty one, reads it again', async () => {
+    await held()
+    const calls = watch()
+    vi.spyOn(store, 'windows').mockImplementationOnce(() => { throw new Error('local read failed') })
+    await expect(ingestMessages('account', { writes: [{ type: 'delete', chatId: 'chat', id: 'chat-130' }, { type: 'delete', chatId: 'chat', id: 'chat-131' },
+      { type: 'put', message: peer(131) }] })).rejects.toThrow('local read failed')
+    expect(calls).toEqual([{ seqs: [], removed: ['chat-130', 'chat-131'], run: 1 }])
+    await ingestMessages('account', { writes: [] })
+    expect(calls.at(-1)?.seqs?.slice(-2)).toEqual([129, 131])
+    expect(stored().map(row => row.seq)).not.toContain(130)
+  })
+
+  it('a window read a later commit to its conversation overtook is not published', async () => {
+    const { seqs } = await held()
+    const calls = watch()
+    const real = store.windows.bind(store), gate = Promise.withResolvers<void>()
+    // The prefetch reads the window, then is held while the commit lands and publishes its own.
+    vi.spyOn(store, 'windows').mockImplementationOnce((...args) => { const rows = real(...args); return gate.promise.then(() => rows) })
+    const prefetch = prefetchMessages('account', ['chat'])
+    await ingestMessages('account', { writes: [{ type: 'delete', chatId: 'chat', id: 'chat-131' }, { type: 'put', message: peer(132) }] })
+    gate.resolve()
+    await prefetch
+    expect(seqs().slice(-2)).toEqual([130, 132])
+    expect(calls.flatMap(call => call.seqs ?? [])).not.toContain(131)
   })
 
   it('e2 persists a server reaction on the canonical SQLite row rather than a view copy', async () => {
