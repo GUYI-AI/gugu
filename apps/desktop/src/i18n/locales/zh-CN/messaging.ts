@@ -188,7 +188,7 @@ export default {
     "editTitle": "编辑公告",
     "empty": "暂无群公告",
     "like": "点赞",
-    "loading": "加载中...",
+    "loading": "加载中…",
     "pin": "置顶公告",
     "pinned": "置顶",
     "post": "发布公告",
@@ -207,7 +207,7 @@ export default {
     "backToList": "返回对话列表",
     "conversationProfile": "查看对话资料",
     "downloadFailed": "无法下载文件",
-    "filePreview": { "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
+    "filePreview": { "preparing": "正在准备预览…", "retrying": "正在重新读取文件…", "serviceUnavailable": "文件服务暂时不可用。", "interrupted": "连接中断，请检查网络后重试。", "readAgain": "重新读取", "close": "关闭文件预览", "download": "下载", "openExternal": "外部打开", "showInFolder": "在群文件夹中显示", "showInFolderFailed": "无法在群文件夹中显示这个文件", "loading": "读取文件中…", "stalled": "文件传输暂停，恢复后将继续读取…", "rendering": "正在生成预览…", "renderFailed": "无法渲染此文件", "sheetTruncated": "表格过大，仅显示部分内容。请使用 Office 软件查看完整内容。", "openInOffice": "用 Office 软件打开", "previewLimits": "此文档过大或结构过于复杂，无法安全预览。", "unsupported": "此文件类型暂不支持内置预览，请下载或使用外部打开。", "readFailed": "读取文件失败（{{status}}）", "pdfControls": "PDF 控制", "previousPage": "上一页", "nextPage": "下一页", "zoomOut": "缩小", "zoomIn": "放大", "zoom": "缩放", "zoomReset": "恢复 100%", "pageNumber": "页码", "outline": "目录", "fitWidth": "适应宽度", "fitPage": "适应整页", "find": "查找", "findPrevious": "上一个", "findNext": "下一个", "closeFind": "关闭查找" },
     "empty": {
       "chats": "选择一个对话开始聊天",
       "contacts": "选择联系人查看详情"
@@ -232,6 +232,13 @@ export default {
     "newMessages_one": "{{count}} 条新消息 ↓",
     "newMessages_other": "{{count}} 条新消息 ↓",
     "unreadAbove": "↑ 新消息",
+    "unreadMentionsAbove": "↑ {{count}} 条 @ 我",
+    "unreadMentionsAbove_one": "↑ {{count}} 条 @ 我",
+    "unreadMentionsAbove_other": "↑ {{count}} 条 @ 我",
+    "unreadMentionsBelow": "↓ {{count}} 条 @ 我",
+    "unreadMentionsBelow_one": "↓ {{count}} 条 @ 我",
+    "unreadMentionsBelow_other": "↓ {{count}} 条 @ 我",
+    "dismissUnread": "不看了，全部消掉",
     "noMessages": "暂无消息，发送一条消息开始聊天",
     "mobileEmpty": { "title": "暂无消息", "hint": "发出的消息会显示在这里" },
     "notificationLevel": {
@@ -313,13 +320,13 @@ export default {
   "chatList": {
     "unpinFromSidebar": "取消固定到左侧栏",
     "hide": "从列表隐藏",
-    "createAgent": "创建智能体",
+    "createAgent": "新建智能体",
     "addContact": "添加联系人",
     "clearSearch": "清除搜索",
     "create": "新建",
     "createTask": "新建智能体",
     "createGroup": "新建群聊",
-    "createGroupMobile": "发起群聊",
+    "createGroupMobile": "新建群聊",
     "disableNotifications": "关闭通知",
     "deleteFailed": "无法删除这条对话",
     "deleteChat": "删除聊天",
@@ -334,8 +341,8 @@ export default {
     "moreTopics_one": "更多话题（{{count}}）",
     "moreTopics_other": "更多话题（{{count}}）",
     "empty": "暂无对话",
-    "emptyHint": "点击上方“创建智能体”开始对话",
-    "emptyHintMobile": "点右上角的铅笔图标，创建智能体开始对话",
+    "emptyHint": "点击上方“新建智能体”开始对话",
+    "emptyHintMobile": "点右上角的铅笔图标，新建智能体开始对话",
     "enableNotifications": "开启通知",
     "markRead": "标为已读",
     "markAllRead": "全部标为已读",
@@ -364,25 +371,8 @@ export default {
       "removeMemberFailed": "移除成员失败：没有权限移除该成员，或该成员已不在群内",
       "setListenModeFailed": "无法更改收听模式，设置未变更"
     },
-    "groupAction": {
-      "channelOwner": "频道群主",
-      "supervisorRoleMigrated": "迁移旧督导成员角色",
-      "topicJoined": "已加入话题",
-      "joined": "已加入群聊",
-      "roleUpdated": "群角色已更新"
-    },
     "runtimeOpen": {
       "opened": "已打开智能体运行窗口"
-    },
-    "scheduler": {
-      "paused": "自动分配已暂停，等待手动恢复",
-      "resumed": "自动分配已开启，等待队列重新分配"
-    },
-    "taskAction": {
-      "cancelled": "任务已取消",
-      "paused": "任务已暂停，等待重新进入队列",
-      "retried": "任务已重新进入执行队列",
-      "transferred": "已请求重新分配负责智能体"
     }
   },
   "common": {
@@ -393,7 +383,7 @@ export default {
     "discard": "丢弃",
     "done": "完成",
     "download": "下载",
-    "loading": "加载中...",
+    "loading": "加载中…",
     "retry": "重试",
     "save": "保存",
     "saving": "保存中…",
@@ -446,7 +436,6 @@ export default {
   },
   "composePick": {
     "title": "选择发送位置",
-    "chats": "对话",
     "action": "放入输入框"
   },
   "composer": {
@@ -562,13 +551,13 @@ export default {
     "forwarding": "转发中…",
     "noResults": "未找到对话",
     "noTargets": "暂无可转发的对话",
-    "people": "联系人",
     "note": "留言",
     "preview": {
       "attachment": "[附件]",
       "card": "[卡片]",
       "empty": "[空消息]"
     },
+    "searchSources": "搜索名字或设备",
     "searchChats": "搜索对话",
     "selected": "已选 {{count}} 个",
     "selected_one": "已选 {{count}} 个",
@@ -614,9 +603,6 @@ export default {
       "undoing": "撤回中…",
       "undone": "已撤回"
     },
-    "collab": {
-      "loadTimeout": "调度数据加载超时，请稍后重试"
-    },
     "renameTitle": "修改群名",
     "editName": "编辑群名",
     "memberFallback": {
@@ -650,7 +636,7 @@ export default {
       "clearSearch": "清除搜索",
       "add": "添加",
       "addMembers": "添加成员",
-      "newAgent": "创建智能体",
+      "newAgent": "新建智能体",
       "makeAdmin": "设为管理员",
       "manage": "管理 {{name}}",
       "noMatches": "没有匹配「{{query}}」的成员",
@@ -685,7 +671,7 @@ export default {
         "requesterLeft": "申请人已退出群聊，申请已失效"
       }
     },
-    "nameLoading": "加载中...",
+    "nameLoading": "加载中…",
     "namePlaceholder": "群名称",
     "picker": {
       "agentRequestPending": "已提交审批，等待群主或管理员批准",
@@ -986,6 +972,15 @@ export default {
       "line": "新建智能体：{{text}}",
       "scheduleLine": "已安排：{{text}}",
       "question": "需要你确认",
+      "appInstall": "申请安装 App",
+      "appInstallLine": "申请安装 {{text}}",
+      "appInstallRenamed": "{{current}}（申请时名为 {{original}}）",
+      "appInstallDetail": "{{agent}} 申请在 {{machine}} 上安装 {{app}}",
+      "appInstallClosed": "申请已结束",
+      "appInstallChecking": "正在核对申请…",
+      "appInstallOffline": "暂时无法核对申请",
+      "appInstallAccepted": "已同意",
+      "appInstallDeclined": "已拒绝",
       "questionLine": "需要你确认：{{text}}",
       "questionAnswered": "已回答：{{answer}}",
       "questionInSession": "到智能体里回答"

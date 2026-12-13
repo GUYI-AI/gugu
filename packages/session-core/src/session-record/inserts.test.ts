@@ -182,6 +182,64 @@ describe('the timeline draws the inserts its host holds', () => {
       } finally { timeline.dispose(); }
     });
 
+    it('counts only real user rows, and lets go of the last copy on revision', async () => {
+      const { timeline, hold, wrote } = await journaling();
+      try {
+        const one = ran('one', 1000), two = ran('two', 5000);
+        const drew = (row: TranscriptTurn) => ({ ...row, items: [echo('saved', failed.text)] });
+        hold([failed], null);
+        const placeholder = 'pending:failed:turn';
+        expect(order(timeline)).toEqual([placeholder]);
+        wrote(drew(one), drew(two));
+        expect(order(timeline)).toEqual(['one', 'two']);
+        wrote(one);
+        expect(order(timeline)).toEqual(['one', 'two']);
+        wrote(two);
+        expect(order(timeline)).toEqual(['one', placeholder, 'two']);
+        wrote(drew(one));
+        hold([], null);
+        expect(order(timeline)).toEqual(['one', 'two']);
+      } finally { timeline.dispose(); }
+    });
+
+    it('a held turn hands a message to its journal line without showing the placeholder in between', async () => {
+      const { timeline, hold, wrote } = await journaling();
+      try {
+        const committed = { ...ran('saved', 5000), items: [echo('real', failed.text)] };
+        hold([failed], null);
+        timeline.syncActiveTurn({ ...committed, endedAt: undefined, outcome: undefined });
+        const snapshots = [order(timeline)];
+        const stop = timeline.subscribe(timeline.getCursor(), () => snapshots.push(order(timeline)));
+        timeline.syncActiveTurn(null);
+        snapshots.push(order(timeline));
+        wrote(committed);
+        stop();
+        snapshots.push(order(timeline));
+        for (const snapshot of snapshots) expect(snapshot).toEqual(['saved']);
+        wrote(ran('saved', 5000));
+        expect(order(timeline)).toEqual(['pending:failed:turn', 'saved']);
+      } finally { timeline.dispose(); }
+    });
+
+    it('rechecks revised identities with the same message and input ids', async () => {
+      const { timeline, hold, wrote } = await journaling();
+      try {
+        hold([failed], null);
+        const changed = { ...failed, text: envelope('another') };
+        const live = (text: string) => timeline.syncActiveTurn(turn([echo('same', text)]));
+        live(failed.text);
+        expect(order(timeline)).toEqual(['running']);
+        live(changed.text);
+        expect(order(timeline)).toContain('pending:failed:turn');
+        hold([changed], null);
+        expect(order(timeline)).toEqual(['running']);
+        live(failed.text);
+        expect(timeline.getSnapshot().turns.find(row => row.id === 'pending:failed:turn')?.items[0]).toMatchObject({ text: changed.text });
+        wrote({ ...ran('written', 500), items: [echo('saved', changed.text)] });
+        expect(order(timeline)).not.toContain('pending:failed:turn');
+      } finally { timeline.dispose(); }
+    });
+
     it('is not drawn where a turn has the message after all', async () => {
       const { timeline, hold, wrote } = await journaling();
       try {

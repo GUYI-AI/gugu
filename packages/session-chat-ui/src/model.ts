@@ -28,7 +28,7 @@ import type { TranscriptionOutput } from '@session-chat/state/transcription-outp
  * a person sees four looks (`InputSendStatus`): on its way (a ring), the host has it and the agent has not taken it in
  * (`receiving`, three dots), delivered (nothing), failed (a line with its resend).
  */
-export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
+export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'awaiting-choice' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean };
 
 export type {
   AcpPermissionRequest,
@@ -110,8 +110,10 @@ export type ChatMessage = {
   at?: number;
   /** Parsed Gugu delivery metadata; populated by the message unit, never by ordinary transcript producers. */
   guguDelivery?: DeliveryReading;
+  /** Original annotated chat rows, read under the viewer's permission and drawn with MessageBody. */
+  receivedMessages?: import('@gugu/core/shared/types/chat').MessageItem[];
   /** Resolved when a consumer draws, measures or searches this delivery row. */
-  readDeliveryContent?: () => Pick<ChatMessage, 'text' | 'attachments' | 'guguDelivery'> | undefined;
+  readDeliveryContent?: () => Pick<ChatMessage, 'text' | 'attachments' | 'guguDelivery' | 'receivedMessages'> | undefined;
   /** Native input provenance survives presentation normalization, including non-owner steers. */
   _meta?: import('@gugu/session-core/acp/client').TranscriptMessage['_meta'];
   /**
@@ -168,11 +170,12 @@ export type ChatMessage = {
    * 由消息单元从正文里解出来（见 `lib/hook-notice.ts`），❌ transcript 生产者不写它。
    */
   hookNotice?: HookNotice;
-  /**
-   * 这条用户消息其实是宿主替主人交来的回答(`<gugu_question_answer>`,gugu-dev#181 ⑨):画成一行「你回答了：X」,
-   * ❌ 把那段 XML 原样摆进气泡。由消息单元从正文里解出来,与 `hookNotice` 同一路数。`answer` = null:问题被收回了。
-   */
-  questionAnswer?: { answer: string | null };
+  /** Host receipts occupy one status row. Only the provider sees their protocol and instructions. */
+  receipt?: {
+    kind: 'question-answer' | 'human-tool-result';
+    key: import('./localization').ChatTranslationKey;
+    values?: import('./localization').ChatTranslationValues;
+  };
 };
 
 export type ChatToolCall = {

@@ -1,3 +1,4 @@
+import { readHumanToolResult } from '@gugu/core/shared/humanToolResult';
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
 import { nativePublicationRecordKey } from '@gugu/session-core/acp/native-prompt';
 import { fileImageLinks, withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
@@ -14,19 +15,33 @@ import { safeDeliveredBody, type DeliveryMessagePresentation } from './delivery-
 import { readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
 import type { ChatAttachment, ChatMessage } from '@session-chat/model';
 
-type MessagePresentation =
-  | { kind: 'question-answer'; reading: NonNullable<ChatMessage['questionAnswer']> }
-  | { kind: 'body'; reading: undefined };
+type Receipt = NonNullable<ChatMessage['receipt']>;
 
-/** The row presenter's dispatch, for both raw records and normalized units. */
-function messagePresentation(item: ChatMessage): MessagePresentation {
-  const reading = item.questionAnswer ?? (item.role === 'user' ? readQuestionAnswerDelivery(item.text) : undefined);
-  if (reading) return { kind: 'question-answer', reading };
-  return { kind: 'body', reading: undefined };
+/** Match the whole host delivery, never a tag quoted in prose, an example, or an assistant response. */
+function toolReceipt(text: string): Receipt | undefined {
+  const payload = readHumanToolResult(text);
+  if (!payload) return undefined;
+  const result = payload.result;
+  const kind = 'human-tool-result';
+  if (payload.tool !== 'app_install' || typeof result?.name !== 'string' || !result.name.trim()) {
+    return { kind, key: 'transcript.appResultReceived' };
+  }
+  const values = { name: result.name };
+  if (result.installed === true) return { kind, key: 'transcript.appInstalled', values };
+  if (result.outcome === 'declined') return { kind, key: 'transcript.appInstallDeclined', values };
+  if (result.outcome === 'timeout') return { kind, key: 'transcript.appInstallExpired', values };
+  return { kind, key: 'transcript.appNotInstalled', values };
 }
 
-export function messageQuestionAnswer(item: ChatMessage): ChatMessage['questionAnswer'] {
-  return messagePresentation(item).reading;
+/** Raw activity boundaries, measurement and rendering all use the same status decision. */
+export function messageReceipt(item: ChatMessage): Receipt | undefined {
+  if (item.receipt) return item.receipt;
+  if (item.role !== 'user') return undefined;
+  const reading = readQuestionAnswerDelivery(item.text);
+  if (!reading) return toolReceipt(item.text);
+  return reading.answer === null
+    ? { kind: 'question-answer', key: 'transcript.questionWithdrawn' }
+    : { kind: 'question-answer', key: 'transcript.questionAnswered', values: { answer: reading.answer } };
 }
 
 export function passwordRequest(item: ChatMessage): PasswordRequestView | null {
@@ -63,7 +78,11 @@ function messageDeliveryPresentation(
     body: segments!.map(segment => segment.body).join('\n\n'),
     segments: segments!,
   } : null;
-  return { guguDelivery, originalAttachments };
+  const receivedMessages = originalDelivery?.segments.flatMap(segment => {
+    const message = deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.message;
+    return message ? [message] : [];
+  });
+  return { guguDelivery, originalAttachments, receivedMessages };
 }
 
 function attachmentDisplayFields(attachment: ChatAttachment): ChatAttachment {
@@ -126,15 +145,16 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
   const sentFiles = item.sentAttachments ?? (item.sentAttachment ? [item.sentAttachment] : undefined);
   const ownerFiles: ChatMessage['attachments'] = item.ownerNotification?.files?.map(file => ({ id: `path:${file.path}`, name: file.name,
     kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }) }));
-  const { guguDelivery, originalAttachments } = messageDeliveryPresentation(item, deliveredMessage);
+  const { guguDelivery, originalAttachments, receivedMessages } = messageDeliveryPresentation(item, deliveredMessage);
   // 只有 agent 那一路会带 hook 通知：桥把它当助手消息发过来。用户自己打的字里出现同样的
   // 形状是他引用的原文，❌ 不能拿它当钩子说话。
   const hookNotice =
     item.hookNotice ?? (item.role === 'assistant' ? (parseHookNotice(item.text) ?? undefined) : undefined);
-  const questionAnswer = messageQuestionAnswer(item);
-  if (questionAnswer) return { ...item, questionAnswer };
+  const receipt = messageReceipt(item);
+  if (receipt) return { ...item, receipt };
   const normalized: ChatMessage = {
     ...item,
+    ...(receivedMessages?.length ? { receivedMessages } : {}),
     ...(guguDelivery ? { text: guguDelivery.body, guguDelivery } : {}),
     ...(hookNotice ? { text: hookNotice.body, hookNotice } : {}),
     ...(sentFiles ? { text: sentFiles.flatMap(file => file.caption ? [file.caption] : []).join('\n\n') } : {}),
@@ -156,8 +176,8 @@ export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage
     const ids = normalized.guguDelivery.segments.flatMap(segment => segment.facts?.messageId ? [segment.facts.messageId.replace(/^msg:/, '')] : []);
     if (ids.length) normalized.readDeliveryContent = () => {
       if (!ids.some(id => read(id))) return undefined;
-      const { text, attachments, guguDelivery } = normalizeMessage(item, read, (ctx.rowPresentation ?? ctx).folderFileSize);
-      return { text, attachments, guguDelivery };
+      const { text, attachments, guguDelivery, receivedMessages } = normalizeMessage(item, read, (ctx.rowPresentation ?? ctx).folderFileSize);
+      return { text, attachments, guguDelivery, receivedMessages };
     };
   }
   return {

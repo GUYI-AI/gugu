@@ -11,14 +11,14 @@ import {
   provisionSessionpageAgentForSession,
   type SessionpageProvisionDeps,
 } from './sessionpage/emdash-agent-provisioning'
-import type { CodexPtyOverride } from './sessionpage/codex-pty-provisioning'
 import {
   startSessionTuiHost,
   type SessionTuiHostContext,
+  type SessionTuiHostOverride,
   type SessionTuiStartInfo as EmdashPtySessionpageStartInfo,
 } from './sessionpage/session-tui-host-start'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
-import { findInjectionContract, hasCredentialSink } from './engine-injection-contract'
+import { findInjectionContract, hasCredentialSink, terminalSettingsOnly } from './engine-injection-contract'
 import { definedEnv } from './process-args'
 import { teardownSessionpageSessionRuntimes } from './sessionpage/sessionpage-session-runtime-registry'
 import {
@@ -183,7 +183,7 @@ export interface SessionpagePtyHookDeps {
 
 export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
   const { autonomyDebugLogger, sessionpagePlatformHooks, sessionTuiHostContext } = deps
-  return async (info: EmdashPtySessionpageStartInfo): Promise<CodexPtyOverride | null> => {
+  return async (info: EmdashPtySessionpageStartInfo): Promise<SessionTuiHostOverride | null> => {
     if (process.env.GUGU_DEBUG_AUTONOMY === '1') {
       autonomyDebugLogger.warn({
         sessionId: info.sessionId,
@@ -205,8 +205,16 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
     platformPromise.catch(() => undefined)
     const providerStartedAt = Date.now()
     const overridePromise = startSessionTuiHost(sessionTuiHostContext, info, platformPromise.then((it) => it.platform))
-    overridePromise.catch(() => undefined)
-    const [{ platform, reusedHeld }, override] = await Promise.all([platformPromise, overridePromise])
+    // The outer PTY teardown starts only after this hook returns. A bundle failure can
+    // precede even the lease response; release only this launch's new document.
+    const [{ platform, reusedHeld }, override] = await Promise.all([platformPromise, overridePromise]).catch(async error => {
+      if (!terminalSettingsOnly(findInjectionContract(info.providerId, 'tui'))) throw error
+      const { platform, reusedHeld } = await platformPromise
+      if (!reusedHeld && platform.settingsDocumentPath && platform.accessSessionId) {
+        await sessionpagePlatformHooks.release(info.sessionId, platform.accessSessionId)
+      }
+      throw error
+    })
     const providerMs = Date.now() - providerStartedAt
     createLogger('sessionpage/pty-start').info({
       sessionId: info.sessionId,

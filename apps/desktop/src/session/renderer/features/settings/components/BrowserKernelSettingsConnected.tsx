@@ -10,7 +10,7 @@ import { BrowserKernelSettings } from './BrowserKernelSettings';
 
 /** Device-owned status, without a snapshot: installation progress must be read from the current installer. */
 const kernelStatus = replica({
-  name: 'browserKernelStatus', scope: 'device', refreshEvery: 500, refreshOnFocus: true, keep: 60_000,
+  name: 'browserKernelStatus', scope: 'device', refreshEvery: 500, keep: 60_000,
   read: () => rpc.browser.kernelStatus(),
 });
 
@@ -22,7 +22,7 @@ export function BrowserKernelSettingsConnected() {
   return <>
     {reading.state === 'unknown' && <Unknown className="h-8 w-full" />}
     {status && <BrowserKernelSettings status={status} onError={setError}
-      openBrowserUse={() => openAppsLocation({ tab: 'market', detail: { extensionId: 'browser-use' } })}
+      openComputerUse={() => openAppsLocation({ tab: 'market', detail: { extensionId: 'computer-use' } })}
       action={async action => {
       await rpc.browser.kernelAction(action);
       // Invalidate instead of replacing a concurrently polled value with an older action response.

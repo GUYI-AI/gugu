@@ -40,7 +40,8 @@ function userBubbleBottom(item: ChatMessage, ctx: MeasureCtx, baseVars: MessageV
 
 /** The bubble's unfolded text or sent bodies, or null when there is no bubble. */
 function userBubbleBody(item: ChatMessage, ctx: MeasureCtx, inner: number): { height: number } | null {
-  if (item.sentMessages?.length) return { height: sentBodiesLayout(item.sentMessages, ctx, inner).height + replyMarkRoom([], ctx.replyMarkInBubble).extra };
+  const bodies = item.receivedMessages ?? item.sentMessages;
+  if (bodies?.length) return { height: sentBodiesLayout(bodies, ctx, inner).height + replyMarkRoom([], ctx.replyMarkInBubble).extra };
   const parsed = item.streaming ? ctx.caches.parseBlocksStreaming(item.id, item.text) : ctx.caches.parseBlocks(item.id, item.text);
   const { blocks, extra } = replyMarkRoom(parsed, ctx.replyMarkInBubble);
   const notes = item.annotations?.length ? annotationBodyLayout(item.annotations, ctx, inner).height : 0;

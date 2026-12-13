@@ -3,7 +3,7 @@ import type { SerializedError } from '@gugu/session-shared';
 import { createAcpWorkSlice } from './acp-work-slice';
 import { ClientSideConnection, ndJsonStream } from '@agentclientprotocol/sdk';
 import { decodePermissionRequest, decodeSessionUpdate } from '@gugu/session-core/acp';
-import type { RequestPermissionRequest, SessionNotification } from '@agentclientprotocol/sdk';
+import type { AnyMessage, RequestPermissionRequest, SessionNotification } from '@agentclientprotocol/sdk';
 import { createRequestActivity } from '@gugu/session-core/acp';
 import type {
   AcpAgentApi,
@@ -36,25 +36,36 @@ type NativeAcpOptions = {
   preApprove?: (request: RequestPermissionRequest) => string | undefined;
 };
 
+function configReply(message: AnyMessage): message is AnyMessage & { result: object } {
+  return !('method' in message) && 'result' in message && !!message.result
+    && typeof message.result === 'object' && ('configOptions' in message.result || 'modes' in message.result);
+}
+
 function routeSessionUpdates(
   source: ReadableStream<Uint8Array>,
-  deliver: (notification: SessionNotification) => void,
+  deliver: (notification: SessionNotification, order: number) => void,
+  replyOrder: number[],
 ): ReadableStream<Uint8Array> {
+  let order = 0;
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   const checkpoint = createAcpWorkSlice();
   const routeLine = (line: string): string | null => {
-    let message: { method?: string; params?: SessionNotification };
+    let message: AnyMessage;
     try { message = JSON.parse(line) as typeof message; } catch { return line; }
-    const params = message.params;
+    if (!message || typeof message !== 'object') return line;
+    order++;
+    if (configReply(message)) replyOrder.push(order);
+    if (!('method' in message) || message.method !== 'session/update') return line;
+    const params = message.params as SessionNotification | undefined;
     const update = params?.update as unknown as Record<string, unknown> | undefined;
-    if (message.method !== 'session/update' || !params || !update) return line;
+    if (!params || !update) return line;
     const id = update.subagentSessionId ?? update.asyncTaskId ?? update.compactionId;
     // Malformed frames keep the SDK's loud rejection rather than becoming ignored events.
     if (typeof params.sessionId !== 'string'
       || (LEGACY_SESSION_UPDATES.has(String(update.sessionUpdate))
         && update.sessionUpdate !== 'notice' && (typeof id !== 'string' || !id))) return line;
-    deliver(params);
+    deliver(params, order);
     return null;
   };
   let buffered = '';
@@ -86,16 +97,27 @@ function routeSessionUpdates(
 export function connectStdioAcp(io: AcpProcessIo, toClient: AcpClientFactory, options: NativeAcpOptions = {}): AcpAgentApi {
   let client: ReturnType<AcpClientFactory>;
   let boundary: ReturnType<typeof createRequestActivity>;
-  const deliver = (params: SessionNotification): void => {
+  const orders = new WeakMap<object, number>();
+  const replyOrder: number[] = [];
+  const deliver = (params: SessionNotification, order: number): void => {
     const event = decodeSessionUpdate(params.update);
+    if (event.kind === 'config' || event.kind === 'mode_selected' || event.kind === 'modes_state') orders.set(event, order);
     // Admission reads the provider's own events, before the client does.
     boundary.observe(params.sessionId);
     client.sessionEvent({ sessionId: params.sessionId, event, trace: params.update });
   };
   const stream = ndJsonStream(
     Writable.toWeb(io.stdin) as WritableStream<Uint8Array>,
-    routeSessionUpdates(nodeReadableToWeb(io.stdout), deliver),
+    routeSessionUpdates(nodeReadableToWeb(io.stdout), deliver, replyOrder),
   );
+  // ndJsonStream parses replies again, in FIFO order. Tag the actual SDK result, not the first parse
+  // or the order the awaiting load happens to resume. Never send local metadata over the wire.
+  const readable = stream.readable.pipeThrough(new TransformStream<AnyMessage, AnyMessage>({
+    transform(message, controller) {
+      if (configReply(message)) orders.set(message.result, replyOrder.shift()!);
+      controller.enqueue(message);
+    },
+  }));
   new ClientSideConnection((agent) => {
     boundary = createRequestActivity(agent as ClientSideConnection, params => client.sessionEvent(params), options.normalizePromptError);
     client = toClient(boundary.agent);
@@ -103,11 +125,12 @@ export function connectStdioAcp(io: AcpProcessIo, toClient: AcpClientFactory, op
       const optionId = options.preApprove?.(params);
       return optionId ? { outcome: { outcome: 'selected', optionId } } : client.requestPermission(decodePermissionRequest(params));
     } };
-  }, stream);
+  }, { ...stream, readable });
   const api = boundary!.agent;
   const initialize = api.initialize;
   // AIR belongs only to the v1 wire handshake.
   return new Proxy(api, { get(target, property) {
+    if (property === 'configReportOrder') return orders;
     if (property === 'initialize') return (params: Parameters<AcpAgentApi['initialize']>[0]) => initialize({
       ...params,
       clientCapabilities: { ...params.clientCapabilities, _meta: {

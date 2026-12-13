@@ -3,7 +3,6 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ReplySource } from '@gugu/core/shared/replyDelivery'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import type { GroupRosterCandidate } from '@/lib/mention'
-import type { ComposerAttachAction } from './ComposerAttachButton'
 import type { AgentStatusById } from './agentMentionStatusModels'
 
 export interface ChatMessageComposerProps {
@@ -36,8 +35,6 @@ export interface ChatMessageComposerProps {
   disabledReason?: string
   // @@@threads — 话题视图下占位文案改「回复话题…」(设计稿 switchThreadIn 行为)；缺省=主线文案。
   placeholder?: string
-  attachGlyph?: ReactNode // #7199 助理 App 里是「+」;缺省回形针
-  attachMenu?: readonly ComposerAttachAction[] // #7199 给了就把「+」做成菜单(文件 + 这几项);缺省点了直接选文件
   // @@@whisper (#820) — 悄悄话模式：设置后显示 banner + 发送带 isWhisper/toUserIds。
   whisperTarget?: { userId: string; displayName: string } | null
   onExitWhisper?: () => void
@@ -47,6 +44,7 @@ export interface ChatMessageComposerProps {
   mobileDismissRef?: Ref<() => void>
   /** Only the ordinary phone group uses the signed fixed keyboard-slot picker. */
   signedPhoneGroup?: boolean
+  roomControls?: ReactNode
   /** Lay out the phone transcript above the dock while an inline picker is open. */
   onPhonePanelOpenChange?: (open: boolean) => void
 }

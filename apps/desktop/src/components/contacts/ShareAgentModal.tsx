@@ -8,10 +8,14 @@ import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { describeAgentShare, shareAgentWithFriends } from '../../lib/agentShare'
 import { displayName } from '../../lib/contactsListSort'
+import { useReadContacts } from '../../hooks/useReadContacts'
 import { useAuth } from '../../store/auth'
+import { useContactsStore } from '../../store/contactsContext'
 import { ChatPickSheet } from '../chat/ChatPickSheet'
 import { personPickRow } from '../chat/forwardMessageUtils'
+import { pickSections } from '@/lib/pick/pickSections'
 import { useToast } from '../toastContext'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 export function ShareAgentModal({
   agent,
@@ -26,16 +30,17 @@ export function ShareAgentModal({
 }) {
   const { t, i18n } = useTranslation('contacts')
   const { user } = useAuth()
+  useReadContacts()
+  const { contactsStatus } = useContactsStore()
   const { toast } = useToast()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const needle = query.trim().toLowerCase()
-  const rows = useMemo(() => contacts
-    .filter((contact) => !needle || [displayName(contact), contact.display_name, contact.alias ?? '', contact.email ?? ''].join(' ').toLowerCase().includes(needle))
-    .map((contact) => personPickRow({ id: contact.id, name: displayName(contact), avatar: contact.avatar, hint: contact.email || undefined })),
-  [contacts, needle])
+  const rows = useMemo(() => contacts.map((contact) => ({
+    ...personPickRow({ id: contact.id, name: displayName(contact), avatar: contact.avatar, hint: contact.email || undefined }),
+    also: [contact.display_name, contact.alias, contact.email],
+  })), [contacts])
 
   const toggle = (id: string) => setSelected((prev) => {
     const next = new Set(prev)
@@ -72,8 +77,6 @@ export function ShareAgentModal({
           kind: 'group',
           name: report.openGroup.name,
           avatar_url: null,
-          // already_member 就是按「恰好 3 人：主人 + Agent + 好友」找到的群。
-          member_count: 3,
           is_muted: false
         })
       }
@@ -88,13 +91,13 @@ export function ShareAgentModal({
       title={t('inviteAgent.title', { name: agent.display_name })}
       testId="share-agent-picker"
       onClose={() => { if (!busy) onClose() }}
-      rows={rows}
+      sections={pickSections([{ id: 'contacts', items: rows }], query)}
       selected={selected}
       onToggle={toggle}
       query={query}
       onQuery={setQuery}
       placeholder={t('inviteAgent.searchPlaceholder')}
-      empty={t(contacts.length === 0 ? 'inviteAgent.empty' : 'inviteAgent.noResults')}
+      empty={contactsStatus === 'loading' ? <AwaitingNetwork>{t('common.loading')}</AwaitingNetwork> : t(contactsStatus === 'error' ? 'common.loadFailed' : contacts.length === 0 ? 'inviteAgent.empty' : 'inviteAgent.noResults')}
       picked={t('inviteAgent.selectedCount', { count: selected.size })}
       actionLabel={busy ? t('inviteAgent.processing') : t('inviteAgent.invite')}
       actionDisabled={busy || selected.size === 0}

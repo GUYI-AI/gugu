@@ -1,3 +1,4 @@
+import { readHumanToolResult } from './humanToolResult'
 import { readDeliveryEnvelope, type DeliveryReadFacts } from '../local/agent/deliveryEnvelope'
 import { readMessageQuote } from './ui/messageQuote'
 
@@ -36,6 +37,8 @@ export function timelineRailMessages(text: string, options: TimelineRailOptions 
  * `timelineRailAdmits` and gets what `timelineRailMessages` gives it from the text.
  */
 export function timelineRailCandidates(text: string): TimelineRailMessage[] {
+  // A delayed tool outcome is a status row, never a human prompt. Filter before outlines truncate the JSON.
+  if (readHumanToolResult(text)) return []
   const delivery = readDeliveryEnvelope(text)
   if (!delivery) {
     // A quoted prompt previews as what was typed; its source block is the reply mark's, not the words (messageQuoteText).

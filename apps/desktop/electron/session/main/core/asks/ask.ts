@@ -56,7 +56,7 @@ function reportHostWait(conversationId: string, id: string, open: boolean, sourc
 export function ask(
   conversationId: string,
   request: AskEntry['request'],
-  options: { signal?: AbortSignal; timeoutMs?: number; refuse?: AskEntry['refuse'] }
+  options: { signal?: AbortSignal; timeoutMs?: number; onOpened?: () => void; refuse?: AskEntry['refuse'] }
 ): Promise<AskResult> {
   if (!readSessionRow(conversationId)) return Promise.resolve('unavailable');
   if (options.signal?.aborted) return Promise.resolve('withdrawn');
@@ -94,6 +94,7 @@ export function ask(
     options.signal?.addEventListener('abort', onAbort, { once: true });
     reportHostWait(conversationId, wait, true, request.origin.source);
     syncAsked(conversationId);
+    options.onOpened?.();
   });
 }
 
@@ -113,7 +114,8 @@ export function respond(
   };
   const refusal = ask.refuse?.(answer);
   if (refusal) return fail('host_ask_refused', refusal);
-  const settled = timeline.settle({ itemId: input.itemId, optionId: input.optionId, by: input.by });
+  const note = current.options?.some(option => option.optionId === input.optionId && option.kind === 'reject_once') && input.note?.trim();
+  const settled = timeline.settle({ itemId: input.itemId, optionId: input.optionId, by: input.by, ...(note ? { note } : {}) });
   if (!settled.ok) return { ok: true, value: { accepted: false, settlement: settled.existing } };
   ask.answered(answer);
   return { ok: true, value: { accepted: true, settlement: settled.settlement } };

@@ -30,7 +30,7 @@ export default {
       "itemCount": "{{count}} 项",
       "itemCount_one": "{{count}} 项",
       "itemCount_other": "{{count}} 项",
-      "loading": "加载中...",
+      "loading": "加载中…",
       "pathInput": "输入路径",
       "pathPlaceholder": "输入路径，如 ~/code",
       "refresh": "刷新",
@@ -162,6 +162,7 @@ export default {
       "upload": "上传图片",
       "uploadHint": "PNG、JPEG、GIF 或 WebP，最大 5 MB"
     },
+    "profileUnread": "读不到这个智能体的资料。",
     "share": {
       "copied": "已复制",
       "copy": "复制",

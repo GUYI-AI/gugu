@@ -52,7 +52,7 @@ export function readThemePreference(): ThemePreference {
 
 /**
  * 偏好的变化不一定伴随真值的变化 —— 系统是浅色时,从「浅色」切到「跟随系统」解析出来还是
- * `light`,属性一个字节都不动。所以订阅属性的那批消费者收不到通知,设置界面的选中态会卡住。
+ * `light`。只读明暗真值的消费者看不出区别,设置界面的选中态要读偏好本身。
  * ⇒ 偏好自带一条通知链,与属性那条并列。
  */
 export const subscribeToThemePreference = subscribeDevicePreferences;
@@ -91,7 +91,7 @@ export function subscribeToHostTheme(onChange: () => void): () => void {
   const observer = new document.defaultView!.MutationObserver(onChange);
   observer.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ['data-theme'],
+    attributeFilter: ['data-theme', 'data-theme-preference'],
   });
   return () => observer.disconnect();
 }
@@ -102,10 +102,9 @@ export function subscribeToHostTheme(onChange: () => void): () => void {
  * matchMedia 还停在手选的明暗上,等主进程落完 themeSource,系统外观的变化经 startHostThemeSystemSync 落到属性上。
  */
 export function writeThemePreference(preference: ThemePreference): HostTheme {
-  const resolved = resolveThemePreference(preference);
   writeDevicePreferences({ theme: preference });
-  applyEffectiveTheme(resolved, preference);
-  return resolved;
+  // Storage can refuse a write. Apply the preference the store accepted, not the one requested.
+  return hydrateHostTheme();
 }
 
 /** 手动选定一个具体的明暗态(= 偏好落成 light/dark,不再跟随系统)。 */
@@ -167,9 +166,8 @@ export function nextHostTheme(current: EffectiveTheme): EffectiveTheme {
   return current === 'emlight' ? 'emdark' : 'emlight';
 }
 
-/** 翻转主题,返回翻到的那个。DOM 写入,不会失败。 */
+/** 翻转主题,返回实际生效的主题。 */
 export function toggleHostTheme(): EffectiveTheme {
-  const next = nextHostTheme(readHostTheme());
-  writeHostTheme(next);
-  return next;
+  writeHostTheme(nextHostTheme(readHostTheme()));
+  return readHostTheme();
 }

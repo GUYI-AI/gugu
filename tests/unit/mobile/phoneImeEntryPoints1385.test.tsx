@@ -10,12 +10,8 @@ import { LoginPage } from '../../../apps/desktop/src/pages/LoginPage'
 import { authService } from '../../../apps/desktop/src/lib/auth'
 import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../support/testHarness'
 
-import { contactsService } from '../../../apps/desktop/src/lib/contacts'
 vi.mock('../../../apps/desktop/src/lib/chat', () => import('../../support/contactsChatServiceTestDouble'))
 // The contacts read files the identities in the account's IM library: none is opened in this test.
-vi.mock('../../../apps/desktop/src/lib/imRepository', async (original) => ({
-  ...await original<object>(), openedImRepository: async () => ({ putIdentities: async () => undefined }),
-}))
 vi.mock('../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../support/agentDisplayStatusTestDouble'))
 vi.mock('../../../apps/desktop/src/lib/auth', () => ({ authService: { requestLoginOtp: vi.fn(), verifyLoginOtp: vi.fn() } }))
 // The IME contract uses real fields and submission; browser-only brand animation is covered in native-window acceptance.
@@ -52,8 +48,6 @@ it('contact search keeps its filtered results and query while dismissing an Ente
 })
 it('group creation still selects a searched member with Enter and creates the selected group', async () => {
   const create = vi.fn().mockResolvedValue('new-group'), created = vi.fn()
-  // The picker reads the contacts again when it opens: answered as the context holds them.
-  vi.spyOn(contactsService, 'getContacts').mockResolvedValue(providers.contacts.contacts)
   await renderWithAppProviders(h, <Owner><CreateGroupChatSheet open onClose={vi.fn()} onCreated={created} /></Owner>, { ...providers, chat: { chats: [], createGroupChat: create } })
   const name = document.querySelector<HTMLInputElement>('[data-testid=create-group-name]')!
   await typeInto(name, 'Trip'); await enter(name)
@@ -61,7 +55,7 @@ it('group creation still selects a searched member with Enter and creates the se
   await typeInto(input, 'Alice'); await enter(input)
   expect(document.activeElement).toBe(document.body)
   expect(document.querySelector('[data-contact-option=alice]')?.getAttribute('aria-selected')).toBe('true')
-  await clickElement([...document.querySelectorAll('button')].find(b => b.textContent?.includes('创建群聊'))!)
+  await clickElement([...document.querySelectorAll('button')].find(b => b.textContent?.includes('新建群聊'))!)
   expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, expect.any(String))
   expect(created).toHaveBeenCalledExactlyOnceWith('new-group')
 })

@@ -14,8 +14,6 @@ const mocks = vi.hoisted(() => ({
   closeAgent: undefined as (() => void) | undefined,
   lastSession: undefined as { projectId: string; sessionId: string } | undefined,
   main: null as { kind: string; enabled: boolean; extensionName: string; extensionId?: string } | null,
-  manifest: undefined as { contributes: Record<string, unknown> } | undefined,
-  frames: [] as Record<string, unknown>[],
   tabs: [] as { kind: string; enabled: boolean; extensionName: string; extensionId: string }[],
   said: { title: null, badge: null, error: null } as { title: string | null; badge: string | number | null; error: string | null },
   saidFor: [] as [string | null, string][],
@@ -41,17 +39,13 @@ vi.mock('@renderer/features/apps/app-shared-slot', () => ({
 }));
 // What is installed here, as the replica reads it (`loaded` false: not read yet).
 vi.mock('@renderer/features/apps/installed-apps', () => {
-  const apps = { mainTabOf: () => mocks.main, manifestFor: () => mocks.manifest, get allTabContributions() { return mocks.tabs; } };
+  const apps = { mainTabOf: () => mocks.main, get allTabContributions() { return mocks.tabs; } };
   return {
     LOCAL_HOST: 'local',
     installedApps: { refresh: async () => undefined },
     useInstalledApps: () => (mocks.loaded ? { state: 'value', value: apps, stale: false, error: null } : { state: 'unknown' }),
   };
 });
-// #1925 The frame beside a bound conversation is app-conversation-frame.test.tsx's: here, only whether it is chosen.
-vi.mock('./app-conversation-frame', () => ({
-  AppConversationFrame: (props: Record<string, unknown>) => { mocks.frames.push(props); return null; },
-}));
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({
   useParams: () => ({ params: mocks.params, setParams: mocks.setParams }),
   useNavigate: () => ({ navigate: mocks.navigate }),
@@ -112,9 +106,7 @@ const { WINDOW_CONTROL_BAR_HEIGHT_PX } = await import('@/lib/window-chrome');
 describe('an App opened from the far-left rail', () => {
   beforeEach(() => {
     mocks.claims.length = 0;
-    mocks.frames.length = 0;
     mocks.tabs = [];
-    mocks.manifest = { contributes: {} };
     mocks.saidFor.length = 0;
     mocks.said = { title: null, badge: null, error: null };
     mocks.params = { appId: 'clock' };
@@ -198,19 +190,11 @@ describe('an App opened from the far-left rail', () => {
     }
   });
 
-  // #1925 Only an App placing its main page beside its binding gets the conversation's frame; every other page is as before.
-  it('an App whose main page is placed beside its bound conversation gets that frame; any other page is drawn as before', () => {
+  it('opens a named tab in its own page slot', () => {
     mocks.main = { kind: 'today.main', enabled: true, extensionName: 'Today', extensionId: 'today' };
-    mocks.manifest = { contributes: { conversationSurface: { binding: 'main', placement: 'side-panel' } } };
-    renderToStaticMarkup(<appView.MainPanel />);
-    expect(mocks.frames).toEqual([{ extensionId: 'today', tabKind: 'today.main' }]);
-    expect(mocks.claims).toEqual([]);
-    // Another of its tabs, opened by name, is not the main page: it is drawn alone, as before.
-    mocks.frames.length = 0;
     mocks.params = { appId: 'today', tab: 'notes' };
     mocks.tabs = [{ kind: 'today.notes', enabled: true, extensionName: 'Today', extensionId: 'today' }];
     renderToStaticMarkup(<appView.MainPanel />);
-    expect(mocks.frames).toEqual([]);
     expect(mocks.claims).toEqual([{ tabKind: 'today.notes', tabId: 'dock' }]);
   });
 

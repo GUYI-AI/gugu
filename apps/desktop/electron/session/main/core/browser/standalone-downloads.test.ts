@@ -70,8 +70,7 @@ describe('standalone browser downloads', () => {
     await f.settle();
     await expect(stat(f.destination)).rejects.toThrow(); // Not finished yet: nothing is moved.
     f.progress('completed', 'g1', temporary);
-    await f.settle();
-    expect(await readFile(f.destination, 'utf8')).toBe('bytes');
+    await vi.waitFor(async () => { expect(await readFile(f.destination, 'utf8')).toBe('bytes'); });
     await vi.waitFor(async () => { expect(await readdir(f.scratch)).toEqual([]); });
     expect(f.saver.failed).not.toHaveBeenCalled();
   });
@@ -85,8 +84,7 @@ describe('standalone browser downloads', () => {
     await f.settle();
     await expect(stat(f.destination)).rejects.toThrow();
     f.answer.resolve(f.destination);
-    await f.settle();
-    expect(await readFile(f.destination, 'utf8')).toBe('already here');
+    await vi.waitFor(async () => { expect(await readFile(f.destination, 'utf8')).toBe('already here'); });
     await vi.waitFor(async () => { expect(await readdir(f.scratch)).toEqual([]); });
   });
 
@@ -159,8 +157,8 @@ describe('standalone browser downloads', () => {
     f.begin();
     await writeFile(path.join(f.scratch, 'g1.crdownload'), 'partial');
     f.events.emit('closed');
-    await f.settle();
-    await expect(stat(f.scratch)).rejects.toThrow();
+    // Closing starts an asynchronous removal. The directory must disappear while the dialog is still unanswered.
+    await vi.waitFor(async () => { await expect(stat(f.scratch)).rejects.toMatchObject({ code: 'ENOENT' }); });
     f.answer.resolve(f.destination);
     await f.settle();
     expect(f.saver.failed).toHaveBeenCalledExactlyOnceWith('report.pdf', expect.objectContaining({ message: expect.stringContaining('did not finish') }));

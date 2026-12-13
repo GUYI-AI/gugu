@@ -1,13 +1,15 @@
 import type { Settlement, SettlementResponse, SessionpageSessionRespondResult, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { remoteSettlementGap } from '@gugu/session-core/session-record/contract'
 import { AgentQuestionCard } from './AgentQuestionCard'
-import { AgentPermissionBand } from './AgentPermissionBand'
 import { SettlementCard } from '@/components/session-watch/TimelineView'
 import { latestAgentQuestion } from '../../lib/agents/agentQuestion'
 import { passwordAskOf } from '@gugu/core/shared/passwordBetaProtocol'
 import { PasswordRequestDock } from '@/session/renderer/features/apps/session-password-request'
 
-/** Same question and permission controls as the project conversation, backed by the host's first-answer-wins result. */
+/**
+ * Same question controls as the project conversation, backed by the host's first-answer-wins result. An approval this
+ * page can answer is not drawn here: it takes the composer's place (`useSettlementApproval`).
+ */
 export function ConversationSettlements({ sessionId, settlements, runtime, mobile, machine, busyItemId, respond }: {
   sessionId: string; settlements: Readonly<Record<string, Settlement>>; runtime: SessionpageSessionSummary['runtime']
   mobile?: boolean; machine?: string; busyItemId: string | null
@@ -27,7 +29,6 @@ export function ConversationSettlements({ sessionId, settlements, runtime, mobil
         ? <AgentQuestionCard key={item.itemId} scope={sessionId} settlement={item} mobile={mobile}
             onDiscuss={() => respond({ itemId: item.itemId, kind: 'question', discuss: true })}
             respond={answers => respond({ itemId: item.itemId, kind: 'question', answers })} />
-        : <AgentPermissionBand key={item.itemId} sessionId={sessionId} pending={{ ...item, title: item.title ?? '', options: (item.options ?? []).map(option => ({ ...option, kind: option.kind ?? '' })), queueCount: pending.length }}
-            respond={(_id, optionId, extra) => respond({ ...extra, itemId: item.itemId, kind: item.kind ?? 'permission', optionId })} />)}
+        : null)}
   </div>
 }

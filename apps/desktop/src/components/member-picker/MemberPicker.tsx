@@ -1,6 +1,6 @@
 import { isImeComposing } from '@/lib/ime'
 import { metadataSeparator } from '@/i18n/format'
-import { useCallback, useDeferredValue, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useDeferredValue, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { GrowingList, type GrowingListWindow } from '@gugu/session-ui/react/growing-list'
 import { useTranslation } from 'react-i18next'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -9,14 +9,15 @@ import { ChevronLeft, X } from '@/lib/icons'
 import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { useLiveDeviceSessions,usePhoneSessionDirectory } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
+import { useAgentEngineTypes } from '../../hooks/useAgentModelName'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { formatCalendarDay } from '@/i18n/format'
 import { recentChatActivity, searchContacts, type ContactSearchHit } from '../../lib/contactSearch'
 import { displayName, getPinyinInitial } from '../../lib/contactsListSort'
-import { rendererLogger } from '../../lib/log'
 import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
+import { useReadContacts } from '../../hooks/useReadContacts'
 import { useContactsStore } from '../../store/contactsContext'
 import { useDevicesStore } from '../../store/devicesContext'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
@@ -30,11 +31,11 @@ import { IconButton } from '../ui/IconButton'
 import { ListRow } from '../ui/ListRow'
 import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
-import { pickerModel, projectsOf, type PickerEntry, type PickerSource } from './memberPickerModel'
+import { pickerModel, pickerSourceLabel, projectsOf, type PickerEntry, type PickerSource } from './memberPickerModel'
 import { MemberPickerSources } from './MemberPickerSources'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
-const log = rendererLogger('chat/member-picker')
 
 /** 新建群聊与添加成员共用这一个外壳尺寸:桌面左栏来源 + 右栏列表,手机整屏。 */
 export const MEMBER_PICKER_SHEET = { desktopWidth: 'min(740px, 100%)', desktopHeight: 'min(640px, calc(100dvh - 32px))', fullScreenMobile: true } as const
@@ -79,6 +80,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
+  useReadContacts()
   const { contacts, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
   const currentUserId = useAuth().user?.id ?? null
   const retiredAssistantId = useRetiredAssistantId()
@@ -87,22 +89,12 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   const live = useLiveDeviceSessions()
   const [openedAt] = useState(() => Date.now())
 
-  const reload = useCallback(() => refreshContacts().catch((error: unknown) => log.error({ error: String(error) }, 'refresh contacts failed')), [refreshContacts])
-  // 打开时再取一次权威快照(通讯录那份 replica 经它的 store 读),在第一次渲染里就发出(❌ 等挂载后的 effect)。
-  useState(() => { void reload() })
 
   const model = useMemo(() => pickerModel({ contacts, currentUserId, retiredAssistantId, devices, live,
     recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied }),
   [contacts, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied])
   const { sources } = model
-  const labelOf = (source: PickerSource): string => {
-    if (source.kind === 'recent') return t('memberPicker.recent')
-    if (source.kind === 'people') return t('panel.contactSectionTitle')
-    const { scope, displayLabel, key } = source.section
-    if (scope === 'local') return displayLabel ? t('memberPicker.localDevice', { name: displayLabel }) : t('panel.localDeviceSectionTitle')
-    if (scope === 'cloud') return t('panel.cloudDeviceSectionTitle')
-    return scope === 'device' ? (displayLabel ?? key) : t('panel.agentSectionTitle')
-  }
+  const labelOf = (source: PickerSource) => pickerSourceLabel(source, t)
   const deviceLabelOf = (id: string): string | null => {
     const key = model.sourcesOf(id).find((k) => k !== 'recent' && k !== 'people')
     const source = key ? sources.find((s) => s.key === key) : undefined
@@ -118,14 +110,20 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null)
   const lineWindowRef = useRef<GrowingListWindow | null>(null)
   const deferredQuery = useDeferredValue(query)
+  // @@@picker-engine-search — while the box has text, every candidate agent is looked at: its presence (the engine a
+  // search by type matches) is read through the one presence window when not fresh (@@@presence-fresh), and the hits
+  // follow as values arrive. An empty box or a closed picker looks at none of them beyond the rows on screen.
+  const searching = query.trim() !== ''
+  const candidateAgents = useMemo(() => (searching ? model.agents.map((entry) => entry.contact.id) : []), [searching, model])
+  const engines = useAgentEngineTypes(candidateAgents)
 
   const result = useMemo(() => searchContacts(deferredQuery, {
     people: model.people.map((entry) => entry.contact),
     agents: model.agents.map((entry) => entry.contact),
     groups: [],
     recentAt: model.lastAt,
-    extraFields: model.searchFields,
-  }), [deferredQuery, model])
+    extraFields: (contact) => model.searchFields(contact, (id) => engines[id] ?? null),
+  }), [deferredQuery, model, engines])
 
   const entryOf = useMemo(() => new Map([...model.people, ...model.agents].map((entry) => [entry.contact.id, entry])), [model])
   const selectionUnavailable = selected.some(id => !entryOf.has(id))
@@ -255,8 +253,8 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     && sources.every(s => s.entries.length === 0))()
 
   const renderRows = () => {
-    if (contacts.length === 0 && (loadingContacts || contactsStatus === 'loading')) return <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loading')}</p>
-    if (contacts.length === 0 && contactsStatus === 'error') return <div className="!p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loadFailed')} <Button variant="ghost" size="sm" onClick={() => void reload()}>{t('common.retry')}</Button></div>
+    if (contacts.length === 0 && (loadingContacts || contactsStatus === 'loading')) return <AwaitingNetwork><p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loading')}</p></AwaitingNetwork>
+    if (contacts.length === 0 && contactsStatus === 'error') return <div className="!p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loadFailed')} <Button variant="ghost" size="sm" onClick={() => void refreshContacts()}>{t('common.retry')}</Button></div>
     if (showPeopleDenied) return <p data-testid={AUTOMATION_TEST_IDS.groupMembersPickerHumanDenied} className="!m-0 !p-6 text-center text-[length:var(--font-body)] leading-relaxed text-[var(--muted-fg)]">{peopleDenied}</p>
     return visibleRows.length === 0 ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t(contacts.length === 0 ? 'createGroup.emptyContacts' : 'createGroup.noResults')}</p> : list
   }

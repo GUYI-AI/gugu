@@ -89,6 +89,7 @@ interface Entry {
   recoveryEpoch: number;
   /** Ephemeral, one-use consent. Restart, account change, stop or replacing the row invalidates it. */
   resendConfirmations: Map<string, ResendConfirmation>;
+  busyTurn?: symbol;
   /** A cancellation refusal belongs to this live entry, not to the persisted insert intent. */
   insertCancellations?: Map<string, { turnId: string; retry: boolean }>;
   since: number;
@@ -758,6 +759,13 @@ export class SessionLife {
   }
   read(sessionId: string): LifeView { return this.view(sessionId, this.known(sessionId)); }
 
+  /** Stable only for the current busy interval, across admissions but never across idle or teardown. */
+  busyTurn(sessionId: string): symbol | undefined {
+    const entry = this.entries.get(sessionId);
+    if (entry?.life.kind !== 'ready' || entry.life.agent !== 'busy') return;
+    return entry.busyTurn ??= Symbol();
+  }
+
   /** The live agent takes a person's message mid-reply (its admitted channel's declared timing): an insert goes into the
    * running turn. Otherwise an insert waits for idle, and the one asking for it now stops the turn (interrupt and send). */
   takesMidReply(sessionId: string): boolean {
@@ -792,10 +800,10 @@ export class SessionLife {
     };
   }
 
-  /** The person stopped the running turn, from any surface: the messages waiting for the agent now wait for them
-   * (sent now, or deleted), the hold a stopped start keeps. Said before the turn is cancelled, so its idle sends none. */
+  /** Stop retires insert cancellation attempts before idle; the queued messages themselves still drain at idle. */
   stopTurn(sessionId: string): void {
-    if (this.entries.get(sessionId)?.life.kind === 'ready') this.send(sessionId, { k: 'turn-stop' });
+    const entry = this.entries.get(sessionId);
+    if (entry && retireInsertCancellations(entry)) this.publish(sessionId, entry);
   }
 
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
@@ -870,7 +878,9 @@ export class SessionLife {
       throw error;
     }
     entry.life = life;
-    const retiredRetries = retireInsertCancellations(entry, event);
+    const busy = life.kind === 'ready' && life.agent === 'busy';
+    if (!busy) entry.busyTurn = undefined;
+    const retiredRetries = !busy && retireInsertCancellations(entry);
     this.logCommitted(sessionId, event, previous, life, committed);
     this.leaseRun(sessionId, entry, event, life, oldRun, effects);
     for (const effect of effects) if (effect.e === 'abort') oldRun?.abort.abort();
@@ -1087,6 +1097,7 @@ export class SessionLife {
       pending: { count: rows.filter(row => row.state === 'queued' || row.state === 'dispatching').length,
         items: rows.map(row => pendingItem(row, life, held.has(row.seq), entry.insertCancellations?.get(row.message.id)?.retry === true)) },
       hold: hold?.reason ?? null,
+      ...(hold?.reason === 'start-failed' && hold.awaitsPerson ? { awaitsPerson: true as const } : {}),
       failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null,
         step: life.hold.reason === 'start-failed' && life.hold.stage === 'channel' ? entry.step?.at ?? null : null,
         message: life.hold.cause.message, cause: life.hold.cause } : null,
@@ -1120,9 +1131,9 @@ export function beginSessionLifeHostQuit(): void {
   installed?.beginHostQuit();
 }
 
-function retireInsertCancellations(entry: Entry, event: Event): boolean {
-  const { life, insertCancellations: attempts } = entry;
-  if (!attempts?.size || (event.k !== 'turn-stop' && life.kind === 'ready' && life.agent === 'busy')) return false;
+function retireInsertCancellations(entry: Entry): boolean {
+  const attempts = entry.insertCancellations;
+  if (!attempts?.size) return false;
   attempts.clear();
   return true;
 }

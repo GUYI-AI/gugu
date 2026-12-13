@@ -12,7 +12,7 @@ import { openInAppIdSchema } from '@shared/openInApps';
 import { SESSION_TITLE_INSTRUCTIONS_MAX } from '@shared/core/sessions/session-title-namer';
 import { ENVIRONMENT_IMPORT_CATEGORIES } from '@shared/core/session-import/environment-import';
 import { COMMANDS } from '@shared/commands';
-import { CHAT_FONT_SIZES, MESSAGE_DENSITIES, VOICE_INPUT_LANGUAGES, type DevicePreferences } from '../../../../shared/device-preferences';
+import { VOICE_INPUT_LANGUAGES, type DevicePreferences } from '../../../../shared/device-preferences';
 import { isGuguPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp/client';
 
 const projectSettingsSchema = z.object({
@@ -65,8 +65,6 @@ const terminalSettingsSchema = z.object({
 
 /** @@@device-preferences — this device's own preferences (shared/device-preferences.ts); main applies theme, language and tray badge. */
 const devicePreferencesSchema = z.object({
-  chatFontSize: z.enum(CHAT_FONT_SIZES).default('standard'),
-  messageDensity: z.enum(MESSAGE_DENSITIES).default('standard'),
   theme: z.enum(['light', 'dark', 'system']),
   locale: z.enum(['system', 'zh-CN', 'en-US']),
   voiceInputLanguage: z.enum(VOICE_INPUT_LANGUAGES).default('follow'),
@@ -82,15 +80,35 @@ const devicePreferencesSchema = z.object({
   composerListeningIntroSeen: z.boolean().default(false),
 }) satisfies z.ZodType<DevicePreferences>;
 
-const keyboardSettingsSchema = z
+/** Commands folded into another one: a key the user gave the old one is the other's, unless that has its own. */
+const MERGED_COMMANDS = {
+  'session.viewTerminals': 'session.newTerminal',
+  'session.tabRename': 'session.rename',
+  'task.pin': 'session.pinHighlighted',
+  'task.archive': 'session.archiveHighlighted',
+  'app.zenMode': 'app.toggleLeftSidebar',
+  'session.projectHome': 'app.newSession',
+} as const satisfies Record<string, keyof typeof COMMANDS>;
+
+function withMergedKeys(stored: unknown): unknown {
+  if (typeof stored !== 'object' || stored === null) return stored;
+  const keys: Record<string, unknown> = { ...stored };
+  for (const [old, now] of Object.entries(MERGED_COMMANDS)) {
+    if (typeof keys[old] === 'string' && keys[now] === undefined) keys[now] = keys[old];
+  }
+  return keys;
+}
+
+// The store reads and writes the row through this schema: the next write keeps the moved keys and drops the old ids.
+const keyboardSettingsSchema = z.preprocess(withMergedKeys, z
   .optional(
     z.object(
       Object.fromEntries(
         Object.keys(COMMANDS).map((k) => [k, z.string().nullable().optional()])
       ) as Record<keyof typeof COMMANDS, z.ZodOptional<z.ZodNullable<z.ZodString>>>
-    )
+    ).extend({ vimNavigation: z.boolean().optional() })
   )
-  .default({});
+  .default({}));
 
 /**
  * Per-provider execution settings stored as host-agnostic overrides.

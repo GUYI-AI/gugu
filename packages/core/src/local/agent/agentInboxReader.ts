@@ -46,7 +46,7 @@ import { turnFailureMarker } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
-import { annotationPromptText } from '../../shared/turnAnnotations'
+import { annotatedMessageText, annotationPromptText } from '../../shared/turnAnnotations'
 import { annotationsFromRow } from '../../cloud/messageItem'
 
 const log = coreLogger('agent-inbox-reader')
@@ -89,6 +89,8 @@ export interface AgentInboxUnreadRow {
   sendGroupSize?: number | null
   /** Comments sent beside the words: the agent reads each one's promptText after the message. */
   annotations?: import('../../shared/turnAnnotations').TurnAnnotation[] | null
+  /** Why this row cannot be read: it is rejected on its own (undeliverableRowReason), the rest of its page is delivered. */
+  unreadable?: string
   /** The row's client_message_id: a server-written system row says what kind it is there (@@@system-notice). */
   clientMessageId?: string | null
   /** Everyone the envelope names besides the sender (recipients, the quoted sender), read with the message. */
@@ -292,6 +294,12 @@ function webhookOf(raw: Record<string, unknown>): AgentInboxUnreadRow['viaWebhoo
   return { id: raw.via_webhook, name: raw.via_webhook_name }
 }
 
+/** Comments that do not parse make their own message undeliverable, ❌ the read of every conversation's unread rows. */
+function annotationsOf(raw: Record<string, unknown>): Pick<AgentInboxUnreadRow, 'annotations' | 'unreadable'> {
+  try { return { annotations: annotationsFromRow(raw.annotations) } }
+  catch (error) { return { annotations: null, unreadable: `message ${raw.seq} of conversation ${raw.chat_id} cannot be read: ${(error as Error).message}` } }
+}
+
 export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnreadRow {
   const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
   const num = (value: unknown): number | null => (typeof value === 'number' ? value : null)
@@ -322,7 +330,7 @@ export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnread
     ...fileRefOf(raw),
     sendGroupId: text(raw.send_group_id),
     sendGroupSize: num(raw.send_group_size),
-    annotations: annotationsFromRow(raw.annotations),
+    ...annotationsOf(raw),
     replyToMessageId: text(raw.reply_to_message_id),
     replyToSenderUserId: text(raw.reply_to_sender_user_id),
     replyToContent: text(raw.reply_to_content),
@@ -699,13 +707,14 @@ type PreparedUnit = {
 }
 
 /**
- * A chat row whose own identity cannot be written into an envelope: no host can ever deliver it, so retrying
+ * A chat row that cannot be read, or whose own identity cannot be written into an envelope: no host can ever deliver it, so retrying
  * it re-fails every pull. Left in the batch it blocked every later message to this agent — a 1040.1 host failed
  * every delivery to one agent for hours on one notice whose id it refused to encode. A bad row is
  * recorded as failed independently; it cannot prevent later rows from reaching admission.
  */
 function undeliverableRowReason(row: AgentInboxUnreadRow): string | null {
   if (row.app) return null
+  if (row.unreadable) return row.unreadable
   try {
     encodeTypedId('msg', row.id)
     encodeTypedId('chat', row.chatId)
@@ -1030,6 +1039,7 @@ async function prepareMessage(
       senderUserId: row.senderUserId,
       contentType: row.contentType,
       widgetId: row.widgetId,
+      annotationContext: annotationPromptText(row.annotations ?? undefined),
       content,
       replyTo: row.replyToMessageId && row.replyToSenderUserId
         ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
@@ -1142,7 +1152,7 @@ function startThreadSeed(
   return null
 }
 
-/** The words as delivered: an attachment's reference lines follow the text, then the comments sent beside it. */
+/** The readable message and attachment references. The envelope carries the agent's annotation context separately. */
 function deliveredContent(row: AgentInboxUnreadRow): string {
   // Only an attachment message is one: a text that reads like an envelope is delivered as written.
   const attachment = row.contentType === 'attachment'
@@ -1154,8 +1164,7 @@ function deliveredContent(row: AgentInboxUnreadRow): string {
   const where: AttachmentWhere | null = attachment?.source.kind === 'gone' ? 'gone'
     : itemId ? { fetch: groupFileLink(itemId) }
     : attachment?.source.kind === 'message' && row.fileBlobId ? { fetch: storedMessageLink(row.chatId, row.id) } : null
-  // The comments sent beside the words follow the message (its first line stays the message's own head), as one block.
-  return [`${row.content}${attachmentLocationLines(itemId, where)}`, annotationPromptText(row.annotations ?? undefined)].filter(Boolean).join('\n\n')
+  return annotatedMessageText(`${row.content}${attachmentLocationLines(itemId, where)}`, row.annotations)
 }
 
 /** The chat as the envelope describes it; ownDm marks a DM or AI chat whose sender is the agent's owner. */

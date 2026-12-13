@@ -1,5 +1,5 @@
 /** Composer model list and its anchored model details. */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Pencil, Search, Sparkles } from '../../../icons';
 import { Combobox } from '@session-ui/react/primitives/combobox/combobox';
 // 「思考」那一段是**一条有序标尺**,所以是 Slider 而不是一组单选药丸 ——
@@ -104,28 +104,20 @@ export function resolveComposerModelPanel(input: {
 
 // ── Model tooltip ─────────────────────────────────────────────────────────────
 
-import { formatTokenCount, metadataSeparator } from '@gugu/session-shared/format';
-
-function formatContextWindow(tokens: number): string {
-  // 进位判据与别处同一份(session-shared);这里只换成「N tokens」的写法。
-  const count = formatTokenCount(tokens);
-  if (count.endsWith('M')) return `${(tokens / 1_000_000).toFixed(0)}M tokens`;
-  if (count.endsWith('k')) return `${Math.round(tokens / 1_000)}K tokens`;
-  return `${tokens} tokens`;
-}
+import { metadataSeparator } from '@gugu/session-shared/format';
 
 /**
  * 模型条目的悬浮说明。原来这些信息在一张 hover 详情卡里,Codex 的设置面板没有那一层,
  * 卡片随弹层重构一起去掉了 —— 但 modelFeatures 是插件真声明过的数据,不能跟着卡片一起
  * 消失,所以折进条目的 title,信息还在,只是不再占一块面板。
  */
-export function modelTitle(item: ComposerModelItem, locale = 'en-US'): string | undefined {
+export function modelTitle(item: ComposerModelItem, translate: ReturnType<typeof useMessages>['translate'], locale: string): string | undefined {
   const parts: string[] = [];
   if (item.description) parts.push(item.description);
   const f = item.modelFeatures;
-  if (f?.contextWindowSize !== undefined) parts.push(`Context ${formatContextWindow(f.contextWindowSize)}`);
-  if (f?.speed !== undefined) parts.push(`Speed ${f.speed}/5`);
-  if (f?.intelligence !== undefined) parts.push(`Intelligence ${f.intelligence}/5`);
+  if (f?.contextWindowSize !== undefined) parts.push(`${translate('composer.modelDetailContext')} ${formatModelContextLength(f.contextWindowSize)}`);
+  if (f?.speed !== undefined) parts.push(`${translate('composer.modelDetailSpeed')} ${f.speed}/5`);
+  if (f?.intelligence !== undefined) parts.push(`${translate('composer.modelDetailIntelligence')} ${f.intelligence}/5`);
   return parts.length > 0 ? parts.join(metadataSeparator(locale)) : undefined;
 }
 
@@ -238,6 +230,10 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
   const lockedEffortReason = lockedModelEffortReason(efforts, translate);
   const { detail, effortTrigger, submenu, submenuTrigger, submenuState, submenuId, focusSubmenu, lockedEffortReasonId } = useModelDetailMenu(keyboardEntry, canChooseEffort);
   const submenuAnchor = submenuState.anchor;
+  const [submenuSide, setSubmenuSide] = useState<ReturnType<typeof sideAwayFromPicker>>(null);
+  useLayoutEffect(() => {
+    if (submenuState.open) setSubmenuSide(sideAwayFromPicker(submenuAnchor, picker ?? null, SUBMENU_WIDTH));
+  }, [submenuState.open, submenuAnchor, picker]);
   const initialSubmenuFocus = () => {
     if (!focusSubmenu.current) return false;
     const popup = detail.current?.ownerDocument.getElementById(submenuId);
@@ -274,7 +270,7 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
     // The list opens outward: beside the card on the side away from the model list (the card itself sits on whichever
     // side of the list had room), the offset clearing the card's own padding; below its row when neither side has room.
     // ❌ Towards the list: it covered the model list it belongs to (UI-154).
-    const side = (submenuState.open && sideAwayFromPicker(submenuAnchor, picker ?? null, SUBMENU_WIDTH)) || 'right';
+    const side = submenuSide ?? 'right';
     return <HoverCard id={submenuId} anchor={submenuAnchor} ownPopup={submenuAnchor?.closest<HTMLElement>('[data-hover-card]')}
       controller={submenu} side={side} align="start" sideOffset={side === 'bottom' ? 4 : styles.MODEL_DETAIL_PAD_X}
       collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
@@ -715,7 +711,7 @@ export function ComposerModelMenu({
       data-model-option-id={m.id}
       data-route-repair-target={m.id === repairTarget || undefined}
       // Enabled rows use the detail card. Disabled rows also give a native reason.
-      title={m.disabled ? (m.disabledReason ?? modelTitle(m, locale)) : undefined}
+      title={m.disabled ? (m.disabledReason ?? modelTitle(m, translate, locale)) : undefined}
       disabled={m.disabled}
       className={styles.modelRow}
       {...detailHoverProps(m.id)}

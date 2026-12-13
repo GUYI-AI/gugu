@@ -1,4 +1,4 @@
-import { subscriptionModelRefFromOption, customModelRefFromOption, customModelRuntimeOption, runtimeModelId } from '@gugu/session-core/models/custom-model'
+import { customModelRefFromOption, customModelRuntimeOption, runtimeModelId } from '@gugu/session-core/models/custom-model'
 import { peekAcpRuntimeClient } from '@main/core/acp/controller'
 import { readSessionOptions, SessionOptionsError } from '@main/core/session-timeline/live-options'
 import { db } from '@main/db/client'
@@ -43,34 +43,31 @@ export async function applyEmdashSessionModelSelection(input: {
   }
   const target = selection.source === 'platform' ? 'platform' : 'own'
   const row = (await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId))).at(0)
+  const { modelId } = selection
   const runningCustom = customModelRefFromOption(row?.config?.model)
-  const requestedCustom = customModelRefFromOption(selection.modelId)
-  const runningSubscription = subscriptionModelRefFromOption(row?.config?.model)
-  const requestedSubscription = subscriptionModelRefFromOption(selection.modelId)
-  const sameConnection = runningCustom?.connectionId === requestedCustom?.connectionId
-    && runningSubscription?.connectionId === requestedSubscription?.connectionId
-  if (target === input.runningOn && sameConnection) {
+  const requestedCustom = customModelRefFromOption(modelId)
+  if (target === input.runningOn && runningCustom?.connectionId === requestedCustom?.connectionId) {
     const client = await peekAcpRuntimeClient()
     const hot = client
       ? await client.setModelOption({
           sessionId,
           dimension: 'model',
           value: requestedCustom && runningCustom
-            ? customModelRuntimeOption(runningCustom, requestedCustom.modelId ?? '', (await readSessionOptions(sessionId)).model?.selected, (await readSessionOptions(sessionId)).model?.available.map((choice) => choice.id) ?? []) ?? runtimeModelId(selection.modelId) ?? ''
-            : await liveWireValue(sessionId, selection.modelId, target),
+            ? customModelRuntimeOption(runningCustom, requestedCustom.modelId ?? '', (await readSessionOptions(sessionId)).model?.selected, (await readSessionOptions(sessionId)).model?.available.map((choice) => choice.id) ?? []) ?? runtimeModelId(modelId) ?? ''
+            : await liveWireValue(sessionId, modelId, target),
         })
       : null
     // Only applied is confirmed; a successful provider response can also request a restart or defer.
     // Recording a pending change as applied would say the model switched while the next turn may still use the old one.
     if (hot?.success && hot.data.status === 'applied') {
-      await recordLiveModelSwitch({ sessionId, modelId: selection.modelId, source: target })
+      await recordLiveModelSwitch({ sessionId, modelId, source: target })
       return { applied: 'hot' }
     }
   }
   return reloadOutcome(await reloadEmdashSession({
     sessionId,
     reason,
-    model: selection.modelId,
+    model: modelId,
     modelSource: target,
   }))
 }

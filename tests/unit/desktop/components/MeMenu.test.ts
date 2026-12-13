@@ -7,6 +7,7 @@ import { ME_SLOT_PREFIX } from '../../../../apps/desktop/src/components/me/MeSlo
 import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
+import { link } from '../../../../apps/desktop/src/lib/connection/link'
 import { act } from 'react'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
@@ -62,6 +63,25 @@ describe('my menu at the foot of the sidebar', () => {
       await clickElement(byTestId(AUTOMATION_TEST_IDS.sidebarSettingsNav)!)
       expect(onTabChange).toHaveBeenCalledWith('settings')
     } finally {
+      harness.cleanup()
+    }
+  })
+
+  it.each([[false, '未连接'], [true, '']] as const)('the link down is said at my name (on the rail %s: the dot alone), and goes once it is up', async (rail, word) => {
+    const { harness } = await renderMe({ rail })
+    const said = () => slot.querySelector('[role="status"][data-testid="link-down"]')
+    try {
+      expect(said()).toBeNull()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      await act(async () => link.os(false))
+      await act(async () => { vi.advanceTimersByTime(1_900) })
+      expect(said()).toBeNull() // @@@shown-down
+      await act(async () => { vi.advanceTimersByTime(100) })
+      expect(said()?.textContent).toBe(word)
+      await act(async () => link.os(true))
+      expect(said()).toBeNull()
+    } finally {
+      vi.useRealTimers()
       harness.cleanup()
     }
   })

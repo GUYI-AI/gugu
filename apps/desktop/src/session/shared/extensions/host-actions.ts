@@ -49,9 +49,15 @@ export type LinkClickSource = { message?: MessageItem; from?: SessionClickPlace 
  */
 export type SessionClickPlace = { kind: 'session'; projectId: string; sessionId: string };
 
+/** The commands a page gives its keys up for: to the next region, the one before, the message box. */
+export const PAGE_EXIT_COMMANDS = ['app.focusNextPane', 'app.focusPreviousPane', 'session.focusComposer'] as const;
+export type PageExitCommand = (typeof PAGE_EXIT_COMMANDS)[number];
+
 export type AppHostAction =
   | { kind: 'taskMessage'; text: string }
   | { kind: 'navigateTab'; delta: -1 | 1 }
+  /** One of the keys that lead out of the page was pressed in it (webview-policy). */
+  | { kind: 'leavePage'; command: PageExitCommand }
   | { kind: 'openAppModal'; page: AppModalPage }
   | { kind: 'closeAppModal'; id: string }
   | { kind: 'focusAppModalClose'; id: string }
@@ -66,8 +72,6 @@ export type AppHostAction =
   /** `gugu.dispatch` with `draft`: into the composer of the chat (the window brings it up), or of that agent's session. */
   | { kind: 'compose'; detail: AppComposeDetail }
   | { kind: 'compose'; sessionId: string; text: string }
-  /** #1925 `gugu.bindings.setPanel`: the page's own panel beside its bound conversation, collapsed or expanded. */
-  | { kind: 'conversationPanel'; collapsed: boolean }
   /** `gugu.showMessage` / `files.openWith`: the window that shows chats does it, bringing the chat up. */
   | { kind: 'showMessage'; detail: AppShowMessageDetail }
   | { kind: 'openWith'; detail: AppOpenWithDetail }
@@ -187,6 +191,15 @@ export interface EnablePlace {
 }
 export const HERE_ALL = 'here:all';
 
+/**
+ * Who an App is given to, as the host answers it: this computer's half (`hereGiven`, kept with the install) and the chats the
+ * account's rows give it at (`enabled`). The places themselves are drawn from the person's chat list (`placesOfChats`).
+ */
+export interface AppGiven {
+  hereGiven: string[];
+  enabled: string[];
+}
+
 /** An App installed here that did not come from a chat: where it came from (none when never kept) and its version. */
 export interface InstalledOver {
   from: AppOrigin | undefined;
@@ -245,6 +258,14 @@ export interface AppConsentRequester {
  */
 export interface AppInstallAsk {
   request: AppInstallConsentRequest;
+  approvalChatId?: string;
+}
+
+/** Host-only delivery. Only the locator and display names leave the session. */
+export interface AppApprovalDestination {
+  chatId: string;
+  agentUserId: string;
+  post: (itemId: string, app: string, agent: string) => void;
 }
 export const APP_INSTALL_OPTION = 'install';
 export const APP_INSTALL_DECLINE_OPTION = 'decline';

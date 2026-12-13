@@ -10,22 +10,26 @@ import { useAgentCardMention } from '@/components/chat/agentCardMention'
 import { GroupTopicsRows, TopicAttention } from '@/components/chat/GroupTopicsRows'
 import { MenuItem, MenuRow, MenuSeparator } from '@/components/ui/Menu'
 import { Popover } from '@/components/ui/Popover'
-import { ArrowLeft, PhoneChatChevronUp, Users } from '@/lib/icons'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ArrowLeft, Bot, Hash, PhoneChatChevronUp } from '@/lib/icons'
 import { useChatStore } from '@/store/chatContext'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
 import { useAgentSessionRow } from '../../components/session-watch/useAgentSessionRow'
 import { PhoneComposerControl, PhoneComposerControlRow } from '../composer/PhoneComposerControls'
 import { phoneTopicRows, roomAgentEntry, roomAgentsByRecentActivity, roomLineMark, roomTopicsDot } from './room-composer-models'
 import { PhoneAgentMenuItem, PhoneMenuRows, PhoneRoomMenu } from './PhoneRoomMenu'
+import '@/i18n/registerContactsCatalog'
 import '../../components/session-watch/create-controls-catalog'
 import './room-composer-catalog'
 import { phoneMenuBar } from '../composer/phone-menu-bar'
 
 type PhoneRoomComposerControlsProps = {
   keepVisibleWhileEditing?: boolean
+  belowDraft?: boolean
   chatId: string
   topics: readonly TopicSummary[]
   topicsReady: boolean
+  topicRead?: { failed: boolean; retry: () => void }
   current: { chatId: string; name: string } | null
   onPick: (topic: TopicSummary | null) => void
   members: readonly MemberProfileCardModel[]
@@ -39,7 +43,7 @@ export function PhoneRoomComposerControls(props: PhoneRoomComposerControlsProps)
   return <RoomComposerControls key={`${props.chatId}:${props.current?.chatId ?? ''}`} {...props} />
 }
 
-function RoomComposerControls({ keepVisibleWhileEditing, chatId, topics, topicsReady, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
+function RoomComposerControls({ belowDraft, keepVisibleWhileEditing, chatId, topics, topicsReady, topicRead, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
   const { t } = useTranslation('mobileRoomControls')
   const { t: tm } = useTranslation('messaging')
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
@@ -64,22 +68,23 @@ function RoomComposerControls({ keepVisibleWhileEditing, chatId, topics, topicsR
   }
   return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
     <PhoneComposerControlRow keepVisibleWhileEditing={keepVisibleWhileEditing}>
-      {menu.includes('topics') && <PhoneRoomMenu open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
-        control={<PhoneComposerControl label={t('topics')} menuExpanded={view === 'topics'} menuArrow={<RoomMenuArrow expanded={view === 'topics'} />} active={!!current} dot={roomTopicsDot(chatId, rows, chats)} testId="phone-room-topics" />}>
-        {!topicsReady && rows.length === 0 ? <MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}
+      {menu.includes('topics') && <PhoneRoomMenu belowDraft={belowDraft} open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
+        control={<PhoneComposerControl label={t('topics')} labelContent={belowDraft ? <Hash aria-hidden /> : null} menuExpanded={view === 'topics'} menuArrow={<RoomMenuArrow expanded={view === 'topics'} />} active={!!current} dot={roomTopicsDot(chatId, rows, chats)} testId="phone-room-topics" />}>
+        {topicRead?.failed ? <MenuRow><span role="alert" className="min-w-0 flex-1">{t('common.loadFailed', { ns: 'contacts' })}</span><Button variant="ghost" size="sm" onClick={topicRead.retry}>{t('retry')}</Button></MenuRow>
+          : !topicsReady && rows.length === 0 ? <AwaitingNetwork><MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow></AwaitingNetwork> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}
           lead={current && <>
             <MenuItem data-testid="phone-room-main" icon={<ArrowLeft />} mark={<TopicAttention calls={main.calls} unread={main.news} />} onClick={() => onPick(null)}>{tm('groupDetails.backToGroup')}</MenuItem>
             <MenuSeparator />
           </>} />}
       </PhoneRoomMenu>}
-      {menu.includes('agents') && <PhoneRoomMenu open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
-        control={<PhoneComposerControl label={t('agents')} menuExpanded={view === 'agents'} menuArrow={<RoomMenuArrow expanded={view === 'agents'} />} icon={<Users />} testId="phone-room-agents" />}>
+      {menu.includes('agents') && <PhoneRoomMenu belowDraft={belowDraft} open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
+        control={<PhoneComposerControl label={t('agents')} labelContent={belowDraft ? <Bot aria-hidden /> : null} menuExpanded={view === 'agents'} menuArrow={<RoomMenuArrow expanded={view === 'agents'} />} testId="phone-room-agents" />}>
         <PhoneMenuRows items={roster.ready && !roster.failed ? agents : []} nameOf={agent => agent.displayName}>
           {agent => <RoomAgentRow key={agent.id} profile={agent} userId={userId} openProfile={openProfile} draftChatId={current?.chatId ?? chatId} close={() => setView(null)}
             onOpen={onOpenAgent ? target => { if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />}
         </PhoneMenuRows>
         {roster.failed ? <MenuRow><span role="alert" className="min-w-0 flex-1">{t('failed')}</span><Button variant="ghost" size="sm" onClick={roster.retry}>{t('retry')}</Button></MenuRow>
-          : !roster.ready ? <MenuRow><span role="status">{t('loading')}</span></MenuRow>
+          : !roster.ready ? <AwaitingNetwork><MenuRow><span role="status">{t('loading')}</span></MenuRow></AwaitingNetwork>
             : agents.length === 0 && <MenuRow>{t('noAgents')}</MenuRow>}
       </PhoneRoomMenu>}
     </PhoneComposerControlRow>

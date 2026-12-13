@@ -24,7 +24,6 @@ export const teamSession = replica({
       || profile.membership.revision !== context.membership_revision) throw new TeamApiError('version_conflict')
     return { context, profile }
   },
-  refreshOnFocus: true,
   refreshEvery: 30_000,
 })
 

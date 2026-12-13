@@ -1,5 +1,3 @@
-import { useDevicePreferences } from '@/lib/devicePreferences'
-import { PHONE_STANDARD_CHAT_PX, scaledChatTextPx } from '@/mobile/textScale'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createSelectStore, sameShallow, useSelect, type SelectStore } from '@/lib/selectStore'
@@ -23,6 +21,9 @@ import { useLocale } from '@/i18n/useLocale'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
 import { Button } from '../ui/Button'
+import { IconButton } from '../ui/IconButton'
+import { X } from '@/lib/icons'
+import type { MentionPill } from './useMentionJump'
 import { Chip } from '../ui/Chip'
 import { MessageRow } from './MessageRow'
 import { MessageSenderProvider } from './MessageSenderProvider'
@@ -36,7 +37,7 @@ import { visibleReplyQuoteIds } from './replyQuoteVisibility'
 import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
 import { useLongPress } from '@/hooks/useLongPress'
-import { collapseSendGroups, newestDelivered, sameAlbums } from './messageAlbum'
+import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
 import { MessageAlbumContext } from './MessageAlbumContext'
 import { MessageQuoteSourceContext } from './messageQuoteSource'
 
@@ -87,7 +88,7 @@ function computeReadReceipt(
  */
 function withoutLiveStatus(profiles: Record<string, MemberProfileCardModel>): Record<string, MemberProfileCardModel> {
   const out: Record<string, MemberProfileCardModel> = {}
-  for (const [id, { agentStatus: _status, agentMeta: _meta, ...rest }] of Object.entries(profiles)) out[id] = rest
+  for (const [id, { agentStatus: _status, ...rest }] of Object.entries(profiles)) out[id] = rest
   return out
 }
 
@@ -366,7 +367,11 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
 
   return (
     // The row element itself (MessageRow) is drawn by the list: its position and flash change without this row's view.
-    <div ref={anchorRef} style={ROW_CONTENTS_STYLE} {...mentionGestures}>
+    // The files of a send drawn as this one row: a jump to any of them (messageRowElement) lands here.
+    <div ref={anchorRef} style={ROW_CONTENTS_STYLE} {...mentionGestures}
+      data-mention-album-members={!msg.retracted_at && !msg.unreadable && album
+        ? album.filter(member => !member.retracted_at && !member.unreadable)
+          .map(member => albumMemberPosition(member.id, member.seq)).join(' ') : undefined}>
       {view.showTimeDivider && (
         /* @@@ui-ruler 时间分隔 = Chip(小标签的唯一实现:18px 药丸、caption 字号、muted 底)。
            原来是这里自己拍的 10px 圆角 + 2/10 内距 + 裸 11px。 */
@@ -415,7 +420,7 @@ const MessageListSlot = memo(function MessageListSlot({ id, flash, seenRows, par
   )
 })
 const ROW_CONTENTS_STYLE: CSSProperties = { display: 'contents' }
-const ROW_STYLE: CSSProperties = { paddingBottom: 'max(0px, calc(var(--gg-message-row-gap, var(--spacing-xs)) + var(--message-density-padding, 0px)))' }
+const ROW_STYLE: CSSProperties = { paddingBottom: 'var(--gg-message-row-gap, var(--spacing-xs))' }
 // Keep this row out of the stream, but not display:none: Chromium would also suppress its open top-layer popover.
 const PARKED_STYLE: CSSProperties = { position: 'absolute', width: 0, height: 0, overflow: 'hidden', visibility: 'hidden' }
 // 分页的起点下标(prepend 时往下减);列表本身已按文档流排,这个数只剩窗口记账用。
@@ -425,7 +430,33 @@ const LIST_FRAME_STYLE: CSSProperties = { position: 'relative', display: 'flex',
 // gg-chat-list: the chat's width, which decides how many message action buttons show (messageBubbleChrome.css @@@message-actions).
 const LIST_SCROLLER_STYLE: CSSProperties = { flex: 1, minHeight: 0, position: 'relative', overflowX: 'hidden', overflowY: 'auto', outline: 'none', container: 'gg-chat-list / inline-size' }
 // 与底部「N 条新消息 ↓」同一身份(强调色药丸 + 浮层阴影),位置照微信放右上角。
-const UNREAD_ABOVE_STYLE: CSSProperties = { position: 'absolute', top: 'var(--spacing-md)', right: 'var(--spacing-md)', zIndex: 'var(--z-float)', borderRadius: 'var(--radius-xl)', fontSize: 'var(--font-caption)', boxShadow: 'var(--shadow-lift)' }
+const UNREAD_ABOVE_PLACE: CSSProperties = { position: 'absolute', top: 'var(--spacing-md)', right: 'var(--spacing-md)', zIndex: 'var(--z-float)', display: 'flex', alignItems: 'center', gap: 'var(--spacing-xs)' }
+const UNREAD_ABOVE_STYLE: CSSProperties = { borderRadius: 'var(--radius-xl)', fontSize: 'var(--font-caption)', boxShadow: 'var(--shadow-lift)' }
+const UNREAD_DISMISS_STYLE: CSSProperties = { borderRadius: 'var(--radius-xl)', background: 'var(--bg)', boxShadow: 'var(--shadow-lift)' }
+
+/**
+ * The 「↑ New messages」 pill (@@@6530) and its ×. While calls are left (`mentions`) it says how many and which way the
+ * next is, and each press goes to the next; then it is the plain pill again, shown while the first unread is above.
+ */
+function UnreadAbovePill({ unreadAbove, shown, mentions }: { unreadAbove: UnreadAbove | null | undefined; shown: boolean; mentions: MentionPill | null | undefined }) {
+  const { t } = useTranslation('messaging')
+  const pill = mentions
+    ? { label: t(mentions.below ? 'chatArea.unreadMentionsBelow' : 'chatArea.unreadMentionsAbove', { count: mentions.count }), calls: 0,
+        onJump: mentions.onJump, onDismiss: mentions.onDismiss, busy: mentions.busy }
+    : unreadAbove && shown ? { label: t('chatArea.unreadAbove'), calls: unreadAbove.calls, onJump: unreadAbove.onJump, onDismiss: unreadAbove.onDismiss, busy: false } : null
+  if (!pill) return null
+  return (
+    <div style={UNREAD_ABOVE_PLACE}>
+      <Button variant="primary" size="sm" data-unread-above="" data-unread-mention={mentions ? '' : undefined} aria-busy={pill.busy || undefined}
+        style={UNREAD_ABOVE_STYLE} onClick={() => { if (!pill.busy) pill.onJump() }}>
+        {pill.label}<TopicAttention calls={pill.calls} unread={false} />
+      </Button>
+      {pill.onDismiss && <IconButton size="sm" data-unread-dismiss="" aria-label={t('chatArea.dismissUnread')} title={t('chatArea.dismissUnread')}
+        style={UNREAD_DISMISS_STYLE} onClick={pill.onDismiss}><X /></IconButton>}
+    </div>
+  )
+}
+type UnreadAbove = { messageId: string; messageSeq: number; calls: number; onJump: () => void; onSeen?: () => void; onDismiss?: () => void }
 
 /**
  * 列表本体:整个消息窗口按文档流排(store 已把窗口限在 MAX_WINDOW 行内),滚动机制在 lib/flowList.ts。
@@ -448,6 +479,7 @@ export function MessageList({
   onStartReached,
   style,
   unreadAbove,
+  mentions,
   footer,
   readOnly = false,
 }: {
@@ -463,13 +495,14 @@ export function MessageList({
   style?: CSSProperties
   /** @@@6530 这次打开时的第一条未读:在视口上方时右上角出「↑ 新消息」,点了跳过去。 */
   /** The first unread (or first call) above the viewport; calls > 0 shows their count, as the list's red number. */
-  unreadAbove?: { messageId: string; messageSeq: number; calls: number; onJump: () => void; onSeen?: () => void } | null
+  unreadAbove?: UnreadAbove | null
+  /** The calls left to step through, from the same pill (useMentionJump). */
+  mentions?: MentionPill | null
   /** 接在最后一条后面、随消息流一起滚的那一格(助理聊天里它在处理时的打字气泡);窗口没到最新处时不画。 */
   footer?: ReactNode
   /** A list only looked at (a preview): its rows take no input and report no reads; rowProps from readOnlyRowProps. */
   readOnly?: boolean
 }): ReactNode {
-  const { t } = useTranslation('messaging')
   const accountId = useAuth().user?.id
   const scope = JSON.stringify([accountId, resetKey])
   const shown = useContext(SurfaceShownContext)
@@ -563,22 +596,7 @@ export function MessageList({
     } else if (rows.length > 0 && rows[0].message.seq > unreadAbove.messageSeq) unreadAt = -1
   }
   const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
-  const { chatFontSize, messageDensity } = useDevicePreferences()
-  const density = { compact: -1, standard: 0, loose: 1 }[messageDensity]
-  const phone = rowProps.mobile
-  const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE,
-    ...(chatFontSize === 'standard' ? {} : {
-      '--font-prose': `${scaledChatTextPx(16, chatFontSize, phone)}px`,
-      '--lh-prose': `${scaledChatTextPx(16, chatFontSize, phone) * 1.5}px`,
-      '--font-prose-phone': `${scaledChatTextPx(PHONE_STANDARD_CHAT_PX, chatFontSize, true)}px`,
-      '--lh-prose-phone': `${scaledChatTextPx(PHONE_STANDARD_CHAT_PX, chatFontSize, true) * 20 / PHONE_STANDARD_CHAT_PX}px`,
-      '--font-body': `${scaledChatTextPx(14, chatFontSize, phone)}px`,
-      '--lh-body': `${scaledChatTextPx(14, chatFontSize, phone) * 20 / 14}px`,
-      '--font-caption': `${scaledChatTextPx(12, chatFontSize, phone)}px`,
-      '--lh-caption': `${scaledChatTextPx(12, chatFontSize, phone) * 1.5}px`,
-    }),
-    ...(density === 0 ? {} : { '--message-density-padding': `${4 * density}px` }),
-    visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex, chatFontSize, density, phone])
+  const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex])
   return (
     <RowStoreContext.Provider value={rowStore}>
     <MessageAlbumContext.Provider value={albums}>
@@ -593,7 +611,7 @@ export function MessageList({
           <div aria-hidden data-chat-dock-reads="" data-chat-dock-padding="" className="h-[var(--chat-dock-h,0px)]" />
         </div>
       </div>
-      {unreadAbove && showUnreadAbove && <Button variant="primary" size="sm" data-unread-above="" style={UNREAD_ABOVE_STYLE} onClick={unreadAbove.onJump}>{t('chatArea.unreadAbove')}<TopicAttention calls={unreadAbove.calls} unread={false} /></Button>}
+      <UnreadAbovePill unreadAbove={unreadAbove} shown={showUnreadAbove} mentions={mentions} />
     </div>
     </MessageQuoteSourceContext.Provider>
     </MessageAlbumContext.Provider>

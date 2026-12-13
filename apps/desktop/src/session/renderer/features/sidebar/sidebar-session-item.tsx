@@ -396,6 +396,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
       }}
       onOpen={openSession}
       rowProps={{
+        'data-project-id': projectId,
         // 这一行可以拖进 composer 变成一枚 @ 提及(behavior session-page「把会话拖成 @」)。
         // ⚠️ 因此这里**不能**再 `onMouseDown preventDefault` —— 它原本只为「点这一行不抢焦点」
         // 而设,但拦掉 mousedown 的默认动作同时也拦掉了浏览器发起原生拖拽(headless Chromium

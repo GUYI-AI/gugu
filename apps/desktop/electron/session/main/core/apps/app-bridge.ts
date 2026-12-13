@@ -1143,25 +1143,6 @@ function pushContext(webContentsId: number): void {
   );
 }
 
-/**
- * #1925 Each page of this App the person works is told what `gugu.bindings.surface` answers it now — after the window's
- * report of what it draws beside the App's main page changed. A page elsewhere hears `unbound`.
- */
-export async function pushBindingSurfaces(appId: string): Promise<void> {
-  const { appBindingSurface, conversationSurfaceBinding } = await import('./app-unread-bindings');
-  // Uninstalled meanwhile: its pages are gone with it.
-  if (!appsService().isInstalled(appId)) return;
-  const name = conversationSurfaceBinding(appsService().get(appId).manifest);
-  if (!name) return;
-  for (const [webContentsId, binding] of [...bindings]) {
-    if (binding.extensionId !== appId || binding.operator.kind !== 'person') continue;
-    const surface = await appBindingSurface(appId, binding, { name }).catch(() => ({ name, state: 'unbound' as const }));
-    const contents = webContents.fromId(webContentsId);
-    if (bindings.get(webContentsId) !== binding || !contents || contents.isDestroyed()) continue;
-    sendEvent(contents, { type: 'bindingSurface', surface });
-  }
-}
-
 /** Re-pushes context to every open surface and background page — used when theme or language moves. */
 export function pushContextToAllSurfaces(): void {
   for (const id of bindings.keys()) pushContext(id);
@@ -2408,7 +2389,6 @@ const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
   ...pageDispatchHandlers,
   ...bindingDispatchHandlers({
     thePage,
-    setPanel: (page, collapsed) => deliver(page, { kind: 'conversationPanel', collapsed }),
     watchSchedules,
   }),
 };

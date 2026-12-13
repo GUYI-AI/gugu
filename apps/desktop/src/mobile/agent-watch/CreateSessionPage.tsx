@@ -28,12 +28,13 @@ import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
-import { AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
+import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { visibleMachines } from '../../components/session-watch/machine-list'
 import { createMachines, type CreateMachine } from '../../components/session-watch/create-target'
 import { CreateTarget, type CreationConfiguration } from '../../components/session-watch/CreateTarget'
+import { DeviceDirectoryRetry } from '../../components/session-watch/DeviceDirectoryRetry'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { connectionStateOf } from '@/components/connection/connectionState'
@@ -167,6 +168,7 @@ function editingMachineFor(place: Pick<ReturnType<typeof useNewTaskPlace>, 'mach
 }
 
 export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
+  const { t } = useTranslation('main')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones, loading, error } = useDevicesStore()
@@ -197,7 +199,9 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
       <AgentCreationBody testId="agent-watch-create-empty" hint={tFlow('chooseRunLocation')} draftKey={draftKey ?? ''}
         groupName={agentCardGroup?.name} prompts={[]} controls={<div className="gg-aw-create-unavailable">
           {target(false)}{place.overlay}
-          {place.unavailable && !loading && !error && <>
+          {!loading && error && devices.length === 0 ? (
+            <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
+          ) : place.unavailable && !loading && !error && <>
             <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
             <PhoneHostSetupEntry />
           </>}

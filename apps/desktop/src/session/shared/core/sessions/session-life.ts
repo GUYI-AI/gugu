@@ -34,6 +34,8 @@ export interface LifeView {
   };
   /** A start continues the engine's own session (said as restoring), not a new one; absent on older hosts. */
   readonly resumes?: boolean;
+  /** A start failure held until the person chooses a recovery action. */
+  readonly awaitsPerson?: true;
   readonly hold: Hold['reason'] | null;
   /**
    * at = the failed startup stage; null = an effect fault outside any stage. step = inside `channel`, the engine step it

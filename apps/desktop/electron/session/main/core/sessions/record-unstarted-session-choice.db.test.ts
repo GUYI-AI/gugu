@@ -100,6 +100,18 @@ describe('recordUnstartedSessionChoice', () => {
     });
   });
 
+  it('keeps the same-spelled Codex subscription and Gugu platform model on different routes', async () => {
+    const model = 'gpt-6.2-sol';
+    await recordUnstartedSessionChoice({ sessionId: 'acp-1', reason: 'model-switch', model, modelSource: 'own', effort: 'high' });
+    expect(config('acp-1')).toMatchObject({ model, effort: 'high' });
+    await expect(sessionPlatformModel('acp-1')).resolves.toBeNull();
+
+    await recordUnstartedSessionChoice({ sessionId: 'acp-1', reason: 'model-switch', model, modelSource: 'platform', effort: 'medium' });
+    expect(config('acp-1')).not.toHaveProperty('model');
+    expect(config('acp-1')).toMatchObject({ effort: 'medium' });
+    await expect(sessionPlatformModel('acp-1')).resolves.toEqual({ modelId: model });
+  });
+
   it('refuses a call without a billing path, and a call that records nothing', async () => {
     await expect(recordUnstartedSessionChoice({
       sessionId: 'pty-1', reason: 'model-switch', model: 'glm-5.3-flash',
