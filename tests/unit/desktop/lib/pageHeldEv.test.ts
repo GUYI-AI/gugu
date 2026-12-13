@@ -18,15 +18,14 @@ it('an older page lands as of the held number; the merged range keeps following 
   const me = crypto.randomUUID()
   initializeMessages(me)
   // open_chat's tail: 52..81 as of the conversation's 81.
-  await ingestMessages(me, { writes: [{ type: 'chatAccess', access: { chatId: 'g', ownMember: true } }], revisions: [],
-    ranges: [{ chatId: 'g', threadRootId: null, fromSeq: 52, toSeq: 81, ev: 81 }] })
+  await ingestMessages(me, { writes: [{ type: 'chatAccess', access: { chatId: 'g', viewV: 1 } }],     ranges: [{ chatId: 'g', threadRootId: null, fromSeq: 52, toSeq: 81, ev: 81 }] })
   const held = await heldMessageEv(me, 'g')
   expect(held).toBe(81)
   // The older page: rows last changed at 1..51.
   await ingestMessagePage(me, Array.from({ length: 51 }, (_, i) => row(i + 1, i + 1)), held, 'g', 60, 52)
   expect((await readMessageCoverage(me, 'g')).ranges).toEqual([{ chatId: 'g', threadRootId: null, fromSeq: 1, toSeq: 81, ev: 81 }])
   // A recall on the channel moves the whole range on.
-  await ingestMessages(me, { writes: [{ type: 'delete', chatId: 'g', id: 'm5' }], revisions: [], channel: { chatId: 'g', from: 81, to: 82 } })
+  await ingestMessages(me, { writes: [{ type: 'delete', chatId: 'g', id: 'm5' }], channel: { chatId: 'g', from: 81, to: 82 } })
   expect((await readMessageCoverage(me, 'g')).ranges).toEqual([{ chatId: 'g', threadRootId: null, fromSeq: 1, toSeq: 81, ev: 82 }])
 })
 
@@ -35,9 +34,8 @@ it('a page answers its rows as the store holds them: a row the channel changed s
   vi.stubGlobal('indexedDB', factory); vi.stubGlobal('IDBKeyRange', IDBKeyRange)
   const me = crypto.randomUUID()
   initializeMessages(me)
-  await ingestMessages(me, { writes: [{ type: 'chatAccess', access: { chatId: 'g', ownMember: true } },
-    { type: 'put', message: { ...row(2, 82), content: 'edited 2' } }, { type: 'delete', chatId: 'g', id: 'm3' }], revisions: [],
-    ranges: [{ chatId: 'g', threadRootId: null, fromSeq: 4, toSeq: 4, ev: 82 }] })
+  await ingestMessages(me, { writes: [{ type: 'chatAccess', access: { chatId: 'g', viewV: 1 } },
+    { type: 'put', message: { ...row(2, 82), content: 'edited 2' } }, { type: 'delete', chatId: 'g', id: 'm3' }],     ranges: [{ chatId: 'g', threadRootId: null, fromSeq: 4, toSeq: 4, ev: 82 }] })
   const shown = await ingestMessagePage(me, [row(1, 1), row(2, 2), row(3, 3)], 81, 'g', 60, 4)
   expect(shown.map(message => [message.seq, message.content])).toEqual([[1, 'seed 1'], [2, 'edited 2']])
 })

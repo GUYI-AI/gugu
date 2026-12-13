@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { isImeComposing } from '@/lib/ime';
 import { createPortal } from 'react-dom';
 import { ChevronDown, type IconComponent } from '@/lib/icons';
+import { isDom } from '@shared/dom-realm';
 import { scrollingAncestor, useFitInScroller } from './use-fit-in-scroller';
 
 /**
@@ -56,19 +58,26 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
       const target = event.target as Node;
       if (!panel.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
     doc.addEventListener('pointerdown', onDown, true);
-    doc.addEventListener('keydown', onKey, true);
-    return () => {
-      doc.removeEventListener('pointerdown', onDown, true);
-      doc.removeEventListener('keydown', onKey, true);
-    };
+    return () => doc.removeEventListener('pointerdown', onDown, true);
   }, [open]);
   return (
     <MarketShellContext.Provider value={{
       places: { rail, search: searchPlace, tools, add: addPlace }, setRailLabel, closeRail: () => setOpen(false),
     }}>
-      <div className="mk-shell" data-testid="market-shell">
+      <div className="mk-shell" data-testid="market-shell" onKeyDownCapture={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)) return;
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        if (!open || !button.current?.getClientRects().length) {
+          // Leave the native search clear to the field, not the surrounding Sheet.
+          if (isDom(event.target, 'HTMLInputElement') && event.target.type === 'search' && event.target.value) event.stopPropagation();
+          return;
+        }
+        // Tab may have reached the search box. Dismiss the rail without blurring or clearing the query.
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }}>
         <div className="mk-bar mk-market-header">{tabs}</div>
         <div className="mk-shell-body">
           <div className="mk-shell-columns" ref={columns}>

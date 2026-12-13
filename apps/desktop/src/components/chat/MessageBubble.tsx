@@ -375,7 +375,7 @@ export const MessageBubble = memo(function MessageBubble({
               // #1323 模块3 — 撤回文字 --faint-fg→--muted-fg(原偏淡)
               <span className="gg-md-tail-room-inline" style={{ color: 'var(--muted-fg)', fontStyle: 'italic', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>{placeholder}</span>
             ) : (
-              <div className={timeInline ? 'gg-md-tail-room' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>
+              <div className={timeInline ? 'gg-md-tail-room' : undefined} style={{ display: 'flex', flexDirection: 'column', alignItems: bubbleless && msg.is_mine ? 'flex-end' : 'flex-start', gap: '4px', '--gg-md-tail-text': timestamp.tailText } as React.CSSProperties}>
                 {failure ? <AgentReplyFailureBody message={msg} /> : <MessageBody message={msg} singleEmoji={emoji ?? null} compact={compactMobile} isGroup={isGroup} senderName={avatarName} time={replyQuote ? <>{replyQuote}{timestamp.text}</> : timestamp.text} star={timestamp.star} mention={mentionRender} memberProfiles={memberProfiles} onOpenTopic={onOpenTopic} onOpenFile={onOpenFile} onShowAnnotationSource={onShowMessage} />}
               </div>
             )}

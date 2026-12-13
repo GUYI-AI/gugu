@@ -5,7 +5,7 @@ import { useAppActive } from '@/lib/onScreenChat'
 import { useAuth } from '@/store/auth'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { holdMessageFigureViews, messageFigureSlots, useMessageFigureRows } from './messageFigureRetention'
-import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref } from 'react'
+import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEvent } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
@@ -21,7 +21,6 @@ import { useLocale } from '@/i18n/useLocale'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
 import { Button } from '../ui/Button'
-import { IconButton } from '../ui/IconButton'
 import { X } from '@/lib/icons'
 import type { MentionPill } from './useMentionJump'
 import { Chip } from '../ui/Chip'
@@ -88,7 +87,7 @@ function computeReadReceipt(
  */
 function withoutLiveStatus(profiles: Record<string, MemberProfileCardModel>): Record<string, MemberProfileCardModel> {
   const out: Record<string, MemberProfileCardModel> = {}
-  for (const [id, { agentStatus: _status, agentMeta: _meta, ...rest }] of Object.entries(profiles)) out[id] = rest
+  for (const [id, { agentStatus: _status, ...rest }] of Object.entries(profiles)) out[id] = rest
   return out
 }
 
@@ -321,6 +320,9 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
   const onSenderAvatar = (event: { target: EventTarget }) => (event.target as Element).closest('[data-message-sender-id]') !== null
   const mentionGestures = mentionTarget ? {
     ...avatarLongPress,
+    onTouchStart: (event: TouchEvent<HTMLDivElement>) => {
+      if (onSenderAvatar(event)) avatarLongPress.onTouchStart(event)
+    },
     onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
       if (!onSenderAvatar(event)) return
       mentionedThisPress.current = false
@@ -430,9 +432,7 @@ const LIST_FRAME_STYLE: CSSProperties = { position: 'relative', display: 'flex',
 // gg-chat-list: the chat's width, which decides how many message action buttons show (messageBubbleChrome.css @@@message-actions).
 const LIST_SCROLLER_STYLE: CSSProperties = { flex: 1, minHeight: 0, position: 'relative', overflowX: 'hidden', overflowY: 'auto', outline: 'none', container: 'gg-chat-list / inline-size' }
 // 与底部「N 条新消息 ↓」同一身份(强调色药丸 + 浮层阴影),位置照微信放右上角。
-const UNREAD_ABOVE_PLACE: CSSProperties = { position: 'absolute', top: 'var(--spacing-md)', right: 'var(--spacing-md)', zIndex: 'var(--z-float)', display: 'flex', alignItems: 'center', gap: 'var(--spacing-xs)' }
-const UNREAD_ABOVE_STYLE: CSSProperties = { borderRadius: 'var(--radius-xl)', fontSize: 'var(--font-caption)', boxShadow: 'var(--shadow-lift)' }
-const UNREAD_DISMISS_STYLE: CSSProperties = { borderRadius: 'var(--radius-xl)', background: 'var(--bg)', boxShadow: 'var(--shadow-lift)' }
+const UNREAD_ABOVE_PLACE: CSSProperties = { position: 'absolute', top: 'var(--spacing-md)', right: 'var(--spacing-md)', zIndex: 'var(--z-float)', display: 'flex', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-lift)' }
 
 /**
  * The 「↑ New messages」 pill (@@@6530) and its ×. While calls are left (`mentions`) it says how many and which way the
@@ -448,11 +448,13 @@ function UnreadAbovePill({ unreadAbove, shown, mentions }: { unreadAbove: Unread
   return (
     <div style={UNREAD_ABOVE_PLACE}>
       <Button variant="primary" size="sm" data-unread-above="" data-unread-mention={mentions ? '' : undefined} aria-busy={pill.busy || undefined}
-        style={UNREAD_ABOVE_STYLE} onClick={() => { if (!pill.busy) pill.onJump() }}>
+        className="rounded-[inherit] border-0 text-[length:var(--font-caption)] not-last:rounded-r-none not-last:pr-1" onClick={() => { if (!pill.busy) pill.onJump() }}>
         {pill.label}<TopicAttention calls={pill.calls} unread={false} />
       </Button>
-      {pill.onDismiss && <IconButton size="sm" data-unread-dismiss="" aria-label={t('chatArea.dismissUnread')} title={t('chatArea.dismissUnread')}
-        style={UNREAD_DISMISS_STYLE} onClick={pill.onDismiss}><X /></IconButton>}
+      {pill.onDismiss && <Button variant="primary" size="sm" data-unread-dismiss="" aria-label={t('chatArea.dismissUnread')} title={t('chatArea.dismissUnread')}
+        className="w-[var(--control-h-sm)] justify-end rounded-[inherit] rounded-l-none border-0 px-0 max-[719px]:w-[var(--control-h-touch)]" onClick={pill.onDismiss}>
+        <X className="h-[var(--icon-sm)] w-[var(--control-h-sm)]" />
+      </Button>}
     </div>
   )
 }

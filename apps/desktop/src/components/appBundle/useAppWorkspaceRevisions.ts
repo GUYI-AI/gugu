@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels'
 import { fetchInChunks } from '@gugu/core/shared/inChunks'
-import { readDeviceRevision, readMemberRosterRevision, readRenamedMembers, readWorkspaceChanges } from '../../lib/accountRevisionCoordinator'
+import { readDeviceRevision, readRenamedMembers, readWorkspaceChanges } from '../../lib/account/accountEvents'
+import { subscribeRosterChanges } from '../../lib/rosterChanges'
 import { rendererLogger } from '../../lib/log'
 import { refreshFolderFiles } from '../../lib/attachmentState'
 import { chatDb } from '../../lib/supabase'
@@ -29,10 +30,9 @@ const log = rendererLogger('chat/extension-workspace-revisions')
 export function useAppWorkspaceRevisions(): void {
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   useEffect(() => {
-    // Skipped revisions (a snapshot replaced the replay) name no file or member: the open files' names and every page's
-    // files and members are read again.
+    // Skipped revisions (a snapshot replaced the replay) name no file or member: every page's files and members are read
+    // again.
     const skipped = async () => {
-      void refreshFolderFiles([...openFileIds()])
       if (platform.capabilities.agentRuntime) await rpc.extensions.accountRevisionsSkipped()
     }
     const workspace = subscribeAccountRevision('workspace_changed', async (operations) => {
@@ -55,16 +55,14 @@ export function useAppWorkspaceRevisions(): void {
         updateFileNames(files, HERE_HOST ? (await fetchInstalledApps(HERE_HOST)).manifests : [])
       }))
     }, skipped)
-    // 摩擦单 F36: who is in the chat is part of an App page's context; the same bus says when a member row changed, and
-    // who and whether they left — main reads the members again only when that moved who is there (`rosterMoved`).
-    const members = subscribeAccountRevision('chat_members_changed', (operations) => {
+    // 摩擦单 F36: who is in the chat is part of an App page's context; a room's roster cell says who came or left
+    // (@@@roster-changes) — main reads the members again only when that moved who is there (`rosterMoved`).
+    const members = subscribeRosterChanges((_viewer, changes) => {
       if (!platform.capabilities.agentRuntime) return
-      const changes = operations.map((operation) => readMemberRosterRevision(operation.payload))
-      if (changes.length === 0) return
-      void rpc.extensions.chatMembersChanged({ changes }).catch((error: unknown) => {
+      void rpc.extensions.chatMembersChanged({ changes: [...changes] }).catch((error: unknown) => {
         log.warn({ error: error instanceof Error ? error.message : String(error) }, 'telling App pages their chat members changed failed')
       })
-    }, () => undefined) // `skipped` (workspace_changed) reads the members too
+    })
     // A name or face is the person's, not a member row's: no chat_members_changed comes for it (`MemberChange.renamed`).
     const renamed = subscribeAccountRevision('agent_changed', (operations) => {
       const renamed = readRenamedMembers(operations.map((operation) => operation.payload))

@@ -1,6 +1,6 @@
 // 通讯录(ContactsPanel)和它拆出去的详情页(ContactDetail)共用的样式与小函数:原样从 ContactsPanel.tsx 搬出(那个文件行数冻结、只减不增)。
 import type { KeyboardEvent } from 'react'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { formatDate, i18n } from '../../i18n'
 import { cn } from '@/lib/cn'
 
@@ -49,7 +49,7 @@ export function formatDateTime(value?: string | null): string {
   })
 }
 
-export function getAgentProjectPath(contact: ContactUser): string | null {
+export function getAgentProjectPath(contact: ContactWithProfile): string | null {
   if (contact.project_path) return contact.project_path
   const match = contact.bio?.match(/项目目录：\s*([^·]+)/)
   return match?.[1]?.trim() || null
@@ -61,12 +61,12 @@ export function groupChatListTitle(): string {
   return ct('panel.groupSectionTitle')
 }
 
-export function groupChatListCountLabel(count: number): string {
-  return ct('panel.groupCount', { count })
+export function groupChatListCountLabel(count: number | undefined): string | undefined {
+  return count === undefined ? undefined : ct('panel.groupCount', { count })
 }
 
-export function groupChatSummaryLabel(count: number): string {
-  return ct('panel.groupCountSummary', { count })
+export function groupChatSummaryLabel(count: number | undefined): string | undefined {
+  return count === undefined ? undefined : ct('panel.groupCountSummary', { count })
 }
 
 // @@@ui-ruler 资料卡只吃尺子:头像 --avatar-xl(96)、名字 --font-size-xl、状态/号码 --font-body、
@@ -92,9 +92,9 @@ export const profileCardStyles = {
   aliasRow: 'gg-c-cpane-alias mt-5 flex w-[360px] max-w-full items-center gap-4',
   aliasLabel: 'shrink-0 text-sm text-[var(--text-secondary)]',
   aliasBox:
-    'group/alias relative flex min-w-0 flex-1 items-center rounded-[var(--radius-control)] bg-transparent transition-[background] duration-[var(--dur-fast)] hover:[background:var(--bg-secondary)] focus-within:[background:var(--bg-secondary)]',
+    'group/alias relative flex min-w-0 flex-1 items-center',
   aliasInput:
-    'h-9 w-full min-w-0 border-0 bg-transparent pl-3 pr-9 text-sm text-[var(--fg)] outline-none [font-family:inherit] placeholder:text-[var(--muted-fg)]',
+    'h-9 w-full rounded-[var(--radius-control)] pl-3 pr-9 text-sm text-[var(--fg)] hover:bg-[var(--bg-secondary)]',
   // owner:铅笔悬停才出现;正在输入时也收起(它只是「可编辑」的提示,不是按钮)
   aliasPen:
     'pointer-events-none absolute right-3 text-[var(--faint-fg)] opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover/alias:opacity-100 group-focus-within/alias:opacity-0',

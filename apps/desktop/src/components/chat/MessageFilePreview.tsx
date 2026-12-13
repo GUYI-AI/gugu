@@ -299,7 +299,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         if (holder) throw new OfflinePreviewRead(holder, error)
         throw error
       }
-    }, { networkMode: 'always', retry: (failures, error) => {
+    }, { retry: (failures, error) => {
       if (!live || failures >= 3 || error instanceof OfflinePreviewRead || !previewFailure(error, t).retryable) return false
       setProgress('retrying')
       return true

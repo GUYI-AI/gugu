@@ -18,7 +18,7 @@ import {
   type SessionTuiStartInfo as EmdashPtySessionpageStartInfo,
 } from './sessionpage/session-tui-host-start'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
-import { findInjectionContract, hasCredentialSink, terminalSettingsOnly } from './engine-injection-contract'
+import { findInjectionContract, hasCredentialSink } from './engine-injection-contract'
 import { definedEnv } from './process-args'
 import { teardownSessionpageSessionRuntimes } from './sessionpage/sessionpage-session-runtime-registry'
 import {
@@ -204,14 +204,15 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
     })
     platformPromise.catch(() => undefined)
     const providerStartedAt = Date.now()
-    const overridePromise = startSessionTuiHost(sessionTuiHostContext, info, platformPromise.then((it) => it.platform))
-    // The outer PTY teardown starts only after this hook returns. A bundle failure can
-    // precede even the lease response; release only this launch's new document.
+    const forProvider = platformPromise.then(it => it.platform)
+    forProvider.catch(() => undefined)
+    const overridePromise = startSessionTuiHost(sessionTuiHostContext, info, forProvider)
+    overridePromise.catch(() => undefined)
     const [{ platform, reusedHeld }, override] = await Promise.all([platformPromise, overridePromise]).catch(async error => {
-      if (!terminalSettingsOnly(findInjectionContract(info.providerId, 'tui'))) throw error
-      const { platform, reusedHeld } = await platformPromise
-      if (!reusedHeld && platform.settingsDocumentPath && platform.accessSessionId) {
-        await sessionpagePlatformHooks.release(info.sessionId, platform.accessSessionId)
+      // The provider can fail before the concurrent issue finishes, before local-session owns teardown.
+      const issued = await platformPromise.catch(() => null)
+      if (issued && !issued.reusedHeld && issued.platform.accessSessionId) {
+        await sessionpagePlatformHooks.release(info.sessionId, issued.platform.accessSessionId)
       }
       throw error
     })

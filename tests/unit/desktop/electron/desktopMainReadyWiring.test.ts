@@ -50,6 +50,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     isDevtoolsLocked: () => false, devtoolsLockLogger: {},
     hasSingleInstanceLock: options.ownsLock ?? true,
     SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
+    onElectronCloudResponse: noop, notifyRendererCloudAnswered: noop,
     getAppGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
     remoteFileTempRoot: '/scratch', recordDeviceSleep: noop, notifyRendererForeground: noop, resumeAccountMessaging: noop,
     state: {
@@ -70,6 +71,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     sweepStaleRendezvousSocksNow: async () => 0,
     getSessionpageLocalDelivery: noop, onSessionpageSessionLive: noop, createBootOwnerReader: () => noop,
     readAuth: noop, invokeRendererAuth: noop, createSessionMessageRouter: noop,
+    rendererAccountKnown: Promise.withResolvers<void>(),
     createSenderBinding: noop, createLocalSessionsOfAgents: noop, createRemoteCaller: noop, createResolvePrefixes: noop,
     createUnifiedSessionMessage: noop, setLocalSessionActionDispatcher: noop, createLocalSessionActionDispatcher: noop,
     crossMachine: noop, deviceActionCaller: noop, deviceActionsRuntime: noop, localSessionPeers: [],

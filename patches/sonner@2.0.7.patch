@@ -1,0 +1,66 @@
+diff --git a/dist/index.d.mts b/dist/index.d.mts
+--- a/dist/index.d.mts
++++ b/dist/index.d.mts
+@@ -96,4 +96,5 @@
+ } | string | number;
+ interface ToasterProps {
++    endTouchRef?: React.Ref<() => void>;
+     id?: string;
+     invert?: boolean;
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -96,4 +96,5 @@
+ } | string | number;
+ interface ToasterProps {
++    endTouchRef?: React.Ref<() => void>;
+     id?: string;
+     invert?: boolean;
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -587,4 +587,5 @@
+     ]);
+     React__default.default.useEffect(()=>{
++        if (removed) return;
+         if (toast.promise && toastType === 'loading' || toast.duration === Infinity || toast.type === 'loading') return;
+         let timeoutId;
+@@ -617,4 +618,5 @@
+         return ()=>clearTimeout(timeoutId);
+     }, [
++        removed,
+         expanded,
+         interacting,
+@@ -947,4 +949,8 @@
+     const [expanded, setExpanded] = React__default.default.useState(false);
+     const [interacting, setInteracting] = React__default.default.useState(false);
++    React__default.default.useImperativeHandle(props.endTouchRef, ()=>()=>{
++        setInteracting(false);
++        setExpanded(false);
++    }, []);
+     const [actualTheme, setActualTheme] = React__default.default.useState(theme !== 'system' ? theme : typeof window !== 'undefined' ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' : 'light');
+     const listRef = React__default.default.useRef(null);
+diff --git a/dist/index.mjs b/dist/index.mjs
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -580,4 +580,5 @@
+     ]);
+     React.useEffect(()=>{
++        if (removed) return;
+         if (toast.promise && toastType === 'loading' || toast.duration === Infinity || toast.type === 'loading') return;
+         let timeoutId;
+@@ -610,4 +611,5 @@
+         return ()=>clearTimeout(timeoutId);
+     }, [
++        removed,
+         expanded,
+         interacting,
+@@ -940,4 +942,8 @@
+     const [expanded, setExpanded] = React.useState(false);
+     const [interacting, setInteracting] = React.useState(false);
++    React.useImperativeHandle(props.endTouchRef, ()=>()=>{
++        setInteracting(false);
++        setExpanded(false);
++    }, []);
+     const [actualTheme, setActualTheme] = React.useState(theme !== 'system' ? theme : typeof window !== 'undefined' ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' : 'light');
+     const listRef = React.useRef(null);

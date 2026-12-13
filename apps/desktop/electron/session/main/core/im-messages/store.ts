@@ -3,13 +3,9 @@ import type { ImMessageBatch, ImMessagePage, MessageKey } from '@shared/core/im-
 import { messageStoreOperations, requireId, type ChatAccessRow, type MessageStoreAdapter } from '@shared/core/im-message-store'
 import { encodeRest, restore, reusingStatements, type MessageSqlDatabase, type StoredMessage } from './message-row'
 
-type AccessRecord = { chat_id: string; source_chat_id: string | null; own_member: number | null; membership_revoked: number;
-  archived: number; membership_revision: string | null; chat_revision: string | null; view_v: number | null }
+type AccessRecord = { chat_id: string; source_chat_id: string | null; view_v: number | null }
 
-const accessRow = (row: AccessRecord): ChatAccessRow => ({ chatId: row.chat_id, sourceChatId: row.source_chat_id,
-  ownMember: row.own_member === null ? null : row.own_member === 1, membershipRevoked: row.membership_revoked === 1,
-  archived: row.archived === 1, membershipRevision: row.membership_revision, chatRevision: row.chat_revision,
-  viewV: row.view_v ?? null })
+const accessRow = (row: AccessRecord): ChatAccessRow => ({ chatId: row.chat_id, sourceChatId: row.source_chat_id, viewV: row.view_v })
 
 /** The session SQLite adapter of the shared message store contract: storage only, every rule is in the contract. */
 function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): MessageStoreAdapter {
@@ -20,23 +16,23 @@ function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): Messa
   return {
     transaction: body => connection.transaction(body)(),
     row(id) {
-      const row = get('SELECT * FROM im_messages WHERE account_id=? AND id=?', id) as (StoredMessage & { claimed_revision: string | null }) | undefined
-      return row && { message: restore(row), claimedRevision: row.claimed_revision }
+      const row = get('SELECT * FROM im_messages WHERE account_id=? AND id=?', id) as StoredMessage | undefined
+      return row && { message: restore(row) }
     },
-    putRow(message, claimedRevision) {
+    putRow(message) {
       const row = connection.prepare(`INSERT INTO im_messages
         (account_id, id, chat_id, thread_root_id, seq, sender_user_id, created_at, content_type, content,
-         is_whisper, to_user_ids, file_item_id, rest, claimed_revision)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         is_whisper, to_user_ids, file_item_id, rest)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(account_id, id) DO UPDATE SET chat_id=excluded.chat_id,
           thread_root_id=excluded.thread_root_id, seq=excluded.seq, sender_user_id=excluded.sender_user_id,
           created_at=excluded.created_at, content_type=excluded.content_type, content=excluded.content,
           is_whisper=excluded.is_whisper, to_user_ids=excluded.to_user_ids,
-          file_item_id=excluded.file_item_id, rest=excluded.rest, claimed_revision=excluded.claimed_revision
+          file_item_id=excluded.file_item_id, rest=excluded.rest
         RETURNING rowid`).get(accountId, message.id, message.chat_id, message.thread_root_id ?? null,
         message.seq, message.sender_user_id, message.created_at, message.content_type, message.content,
         Number(message.is_whisper === true), JSON.stringify(message.to_user_ids), message.file_item_id ?? null,
-        encodeRest(message), claimedRevision) as { rowid: number }
+        encodeRest(message)) as { rowid: number }
       return restore(connection.prepare('SELECT * FROM im_messages WHERE rowid=?').get(row.rowid) as StoredMessage)
     },
     deleteRows(chatId, ids) {
@@ -91,24 +87,14 @@ function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): Messa
       return row && accessRow(row)
     },
     putAccess(row) {
-      run(`INSERT INTO im_message_chats(account_id,chat_id,source_chat_id,own_member,membership_revoked,archived,
-        membership_revision,chat_revision,view_v) VALUES (?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(account_id,chat_id) DO UPDATE SET source_chat_id=excluded.source_chat_id,own_member=excluded.own_member,
-        membership_revoked=excluded.membership_revoked,archived=excluded.archived,membership_revision=excluded.membership_revision,
-        chat_revision=excluded.chat_revision,view_v=excluded.view_v`,
-      row.chatId, row.sourceChatId, row.ownMember === null ? null : Number(row.ownMember), Number(row.membershipRevoked),
-      Number(row.archived), row.membershipRevision, row.chatRevision, row.viewV)
+      run(`INSERT INTO im_message_chats(account_id,chat_id,source_chat_id,view_v) VALUES (?,?,?,?)
+        ON CONFLICT(account_id,chat_id) DO UPDATE SET source_chat_id=excluded.source_chat_id,view_v=excluded.view_v`,
+      row.chatId, row.sourceChatId, row.viewV)
     },
     accessChildren: sourceChatId => (all('SELECT * FROM im_message_chats WHERE account_id=? AND source_chat_id=?',
       sourceChatId) as AccessRecord[]).map(accessRow),
-    throughRevision: () => (get('SELECT through_revision FROM im_message_accounts WHERE account_id = ?') as
-      { through_revision: string } | undefined)?.through_revision ?? null,
-    setThroughRevision(revision) {
-      run(`INSERT INTO im_message_accounts(account_id, through_revision) VALUES (?, ?)
-        ON CONFLICT(account_id) DO UPDATE SET through_revision=excluded.through_revision`, revision)
-    },
     clear() {
-      for (const table of ['im_messages', 'im_message_tombstones', 'im_message_accounts', 'im_message_chats', 'im_message_ranges', 'im_message_overlays']) {
+      for (const table of ['im_messages', 'im_message_tombstones', 'im_message_chats', 'im_message_ranges', 'im_message_overlays']) {
         run(`DELETE FROM ${table} WHERE account_id = ?`)
       }
     },
@@ -141,7 +127,6 @@ export function createImMessageStore(database: MessageSqlDatabase) {
     hiddenIds: (accountId: string, messages: readonly MessageKey[]) => account(accountId).hiddenIds(messages),
     windows: (accountId: string, chatIds: string[], limit: number): MessageItem[] => account(accountId).windows(chatIds, limit),
     page: (accountId: string, options: ImMessagePage) => account(accountId).page(options),
-    throughRevision: (accountId: string) => account(accountId).throughRevision(),
     coverage: (accountId: string, chatId: string) => account(accountId).coverage(chatId),
     clearAccount: (accountId: string) => account(accountId).clear(),
     /** Native trusted-deletion receiver only; never included in the RPC controller. */

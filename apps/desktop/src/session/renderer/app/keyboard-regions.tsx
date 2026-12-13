@@ -17,7 +17,7 @@ import { focusScreenBlock } from './screen-layout-actions';
 
 /**
  * @@@keyboard-regions - moving about without the mouse. A region is a list or a page on the screen, left to right: the
- * conversation list, topics, agents, then each pane's page. The F6 pair moves real focus between them; on a row (a topic, an agent, a
+ * conversation list, agents, topics, then each pane's page. The F6 pair moves real focus between them; on a row (a topic, an agent, a
  * message, a listed file) j/k walk, J/K walk five, digits first count, Enter opens. The regions are read from the DOM
  * at the keypress, so a folded column, a split screen and a popped-out window need no case of their own.
  */
@@ -79,8 +79,12 @@ function regionsOf(doc: Document): HTMLElement[] {
   const blocks = all(root, '[data-screen-block]').filter((block) => onScreen(block) && !panes.some((pane) => sameBlock(block, pane)));
   const pages = panes.length + blocks.length > 0 ? [...panes, ...blocks] : all(root, '[data-workspace-content-surface]').filter(onScreen);
   return [...sections, ...pages]
-    .map((frame) => ({ frame, box: elementBox(frame) }))
-    .sort((a, b) => a.box.left - b.box.left || a.box.top - b.box.top)
+    .map((frame) => {
+      // Topics and My agents share a column. Moving left from chat reaches topics first.
+      const column = frame.closest<HTMLElement>('[data-region="inner-sidebar"]') ?? frame;
+      return { frame, box: elementBox(column), order: frame.dataset.innerSidebarSection === 'topics' ? 1 : 0 };
+    })
+    .sort((a, b) => a.box.left - b.box.left || a.box.top - b.box.top || a.order - b.order)
     .map(({ frame }) => frame);
 }
 

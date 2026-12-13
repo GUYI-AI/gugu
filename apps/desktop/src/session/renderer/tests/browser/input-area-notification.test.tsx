@@ -17,8 +17,11 @@ import { writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import type { Session } from '@supabase/supabase-js'
 import type { ChatMessageComposerProps } from '@/components/chat/chatComposerModels'
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { ChatStoreProvider, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore } from '@/store/chatContext'
+import { chatStore, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { writeComposer } from '../../../../../../../tests/support/composerEditor'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { answerRest } from '../../../../../../../tests/support/answerRest'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -28,8 +31,7 @@ import '@/mobile/phone-look.css'
 
 const members = Array.from({ length: 7 }, (_, i) => ({ id: `notification-agent-${i}`, name: `Agent ${i}`, type: 'agent' as const }))
 const agents: GroupAgentItem[] = members.map(member => ({ id: member.id, type: 'agent', role: 'member', account_status: 'active',
-  listen_mode: 'active', client: null, model_source: null, tools: [], permission_scope: null,
-  current_task_id: null, current_task_title: null, last_action: null, last_active_at: null }))
+  listen_mode: 'active', }))
 let harness: ReturnType<typeof createReactHarness>
 let preferences: ReturnType<typeof readDevicePreferences>
 const send = vi.fn<ChatMessageComposerProps['onSend']>(async () => {})
@@ -45,6 +47,7 @@ vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await origina
     return { user_id: userId, scope, config: account.row, version: account.writes.length }
   } }))
 
+answerRest({ contact_overrides: () => [], 'rpc/get_agent_presence_batch': () => ({ results: {} }) })
 // Presentation fixture: the backend contract tests compare these IDs with recorded calls and wakes.
 const audienceRpc = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase', async original => ({
@@ -52,8 +55,7 @@ vi.mock('@/lib/supabase', async original => ({
   chatDb: { rpc: audienceRpc },
 }))
 
-async function mount(roster: GroupAgentItem[] | null = agents, quote?: ChatMessageComposerProps['quoteContent'],
-  props?: Pick<ChatMessageComposerProps, 'chatId' | 'onSendAttachments' | 'groupMembers' | 'signedPhoneGroup'>) {
+function mockAudience(roster: GroupAgentItem[] | null) {
   const active = roster?.filter(agent => agent.listen_mode === 'active').map(agent => agent.id) ?? []
   audienceRpc.mockImplementation((name: string, args: { p_to_user_ids: string[] | null; p_reply_to_message_id: string | null; p_item_id: string }) => {
     if (name === 'workspace_get_as') return { select: () => ({ single: () => readEditors(args.p_item_id) }) }
@@ -63,6 +65,11 @@ async function mount(roster: GroupAgentItem[] | null = agents, quote?: ChatMessa
       activeIds: active, agentIds: members.map(member => member.id), rawActiveCount: active.length,
       blockedCount: 0, recipientIds: addressed ?? active }, error: null })
   })
+}
+
+async function mount(roster: GroupAgentItem[] | null = agents, quote?: ChatMessageComposerProps['quoteContent'],
+  props?: Pick<ChatMessageComposerProps, 'chatId' | 'onSendAttachments' | 'groupMembers'>) {
+  mockAudience(roster)
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider><ChatMessageComposer chatId="notification-room" currentUserId="user-1"
     isGroupChat groupMembers={members} groupAgents={roster} quoteContent={quote} onSend={send} {...props} /></LocalizationProvider></ThemeProvider>)
 }
@@ -131,7 +138,7 @@ it.each([894, 480, 358])('uses five or three visible avatars without overflow at
 })
 it.each(['active', 'passive'] as const)('signed phone chat omits a normal %s recipient strip without changing delivery', async mode => {
   await page.viewport(390, 760)
-  await mount(agents.map(agent => ({ ...agent, listen_mode: mode })), undefined, { chatId: `signed-recipient-${mode}`, signedPhoneGroup: true })
+  await mount(agents.map(agent => ({ ...agent, listen_mode: mode })), undefined, { chatId: `signed-recipient-${mode}` })
   await type('你好')
   await until('recipient prediction has resolved', () => notificationAudience.peek(`signed-recipient-${mode}`, null, null).state === 'value')
   expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
@@ -142,7 +149,7 @@ it.each(['active', 'passive'] as const)('signed phone chat omits a normal %s rec
 
 it('signed phone chat draws no line while the recipients are being looked up', async () => {
   await page.viewport(347, 760)
-  await mount(agents, undefined, { chatId: 'signed-recipient-pending', signedPhoneGroup: true })
+  await mount(agents, undefined, { chatId: 'signed-recipient-pending' })
   audienceRpc.mockReturnValue(new Promise(() => {}))
   await type('你')
   await until('the recipients are being read', () => audienceRpc.mock.calls.some(call => call[0] === 'preview_message_notifications'))
@@ -153,7 +160,7 @@ it('signed phone chat draws no line while the recipients are being looked up', a
 
 it('keeps an actual phone recipient error not drawn in the signed chat', async () => {
   await page.viewport(347, 760)
-  await mount(agents, undefined, { chatId: 'signed-recipient-error', signedPhoneGroup: true })
+  await mount(agents, undefined, { chatId: 'signed-recipient-error' })
   audienceRpc.mockResolvedValue({ data: null, error: { code: '57014', message: 'Fixture preview unavailable' } })
   await type('需要检查')
   await until('real preview error exposed', () => notificationAudience.peek('signed-recipient-error', null, null).state !== 'unknown')
@@ -162,7 +169,7 @@ it('keeps an actual phone recipient error not drawn in the signed chat', async (
 
 it('keeps an explicit phone reply recipient preview not drawn in the signed chat', async () => {
   await page.viewport(347, 760)
-  await mount(agents, replyQuote, { chatId: 'signed-recipient-directed', signedPhoneGroup: true })
+  await mount(agents, replyQuote, { chatId: 'signed-recipient-directed' })
   await type('review please')
   await until('directed preview still shown', () => page.getByTestId('composer-notification').elements().length === 1)
   expect(label().textContent).toBe('只通知 Agent 2')
@@ -533,6 +540,36 @@ it('does not defer an uncached cited-file send until the browser is back online'
     expect(diagnostic).toHaveBeenCalledWith('[chat/send] cited file editors unreadable',
       { chatId: 'address-offline', fileCount: 1, error: reply.error.message })
   } finally { settle(reply); diagnostic.mockRestore(); onlineManager.setOnline(true) }
+})
+
+it('keeps the other chat’s draft when a file author lookup finishes after switching chats', async () => {
+  mockAudience(agents)
+  const lookup = Promise.withResolvers<Awaited<ReturnType<typeof readEditors>>>()
+  readEditors.mockReturnValue(lookup.promise)
+  function Room({ chatId }: { chatId: string }) {
+    const drafts = { ...useTextDraftStore(), ...useDraftMentionsStore(), ...useDraftAttachmentsStore() }
+    return <ChatStoreProvider value={chatStore(drafts)}><ChatMessageComposer chatId={chatId} currentUserId="user-1"
+      isGroupChat groupMembers={members} groupAgents={agents} onSend={send} /></ChatStoreProvider>
+  }
+  const open = (chatId: string) => renderWithAppProviders(harness,
+    <ThemeProvider><LocalizationProvider><Room chatId={chatId} /></LocalizationProvider></ThemeProvider>)
+  const original = `Review @[plan.md](${groupFileLink(fileId)})`
+  await open('chat-a')
+  writeComposer(page.getByTestId('chat-composer').element(), original)
+  await until('file lookup started', () => readEditors.mock.calls.length === 1)
+  await sendButton().click()
+  expect(send).not.toHaveBeenCalled()
+  await open('chat-b')
+  const input = await type('only for B')
+  expect(input.element().textContent).toBe('only for B')
+  lookup.resolve({ data: { created_by: members[2].id, updated_by: 'user-1' }, error: null })
+  await until('the original send settled', () => send.mock.calls.length === 1 && !!harness.container.querySelector('[data-sending=false]'))
+  expect(send.mock.calls[0]).toMatchObject([original, { toUserIds: [members[2].id] }])
+  expect(input.element().textContent).toBe('only for B')
+  await open('chat-a')
+  expect(input.element().textContent).toBe('')
+  await open('chat-b')
+  expect(input.element().textContent).toBe('only for B')
 })
 
 const evidence = import.meta.env.VITE_COMPOSER_ADDRESS_CAPTURE

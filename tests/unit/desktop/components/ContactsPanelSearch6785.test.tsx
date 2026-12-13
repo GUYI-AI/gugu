@@ -5,7 +5,7 @@ import { ContactsPanel } from '../../../../apps/desktop/src/components/ContactsP
 import { KeyboardDispatcher } from '../../../../apps/desktop/src/session/renderer/lib/commands/keyboard-dispatcher'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { contactsService } from '../../../../apps/desktop/src/lib/contacts'
-import { clickElement, contact, contactsStore, createNode, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
+import { clickElement, contact, contactsStore, contactWithProfile, createNode, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
 
 vi.mock('../../../../apps/desktop/src/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
@@ -28,10 +28,10 @@ const people = [
   contact({ id: 'ls', display_name: '李四', alias: '老李', gugu_number: 109592 }),
   contact({ id: 'alan', display_name: 'Alan' }),
   contact({ id: 'alba', display_name: 'Alba' }),
-  contact({ id: 'albot', display_name: 'Albot', type: 'agent', owner_user_id: 'owner-1', device_id: null }),
+  contactWithProfile({ id: 'albot', display_name: 'Albot', type: 'agent', owner_user_id: 'owner-1', device_id: null }),
 ]
 const groups = [
-  { id: 'g1', kind: 'group' as const, name: 'Alpha Team', public_id: 208864, avatar_url: null, member_count: 2, is_muted: false, member_user_ids: ['owner-1', 'zs'] },
+  { id: 'g1', kind: 'group' as const, name: 'Alpha Team', public_id: 208864, avatar_url: null, is_muted: false },
 ]
 
 async function render(options: { mobile?: boolean; contacts?: Parameters<typeof contactsStore>[0] } = {}) {
@@ -65,7 +65,7 @@ describe('contacts search (desktop: box in the left column, results in the right
   it('finds by the real name while the opened agent shows the naming placeholder', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-11-02T08:00:00.000Z')
-    await render({ contacts: { contacts: [contact({ id: 'fresh', display_name: 'Codex 5', type: 'agent', agent_type: 'codex', owner_user_id: 'owner-1', created_at: '2026-11-02T08:00:00.000Z' })] } })
+    await render({ contacts: { contacts: [contact({ id: 'fresh', display_name: 'Codex 5', type: 'agent', owner_user_id: 'owner-1', created_at: '2026-11-02T08:00:00.000Z' })] } })
     await typeInto(input(), 'codex5')
     expect(titles()).toEqual(['Codex 5'])
     await press('Enter')
@@ -143,7 +143,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     await typeInto(input(), '109601')
     expect(results()?.textContent).toContain('用咕咕号 109601 查找')
     await press('Enter')
-    expect(searchUsers).toHaveBeenCalledWith('109601', 'owner-1')
+    expect(searchUsers).toHaveBeenCalledWith('109601')
   })
 
   it('ticks a person instead of opening them while picking people for a new group, and keeps the query', async () => {
@@ -231,6 +231,6 @@ describe('contacts search (phone home)', () => {
     expect(rowTitles()).toEqual(['用咕咕号 109601 查找'])
     expect(searchUsers).not.toHaveBeenCalled()
     await press('Enter')
-    expect(searchUsers).toHaveBeenCalledWith('109601', 'owner-1')
+    expect(searchUsers).toHaveBeenCalledWith('109601')
   })
 })

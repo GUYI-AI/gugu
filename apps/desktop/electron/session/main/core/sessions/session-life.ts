@@ -2,6 +2,7 @@ import { heldRows, hydrateLife, OUTCOME_UNKNOWN, shouldStartAfterOutage, shouldS
 import { STAGES } from '@gugu/core/local/session-life/types';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
+import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
 import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { toSerializedError } from '@gugu/session-shared/result';
 import { randomUUID } from 'node:crypto';
@@ -89,6 +90,7 @@ interface Entry {
   recoveryEpoch: number;
   /** Ephemeral, one-use consent. Restart, account change, stop or replacing the row invalidates it. */
   resendConfirmations: Map<string, ResendConfirmation>;
+  busyTurn?: symbol;
   /** A cancellation refusal belongs to this live entry, not to the persisted insert intent. */
   insertCancellations?: Map<string, { turnId: string; retry: boolean }>;
   since: number;
@@ -499,6 +501,12 @@ export class SessionLife {
     if (this.account === null) throw new Error('Sign in before starting this session');
     if (this.leaving) throw new Error('Sign-out is in progress; this session cannot start now');
     if (this.quitting) throw new Error('The app is quitting; this session starts after the restart');
+    // A page remount or a delivery wake isn't permission to replace a legacy terminal, even after Stop killed it.
+    const { life } = this.entry(sessionId);
+    if (origin === 'user-open' && life.kind === 'failed' && life.hold.reason === 'start-failed'
+      && life.hold.awaitsPerson && life.hold.cause.message === guguCatalogReasonCode('previous-terminal')) {
+      throw new Error(life.hold.cause.message);
+    }
     this.send(sessionId, { k: 'start', origin });
   }
 
@@ -758,6 +766,13 @@ export class SessionLife {
   }
   read(sessionId: string): LifeView { return this.view(sessionId, this.known(sessionId)); }
 
+  /** Stable only for the current busy interval, across admissions but never across idle or teardown. */
+  busyTurn(sessionId: string): symbol | undefined {
+    const entry = this.entries.get(sessionId);
+    if (entry?.life.kind !== 'ready' || entry.life.agent !== 'busy') return;
+    return entry.busyTurn ??= Symbol();
+  }
+
   /** The live agent takes a person's message mid-reply (its admitted channel's declared timing): an insert goes into the
    * running turn. Otherwise an insert waits for idle, and the one asking for it now stops the turn (interrupt and send). */
   takesMidReply(sessionId: string): boolean {
@@ -870,7 +885,9 @@ export class SessionLife {
       throw error;
     }
     entry.life = life;
-    const retiredRetries = (life.kind !== 'ready' || life.agent !== 'busy') && retireInsertCancellations(entry);
+    const busy = life.kind === 'ready' && life.agent === 'busy';
+    if (!busy) entry.busyTurn = undefined;
+    const retiredRetries = !busy && retireInsertCancellations(entry);
     this.logCommitted(sessionId, event, previous, life, committed);
     this.leaseRun(sessionId, entry, event, life, oldRun, effects);
     for (const effect of effects) if (effect.e === 'abort') oldRun?.abort.abort();

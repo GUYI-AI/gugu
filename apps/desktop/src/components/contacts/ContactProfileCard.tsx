@@ -14,7 +14,6 @@ import { CopyValue } from '../CopyValue'
 import { Button } from '../ui/Button'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { useEffect, useState } from 'react'
 import { cn } from '@/lib/cn'
 import { MessageCircle, Pencil, Settings, Share, Trash, UserPlus } from '@/lib/icons'
 import { useContactsStore } from '../../store/contactsContext'
@@ -22,7 +21,7 @@ import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import type { AgentRequestState } from './agentContactRequest'
 import { nameClampClass, profileCardStyles as styles } from './contactsPanelStyles'
 import { ProfileCardAction } from './ProfileCardAction'
-import { isImeComposing } from '@/lib/ime'
+import { AliasInput } from './AliasInput'
 
 
 
@@ -90,7 +89,7 @@ export function AgentContactProfileCard({
   onRequest?: () => void
   onOpenGroup?: () => void
 }) {
-  const shownName = useShownAgentName({ name: contact.display_name, agentType: contact.agent_type, createdAt: contact.created_at ?? undefined })
+  const shownName = useShownAgentName({ name: contact.display_name, createdAt: contact.created_at ?? undefined })
   const { t } = useTranslation('contacts')
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { allowsLiveActions } = agentContactPresentation(status)
@@ -154,44 +153,17 @@ export function AgentContactProfileCard({
   )
 }
 
-// #5645 备注编辑(微信同款):点进灰框直接改,回车/失焦保存,Esc 还原,80 字上限(= 库约束)。
+// #5645 备注编辑:行为在 AliasInput。
 // 直接读 contacts store 而不走 props:宿主 ContactsPanel 行数被 CI 冻结,MemberProfilePopover 同款。
 export function PersonAliasField({ contact }: { contact: ContactUser }) {
   const { t } = useTranslation('contacts')
   const { updateContactAlias } = useContactsStore()
-  const saved = contact.alias?.trim() ?? ''
-  const [draft, setDraft] = useState(saved)
-  const [saving, setSaving] = useState(false)
-
-  useEffect(() => { setDraft(contact.alias?.trim() ?? '') }, [contact.id, contact.alias])
-
-  const save = async () => {
-    const next = draft.trim()
-    if (next === saved || saving) return
-    setSaving(true)
-    try { await updateContactAlias(contact.id, next) } finally { setSaving(false) }
-  }
-
   return (
     <div className={styles.aliasRow}>
       <label className={styles.aliasLabel} htmlFor="contact-alias-input">{t('profile.alias')}</label>
       <div className={styles.aliasBox}>
-        <input
-          id="contact-alias-input"
-          data-testid={AUTOMATION_TEST_IDS.contactsDetailAliasInput}
-          className={styles.aliasInput}
-          value={draft}
-          disabled={saving}
-          maxLength={80}
-          placeholder={t('profile.notSet')}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={save}
-          onKeyDown={(event) => {
-            if (isImeComposing(event)) return
-            if (event.key === 'Enter') event.currentTarget.blur()
-            if (event.key === 'Escape') setDraft(saved)
-          }}
-        />
+        <AliasInput key={contact.id} id="contact-alias-input" data-testid={AUTOMATION_TEST_IDS.contactsDetailAliasInput}
+          className={styles.aliasInput} alias={contact.alias} onSave={(alias) => updateContactAlias(contact.id, alias)} />
         <Pencil size={14} className={styles.aliasPen} />
       </div>
     </div>

@@ -14,7 +14,6 @@ export default {
     "pigeonPack": "Pigeon stickers",
     "packSendFailed": "Could not send this sticker.",
     "add": "Add {{name}} to draft",
-    "close": "Close",
     "loading": "Loading…"
   },
   "humanDm": { "notFriends": "This person isn’t in your contacts.", "addFriend": "Add contact" },
@@ -372,25 +371,8 @@ export default {
       "removeMemberFailed": "Could not remove this member. You may not have permission, or the member may have already left.",
       "setListenModeFailed": "Could not change the listen mode. The setting is unchanged."
     },
-    "groupAction": {
-      "channelOwner": "Channel owner",
-      "supervisorRoleMigrated": "Migrated the previous supervisor role",
-      "topicJoined": "Joined the topic",
-      "joined": "Joined the group chat",
-      "roleUpdated": "Group role updated"
-    },
     "runtimeOpen": {
       "opened": "Agent runtime window opened"
-    },
-    "scheduler": {
-      "paused": "Automatic assignment is paused until manually resumed",
-      "resumed": "Automatic assignment is on and queued tasks will be assigned again"
-    },
-    "taskAction": {
-      "cancelled": "Task cancelled",
-      "paused": "Task paused and waiting to re-enter the queue",
-      "retried": "Task returned to the execution queue",
-      "transferred": "Requested reassignment to another Agent"
     }
   },
   "common": {
@@ -623,9 +605,6 @@ export default {
       "undoFailed": "Could not undo. Listen modes are unchanged. Try Undo all again.",
       "undoing": "Undoing…",
       "undone": "Undone"
-    },
-    "collab": {
-      "loadTimeout": "Collaboration data took too long to load. Try again."
     },
     "renameTitle": "Rename group",
     "editName": "Edit group name",

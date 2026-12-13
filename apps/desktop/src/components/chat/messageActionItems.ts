@@ -61,7 +61,7 @@ export type MessageActionItem = {
   onSelect?: () => void
   disabled?: boolean
   danger?: boolean
-  /** 桌面菜单里收进「更多」;手机长按的列表平铺,不看这一项。 */
+  /** 收进「更多」:桌面菜单的子菜单,手机长按格子里的「更多」那一格。 */
   fold?: true
 }
 

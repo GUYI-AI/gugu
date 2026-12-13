@@ -157,6 +157,7 @@ import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
 import { settleResidualPlatformModelAccess } from './model-access'
+import { heldPlatformSessionsThatOutliveHost } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import './sessionpage/host-resume-test-signal' // load order only: used by ./desktop-ready-stages
@@ -635,7 +636,6 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   watchOwnerConnections: () => state.watchOwnerConnections,
   desktopClosureBootReady: () => state.desktopClosureBootReady,
   desktopClosureHost,
-  adoptCloudSessionNames: () => state.adoptCloudSessionNames,
   createPrimaryDeviceRpcHandlers,
   uploadHeldFile,
   heartbeatRowSources: () => heartbeatRowSources,
@@ -849,8 +849,10 @@ const identityMigrationPause = new IdentityMigrationPause({
   owner: accountId,
   pause: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(owner) },
   settle: async () => {
-    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider(), liveTmuxSessionIds)
-    if (settled.failed.length || settled.adopted.length) throw new Error('Account identity migration still has unsettled model sessions')
+    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider())
+    if (settled.failed.length || heldPlatformSessionsThatOutliveHost().length) {
+      throw new Error('Account identity migration still has unsettled model sessions')
+    }
   },
   resume: async owner => { if (state.sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
 })
@@ -1168,6 +1170,7 @@ const startDesktop = createDesktopReadyStages({
 
 const sessionpageReady = createSessionpageReadyStages({
   SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId,
+  rendererAccountKnown: rendererAccountKnown.promise,
   getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
   deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
   settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,

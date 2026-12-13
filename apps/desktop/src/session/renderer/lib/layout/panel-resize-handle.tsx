@@ -9,8 +9,8 @@ export const PANEL_SNAP_RATIO = 0.5;
 
 /** 键盘调宽的步长:会话页的边与分栏的分界线(TrackCut)同一档,纯键盘用户也调得动。 */
 export const KEYBOARD_STEP_PX = 16;
-/** 命中带宽度(px)。视觉上的那条发丝线由面板自己的边框画,这一条只负责"抓得住"。 */
-const HIT_STRIP_PX = 4;
+/** Wider drag targets keep the same centered hover and focus tint as the inner sidebar. */
+const DEFAULT_STRIP_PX = 4;
 
 /** Shared horizontal resize affordance; callers own the panel's drag behavior and hit geometry. */
 export function PanelResizeSurface({ className, children, ...props }: ComponentPropsWithRef<'div'>) {
@@ -19,7 +19,12 @@ export function PanelResizeSurface({ className, children, ...props }: ComponentP
     className,
   )}>
     {children}
-    <span aria-hidden data-panel-resize-indicator="" className="pointer-events-none absolute inset-0 bg-border/60 opacity-0 transition-opacity" />
+    <span
+      aria-hidden
+      data-panel-resize-indicator=""
+      className="pointer-events-none absolute inset-0 mx-auto bg-border/60 opacity-0 transition-opacity"
+      style={{ maxWidth: DEFAULT_STRIP_PX }}
+    />
   </div>;
 }
 
@@ -71,7 +76,7 @@ export function PanelResizeHandle({
   ariaLabel,
   className,
   anchor,
-  hitWidth = HIT_STRIP_PX,
+  hitWidth = DEFAULT_STRIP_PX,
   isSidebar,
 }: PanelResizeHandleProps) {
   const activeDrag = useRef<AbortController | null>(null);

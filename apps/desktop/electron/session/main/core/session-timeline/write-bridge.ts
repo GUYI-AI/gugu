@@ -118,7 +118,7 @@ type SessionTextReceipt = { accepted: 'started' | 'queued' };
 
 async function queueAcpSessionText(
   target: SessionWriteTarget,
-  { text, clientMessageId, attachments, annotations, pictureSizes, steerIfBusy }: SessionTextInput,
+  { text, clientMessageId, attachments, annotations, pictureSizes, steerIfBusy, afterTurn }: SessionTextInput,
   admissionFence: (() => void) | undefined,
 ): Promise<SessionTextReceipt> {
   const personalPublication = await nativePersonalInputContext({ sessionId: target.id, text, kind: 'session-direct', delivery: { origin: 'manual' } });
@@ -126,7 +126,7 @@ async function queueAcpSessionText(
   const messageId = clientMessageId ?? crypto.randomUUID();
   sessionLife().enqueue({
     sessionId: target.id, messageId, text: text.trim(), kind: 'session-direct',
-    delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
+    delivery: { queue: true, origin: 'manual', ...(afterTurn ? { afterTurn } : {}), ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
       ...(annotations?.length ? { annotations } : {}), ...(pictureSizes ? { pictureSizes } : {}) },
     ...(personalPublication ? { personalPublication } : {}),
   });
@@ -138,7 +138,7 @@ async function queueAcpSessionText(
 
 async function sendTerminalSessionText(
   target: SessionWriteTarget,
-  { text, clientMessageId, attachments, annotations }: SessionTextInput,
+  { text, clientMessageId, attachments, annotations, afterTurn }: SessionTextInput,
   admissionFence: (() => void) | undefined,
 ): Promise<SessionTextReceipt> {
   if (attachments?.length) throw new SessionWriteError('unsupported_runtime', '终端任务不能回放图片附件', 'rejected');
@@ -152,6 +152,7 @@ async function sendTerminalSessionText(
     text: body,
     sourceInput: { text: text.trim(), ...(annotations?.length ? { annotations } : {}) },
     kind: 'session-direct' as const,
+    ...(afterTurn ? { delivery: { queue: true, origin: 'manual', afterTurn } as const } : {}),
     ...(admissionFence ? { beforeAdmission: admissionFence } : {}),
   };
   // 冷着的终端腿(app 重启后没起、被停过)由 session-direct 的路由自己唤醒再投(#6546),
