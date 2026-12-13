@@ -2807,7 +2807,7 @@ async function documentUploadBytes(label, args) {
 // (消息带文件索引先提交,字节随后,和人发附件同一条路);download_file = 按文件链接把群文件夹里的文件下到本机(downloadFile)。
 async function uploadForSend(args, deps, requestId, send) {
   const fileName = resolveUploadName(args)
-  const contentType = resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type)
+  const contentType = resolveAttachmentMimeType(fileName, args.mime_type)
   const bytes = await uploadBlob('message_send_as_owner', args, contentType)
   const endpoint = await deps.attachmentsEndpoint()
   // Bind the permit to this send and its bytes. A separate send of the same file has its own message request ID.
@@ -2901,10 +2901,12 @@ async function localFileIntoFolder(label, args, deps, chatId) {
   // (publishHere, as a person's send from it is); only one it uploads may become a document (uploadedDocumentBytes).
   const documentBytes = replacement?.kind === 'document' ? await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES) : null
   const { target, size } = await uploadTarget(label, args)
+  // The type is the stored name's (file_name, else the path's): a file named x.mp4 from a path without that suffix is a video.
+  const fileName = resolveUploadName(args)
   return {
     folderFile, documentBytes, target, size,
-    fileName: resolveUploadName(args),
-    contentType: resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type),
+    fileName,
+    contentType: resolveAttachmentMimeType(fileName, args.mime_type),
     next: folderFile ? { itemId: folderFile.itemId, expectedAt: stamp } : undefined,
   }
 }

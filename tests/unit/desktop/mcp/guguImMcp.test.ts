@@ -3372,6 +3372,18 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(content).toContain('[Kind] image')
     await client.close()
   })
+  // A file's type is its stored name's: a path without the suffix, named clip.mp4 by file_name, is a video, or the
+  // preview cannot play it ("File unavailable right now").
+  test('message_send file_path → file_name 的后缀定类型，不看路径', async () => {
+    const h = harness(['agent-1'])
+    const client = await connect(h.deps)
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001',
+      file_path: fixtureFile('recording', Buffer.from([0, 0, 0, 24])), file_name: '演示.mp4' } })
+    expect(JSON.parse(text(r)).status).toBe('sent')
+    expect(h.calls.uploads[0][2]).toBe('video/mp4')
+    expect(String((h.calls.inserts[0][1] as Record<string, unknown>).content)).toContain('[附件] 演示.mp4 (video/mp4)')
+    await client.close()
+  })
   // #5828 的判据：传上去的字节必须和盘上那个文件逐字节相同。
   // 旧实现把内容当 content_base64 参数收，调用方（模型）要逐 token 复制那串编码，
   // 漂一次后面全部错位——实测 16 KB 的 HTML 毁掉 60%，而且两侧都不报错。
