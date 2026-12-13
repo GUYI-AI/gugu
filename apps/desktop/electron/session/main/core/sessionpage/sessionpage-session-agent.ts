@@ -107,8 +107,7 @@ export async function sessionOwnedBy(sessionId: string, env: NodeJS.ProcessEnv, 
 /** Creation rollback: remove the binding written for a session whose row could not be written. */
 export async function unbindSessionAgent(sessionId: string, env: NodeJS.ProcessEnv): Promise<void> {
   for (const agent of (await listAgents(env, { includeGuests: true })).filter((row) => cached(row, SESSIONPAGE_SESSION_CACHE_KEY) === sessionId)) {
-    const { [SESSIONPAGE_SESSION_CACHE_KEY]: _unbound, ...cache } = agent.cache ?? {}
-    await updateAgent({ guguUserId: agent.gugu_user_id }, { cache }, env)
+    await updateAgent({ guguUserId: agent.gugu_user_id }, { cache: { [SESSIONPAGE_SESSION_CACHE_KEY]: null } }, env)
   }
 }
 

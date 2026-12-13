@@ -35,7 +35,7 @@ import {
   type RuntimeAuth,
   type RuntimeAuthProvider
 } from './runtimeAuthProvider'
-import { listAgents, removeAgents, type LocalAgentRecord } from '../local/state/agents'
+import { listAgents, removeAgents, updateAgent, type LocalAgentRecord } from '../local/state/agents'
 import { CLOUD_AGENT_TYPE } from '../agentTypes'
 import {
   clearLocalAgentRuntimesForOwnerChange,
@@ -45,7 +45,7 @@ import {
   type AgentRuntimeBridge,
 } from '../local/agent/deviceCommandRuntime'
 import { agentsForOwner } from '../local/state/agentOwner'
-import { agentCloudIdentityPending } from '../local/state/agentCloudIdentity'
+import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY, agentCloudIdentityPending } from '../local/state/agentCloudIdentity'
 // @@@5912 清扫者停摆的判据取一个完整的租约 TTL —— 与库里那条 `interval '2 minutes'` 同源。
 import { DEVICE_ONLINE_STALE_MS } from '../shared/enums/deviceModels'
 import {
@@ -1334,7 +1334,11 @@ class DeviceRuntimeLoop {
   private async reconcileWithCloud(auth: RuntimeAuth, generation: number): Promise<boolean> {
     try {
       const client = this.options.makeIdentityClient(auth.accessToken)
-      const agentUserIds = await this.localPresenceAgentIds(auth.userId)
+      // Rows still marked as minting are asked too: a cloud answer about the identity (here, or removed) is proof that it
+      // landed. A row left at 'pending' (a landing whose roster write was lost) is never published or reconciled again.
+      const owned = await this.localOwnedAgents(auth.userId)
+      const pending = new Set(owned.filter(agentCloudIdentityPending).map((agent) => agent.gugu_user_id))
+      const agentUserIds = owned.map((agent) => agent.gugu_user_id)
       for (let i = 0; i < agentUserIds.length; i += 200) {
         const chunk = agentUserIds.slice(i, i + 200)
         const { data, error } = await client.rpc('get_agent_presence_batch', { p_agent_user_ids: chunk })
@@ -1346,8 +1350,13 @@ class DeviceRuntimeLoop {
           if (!row) throw new Error(`presence batch omitted ${agentUserId}`)
           const presence = row.status === 'presence' ? parseAgentPresencePayload({ presence: row.presence }) : null
           if (!presence) {
-            this.options.warn?.(`[device-runtime] presence of local agent ${agentUserId} is ${row.status}; left in the roster`)
-          } else if (presence.accountStatus === 'removed') {
+            if (!pending.has(agentUserId)) this.options.warn?.(`[device-runtime] presence of local agent ${agentUserId} is ${row.status}; left in the roster`)
+            continue
+          }
+          if (pending.has(agentUserId)) {
+            await updateAgent({ guguUserId: agentUserId }, { cache: { [AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY]: 'ready' } }, this.env)
+          }
+          if (presence.accountStatus === 'removed') {
             if (presence.agentUserId !== agentUserId) throw new Error('Removed presence identity does not match its batch key')
             // The backend removed payload uses users.removed_at as updated_at, never a local clock.
             await this.dropLocalAgentByGuguUserId(agentUserId, 'cloud-removed', { userId: agentUserId, removedAt: presence.updatedAt })
@@ -1368,12 +1377,15 @@ class DeviceRuntimeLoop {
     }
   }
 
-  // 本机要发布 presence 的 agent:有 gugu_user_id、非 cloud(cloud agent 跑在云 cage);#4277 别家账号的行留在名册里
-  // 但不归本账号;#5331 公网身份还在飞的行云端还没有,❌ 去读也 ❌ 去写。
-  private async localPresenceAgentIds(ownerUserId: string | null): Promise<string[]> {
+  // 本机的 agent:有 gugu_user_id、非 cloud(cloud agent 跑在云 cage);#4277 别家账号的行留在名册里但不归本账号。
+  private async localOwnedAgents(ownerUserId: string | null): Promise<LocalAgentRecord[]> {
     return agentsForOwner(await listAgents(this.env), ownerUserId)
-      .filter((agent) => agent.gugu_user_id && agent.agent_type !== CLOUD_AGENT_TYPE && !agentCloudIdentityPending(agent) && this.publishRuntimeState.canPublish(agent.gugu_user_id))
-      .map((agent) => agent.gugu_user_id)
+      .filter((agent) => agent.gugu_user_id && agent.agent_type !== CLOUD_AGENT_TYPE && this.publishRuntimeState.canPublish(agent.gugu_user_id))
+  }
+
+  // 要发布 presence 的:#5331 公网身份还在飞的行云端还没有,❌ 去写(对账照样读它们,见 reconcileWithCloud)。
+  private async localPresenceAgentIds(ownerUserId: string | null): Promise<string[]> {
+    return (await this.localOwnedAgents(ownerUserId)).filter((agent) => !agentCloudIdentityPending(agent)).map((agent) => agent.gugu_user_id)
   }
 
   /**

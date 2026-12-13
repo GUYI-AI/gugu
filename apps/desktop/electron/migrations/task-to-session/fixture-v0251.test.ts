@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { initializeDatabase } from '@main/db/initialize'
-import { listAgents, updateAgent } from '@gugu/core/local/state/agents'
+import { cacheReplacing, listAgents, updateAgent } from '@gugu/core/local/state/agents'
 import { backupBeforeTaskToSession, DONE_FILE, ORPHAN_DIR, runTaskToSessionOnce, type TaskToSessionSummary } from '../../session/main/migrations/task-to-session'
 
 /**
@@ -98,7 +98,7 @@ describe('v0.2.51 夹具:段 1 + 段 2 之后守恒', () => {
       },
       roster: {
         list: () => listAgents(env, { includeGuests: true }),
-        setCache: async (agent, cache) => void (await updateAgent({ guguUserId: agent.gugu_user_id }, { cache }, env)),
+        setCache: async (agent, cache) => void (await updateAgent({ guguUserId: agent.gugu_user_id }, { cache: cacheReplacing(agent.cache, cache) }, env)),
       },
     }))!
   })

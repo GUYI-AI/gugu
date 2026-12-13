@@ -30,6 +30,11 @@ export interface LocalAgentUpdate {
   path?: string | null
   gugu_user_id?: string | null
   prompt?: string | null
+  /**
+   * @@@cache-patch — the keys this write owns, merged into the stored cache under the roster lock; a key set to null is
+   * removed. ❌ Send a whole cache read before the lock: another writer's key that landed meanwhile is put back to its
+   * old value (a landed cloud identity went back to 'pending' and was never reconciled again). null clears the cache.
+   */
   cache?: Record<string, unknown> | null
   terminal_container?: string | null
   dm_chat_id?: string | null
@@ -206,6 +211,21 @@ export async function createAgent(
   }
 }
 
+/** A cache write that leaves exactly `next` (a migration renaming or dropping keys): the dropped keys, removed explicitly. */
+export function cacheReplacing(stored: Record<string, unknown> | null | undefined, next: Record<string, unknown>): Record<string, unknown> {
+  const dropped = Object.keys(stored ?? {}).filter((key) => !(key in next))
+  return { ...Object.fromEntries(dropped.map((key) => [key, null])), ...next }
+}
+
+function mergeCache(stored: Record<string, unknown> | null | undefined, patch: Record<string, unknown>): Record<string, unknown> | null {
+  const merged: Record<string, unknown> = { ...(stored ?? {}) }
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete merged[key]
+    else merged[key] = value
+  }
+  return Object.keys(merged).length ? merged : null
+}
+
 export async function updateAgent(
   selector: AgentSelector,
   updates: LocalAgentUpdate,
@@ -233,7 +253,7 @@ export async function updateAgent(
         rejectNullRequiredAgentField(key, value)
         agent.prompt = String(value)
       } else if (key === 'cache') {
-        agent.cache = value === null ? null : (value as Record<string, unknown>)
+        agent.cache = value === null ? null : mergeCache(agent.cache, value as Record<string, unknown>)
       } else if (key === 'terminal_container') {
         agent.terminal_container = value === null ? null : String(value)
       } else if (key === 'dm_chat_id') {

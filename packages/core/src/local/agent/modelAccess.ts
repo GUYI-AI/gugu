@@ -157,7 +157,7 @@ export async function setLocalAgentModelSelection(
   if (!agent) throw new Error('这个智能体不在当前设备上运行')
   const normalized = normalizeAgentModelSelection(selection)
   await updateAgent({ guguUserId: agentUserId }, {
-    cache: { ...(agent.cache ?? {}), [CACHE_KEY]: normalized },
+    cache: { [CACHE_KEY]: normalized },
   }, env)
   return normalized
 }
