@@ -80,6 +80,8 @@ describe('svgPixelSize', () => {
     expect(svgPixelSize(svg('aria-label="Revenue > Forecast" viewBox="0 0 400 200"'))).toEqual({ width: 400, height: 200 })
     expect(svgPixelSize(svg(`data-note=' width="10" height="10"' viewBox="0 0 400 200"`))).toEqual({ width: 400, height: 200 })
     expect(svgPixelSize(new TextEncoder().encode('<!-- e.g. <svg width="10" height="10"> -->\n<svg viewBox="0 0 400 200"><rect/></svg>'))).toEqual({ width: 400, height: 200 })
+    // Only an <svg element is one: another root whose name starts with svg is a plain XML file to the service too.
+    expect(svgPixelSize(new TextEncoder().encode('<svgCollection width="40" height="50"/>'))).toBeNull()
   })
 
   it('keeps a huge size\'s shape at a size a record holds', () => {

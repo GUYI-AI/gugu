@@ -77,7 +77,7 @@ function exifOrientation(b: Uint8Array, view: DataView, at: number, end: number)
  */
 export function svgPixelSize(b: Uint8Array): PixelSize | null {
   const head = new TextDecoder().decode(b.subarray(0, 4096))
-  const tag = /^<svg((?:[^>"']|"[^"]*"|'[^']*')*)>/i.exec(head.slice(SVG_PRELUDE.exec(head)![0].length))?.[1] ?? ''
+  const tag = /^<svg(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/i.exec(head.slice(SVG_PRELUDE.exec(head)![0].length))?.[1] ?? ''
   const attributes = new Map([...tag.matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(m => [m[1]!, (m[2] ?? m[3]!).trim()]))
   // One with a unit (%, em…) is relative and counts as unstated; a plain number is its size, zero and negative too.
   const length = (name: string) => { const value = attributes.get(name) ?? ''; return /^[-+]?(\d*\.)?\d+(px)?$/.test(value) ? parseFloat(value) : undefined }
