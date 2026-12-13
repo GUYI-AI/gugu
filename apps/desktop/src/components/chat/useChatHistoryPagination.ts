@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { isPendingDelivery } from '@gugu/core/shared/ui/systemNotice'
 import { VIRTUOSO_START_INDEX } from './MessageList'
 import type { HistoryWindow } from '../../store/chatHistoryWindow'
 import { useHistoryPageAnchor } from './useHistoryPageAnchor'
@@ -7,7 +8,7 @@ import { afterPaint } from '../../lib/afterPaint'
 
 export function useChatHistoryPagination({ resetKey, messages, enabled, scroller, atBottom, loadOlder, loadNewer, window, onError }: {
   resetKey: string
-  messages: readonly Pick<MessageItem, 'id' | 'seq'>[]
+  messages: readonly Pick<MessageItem, 'id' | 'seq' | 'content_type' | 'sender_user_id' | 'client_message_id'>[]
   enabled: boolean
   scroller: HTMLElement | null
   /** The viewport's at-bottom level as the list reports it (MessageList onAtBottomChange). */
@@ -33,8 +34,16 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
   // Persisted sequence numbers start at 1. Reaching that message exhausts history.
   const atBeginning = messages.some((message) => message.seq === 1)
   const { capture, cancel, isRestoring } = useHistoryPageAnchor({ resetKey, enabled, scroller, window, onError })
+  // Every row of the window is one the list hides: no list is mounted for it (ChatAreaPanel shows its empty state).
+  const nothingDrawn = messages.length > 0 && messages.every(isPendingDelivery)
   const requestAtEdge = useCallback((edges: 'both' | 'bottom' | 'underfilled') => {
-    if (!enabled || !scroller || window?.loading) return
+    if (!enabled || window?.loading) return
+    // @@@underfilled-edge with no list at all: the page above, with no layout to read and no row to hold.
+    if (nothingDrawn) {
+      if (edges !== 'bottom' && !atBeginning && !window?.hasNewer) void loadOlder().catch((error: unknown) => { if (onError) onError(error); else throw error })
+      return
+    }
+    if (!scroller) return
     let canLoadOlder = edges !== 'bottom' && !atBeginning
     let canLoadNewer = !!window?.hasNewer && !!loadNewer
     // Tail updates invalidate this callback even when no newer page exists.
@@ -67,7 +76,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
       if (!underfilled) capture()
       void request().catch((error: unknown) => { cancel(); if (onError) onError(error); else throw error })
     }
-  }, [enabled, scroller, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
+  }, [enabled, scroller, nothingDrawn, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
   // The edge check waits for the paint; a re-render in between must not cancel it (see useConversationScrollMemory).
   const requestAtEdgeRef = useRef(requestAtEdge)
   requestAtEdgeRef.current = requestAtEdge
@@ -92,7 +101,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
   // A page that came back drawing nothing new changes no size: check again when the window's rows change. Only then — a
   // failed or empty page changes no row, so it is not asked for again until something does (no retry loop).
   useEffect(() => {
-    if (!enabled || !scroller) return
+    if (!enabled) return
     const settled = afterPaint(() => requestAtEdgeRef.current('underfilled'))
     settled.schedule()
     return settled.cancel
