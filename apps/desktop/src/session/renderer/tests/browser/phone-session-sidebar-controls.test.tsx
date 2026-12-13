@@ -28,7 +28,6 @@ import type { SessionpageAdvertisedCommand, SessionpageSessionSummary } from '@g
 import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chat, device, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
-import { revealPhoneControl } from '../../../../../../../tests/support/phoneControlTargets'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
@@ -116,9 +115,9 @@ it('a group-entered task lists the same resident sessions and preserves the grou
  const opened: unknown[]=[];const capture=(event:Event)=>opened.push((event as CustomEvent).detail);window.addEventListener(APP_SHOW_SESSION_EVENT,capture)
  try { await page.getByTestId('phone-sidebar-agent').click();expect(opened).toEqual([expect.objectContaining({innerSidebarEntry:'chat:room',session:expect.objectContaining({conversationId:'room-task'})})]) } finally {window.removeEventListener(APP_SHOW_SESSION_EVENT,capture)}
 })
-it('a standalone Agent offers only its children and no Topics button',async()=>{
+it('a standalone Agent has a Topics entry and lists only its children',async()=>{
  await mount('solo',null);await until('standalone anchor',()=>!!document.querySelector('[data-anchor-kind="agent"]'))
- expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull();await page.getByTestId('phone-room-agents').click()
+ expect(document.querySelector('[data-testid="phone-room-topics"]')).not.toBeNull();await page.getByTestId('phone-room-agents').click()
  await expect.element(page.getByTestId('phone-sidebar-agent')).toHaveTextContent('排版子智能体');expect(document.querySelectorAll('[data-testid="phone-sidebar-agent"]')).toHaveLength(1)
 })
 it('an existing room task opens the Topics card above its control and dispatches the actual topic id',async()=>{
@@ -132,7 +131,7 @@ it('an existing room task opens the Topics card above its control and dispatches
   expect(button!.getBoundingClientRect().height).toBeGreaterThan(0)
  },{timeout:10000})
  const trigger=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')!
- expect(trigger.textContent).toBe('话题')
+ expect(trigger.getAttribute('aria-label')).toContain('话题')
  expect(trigger.getAttribute('aria-expanded')).toBe('false')
  expect(trigger.querySelectorAll('svg')).toHaveLength(1)
  const box=trigger.getBoundingClientRect(),icon=trigger.querySelector('svg')!.getBoundingClientRect()
@@ -175,7 +174,7 @@ it('an existing room task opens the Topics card above its control and dispatches
  } finally { window.removeEventListener(OPEN_LINK_TARGET,capture) }
 })
 
-it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the real three-control row fits with one glyph per label and a clickable final agent control',async({width,theme})=>{
+it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,theme}))))('$width/$theme: the real three-control row fits with one glyph per label and a clickable agent control between Topics and Work',async({width,theme})=>{
  await mount('room-task','chat:room',true,width,theme)
  await vi.waitFor(()=>{
   const controls=harness!.container.querySelectorAll<HTMLElement>('[data-phone-composer-controls] .gg-phone-composer-control')
@@ -188,34 +187,31 @@ it.each([360,390].flatMap(width=>(['light','dark'] as const).map(theme=>({width,
  await document.fonts.ready
  const row=harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!
  const buttons=[...row.querySelectorAll<HTMLElement>('.gg-phone-composer-control')]
- expect(buttons.map(button=>button.textContent)).toEqual(['工作','话题','智能体'])
+ expect(buttons.map(button=>button.getAttribute('aria-label'))).toEqual([expect.stringContaining('话题'),'智能体','工作'])
  const items=row.querySelector<HTMLElement>('.gg-phone-composer-controls-items')!
  expect(items.scrollWidth).toBeLessThanOrEqual(items.clientWidth)
  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width)
  for(const [index,button] of buttons.entries()){
   expect(button.querySelectorAll('svg')).toHaveLength(1)
-  await revealPhoneControl(items,button)
+  const bounds = button.getBoundingClientRect()
+  expect(button.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2))).toBe(true)
   const box=button.getBoundingClientRect(),style=getComputedStyle(button)
   expect(box.y).toBe(buttons[0]!.getBoundingClientRect().y)
   expect(box.right).toBeLessThanOrEqual(width-16)
-  expect([style.paddingLeft,style.paddingRight]).toEqual(['12px','12px'])
-  if(index)expect(box.left-buttons[index-1]!.getBoundingClientRect().right).toBe(8)
-  const label=button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
-  expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
+  expect([style.paddingLeft,style.paddingRight]).toEqual(['0px','0px'])
+  const gap = (items.getBoundingClientRect().width - buttons.length * 44) / (buttons.length + 1)
+  expect(box.left - items.getBoundingClientRect().left).toBeCloseTo(gap * (index + 1) + index * 44, 1)
+  expect([box.width,box.height]).toEqual([44,40])
+  const icon=button.querySelector('svg')!.getBoundingClientRect()
+  expect(icon.left + icon.width / 2).toBeCloseTo(box.left + box.width / 2, 1)
  }
- await revealPhoneControl(items,buttons[1]!)
- const topic=buttons[1]!,label=topic.querySelector<HTMLElement>('.gg-phone-composer-control-label')!,icon=topic.querySelector('svg')!
- expect(topic.querySelectorAll('svg')).toHaveLength(1)
- expect(icon.getBoundingClientRect().left-label.getBoundingClientRect().right).toBe(4)
- expect(topic.getBoundingClientRect().right-icon.getBoundingClientRect().right).toBe(12)
- await revealPhoneControl(items,buttons[2]!)
- await page.elementLocator(buttons[2]!).click()
+ await page.elementLocator(buttons[1]!).click()
  await expect.element(page.getByTestId('phone-sidebar-agent')).toBeVisible()
- expect(buttons[2]!.getAttribute('aria-expanded')).toBe('true')
+ expect(buttons[1]!.getAttribute('aria-expanded')).toBe('true')
 })
 it('an unrelated task does not inherit room navigation',async()=>{
- await mount('other','chat:room');expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull();expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
+ await mount('other','chat:room');expect(document.querySelector('[data-testid="phone-room-topics"]')).not.toBeNull();expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
 })
 
 
@@ -232,16 +228,16 @@ it.each(['room-task', 'solo'])('%s: Work fixes the device and Agent while model 
  expect(actions.pickModel).toHaveBeenCalledWith('luna')
 })
 
-it.each(['room-task', 'solo'])('%s: the shared row fades and returns with no composer movement', async sessionId => {
+it.each(['room-task', 'solo'])('%s: the shared row stays visible below the draft during editing', async sessionId => {
  await mount(sessionId,sessionId === 'room-task' ? 'chat:room' : null,true)
  const row = harness!.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!
  const input = harness!.container.querySelector<HTMLElement>('[data-slot="composer-input"]')!
  const editor = input.querySelector<HTMLElement>('[contenteditable]')!
  const top = input.getBoundingClientRect().top
- expect(input.getBoundingClientRect().top - row.getBoundingClientRect().bottom).toBe(4)
+ expect(row.getBoundingClientRect().top).toBeGreaterThanOrEqual(input.getBoundingClientRect().bottom)
  editor.focus()
- await until('existing controls hide', () => row.hasAttribute('hidden'))
-  expect(row.getBoundingClientRect().height).toBe(0)
+ expect(row.hidden).toBe(false)
+ expect(row.getBoundingClientRect().height).toBe(40)
  expect(input.getBoundingClientRect().top).toBe(top)
  editor.blur()
  await until('existing controls return',()=>!row.hasAttribute('hidden'))
@@ -362,10 +358,10 @@ it.each([null, '话题读取失败'])('an unread topic list stays explicit and r
  if(error){await page.getByRole('button',{name:'重试',exact:true}).click();expect(actions.reloadTopics).toHaveBeenCalledOnce()}
 })
 
-it('a childless Agent keeps Work without the remote Skills button, Topics or Agents', async()=>{
+it('a childless Agent keeps Work and Topics without separate Skills or Agents', async()=>{
  await mount('other',null,true)
  await expect.element(page.getByTestId('agent-watch-create-model-device')).toBeVisible()
  expect(document.querySelector('[data-testid="agent-watch-create-skills"]')).toBeNull()
- expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull()
+ expect(document.querySelector('[data-testid="phone-room-topics"]')).not.toBeNull()
  expect(document.querySelector('[data-testid="phone-room-agents"]')).toBeNull()
 })

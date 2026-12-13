@@ -1,18 +1,57 @@
-/* Reference 05: 90/943 button height, 20/943 gaps. Reference 07: 28/943 side insets. */
-.gg-phone-composer-controls { min-width: 0; padding-block: 2px; margin-bottom: var(--phone-composer-row-input-gap, 4px); }
-.gg-phone-composer-controls-items { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-/* ComposerControlRow marks the row hidden while editing, with a draft, or with no controls (no :has(): WebView < 105 drops it). */
-.gg-phone-composer-controls[hidden] { display: none; }
-.gg-phone-composer-control { flex: 0 0 auto; position: relative; min-height: 44px; height: 44px; padding: 0 12px; gap: 4px; border: 0; border-radius: 8px; background: transparent; color: var(--fg); font-size: var(--font-body); }
-/* The row floats over the messages (ChatBottomDock): like every floating card, the visible box draws its own background. */
-.gg-phone-composer-control { isolation: isolate; }
-.gg-phone-composer-control::before { content: ''; position: absolute; z-index: -1; inset: 4px 0; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg); pointer-events: none; }
-.gg-phone-composer-control[data-active] { color: var(--live-light); }
-.gg-phone-composer-control[data-active]::before { border-color: var(--live-light); }
-.gg-phone-composer-control > svg { width: 16px; height: 16px; }
-.gg-phone-composer-control-label { max-width: 156px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gg-phone-composer-control-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--faint-fg); }
-.gg-phone-composer-control-dot[data-tone='call'] { background: var(--danger-solid); }
+/* Conversation keys are a separate band, independent of draft text, focus and IME. */
+.gg-phone-composer-controls { min-width: 0; width: 100%; flex: none; }
+.gg-phone-composer-controls[hidden], [data-phone-expanded] .gg-phone-composer-controls { display: none; }
+.gg-phone-composer-controls-items {
+  display: flex; align-items: center; justify-content: space-evenly;
+  width: 100%; height: 40px; min-height: 0; gap: 0;
+  transition: height 250ms cubic-bezier(.4,0,.2,1), opacity 250ms cubic-bezier(.4,0,.2,1), visibility 0s;
+}
+[data-phone-panel-open] .gg-phone-composer-controls-items {
+  height: 0; opacity: 0; visibility: hidden; pointer-events: none;
+  transition-delay: 0s, 0s, 250ms;
+}
+.gg-phone-composer-controls-items .gg-phone-composer-control {
+  flex: 0 0 44px; width: 44px; min-width: 44px; height: 40px; min-height: 40px; position: relative;
+  padding: 0; margin: 0; border: 0; border-radius: 0; display: grid; place-items: center; isolation: isolate;
+  color: var(--muted-fg); touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.gg-phone-composer-controls-items .gg-phone-composer-control:is(:hover, :focus, :active, [aria-expanded], [aria-pressed]) {
+  background: transparent; box-shadow: none; transform: none; transition: none; animation: none;
+}
+.gg-phone-composer-controls-items .gg-phone-composer-control::before { display: none; }
+.gg-phone-composer-control:focus-visible { outline: 2px solid var(--live); outline-offset: -2px; }
+.gg-phone-composer-controls-items .gg-phone-composer-control:is([aria-expanded="true"], [aria-pressed="true"], [data-active]) { color: var(--live); }
+.gg-phone-composer-control:is([aria-expanded="true"], [aria-pressed="true"])::after {
+  content: ""; position: absolute; z-index: -1; inset: 4px 2px; border-radius: 12px; pointer-events: none;
+  background: color-mix(in oklab, var(--live) 13%, var(--bg));
+}
+.gg-phone-composer-controls-items .gg-phone-composer-control svg { display: block; width: 24px; height: 24px; }
+.gg-phone-composer-control > * { pointer-events: none; }
+.gg-phone-composer-control-dot { position: absolute; top: 6px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--faint-fg); }
+.gg-phone-topic-count {
+  position: absolute; top: 1px; left: 28px; height: 16px; min-width: 16px; width: max-content; padding-inline: 4px;
+  border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 16px; text-align: center;
+  color: white; background: var(--danger-solid); box-shadow: 0 0 0 1px var(--bg);
+}
+.gg-phone-cast { position: relative; display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; }
+.gg-phone-composer-controls-items .gg-phone-composer-control[data-disconnected] { color: var(--muted-fg); opacity: .55; }
+[data-live-window-toggle][data-running]:not([data-disconnected]) .gg-phone-cast::after {
+  content: ""; position: absolute; inset: 5px 4px auto; height: 2px; border-radius: 2px;
+  background: currentColor; opacity: .75; animation: gg-phone-cast-scan 1.4s ease-in-out infinite alternate;
+}
+@keyframes gg-phone-cast-scan { to { transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) {
+  .gg-phone-composer-controls-items { transition: none; }
+  [data-live-window-toggle][data-running]:not([data-disconnected]) .gg-phone-cast::after { animation: none; transform: translateY(5px); }
+}
+
+.gg-phone-target-caption {
+  display: flex; gap: 4px; align-items: center; white-space: nowrap; overflow: hidden;
+  font-size: var(--t-button); line-height: var(--l-button); color: var(--muted-fg);
+}
+.gg-phone-target-caption > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gg-phone-target-caption > span:last-child { flex: none; max-width: 42%; }
+
 .gg-phone-composer-shade { position: fixed; z-index: var(--z-modal); background: var(--bg-overlay-soft); left: var(--phone-control-left, 0px); top: var(--phone-control-top, 0px); width: var(--phone-control-width, 100dvw); height: var(--phone-control-height, 100dvh); }
 .gg-phone-composer-sheet { position: fixed; z-index: var(--z-modal); display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; border: 0; border-radius: 20px; background: var(--muted); color: var(--fg); box-shadow: var(--shadow-menu); outline: none; animation: gg-phone-composer-sheet-in 180ms ease-out; left: var(--phone-control-left, 12px); top: var(--phone-control-top, calc(100dvh - 8px)); width: var(--phone-control-width, calc(100dvw - 24px)); max-height: var(--phone-control-max-height, 500px); transform: translateY(-100%); }
 .gg-phone-composer-sheet-handle { flex: 0 0 4px; width: 34px; margin: 8px auto 0; border-radius: 2px; background: var(--border-strong); }
@@ -46,21 +85,6 @@
 @keyframes gg-phone-composer-sheet-out { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 16px; } }
 @media (prefers-reduced-motion: reduce) { .gg-phone-composer-sheet { animation: none; } }
 
-
-/* New Agent settings share the same controls in a group or on the standalone page. */
-.gg-phone-create-settings { padding: 0; margin-block: var(--spacing-xs) var(--spacing-sm); }
-.gg-phone-create-settings .gg-phone-composer-controls-items { flex-wrap: wrap; row-gap: var(--spacing-xs); overflow: visible; }
-.gg-phone-create-settings .gg-phone-composer-control {
-  min-width: var(--control-h-touch);
-  max-width: 100%;
-  height: auto;
-  gap: 6px;
-  padding: var(--spacing-xs) 10px;
-}
-.gg-phone-create-settings .gg-phone-composer-control::before { border-radius: var(--radius-surface); }
-.gg-phone-create-settings .gg-phone-composer-control > svg { flex: none; color: var(--text-secondary); }
-.gg-phone-create-settings .gg-phone-composer-control-label { max-width: 100%; min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-.gg-phone-create-model-name { display: inline-block; width: max-content; max-width: 100%; vertical-align: top; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Folder menu: a name and its computer in the height one line used to take; every edge on the rows' 16px. */
 .gg-phone-place-sheet .gg-phone-composer-choice { padding-block: 4px; }

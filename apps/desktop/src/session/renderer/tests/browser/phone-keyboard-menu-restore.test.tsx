@@ -27,7 +27,7 @@ let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(() => { harness?.cleanup(); document.documentElement.removeAttribute('data-phone-shell') })
 const keyboard = (visible: boolean) => window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible }))
 
-it.each([false, true])('native keyboard dismissal shows the menu only if there is no text draft (draft=%s)', async hasText => {
+it.each([false, true])('native keyboard dismissal keeps controls available (draft=%s)', async hasText => {
   const group = true
   await page.viewport(390, 844)
   document.documentElement.setAttribute('data-phone-shell', '')
@@ -54,13 +54,13 @@ it.each([false, true])('native keyboard dismissal shows the menu only if there i
   }
   keyboard(true)
   await page.viewport(390, 500)
-  await until('menu hidden during native input', () => row.hasAttribute('data-editing'))
-  expect(row.getBoundingClientRect().height).toBe(0)
+  expect(row.hidden).toBe(false)
+  expect(row.getBoundingClientRect().height).toBe(40)
   editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'zhong' }))
   keyboard(false)
   await page.viewport(390, 844)
-  await until('keyboard closes without overriding the draft', () => !row.hasAttribute('data-editing') && row.hasAttribute('hidden') === hasText)
-  expect(row.getBoundingClientRect().height > 0).toBe(!hasText)
+  expect(row.hidden).toBe(false)
+  expect(row.getBoundingClientRect().height).toBe(40)
   expect(row.querySelectorAll('button')).toHaveLength(1)
   expect(document.activeElement).toBe(editor)
   expect(input.querySelector('[contenteditable]')).toBe(editor)
@@ -68,9 +68,9 @@ it.each([false, true])('native keyboard dismissal shows the menu only if there i
   expect(input.getBoundingClientRect().top).toBe(initialTop)
   // Tapping an already-focused Android editor opens the IME without another focusin.
   keyboard(true)
-  await until('native keyboard reopens without a focus change', () => row.hasAttribute('data-editing'))
+  expect(row.hidden).toBe(false)
   keyboard(false)
-  await until('second dismissal obeys the draft', () => !row.hasAttribute('data-editing') && row.hasAttribute('hidden') === hasText)
+  expect(row.hidden).toBe(false)
   expect(document.activeElement).toBe(editor)
   expect(blur).not.toHaveBeenCalled(); expect(ended).not.toHaveBeenCalled()
   editor.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中' }))
@@ -80,7 +80,7 @@ it.each([false, true])('native keyboard dismissal shows the menu only if there i
   expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled(); expect(ended).toHaveBeenCalledTimes(1)
 })
 
-it('panel search keeps working while the keyboard hides the composer menu', async () => {
+it('panel search keeps focus while the composer menu stays put', async () => {
   await page.viewport(390, 844)
   document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
@@ -94,8 +94,8 @@ it('panel search keeps working while the keyboard hides the composer menu', asyn
   await page.getByRole('textbox', { name: '技能搜索' }).fill('检查')
   keyboard(true)
   const row = harness.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!
-  await until('keyboard hides the underlying menu', () => row.hasAttribute('hidden'))
-  expect(row.getBoundingClientRect().height).toBe(0)
+  expect(row.hidden).toBe(false)
+  expect(row.getBoundingClientRect().height).toBe(40)
   await expect.element(page.getByRole('textbox', { name: '技能搜索' })).toBeVisible()
   expect(document.activeElement?.getAttribute('aria-label')).toBe('技能搜索')
   expect(harness.container.querySelector('[contenteditable]')?.textContent?.trim()).toBe('')

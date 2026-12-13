@@ -14,7 +14,7 @@ const menuRow = () => <PhoneComposerControlRow>
   <PhoneComposerControl label="Skills" menuExpanded={false} testId="fixture-skills" onClick={() => {}} />
 </PhoneComposerControlRow>
 
-it('fades messages into the input card, not above the transparent menu row, and keeps jump-to-latest above the row', async () => {
+it('fades messages into the input card, keeping the session row below the card and jump-to-latest above it', async () => {
   await page.viewport(390, 844)
   host = document.body.appendChild(document.createElement('div'))
   host.style.cssText = 'position:fixed;top:120px;left:0;width:390px'
@@ -25,13 +25,14 @@ it('fades messages into the input card, not above the transparent menu row, and 
 
   const layer = host.querySelector('[data-chat-composer-placement="bottom"]')!
   const bar = host.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
-  const row = host.querySelector('[data-phone-composer-controls] > [data-composer-top-band]')!.getBoundingClientRect()
+  const row = host.querySelector('[data-phone-composer-controls] > .gg-phone-composer-controls-items')!.getBoundingClientRect()
   expect(getComputedStyle(layer, '::before').content, 'no fade hangs off the layer top (the menu row top)').toBe('none')
   const fade = getComputedStyle(bar, '::after')
   expect(fade.content).not.toBe('none')
   expect(parseFloat(fade.bottom), 'the fade ends at the input card top edge').toBeCloseTo(bar.offsetHeight, 0)
-  expect(row.bottom, 'the menu row sits above the card the fade belongs to').toBeLessThanOrEqual(bar.getBoundingClientRect().top + 1)
+  expect(row.top, 'the menu row sits below the card').toBeGreaterThanOrEqual(bar.getBoundingClientRect().bottom - 1)
+  expect(row.height).toBe(40)
 
   const button = host.querySelector<HTMLButtonElement>('button.aui-thread-scroll-to-bottom')!.getBoundingClientRect()
-  expect(button.bottom, 'jump-to-latest clears the menu row').toBeLessThanOrEqual(row.top + 1)
+  expect(button.bottom, 'jump-to-latest clears the input').toBeLessThanOrEqual(bar.getBoundingClientRect().top + 1)
 })

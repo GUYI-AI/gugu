@@ -33,13 +33,12 @@ const editor = () => harness!.container.querySelector<HTMLElement>('[contentedit
 const tiles = () => harness!.container.querySelectorAll('[data-slot="composer-attachment"]')
 const menu = <PhoneComposerControlRow><PhoneComposerControl label="工作" testId="attachment-draft-work" onClick={() => {}} /></PhoneComposerControlRow>
 
-async function checkMenu({ draft = false, editing = false }: { draft?: boolean; editing?: boolean } = {}) {
+async function checkMenu() {
   await vi.waitFor(() => {
     const current = row()
     expect(current).not.toBeNull()
-    expect(current.hasAttribute('data-editing')).toBe(editing)
-    expect(current.hidden).toBe(draft || editing)
-    expect(current.getBoundingClientRect().height > 0).toBe(!(draft || editing))
+    expect(current.hidden).toBe(false)
+    expect(current.getBoundingClientRect().height).toBe(40)
   }, { timeout: 5000 })
 }
 
@@ -90,13 +89,13 @@ it.each(['chat', 'creation-host'] as const)('%s: picked files hide the row until
   input.addEventListener('blur', blur); input.addEventListener('compositionend', end)
   await checkMenu()
   await pick('file', ['first.txt', 'second.txt'])
-  await checkMenu({ draft: true })
+  await checkMenu()
   expect(input.textContent?.trim()).toBe('')
   expect(editor()).toBe(input); expect(document.activeElement).toBe(input)
   expect(blur).not.toHaveBeenCalled(); expect(end).not.toHaveBeenCalled()
   await removeFirst()
   await vi.waitFor(() => expect(tiles()).toHaveLength(1))
-  await checkMenu({ draft: true })
+  await checkMenu()
   await removeFirst()
   await vi.waitFor(() => expect(tiles()).toHaveLength(0))
   await checkMenu()
@@ -111,7 +110,7 @@ it('a photo-only draft hides the menu through the existing photo picker path', a
   await page.getByTestId('chat-composer-attach-menu').click()
   await expect.element(page.getByTestId('chat-composer-attach-photos')).toBeVisible()
   await pick('photo', ['test.png'])
-  await checkMenu({ draft: true })
+  await checkMenu()
   expect(editor().textContent?.trim()).toBe('')
 })
 
@@ -232,19 +231,19 @@ it('an edited draft image takes the original\'s place, and its marker notes join
   }
 })
 
-it('removing the final attachment keeps the menu hidden for text and keyboard editing hides the whole row', async () => {
+it('removing the final attachment and editing keep session controls available', async () => {
   await mount(<div data-chat-composer="">{menu}<ChatMessageComposer chatId="attachment-and-text" isGroupChat onSend={vi.fn(async () => {})} /></div>)
   await pick('file', ['keep.txt'])
-  await checkMenu({ draft: true })
+  await checkMenu()
   const input = editor() as HTMLElement & { editor: { commands: { setContent(html: string): void; clearContent(emit: boolean): void } } }
   await act(async () => input.editor.commands.setContent('<p>仍有文字</p>'))
   await removeFirst()
   await vi.waitFor(() => expect(tiles()).toHaveLength(0))
-  await checkMenu({ draft: true })
+  await checkMenu()
   input.focus(); keyboard(true)
-  await checkMenu({ draft: true, editing: true })
+  await checkMenu()
   await act(async () => input.editor.commands.clearContent(true))
-  await checkMenu({ editing: true })
+  await checkMenu()
   keyboard(false)
   await checkMenu()
   expect(document.activeElement).toBe(input)
@@ -261,7 +260,7 @@ function PendingAttachment({ state }: { state: ComposerAttachment['state'] }) {
 it.each(['uploading', 'done', 'error'] as const)('%s attachment previews hide the nested menu; a skill label alone does not', async state => {
   await mount(<PendingAttachment state={state} />)
   await vi.waitFor(() => expect(tiles()[0]?.getAttribute('data-state')).toBe(state))
-  await checkMenu({ draft: true })
+  await checkMenu()
   expect(editor().textContent?.trim()).toBe('')
   await removeFirst()
   await vi.waitFor(() => expect(tiles()).toHaveLength(0))

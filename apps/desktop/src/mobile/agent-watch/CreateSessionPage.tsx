@@ -66,6 +66,7 @@ import {
   initialSelection,
   lastUsedDropped,
   reconcileModel,
+  selectedModelName,
   submittedCreationSelection,
   toSessionSummary,
   type CreateSelection,
@@ -239,7 +240,7 @@ function CreateOnMachine({
   onCreated,
 }: {
   device: Device
-  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
+  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'label' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
   target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
   /** The folder this task starts in (one of my folders mounted on the group); none = the machine's task workspace. */
@@ -601,6 +602,8 @@ function CreateOnMachine({
   ) : null
 
   const actions = <CloudWakeAction credit={wakeCredit} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
+  const modelCaption = selectedModelName(models, selection) ?? (readingModelDefault
+    ? t('agentWatch.create.modelLoading') : t('agentWatch.create.modelDefault'))
   const controls = <>
     {errorNotice}
     {optionsNotice}
@@ -610,7 +613,12 @@ function CreateOnMachine({
     {pendingCreationNotice}
     {lastUsedNotice}
     {groupRecoveryNotice}
-    {target(creating || (submittedAttempt !== null && !otherGroupAttempt), {
+    <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
+      {agentCardGroup?.name && <><span data-testid="phone-group-agent-destination">{translateSessionMessage('groupAgent.postTo')} {agentCardGroup.name}</span> · </>}
+      <span>{folder.label ?? machineLabel(device)}</span> · <span>{modelCaption}</span>
+    </div>
+  </>
+  const creationControls = target(creating || (submittedAttempt !== null && !otherGroupAttempt), {
       options, selection, models, modelsState,
       onOpenModels: refreshModelList,
       onChange: (next, modelPicked) => {
@@ -618,17 +626,16 @@ function CreateOnMachine({
         setChosen(next.model !== selection.model || next.harness !== selection.harness
           ? { ...next, fastMode: false } : next)
       },
-    })}
-  </>
+    })
   return (
     <AgentWatchScreen title={translateSessionMessage('session.newTask')} subtitle={subtitle} actions={actions}
       onBack={onBack} testId="agent-watch-create-page" bodyFill>
       <AssistantRuntimeProvider runtime={runtime}>
         <AgentCreationBody testId="agent-watch-create-thread" hint={translateSessionMessage(agentCardGroup ? 'groupAgent.description' : 'session.newTaskHint')}
-          draftKey={draftKey ?? ''} groupName={agentCardGroup?.name} controls={controls} folderChosen={!!cwd}
+          draftKey={draftKey ?? ''} controls={controls} folderChosen={!!cwd}
           prompts={online && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
-          <ComposerExtrasProvider phoneTray={phoneTray} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
+          <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
             placeholder={t('agentWatch.create.placeholder')} extras={null}>
             <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
           </ComposerExtrasProvider>

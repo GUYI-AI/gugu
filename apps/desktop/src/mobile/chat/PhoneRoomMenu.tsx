@@ -29,7 +29,7 @@ export function PhoneRoomMenu({ belowDraft, open, onOpenChange, control, label, 
       const box = button.current?.getBoundingClientRect()
       if (box?.width) {
         last.current = { left: box.left, width: box.width }
-        const draft = belowDraft && button.current?.closest('[data-slot="composer-bar"]')
+        const draft = belowDraft && button.current?.closest('[data-slot="composer"]')?.querySelector('[data-slot="composer-bar"]')
         return draft ? new DOMRect(box.left, draft.getBoundingClientRect().top, box.width, 0) : box
       }
       const top = this.contextElement?.getBoundingClientRect().top ?? 0

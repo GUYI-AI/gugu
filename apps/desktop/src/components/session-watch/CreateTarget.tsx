@@ -1,10 +1,11 @@
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { autoReviewReason } from '@renderer/features/sessions/acp/auto-review-permission-hint'
-import { useImperativeHandle, useRef, useState, Fragment, type ReactNode, type RefObject } from 'react'
+import { useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } from '@gugu/session-core/session-record/contract'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
-import { ChevronRight, Cloud, Folder, Monitor, Smartphone } from '@/lib/icons'
+import { ChevronRight } from '@/lib/icons'
+import { PhoneAgentsGlyph, PhoneFolderGlyph, PhoneWorkGlyph } from '@/mobile/composer/PhoneSessionGlyphs'
 import { Button } from '@/components/ui/Button'
 import { PhoneComposerControl, PhoneComposerControlRow, PhoneComposerSheet } from '../../mobile/composer/PhoneComposerControls'
 import type { ChatComposerProps, ComposerModelOption } from '@gugu/session-ui/react/components'
@@ -36,12 +37,14 @@ export type CreationConfiguration = {
  * The mobile row above the input: a new Agent's place (its folder, which says the computer — the desktop's one picker,
  * owner 12-06) and its agent and model; an existing session's model and device.
  */
-export function CreateTarget({ machine, machineLabel: label, busy, configuration, place, existingSession, controlsExtra, scopeChatId, conversationKey }: {
+export function CreateTarget({ machine, machineLabel: label, busy, configuration, place, existingSession, controlsExtra, nativeSkills, liveControl, scopeChatId, conversationKey }: {
   machine: CreateMachine | undefined
   machineLabel: (device: CreateMachine['device']) => string; busy: boolean
   configuration?: CreationConfiguration; scopeChatId?: string | null
   existingSession?: { agentName: string; model?: ExistingSessionModel }
   controlsExtra?: ReactNode
+  nativeSkills?: ReactNode
+  liveControl?: ReactNode
   conversationKey?: string
   /** A new Agent's place (useNewTaskPlace): the folder it starts in, which decides its computer; `label` names both. */
   place?: { label: string | null; onFolder: () => void; open: boolean; disabled?: boolean }
@@ -89,25 +92,21 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
   const select = (next: CreateSelection, modelPicked?: boolean) => { configuration?.onChange(next, modelPicked); setView('device') }
   const workOpen = view !== null
   const createModel = configuration?.selection.model && modelLabel
-  const placePath = place?.label?.includes('/') ? place.label.split(/(?<=[^\s/]\/)/u) : null
   return <>
     <div className="gg-phone-create-controls" data-testid="agent-watch-create-target">
-      {place ? <div className="gg-phone-composer-controls gg-phone-create-settings" data-phone-composer-controls="">
-        <div className="gg-phone-composer-controls-items">
-          <PhoneComposerControl caption={t('workLocation')} label={place.label ?? translateSessionMessage('groupAgent.chooseFolder')} icon={<Folder />} disabled={busy || place.disabled}
-            labelContent={placePath?.map((part, index) => <Fragment key={index}>{index > 0 && <wbr />}{part}</Fragment>)}
-            menuExpanded={place.open} testId="agent-watch-create-folder" onClick={place.onFolder} />
-          <PhoneComposerControl caption={t('agent')} label={createModel ? `${workLabel} · ${createModel}` : workLabel}
-            labelContent={createModel ? <>{workLabel} · <span className="gg-phone-create-model-name">{createModel}</span></> : undefined}
-            active={workOpen} disabled={busy || !machine} menuExpanded={workOpen} testId="agent-watch-create-model-device"
-            onClick={() => setView('device')} />
-        </div>
-      </div> : <PhoneComposerControlRow conversationKey={conversationKey ?? scopeChatId ?? undefined}>
-        {menu.includes('work') && <PhoneComposerControl label={workLabel} icon={existingSession ? <DeviceIcon device={machine?.device} /> : undefined} active={workOpen} disabled={busy}
-          menuExpanded={workOpen}
-          testId="agent-watch-create-model-device" buttonRef={modelButton} onClick={() => setView('device')} />}
+      <PhoneComposerControlRow conversationKey={conversationKey ?? scopeChatId ?? undefined}>
+        {place && <PhoneComposerControl label={t('workLocation') + ' ' + (place.label ?? translateSessionMessage('groupAgent.chooseFolder'))}
+          icon={<PhoneFolderGlyph />} disabled={busy || place.disabled} menuExpanded={place.open}
+          testId="agent-watch-create-folder" onClick={place.onFolder} />}
         {controlsExtra}
-      </PhoneComposerControlRow>}
+        {menu.includes('work') && <PhoneComposerControl
+          data-session-work={existingSession ? '' : undefined}
+          label={existingSession ? workLabel : t('agent') + ' ' + (createModel ? workLabel + ' · ' + createModel : workLabel)}
+          icon={existingSession ? <PhoneWorkGlyph /> : <PhoneAgentsGlyph />}
+          active={workOpen} disabled={busy || (!!place && !machine)} menuExpanded={workOpen}
+          testId="agent-watch-create-model-device" buttonRef={modelButton} onClick={() => setView('device')} />}
+        {liveControl}
+      </PhoneComposerControlRow>
     </div>
     {/* New agent choices open full-width sheets; a session's chip keeps the small menu above it. */}
     <PhoneComposerSheet open={workOpen} onClose={() => setView(null)} title={title}
@@ -126,6 +125,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
           value={existingModel?.detachedPermissionLabel?.name ?? existingModel?.permissionModeOptions?.[existingModel.selectedPermissionMode ?? '']?.name ?? t('permission')}
           disabled={busy} onClick={() => setView('permission')} />}
         {!phone && !!selectedHarness?.permissionModes.length && <Summary dimension="permission" title={t('permission')} value={configuration?.selection.permissionMode ? tm(`agentWatch.create.permission.${configuration.selection.permissionMode}.name`) : tm('agentWatch.create.modelDefault')} onClick={() => setView('permission')} />}
+        {nativeSkills}
       </>}
       {!existingSession && view === 'harness' && configuration?.options && <div role="radiogroup">
         {configuration.options.harnesses.map((one) => { const reason = harnessBlockReason(one); return <Choice key={one.id} id={one.id} dimension="harness" name={one.name}
@@ -154,11 +154,6 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
       </div>}
     </PhoneComposerSheet>
   </>
-}
-
-function DeviceIcon({ device }: { device: CreateMachine['device'] | undefined }) {
-  if (device && isPhoneDevice(device)) return <Smartphone />
-  return device?.cloud_computer ? <Cloud /> : <Monitor />
 }
 
 function Summary({ dimension, title, value, disabled, readOnly, onClick }: { dimension: string; title: string; value: string; disabled?: boolean; readOnly?: boolean; onClick: () => void }) {

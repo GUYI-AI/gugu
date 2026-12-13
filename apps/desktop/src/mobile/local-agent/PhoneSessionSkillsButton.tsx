@@ -18,7 +18,6 @@ import { messageForUser, safeErrorDiagnostic } from '@/lib/userFacingError'
 import { rendererLogger } from '@/lib/log'
 import { PhoneSkillInputError, importPhoneSessionSkill, phoneSessionSkills, savePhoneSessionSkills, validatePhoneSessionSkills, type PhoneSessionSkill, type PhoneSessionSkillsSnapshot } from './phoneSessionSkills'
 import './phone-session-skills.css'
-import { PhoneComposerControl } from '../composer/PhoneComposerControls'
 import { useTranslation } from 'react-i18next'
 import '@/components/session-watch/create-controls-catalog'
 
@@ -33,7 +32,8 @@ export function PhoneSessionSkills({ deviceId, sessionId, online, busy = false, 
   if (!ownerId || !phoneAgentAvailable() || thisPhoneDeviceId(ownerId) !== deviceId) return null
   return (
     <>
-      {menuBar ? <PhoneComposerControl label={t('skills')} icon={<BookOpen />} menuExpanded={open} disabled={!online} onClick={() => setOpen(true)} testId="phone-session-skills-open" />
+      {menuBar ? <Button variant="ghost" className="gg-phone-composer-choice" aria-haspopup="dialog" aria-expanded={open}
+        disabled={!online} onClick={() => setOpen(true)} data-testid="phone-session-skills-open"><BookOpen />{t('skills')}</Button>
         : <IconButton size="md" aria-label={t('phoneSkills.configure')} title={online ? t('phoneSkills.configure') : t('phoneSkills.configureOffline')} disabled={!online} onClick={() => setOpen(true)} data-testid="phone-session-skills-open"><BookOpen /></IconButton>}
       {open && <PhoneSkillsManager key={`${ownerId}:${deviceId}:${sessionId}`} deviceId={deviceId} sessionId={sessionId} busy={busy || !online} onClose={() => setOpen(false)} />}
     </>

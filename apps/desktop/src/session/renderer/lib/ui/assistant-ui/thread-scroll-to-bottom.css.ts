@@ -4,6 +4,6 @@ import { style } from '@vanilla-extract/css'
 // the first content band, regardless of which portal appended that band.
 export const composerBandClearance = style({
   selectors: {
-    ':has([data-composer-top-band]:not(:empty)) > &': { marginBottom: 0 },
+    ':has([data-composer-top-band]:not(:empty), [data-phone-composer-controls]:not([hidden])) > &': { marginBottom: 0 },
   },
 })

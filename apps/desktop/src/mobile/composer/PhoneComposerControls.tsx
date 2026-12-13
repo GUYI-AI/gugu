@@ -1,82 +1,48 @@
-import { useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
-import { ChevronDown, ChevronLeft, ChevronUp, X } from '@/lib/icons'
+import { ChevronLeft, X } from '@/lib/icons'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { preserveComposerFocus, preservePanelComposerFocus } from './composer-focus'
-import { PhoneViewportContext } from '../usePhoneViewport'
 import '../../components/session-watch/create-controls-catalog'
 import './phone-composer-controls.css'
 
-export function PhoneComposerControlRow({ children, conversationKey, keepVisibleWhileEditing = false }: { children: ReactNode; conversationKey?: string; keepVisibleWhileEditing?: boolean }) {
-  return <ComposerControlRow key={conversationKey} keepVisibleWhileEditing={keepVisibleWhileEditing}>{children}</ComposerControlRow>
-}
-
-function ComposerControlRow({ children, keepVisibleWhileEditing }: { children: ReactNode; keepVisibleWhileEditing: boolean }) {
+export function PhoneComposerControlRow({ children, conversationKey }: { children: ReactNode; conversationKey?: string }) {
   const row = useRef<HTMLDivElement>(null)
-  const [editorFocused, setEditorFocused] = useState(false)
-  const [hasDraft, setHasDraft] = useState(false)
   const [empty, setEmpty] = useState(false)
-  const keyboardVisible = useContext(PhoneViewportContext)?.keyboardVisible
-  const editing = keyboardVisible ?? editorFocused
+  // Some capabilities render nothing. Do not leave an empty band or hide the fallback permission key.
   useLayoutEffect(() => {
-    const scope = row.current?.closest('[data-slot="composer"], [data-chat-composer], [data-chat-composer-host], [data-chat-bottom-dock], .gg-aw-create-host')
-    if (!scope) return
-    const update = () => {
-      const editor = scope.querySelector('[data-slot="composer-input"] [contenteditable], [data-slot="composer-input"] textarea')
-      const text = editor instanceof HTMLTextAreaElement ? editor.value : editor?.textContent ?? ''
-      const hasAttachments = !!scope.querySelector('[data-slot="composer-attachments"]')
-      setHasDraft(!!text.trim() || hasAttachments)
-      setEditorFocused(editor?.contains(document.activeElement) ?? false)
+    const items = row.current
+    if (!items) return
+    const composer = items.closest('[data-slot="composer"]')
+    const sync = () => {
+      setEmpty(!items.childElementCount)
+      composer?.toggleAttribute('data-phone-menu-row', !!items.querySelector('[data-session-work]'))
     }
-    const afterBlur = () => queueMicrotask(update)
-    update()
-    scope.addEventListener('focusin', update)
-    scope.addEventListener('focusout', afterBlur)
-    scope.addEventListener('input', update)
-    const observer = new MutationObserver(update)
-    observer.observe(scope, { childList: true, characterData: true, subtree: true })
-    return () => { observer.disconnect(); scope.removeEventListener('input', update); scope.removeEventListener('focusin', update); scope.removeEventListener('focusout', afterBlur) }
-  }, [])
-  // A row whose controls all render nothing collapses (phone-composer-controls.css has no :has() for it).
-  useLayoutEffect(() => {
-    const next = !row.current?.querySelector('.gg-phone-composer-controls-items > *')
-    if (next !== empty) setEmpty(next)
-  }, [children, empty])
-  const hidden = empty || (!keepVisibleWhileEditing && (editing || hasDraft))
-  // Tell the composer whether this row is up: when Work holds an agent chat's permissions, the key below the draft stands in
-  // for it while it is folded (phone-chat-dock.css). An attribute, not `:has()` on the composer (check-css-parses).
-  useLayoutEffect(() => {
-    const composer = hidden ? null : row.current?.closest('[data-slot="composer"]')
-    composer?.setAttribute('data-phone-menu-row', '')
-    return () => composer?.removeAttribute('data-phone-menu-row')
-  }, [hidden])
-  // A shown, non-empty row is the top band of the composer stack: jump-to-latest stands above it (thread-scroll-to-bottom).
-  return <div ref={row} className="gg-phone-composer-controls" data-phone-composer-controls="" data-editing={editing || undefined}
-    hidden={hidden}>
-    <div className="gg-phone-composer-controls-items" data-composer-top-band={hidden ? undefined : 'menu'}>{children}</div>
+    const observer = new MutationObserver(sync)
+    observer.observe(items, { childList: true })
+    sync()
+    return () => { observer.disconnect(); composer?.removeAttribute('data-phone-menu-row') }
+  }, [conversationKey])
+  return <div className="gg-phone-composer-controls" data-phone-composer-controls="" hidden={empty}>
+    <div key={conversationKey} ref={row} className="gg-phone-composer-controls-items">{children}</div>
   </div>
 }
 
-export function PhoneComposerControl({ label, icon, active, dot, disabled, onClick, testId, buttonRef, menuExpanded, menuArrow, caption, labelContent, ref, ...trigger }: {
-  label: string; caption?: string; labelContent?: ReactNode; icon?: ReactNode; active?: boolean; disabled?: boolean
-  /** Unread behind this control, chat-list rule: 'call' (calls you) is red, 'news' is grey. */
-  dot?: 'call' | 'news'
-  /** Absent when the control is a menu's Trigger (PhoneRoomMenu): the menu gives it its press, ref and ARIA state. */
-  onClick?: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean; menuArrow?: ReactNode
+export function PhoneComposerControl({ label, icon, active, mark, disabled, onClick, testId, buttonRef, menuExpanded, ref, ...trigger }: {
+  label: string; icon?: ReactNode; active?: boolean; disabled?: boolean
+  mark?: { calls: number; news: boolean }
+  onClick?: () => void; testId: string; buttonRef?: RefObject<HTMLButtonElement | null>; menuExpanded?: boolean
 } & Omit<ComponentProps<typeof Button>, 'children' | 'onClick' | 'className' | 'variant'>) {
-  const arrowDown = caption ? !menuExpanded : menuExpanded
-  const value = <span className="gg-phone-composer-control-label" title={caption ? label : undefined}>{labelContent ?? label}</span>
-  const signal = dot && <span className="gg-phone-composer-control-dot" data-tone={dot} />
-  return <Button ref={ref ?? buttonRef} variant="ghost" className="gg-phone-composer-control gap-1" disabled={disabled}
-    aria-label={caption ? `${caption} ${label}` : labelContent ? label : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'} aria-expanded={menuExpanded}
-    data-testid={testId} data-active={active || undefined} onClick={onClick} {...trigger}>
-    {(caption || menuExpanded === undefined) && icon}{value}
-    {menuExpanded !== undefined && (menuArrow ?? (arrowDown
-      ? <ChevronDown data-phone-menu-direction="down" aria-hidden />
-      : <ChevronUp data-phone-menu-direction="up" aria-hidden />))}{signal}
+  const count = mark?.calls ?? 0
+  return <Button ref={ref ?? buttonRef} variant="ghost" className="gg-phone-composer-control" disabled={disabled}
+    aria-label={label} aria-description={count ? String(count) : undefined} aria-haspopup={menuExpanded === undefined ? undefined : 'dialog'}
+    aria-expanded={menuExpanded} data-testid={testId} data-active={active || undefined} onClick={onClick} {...trigger}>
+    {icon ?? label}
+    {count > 0 ? <span className="gg-phone-topic-count" aria-hidden>{count > 99 ? '99+' : count}</span>
+      : mark?.news && <span className="gg-phone-composer-control-dot" data-tone="news" aria-hidden />}
   </Button>
 }
 

@@ -34,16 +34,6 @@
   --gg-chat-dock-h: 0px;
 }
 
-/* Signed phone chat dock: the 36px face remains inside the existing 44px touch box. */
-.gg-phone-chat-dock [data-phone-composer-controls] { padding-block: 0; margin-bottom: 8px; }
-.gg-phone-chat-dock .gg-phone-composer-control { gap: 8px; padding-inline: 13px; font-weight: 700; line-height: normal; -webkit-font-smoothing: auto; }
-.gg-phone-chat-dock .gg-phone-composer-control::before { border-color: var(--border-strong); }
-/* The row scrolls sideways, and its clip would shave the first button's round corners; give them the same pixel. */
-.gg-phone-chat-dock .gg-phone-composer-controls-items { padding-inline: 1px; margin-inline: -1px; }
-/* A clipped label shaves its outer strokes; give the ink the one pixel the clip takes on each side. */
-.gg-phone-chat-dock .gg-phone-composer-control-label { padding-inline: 1px; margin-inline: -1px; }
-.gg-phone-chat-dock .gg-phone-composer-control-dot { width: 6px; height: 6px; }
-.gg-phone-chat-dock [data-phone-menu-direction='down'] { transform: rotate(180deg); }
 .gg-phone-chat-dock .rtb-bar { line-height: calc(16px * var(--text-scale, 1)); -webkit-font-smoothing: auto; }
 .gg-phone-chat-dock .rtb-pill { min-height: 20px; gap: 8px; padding: 0 12px 0 0; border: 1px solid var(--border); box-shadow: none; line-height: inherit; }
 
@@ -56,47 +46,6 @@
 /* Split the existing 12px inset around the count: this pill has no leading avatar. */
 [data-phone-chat-surface] .gg-phone-chat-dock .rtb-more .rtb-pill { padding-inline: 6px; }
 
-/* The room or agent toolbar stays in the same moving card as the draft, above either the keyboard or its picker. The
-   expanded editor keeps the same rows, so its keys and Expand stay where they are while it grows and shrinks. A sheet
-   (a group's New agent) hangs outside the shell, so the phone is also read from the root. Each rule outranks the
-   session-ui phone-chat-draft.css rule it overrides, whichever stylesheet loads last. */
-:is([data-phone-shell], [data-phone-root]) [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-chat-actions] {
-  --gg-phone-draft-inline-end: 16px;
-  --phone-key-width: 44px;
-  --phone-key-height: 44px;
-  --phone-send-inset: 6px;
-}
-:is([data-phone-shell], [data-phone-root]) [data-phone-capsule][data-phone-chat-draft][data-phone-chat-actions][data-slot='composer'] [data-slot='composer-input'] { margin-inline-end: 0; padding-inline-end: 16px; }
-:is([data-phone-shell], [data-phone-root]) [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-chat-actions] [data-slot='composer-bar'] {
-  isolation: isolate; background: transparent; border-bottom-left-radius: 0; border-bottom-right-radius: 0;
-}
-:is([data-phone-shell], [data-phone-root]) [data-phone-chat-draft] [data-slot='composer-bar']::before {
-  content: ''; position: absolute; inset: 0 0 52px; border-radius: var(--phone-draft-radius, 24px); background: var(--muted); z-index: -1;
-}
-:is([data-phone-shell], [data-phone-root]) [data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar']::before { border-radius: 0; }
-:is([data-phone-shell], [data-phone-root]) [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] {
-  position: static; grid-column: 1 / -1; grid-row: 4; justify-content: flex-end; margin-top: 8px;
-}
+/* The signed draft owns its inline and stacked layout (phone-chat-draft.css). */
 [data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) { background: var(--bg); }
-/* Keep the trigger above the full-width tool row, reserving the fourth key through Send's exit. */
-[data-agent-conversation] [data-phone-chat-draft]:is([data-phone-draft-send], :has([data-phone-send-leaving])) { --phone-tool-count: 4; }
-[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-actions-start'] > button.gg-composer-permission-trigger {
-  grid-row: 4; grid-column: 1 / -1; z-index: 3; max-width: calc(100% - var(--phone-tool-count, 3) * var(--phone-key-width)); height: var(--phone-key-height);
-}
-[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-permission-mode'] { flex-shrink: 0; }
-/* When Work holds the permissions (SessionConversation's gg-work-permissions), it offers them while its row shows above
-   the draft; the row folds while editing or with a draft and then the key below the draft carries them.
-   PhoneComposerControls marks the composer while the row shows. Without both, the key stays. */
 [data-agent-conversation] [data-slot='composer'].gg-work-permissions[data-phone-menu-row] [data-slot='composer-actions-start'] > button.gg-composer-permission-trigger { display: none; }
-[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-icon-only] > svg { display: inline-flex; position: absolute; }
-[data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) [data-icon-only] > :last-child { visibility: hidden; }
-[data-phone-chat-surface] [data-phone-expanded] .gg-phone-room-controls { display: none; }
-[data-phone-chat-surface] .gg-phone-room-controls { margin-inline-end: auto; }
-[data-phone-chat-surface] .gg-phone-room-controls [data-phone-composer-controls] { margin-bottom: 0; }
-[data-phone-chat-surface] .gg-phone-room-controls .gg-phone-composer-control { width: 52px; padding: 0; gap: 2px; }
-[data-phone-chat-surface] .gg-phone-room-controls .gg-phone-composer-control::before { inset-block: 6px; }
-[data-phone-chat-surface] .gg-phone-room-controls .gg-phone-composer-control[aria-expanded='true']::before { background: var(--hover); }
-[data-phone-chat-surface] .gg-phone-room-controls .gg-phone-composer-control > svg { width: 13px; height: 13px; }
-[data-phone-chat-surface] .gg-phone-room-controls .gg-phone-composer-control-label { display: inline-flex; overflow: visible; }
-[data-phone-chat-surface] .gg-phone-room-controls .gg-phone-composer-control-label svg { width: 20px; height: 20px; }
-[data-phone-chat-surface] .gg-phone-room-controls .gg-phone-composer-control-dot { position: absolute; top: 5px; right: 3px; box-shadow: 0 0 0 2px var(--bg); }

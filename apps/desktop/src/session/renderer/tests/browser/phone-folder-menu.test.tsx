@@ -99,7 +99,7 @@ it.each([8, 20])('with no folder used yet and %i computers, the first screen is 
   await until('inside it', () => treeRows().length === 2)
   expect(inside(use(), sheet())).toBe(true)
   await page.elementLocator(use()).click()
-  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveTextContent('desk-left · work')
+  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveAccessibleName(/desk-left · work$/)
 })
 
 it('when the computer used last is offline, opens on one that is online and lists the offline one last, disabled', async () => {
@@ -145,7 +145,7 @@ it('folders used before come first, each with its computer; another folder is on
   await until('the chosen folder\'s computer', () => fixture.listed.includes('build-host-east-1 ~') && treeRows().length === 8)
   await page.getByTestId('phone-task-folder-card-back').click()
   await page.getByTestId('phone-task-folder').nth(3).click()
-  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveTextContent('mini · work')
+  await expect.element(page.getByTestId('agent-watch-create-folder')).toHaveAccessibleName(/mini · work$/)
   expect(part('phone-task-folder-card')).toBeNull()
 })
 
@@ -180,8 +180,8 @@ it('the keyboard leaves the path field, the folders and the one action in view',
 
 it('with large system text the row still reads the computer and the folder', async () => {
   await open([computer('east-host-3')], { mounts: [folder('east-host-3', '/home/me/work')], width: 406, height: 880, scale: 1.4 })
-  const value = part('agent-watch-create-folder')!.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
-  expect(value.textContent).toBe('east-host-3 · work')
+  const value = part('agent-watch-create-folder')!
+  expect(value.getAttribute('aria-label')).toContain('east-host-3 · work')
   expect(whole(value)).toBe(true)
 })
 

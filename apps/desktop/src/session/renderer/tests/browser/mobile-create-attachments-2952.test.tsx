@@ -199,9 +199,9 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
   expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
   expect(hero.querySelector('h1')).toBeNull()
-  expect(surface.querySelector('[data-testid="agent-watch-create-folder"] .gg-phone-composer-control-label')?.textContent).toBe('Test device · fixture')
+  expect(surface.querySelector('[data-testid="phone-task-target-caption"]')?.textContent).toContain('Test device · fixture')
   const work = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
-  await until('the work control names the agent', () => work.querySelector('.gg-phone-composer-control-label')?.textContent?.startsWith('Codex') === true)
+  await until('the work control names the agent', () => work.getAttribute('aria-label')?.includes('Codex') === true)
   await page.elementLocator(work).click()
   await expect.element(page.getByRole('heading', { name: '智能体和模型', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
@@ -297,9 +297,9 @@ it('opening the new task model list refreshes the directory without re-probing t
 // The new-agent page is a phone composer like every chat's: expressions and attachments open the same tray below the draft.
 it('New task opens expressions and attachments in the chat tray, not a sheet', async () => {
   await mount('light')
-  // The same 44px keys as every conversation's phone composer.
+  // The same 36 × 40px keys as every conversation's phone composer.
   const box = (testId: string) => { const rect = host!.querySelector(`[data-testid="${testId}"]`)!.getBoundingClientRect(); return [Math.round(rect.width), Math.round(rect.height)] }
-  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[44, 44], [44, 44]])
+  expect([box('chat-composer-expressions'), box('chat-composer-attach-menu')]).toEqual([[36, 40], [36, 40]])
   const panel = () => host!.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
   await page.getByTestId('chat-composer-expressions').click()
   await until('the expressions in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-expression-panel"]'))
@@ -317,7 +317,7 @@ it.each([false, true])('New agent (in a group: %s): Send and Expand do not move 
   await Promise.allSettled(composer.getAnimations({ subtree: true }).map(animation => animation.finished))
   const keys = () => ['[data-phone-send]', '[data-phone-editor-toggle]'].map(selector => composer.querySelector(selector)!.getBoundingClientRect())
   const before = keys()
-  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual([[44, 44], [36, 40]])
+  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual([[36, 40], [36, 40]])
   let jump = 0
   for (const step of ['expand', 'collapse']) {
     await act(async () => composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!.click())
@@ -539,17 +539,16 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
   }
 })
 
-it.each([false, true])('uses one title and wraps the creation controls when needed (group=%s)', async inGroup => {
+it.each([false, true])('uses one title and keeps both creation icons centered in one row (group=%s)', async inGroup => {
   const surface = await mount('light', inGroup, true, 320)
   expect(surface.querySelector('.gg-pane-title,[role="heading"],h2')?.textContent).toBe('新建智能体')
   const folder = surface.querySelector('[data-testid="agent-watch-create-folder"]')!.getBoundingClientRect()
   const agent = surface.querySelector('[data-testid="agent-watch-create-model-device"]')!.getBoundingClientRect()
-  expect(Math.min(folder.height, agent.height)).toBeGreaterThanOrEqual(44)
-  const bar = surface.querySelector<HTMLElement>('.gg-phone-create-settings .gg-phone-composer-controls-items')!
-  if (folder.width + agent.width + parseFloat(getComputedStyle(bar).columnGap) > bar.clientWidth) {
-    expect(folder.bottom).toBeLessThan(agent.top)
-    expect(folder.left).toBeCloseTo(agent.left)
-  } else expect(folder.right).toBeLessThan(agent.left)
+  expect([folder.height, agent.height]).toEqual([40, 40])
+  expect(folder.top).toBe(agent.top)
+  const bar = surface.querySelector<HTMLElement>('.gg-phone-create-controls .gg-phone-composer-controls-items')!.getBoundingClientRect()
+  expect(folder.left - bar.left).toBeCloseTo(agent.left - folder.right, 1)
+  expect(bar.right - agent.right).toBeCloseTo(agent.left - folder.right, 1)
   expect(agent.right).toBeLessThanOrEqual(320)
   if (inGroup) expect(surface.querySelector('[data-testid="phone-group-agent-destination"]')?.textContent).toContain(group.name)
   const starter = surface.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-starter"]')!

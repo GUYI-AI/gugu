@@ -34,7 +34,7 @@ vi.mock('@/mobile/phone-device/recentPhotos', () => ({
 
 let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(async () => { harness?.cleanup(); media.available = false; document.documentElement.removeAttribute('data-phone-shell'); await cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } }) })
-it.each([true])('group=%s: the input composer menu bar collapses fully without moving or replacing the input', async group => {
+it.each([true])('group=%s: the session controls stay visible without moving or replacing the input during composition', async group => {
   await page.viewport(390, 844); setLocalePreference('zh-CN'); document.documentElement.dataset.theme = 'dark'; document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column' })
@@ -62,17 +62,15 @@ it.each([true])('group=%s: the input composer menu bar collapses fully without m
   expect(harness!.container.querySelector('[data-phone-attachment]')).not.toBeNull()
   const blur = vi.fn(), ended = vi.fn(); editor.addEventListener('blur', blur); editor.addEventListener('compositionend', ended)
   editor.focus(); editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'zhong' }))
-  await until('hidden menu', () => row.hasAttribute('data-editing'))
-  expect(row.getBoundingClientRect().height).toBe(0)
-  expect(row.hidden).toBe(true)
+  expect(row.getBoundingClientRect().height).toBe(40)
+  expect(row.hidden).toBe(false)
   expect(input.getBoundingClientRect().top).toBe(initialTop)
   expect(input.querySelector('[contenteditable]')).toBe(editor)
   expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled(); expect(ended).not.toHaveBeenCalled()
   expect(viewport.getBoundingClientRect().bottom).toBe(dock.getBoundingClientRect().bottom)
   if (group) expect(harness.container.querySelector('[data-running-bar-slot]')!.getBoundingClientRect().bottom).toBeLessThan(viewport.getBoundingClientRect().bottom)
   editor.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中' })); editor.blur()
-  await until('restored menu', () => !row.hasAttribute('data-editing'))
-  expect(row.getBoundingClientRect().height).toBeGreaterThan(40)
+  expect(row.getBoundingClientRect().height).toBe(40)
   expect(input.getBoundingClientRect().top).toBe(initialTop)
 })
 

@@ -8,7 +8,8 @@ import { LiveWindowHeaderIcon } from '../../features/live-window/LiveWindowHeade
 import { LiveWindowModel } from '../../features/live-window/model';
 import { DesktopLiveWindow } from '../../features/live-window/DesktopLiveWindow';
 import { PhoneWatchWindow } from '@/components/session-watch/PhoneWatchWindow';
-import { PhoneLiveWindowTitle } from '@/components/session-watch/PhoneLiveWindowTitle';
+import { PhoneComposerControlRow } from '@/mobile/composer/PhoneComposerControls';
+import { PhoneLiveWindowControl, PhoneLiveWindowTitle } from '@/components/session-watch/PhoneLiveWindowTitle';
 import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome';
 import { LocalizationProvider } from '@/i18n';
 import type { LiveWindowContext, LiveWindowSource } from '../../features/live-window/types';
@@ -83,7 +84,7 @@ describe.each(['desktop', 'phone'] as const)('%s active header', platform => {
   });
 });
 
-it.each(['browser', 'computer'] as const)('keeps the centered phone %s toggle hittable beside a long title', async kind => {
+it.each(['browser', 'computer'] as const)('keeps the phone %s toggle hittable below a centered long title', async kind => {
   await page.viewport(360, 766);
   const host = document.body.appendChild(document.createElement('div'));
   host.className = 'gugu-skin'; host.setAttribute('data-phone-shell', '');
@@ -92,10 +93,12 @@ it.each(['browser', 'computer'] as const)('keeps the centered phone %s toggle hi
   function View() {
     const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot);
     return <LocalizationProvider><AgentWatchScreen testId="header-fit" onBack={() => {}} centeredHeader
-      title={<PhoneLiveWindowTitle name="Issue #2868 acceptance with a long agent name" live={{ ...snapshot, dispatch: action => model.dispatch(action) }} />}
+      title={<PhoneLiveWindowTitle name="Issue #2868 acceptance with a long agent name" />}
       subtitle="产品讨论"
       actions={<IconButton aria-label="更多"><MoreHorizontal /></IconButton>}>
-      <div />
+      <PhoneComposerControlRow>
+        <PhoneLiveWindowControl live={{ ...snapshot, dispatch: action => model.dispatch(action) }} />
+      </PhoneComposerControlRow>
     </AgentWatchScreen></LocalizationProvider>;
   }
   await act(async () => root.render(<View />));
@@ -107,7 +110,9 @@ it.each(['browser', 'computer'] as const)('keeps the centered phone %s toggle hi
   const toggle = host.querySelector<HTMLButtonElement>('[data-live-window-toggle]')!;
   expect(toggle.dataset.kind).toBe(kind);
   expect(toggle.dataset.running).toBe('true');
-  expect(header.querySelector('.live-window-header-label')).toBeNull();
+  expect(header.querySelector('[data-live-window-toggle], .live-window-header-label')).toBeNull();
+  expect(toggle.closest('[data-phone-composer-controls]')).not.toBeNull();
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
   const b = toggle.getBoundingClientRect();
   expect(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('button'), JSON.stringify({
     toggle: b.toJSON(), viewport: [innerWidth, innerHeight], host: host.getBoundingClientRect().toJSON(),
