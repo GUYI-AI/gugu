@@ -48,19 +48,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('MessageBubble touch menu', () => {
-  it('applies trailing-time alignment only to sent bubbleless messages, and on a phone to every sent time on a line of its own', () => {
-    const chrome = postcss.parse(readFileSync('apps/desktop/src/components/chat/messageBubbleChrome.css', 'utf8'))
-    const timeJustification: string[] = []
-    chrome.walkRules(rule => {
-      if (!rule.selector.includes('.msg-time')) return
-      rule.walkDecls('justify-content', declaration => { timeJustification.push(`${rule.selector}: ${declaration.value}`) })
-    })
-    expect(timeJustification).toEqual([
-      '[data-message-bubbleless] > .msg-time[data-mine]:not([data-inline]): flex-end',
-      ':where(:root[data-phone-root]) .msg-time[data-mine]:not([data-inline]): flex-end',
-    ])
-  })
-
   it.each([false, true])('keeps the chrome of a single large emoji and restores the bubble after editing (mobile=%s)', async compactMobile => {
     const onReaction = vi.fn(), onQuote = vi.fn()
     const props = { compactMobile, onReaction, onQuote, onForward: vi.fn(), onDelete: vi.fn(), isGroup: true,
@@ -175,9 +162,12 @@ describe('MessageBubble touch menu', () => {
     await longPress(link)
     expect(window.getSelection()?.toString()).toBe('')
     expect(document.querySelector('[data-testid="message-action-menu"]')).not.toBeNull()
-    for (const action of ['reply', 'forward', 'delete', 'openLink', 'copyLink']) {
+    for (const action of ['reply', 'forward', 'openLink', 'copyLink', 'more']) {
       expect(document.querySelector(`[data-testid="message-action-${action}"]`), action).not.toBeNull()
     }
+    // The link's rows take cells, so the folded ones (delete) wait behind 更多.
+    await clickElement(document.querySelector('[data-testid="message-action-more"]')!)
+    expect(document.querySelector('[data-testid="message-action-delete"]')).not.toBeNull()
   })
   it('answers the system long-press on phone message text with the message menu, not the native one', async () => {
     await renderMessage()

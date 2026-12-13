@@ -262,8 +262,8 @@ export class PageSessionsStore implements IDisposable {
     });
   }
 
-  async hydrateSession(sessionId: string): Promise<void> {
-    await rpc.sessions.hydrateSession(this.projectId, sessionId);
+  async hydrateSession(sessionId: string, origin?: 'retry'): Promise<void> {
+    await rpc.sessions.hydrateSession(this.projectId, sessionId, origin);
     // 与 dehydrate 里的 dispose 成对:宿主那边的终端起来了,这边就接上。❌ 只靠 PtySession 的「第一次被读到才连」——
     // 别的视图一直读着 status 时,dispose 之后再也没有「第一次」,重开的页签永远停在「正在启动会话」(10-18 实撞)。
     void this.ptySessions.get(sessionId)?.connect();

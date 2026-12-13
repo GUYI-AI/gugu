@@ -136,7 +136,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'device_actions',
-    description: 'Inspect native actions on your devices (calendar, mail, files, clipboard, a screenshot of the screen). Omit device: devices/status/timezone/groups. With device: actions; group/name: read schema first. Other-device work: session_spawn there. available:false has unavailable_detail.',
+    description: 'Inspect native actions on your devices (calendar, mail, files, clipboard, a screenshot of the screen). Omit device: devices/status/timezone/groups. With device: actions; group/name: read schema first. perf.* on another of your devices: device_call it; other groups there: session_spawn there. available:false has unavailable_detail.',
     schema: z.object({
       device: deviceSchema.describe('Omit for all devices.').optional(),
       group: z.string().min(1).optional(),
@@ -146,7 +146,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'device_call',
-    description: 'Run one listed action on your host; elsewhere session_spawn (enable its host first). Returns ok/data or ok:false/code/message. no_answer may have run. not_granted/os_permission: explain enablement. needs_confirmation: ask confirm.question; only after agreement retry confirmed:true. Unzoned times use device timezone.',
+    description: 'Run one listed action on your host, or a perf.* action on another of your devices; other actions elsewhere: session_spawn there (enable its host first). Returns ok/data or ok:false/code/message. no_answer may have run. not_granted/os_permission: explain enablement. needs_confirmation: ask confirm.question; only after agreement retry confirmed:true. Unzoned times use device timezone.',
     schema: z.object({
       device: deviceSchema,
       name: z.string().min(1).describe('As device_actions lists it.'),

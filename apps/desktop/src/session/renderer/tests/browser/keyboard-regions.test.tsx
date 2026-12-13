@@ -28,7 +28,7 @@ vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => vi.fn
 /** The marks the real sidebar, panes, messages and review list carry, left to right. */
 const SCREEN = `
   <div style="display:flex;width:900px;height:500px">
-    <div style="width:200px">
+    <div data-region="inner-sidebar" style="width:200px">
       <section data-inner-sidebar-section="topics" style="position:relative">
         ${[0, 1, 2, 3].map((n) => `<div role="listitem"><button data-topic-row="t${n}" ${n === 1 ? 'aria-current="page"' : ''}>Topic ${n}</button></div>`).join('')}
       </section>
@@ -105,23 +105,45 @@ describe('from region to region', () => {
     await press('{Enter}');
     expect(opened).toHaveBeenCalledOnce();
     await press(next);
-    expect(at()).toBe('t1');
+    expect(at()).toBe('a0');
     await press(prev);
     expect(document.activeElement?.textContent).toBe('Beta');
     left.hidden = true;
     composer().focus();
     await press(next, next);
-    expect(at()).toBe('t1');
+    expect(at()).toBe('a0');
   });
 
   it('Mod+] goes right, Mod+[ left, F6 the same, around the ends; each lands on what it shows', async () => {
     const seen: string[] = [];
     for (const key of [next, '{F6}', '{F6}', '{F6}', next]) { await press(key); seen.push(at() || document.activeElement!.textContent!); }
-    expect(seen).toEqual(['t1', 'a0', 'm8', 'File 0', 't1']);
+    expect(seen).toEqual(['a0', 't1', 'm8', 'File 0', 'a0']);
     await press(prev);
     expect(document.activeElement!.textContent).toBe('File 0');
     await press('{Shift>}{F6}{/Shift}');
     expect(at()).toBe('m8');
+  });
+
+  it.each([
+    ['brackets', prev, next],
+    ['function keys', '{Shift>}{F6}{/Shift}', '{F6}'],
+  ])('moves left from the chat to topics, then agents, and back with %s', async (_, left, right) => {
+    composer().focus();
+    const seen = [];
+    for (const key of [left, left, right, right]) {
+      await press(key);
+      seen.push(at());
+    }
+    expect(seen).toEqual(['t1', 'a0', 't1', 'm8']);
+  });
+
+  it('skips a collapsed agent list between topics and the outer column', async () => {
+    $('[data-inner-sidebar-section="agents"]').hidden = true;
+    composer().focus();
+    await press(prev);
+    expect(at()).toBe('t1');
+    await press(prev);
+    expect(document.activeElement!.textContent).toBe('File 0');
   });
 
   it('passes a folded section and a hidden column', async () => {
@@ -134,7 +156,7 @@ describe('from region to region', () => {
   });
 
   it('draws one line round the region it went to, kept while walking inside, gone with the pointer', async () => {
-    await press('{F6}', '{F6}');
+    await press('{F6}');
     const line = $('.gg-region-edge');
     expect(line.parentElement).toBe($('[data-inner-sidebar-section="agents"]'));
     await press('j');
@@ -178,7 +200,7 @@ describe('from region to region', () => {
 
 describe('rows', () => {
   it('j/k one row, J/K five, digits count, any other key drops the count', async () => {
-    await press('{F6}', '{F6}');
+    await press('{F6}');
     const seen: string[] = [];
     for (const key of ['j', J, 'k', '4k', '8j', K]) { await press(key); seen.push(at()); }
     expect(seen).toEqual(['a1', 'a6', 'a5', 'a1', 'a9', 'a4']);
@@ -201,13 +223,13 @@ describe('rows', () => {
     const opened = vi.fn(), menu = vi.fn((event: Event) => event.preventDefault());
     $('[data-inner-sidebar-section="topics"]').addEventListener('click', opened);
     $('[data-msg-id="m8"]').addEventListener('contextmenu', menu);
-    await press('{F6}', '{Enter}');
+    await press('{F6}', '{F6}', '{Enter}');
     expect(at()).toBe('prompt-editor');
     await press('{F6}');
     expect(document.activeElement!.textContent).toBe('File 0');
     await press('{Shift>}{F6}{/Shift}', '{Enter}');
     expect(menu).toHaveBeenCalledOnce();
-    await press('{Shift>}{F6}{/Shift}', '{Shift>}{F6}{/Shift}', 'j', '{Enter}');
+    await press('{Shift>}{F6}{/Shift}', 'j', '{Enter}');
     expect(opened).toHaveBeenCalledOnce();
   });
 
@@ -252,7 +274,7 @@ describe('typing stays typing', () => {
   });
 
   it('an input method composing is left alone, on a row too', async () => {
-    await press('{F6}', '{F6}');
+    await press('{F6}');
     const row = document.activeElement!;
     const composing = new KeyboardEvent('keydown', { key: 'j', code: 'KeyJ', isComposing: true, keyCode: 229, bubbles: true, cancelable: true, composed: true });
     row.dispatchEvent(composing);
@@ -283,8 +305,8 @@ describe('typing stays typing', () => {
 
 describe('back to the message box', () => {
   it.each([
-    ['a topic', () => press('{F6}')],
-    ['an agent', () => press('{F6}', '{F6}', 'j')],
+    ['a topic', () => press('{F6}', '{F6}')],
+    ['an agent', () => press('{F6}', 'j')],
     ['a message', () => press('{F6}', '{F6}', '{F6}')],
     ['a listed file', () => press('{Shift>}{F6}{/Shift}')],
     ['the code editor', async () => { $('#right').innerHTML = '<div class="cm-editor"><div class="cm-content" contenteditable="true">code</div></div>'; $('.cm-content').focus(); }],
@@ -417,6 +439,6 @@ describe('keys the user changed', () => {
     await press('{Shift>}{F6}{/Shift}', next);
     expect(document.activeElement).toBe(document.body);
     await press('{Alt>}j{/Alt}');
-    expect(at()).toBe('t1');
+    expect(at()).toBe('a0');
   });
 });

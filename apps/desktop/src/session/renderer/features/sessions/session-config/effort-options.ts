@@ -66,7 +66,7 @@ export function effortNamesLine(ids: readonly string[], translate: Translate): s
  * ❌ 不改插件那份 `effortOptions`:那张表的职责是**这家引擎有哪几档**(每一档都得送得到进程),
  * 不是文案表。id 留在那儿,词归词表。
  */
-export function localizeEffortOptions(options: Options | null, translate: Translate): Options | null {
+export function localizeEffortOptions(options: Options | null, translate: Translate, providerId?: string | null): Options | null {
   if (!options) return null;
   const localized = { ...options };
   for (const id of Object.keys(options)) {
@@ -75,7 +75,7 @@ export function localizeEffortOptions(options: Options | null, translate: Transl
     localized[id] = {
       ...options[id],
       name: translate(nameKey),
-      description: translate(hintKey),
+      description: translate(id === 'ultra' && providerId === 'hermes' ? 'sessionSettings.effortHermesUltraHint' : hintKey),
     };
   }
   return localized;

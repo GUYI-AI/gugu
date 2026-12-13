@@ -167,7 +167,6 @@ export const claudeSessionBundleDescriptor = {
   credentialLifecycle: {
     'acp': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
@@ -175,7 +174,6 @@ export const claudeSessionBundleDescriptor = {
     },
     'tui': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
