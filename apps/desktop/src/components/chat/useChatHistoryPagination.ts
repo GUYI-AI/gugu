@@ -55,6 +55,9 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
     // pushes the newest rows out of the window (MAX_WINDOW) would leave the reader in older history they never scrolled to.
     const underfilled = scroller.scrollHeight - scroller.clientHeight <= 80
     if (!underfilled && (edges === 'underfilled' || isRestoring())) return
+    // A list kept laid out but not drawn (a retained surface: another tab of the chat is up) is not being read; a page put
+    // above it could not keep the reader's row in place either (useHistoryPageAnchor reads rows that are not painted).
+    if (underfilled && scroller.checkVisibility?.() === false) return
     const request = underfilled ? canLoadOlder && !window?.hasNewer && messages.length + OLDER_PAGE <= MAX_WINDOW ? loadOlder : undefined
       : canLoadOlder && scroller.scrollTop <= 120 ? loadOlder
       : canLoadNewer && scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 120 ? loadNewer : undefined
@@ -75,11 +78,14 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
     scroller.addEventListener('scroll', scrolled.schedule, { passive: true })
     // The list or the viewport changing size (rows mounting, the window getting taller) can leave it underfilled
     // (@@@underfilled-edge) without a scroll. Only that edge: here the tail jump may not have landed, so scrollTop says nothing.
+    // Coming back on screen (a retained surface shown again) is seen by an IntersectionObserver: no size changes then.
     const sized = afterPaint(() => requestAtEdgeRef.current('underfilled'))
     const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sized.schedule)
     resized?.observe(scroller)
     if (scroller.firstElementChild) resized?.observe(scroller.firstElementChild)
-    return () => { scroller.removeEventListener('scroll', scrolled.schedule); resized?.disconnect(); scrolled.cancel(); sized.cancel() }
+    const shown = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(sized.schedule)
+    shown?.observe(scroller)
+    return () => { scroller.removeEventListener('scroll', scrolled.schedule); resized?.disconnect(); shown?.disconnect(); scrolled.cancel(); sized.cancel() }
   }, [enabled, scroller])
   // A page that came back drawing nothing new changes no size: check again when the window's rows change. Only then — a
   // failed or empty page changes no row, so it is not asked for again until something does (no retry loop).
