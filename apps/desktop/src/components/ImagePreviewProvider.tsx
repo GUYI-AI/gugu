@@ -700,8 +700,9 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
 
   const openPswp = viewer?.pswp
   const viewerPicture = useCallback(() => {
-    const slide = openPswp?.currSlide, rect = slide?.content.element?.getBoundingClientRect()
-    return slide && rect ? { rect, zoom: slide.currZoomLevel / slide.zoomLevels.initial } : undefined
+    const rect = openPswp?.currSlide?.content.element?.getBoundingClientRect(), view = openPswp?.element?.getBoundingClientRect()
+    // Whole = nothing of the picture lies outside the viewer (half a pixel for subpixel layout).
+    return rect && view ? { rect, whole: rect.left >= view.left - .5 && rect.top >= view.top - .5 && rect.right <= view.right + .5 && rect.bottom <= view.bottom + .5 } : undefined
   }, [openPswp])
   // 开着的查看器与 Sheet 同进一个栈:返回键 / Esc 只归栈顶,MainLayout 见 isSheetOpen() 就不动下面的页面
   const isTopLayer = useBackLayer(openPswp ? () => editing ? setEditing(null) : openPswp.close() : undefined)

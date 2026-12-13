@@ -30,9 +30,9 @@ async function pointer(type: string, x: number, y: number, id = 1) {
   await act(async () => editor.stage.current!.dispatchEvent(event))
 }
 describe('annotation canvas interaction', () => {
-  it('starts from the viewed image rectangle and keeps subsequent gestures in its existing view state', async () => {
-    // The person zoomed the viewer to twice its initial fit: the editor keeps that picture where the viewer drew it.
-    const viewerPicture = vi.fn(() => ({ rect: new DOMRect(100, 80, 800, 600), zoom: 2 }))
+  it('carries a picture the viewer showed in part over as it is, and keeps that view through later gestures', async () => {
+    // Zoomed in the viewer: part of it lay outside, so the editor takes the same rectangle.
+    const viewerPicture = vi.fn(() => ({ rect: new DOMRect(100, 80, 800, 600), whole: false }))
     await harness.render(createNode(Probe, { key: 'from-viewer', viewerPicture }))
     expect(editor.scale).toBe(1)
     expect(editor.view).toEqual({ zoom: 2, x: 284, y: 214 })
@@ -42,29 +42,33 @@ describe('annotation canvas interaction', () => {
     expect(editor.view).toEqual({ zoom: 2, x: 284, y: 214 })
     expect(viewerPicture).toHaveBeenCalledTimes(1)
   })
-  it('fits an unzoomed viewer picture taller than the stage inside it (a phone editor has less height than its viewer)', async () => {
-    const viewerPicture = () => ({ rect: new DOMRect(0, -100, 800, 600), zoom: 1 })
-    await harness.render(createNode(Probe, { key: 'tall-viewer', viewerPicture }))
-    // Stage 432×332: the 800×600 picture shrinks to 432×324, then moves only as far as it needs to sit inside the stage.
-    expect(editor.scale * 800).toBeCloseTo(432, 5)
-    expect(editor.scale * 600).toBeCloseTo(324, 5)
-    expect(editor.view.x).toBeCloseTo(432 - 216 - 800 * editor.scale / 2, 5)
-    expect(editor.view.y).toBeCloseTo(332 - 166 - 600 * editor.scale / 2, 5)
+  it('does not force a long screenshot the viewer showed in part into the stage', async () => {
+    const rect = new DOMRect(0, 0, 390, 1171)
+    await harness.render(createNode(Probe, { key: 'long', size: [1170, 3513], viewerPicture: () => ({ rect, whole: false }) }))
+    expect(3513 * editor.scale).toBeCloseTo(1171, 5)
+    expect(editor.view.y).toBeCloseTo(585.5 - 166, 5)
   })
-
-  it('keeps an unzoomed picture whose height exactly fits inside the stage despite float rounding', async () => {
-    // A 1170×3513 screenshot drawn 584 high from the top: 584 × (332 / 584) is a hair over 332, and the fit must still hold.
+  it('keeps a whole picture that fits the stage at its size and place', async () => {
+    await harness.render(createNode(Probe, { key: 'fits', viewerPicture: () => ({ rect: new DOMRect(10, 20, 200, 150), whole: true }) }))
+    expect(editor.scale).toBeCloseTo(.25, 5)
+    expect(editor.view.x).toBeCloseTo(110 - 216, 5)
+    expect(editor.view.y).toBeCloseTo(95 - 166, 5)
+  })
+  it('shrinks a whole picture larger than the stage just enough to fit, inside the stage', async () => {
+    await harness.render(createNode(Probe, { key: 'shrink', viewerPicture: () => ({ rect: new DOMRect(0, 0, 800, 600), whole: true }) }))
+    // Stage 432×332: 800×600 shrinks to 432×324 and moves only as far as it must to sit inside.
+    expect(editor.scale * 800).toBeCloseTo(432, 5)
+    expect(editor.view.x).toBeCloseTo(0, 5)
+    expect(editor.view.y).toBeCloseTo(332 - 166 - 324 / 2, 5)
+  })
+  it('keeps a whole picture whose height exactly fits inside the stage despite float rounding', async () => {
+    // 584 × (332 / 584) is a hair over 332; the picture must still be placed inside.
     const rect = new DOMRect(0, 0, 584 * 1170 / 3513, 584)
-    await harness.render(createNode(Probe, { key: 'exact-height', size: [1170, 3513], viewerPicture: () => ({ rect, zoom: 1 }) }))
+    await harness.render(createNode(Probe, { key: 'exact-height', size: [1170, 3513], viewerPicture: () => ({ rect, whole: true }) }))
     const height = 3513 * editor.scale, top = 166 + editor.view.y - height / 2
     expect(height).toBeCloseTo(332, 5)
     expect(top).toBeGreaterThanOrEqual(-1e-6)
     expect(top + height).toBeLessThanOrEqual(332 + 1e-6)
-  })
-  it('keeps the zoom the person gave that picture in the viewer', async () => {
-    const rect = new DOMRect(0, 0, 1168 * 1170 / 3513, 1168)
-    await harness.render(createNode(Probe, { key: 'zoomed-tall', size: [1170, 3513], viewerPicture: () => ({ rect, zoom: 2 }) }))
-    expect(3513 * editor.scale).toBeCloseTo(664, 5)
   })
 
   it('creates one editable rectangle per drag, moves it, recolors it, and undoes the changes', async () => {

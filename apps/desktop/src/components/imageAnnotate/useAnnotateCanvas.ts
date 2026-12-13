@@ -37,8 +37,8 @@ function startDrawing(kind: Exclude<AnnotateTool, 'crop'>, point: Point, color: 
   }
 }
 
-/** The viewer's picture as the editor opens: where it is drawn, and how far the person zoomed it from the viewer's initial fit. */
-export type ViewerPicture = { rect: DOMRectReadOnly; zoom: number }
+/** The viewer's picture as the editor opens: where it is drawn, and whether the viewer showed all of it. */
+export type ViewerPicture = { rect: DOMRectReadOnly; whole: boolean }
 
 export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () => ViewerPicture | undefined) {
   const { width: initialWidth, height: initialHeight } = initial.crop
@@ -93,20 +93,18 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
     observer.observe(element); resize()
     const picture = viewerPicture?.()
     if (picture) {
-      // @@@viewer-picture - the editor opens on the picture where the viewer drew it, shrunk only as far as the viewer's
-      // unzoomed picture needs to fit the stage (on a phone the editor's bars take height the viewer's picture had), and
-      // moved only as far as it needs to sit inside the stage. The person's own viewer zoom carries over on top.
-      const { rect, zoom } = picture, stageBox = element.getBoundingClientRect(), width = element.clientWidth, height = element.clientHeight
-      const shrink = Math.min(1, width * zoom / rect.width, height * zoom / rect.height)
-      const place = (center: number, size: number, start: number, extent: number) => {
-        // Fit is decided on the ratio shrink was taken from: multiplying back (size * shrink) can land a hair over extent.
-        const middle = start + extent / 2, at = middle + (center - middle) * shrink, half = size * shrink / 2
-        return (shrink <= extent / size ? Math.min(Math.max(at, start + half), start + extent - half) : at) - middle
-      }
+      // @@@viewer-picture - the editor opens on the picture where the viewer drew it. A picture the viewer showed whole
+      // stays whole: kept at its size if it fits between the editor's bars, else shrunk just enough to fit, and moved only as
+      // far as it needs to sit inside the stage. A picture the viewer showed in part (zoomed in, or a long screenshot at
+      // full width) is carried over as it is.
+      const { rect, whole } = picture, stageBox = element.getBoundingClientRect(), width = element.clientWidth, height = element.clientHeight
+      const shrink = whole ? Math.min(1, width / rect.width, height / rect.height) : 1
+      const place = (center: number, start: number, extent: number, half: number) =>
+        (whole ? Math.min(Math.max(center, start + half), start + extent - half) : center) - start - extent / 2
       setView({
         zoom: rect.width * shrink / initialWidth / fitFor({ width, height }, { width: initialWidth, height: initialHeight }),
-        x: place(rect.left + rect.width / 2, rect.width, stageBox.left, width),
-        y: place(rect.top + rect.height / 2, rect.height, stageBox.top, height),
+        x: place(rect.left + rect.width / 2, stageBox.left, width, rect.width * shrink / 2),
+        y: place(rect.top + rect.height / 2, stageBox.top, height, rect.height * shrink / 2),
       })
     }
     return () => observer.disconnect()
