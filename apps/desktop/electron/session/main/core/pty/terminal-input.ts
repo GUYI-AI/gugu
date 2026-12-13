@@ -1,3 +1,4 @@
+import { DraftLine } from './draft-line';
 import type { Pty } from './pty';
 
 /**
@@ -19,36 +20,21 @@ import type { Pty } from './pty';
  *    waits while the person has a draft and goes in once that line ends. There is deliberately no deadline: a draft
  *    still there means the composer is in use, and writing anyway after a timeout is this same bug again.
  *
- *    The draft is read from the bytes the person sends, nothing else, and kept as the text itself:
- *    - Printable text (bracketed-paste content included) and newlines typed into it are appended.
- *    - Backspace at the end of the text removes the last character when that is certain: a grapheme of one code
- *      point. Deleting part of a cluster (an emoji sequence, a letter with combining marks) is not certain.
- *    - Enter, Ctrl-C and a lone Esc end the line. Ctrl-U ends it too while the cursor is known to be at its end.
- *    - The terminal's own reports (cursor position, modes, device attributes, colours — e.g. its answers to the
- *      queries a TUI makes at startup), focus reports and mouse reports (OpenCode turns mouse reporting on) are not
- *      typing.
- *    - Anything else — cursor and history keys, Delete, Ctrl-W, Alt+key, Tab, other control keys — leaves the
- *      text unknown. An unknown line counts as a draft until it ends for certain (Enter, Ctrl-C, Esc).
- *    So every mistake leans towards "there is a draft": the message then waits until the person ends the line.
- *    It never writes into text that is still there. The cost: on a harness without mouse reporting where the
- *    terminal turns the wheel into arrow keys, scrolling also leaves the line unknown until it ends.
+ *    The draft is read from the bytes the person sends (`draft-line.ts`, through `terminal-input-tokens.ts`): the
+ *    text itself while it is known exactly, otherwise *unknown*, which counts as a draft until the line ends for
+ *    certain (Enter, Ctrl-C, Esc). Every mistake leans towards "there is a draft"; the message then waits. The
+ *    cost: on a harness without mouse reporting, a terminal that turns the wheel into arrow keys makes scrolling
+ *    leave the line unknown until it ends.
  */
 
 const SUBMIT_KEY = '\r';
-const ESC = '\x1b';
-const PASTE_START = '\x1b[200~';
-const PASTE_END = '\x1b[201~';
 
 type InputState = {
   lastWriteAt: number;
   lastSubmitAt: number;
   queue: Promise<void>;
-  /** What the person has typed since their line last ended, while that is known exactly. */
-  draft: string;
-  /** The person did something to the line whose effect is not known (rule 2): it counts as a draft. */
-  unsure: boolean;
-  inPaste: boolean;
-  exited: boolean;
+  /** The person's unsubmitted line (rule 2). */
+  draft: DraftLine;
   /** Messages waiting for the draft to end (or the PTY to exit). */
   waiters: Set<() => void>;
 };
@@ -62,17 +48,13 @@ function stateFor(pty: Pty): InputState {
     lastWriteAt: 0,
     lastSubmitAt: 0,
     queue: Promise.resolve(),
-    draft: '',
-    unsure: false,
-    inPaste: false,
-    exited: false,
+    draft: new DraftLine(),
     waiters: new Set(),
   };
   inputStates.set(pty, created);
   pty.onExit(() => {
-    // Whatever waits on this PTY hears it is gone; anything after that starts from a clean state.
+    // Whatever waits on a draft here wakes and finds the PTY no longer writable; anything after starts clean.
     if (inputStates.get(pty) === created) inputStates.delete(pty);
-    created.exited = true;
     wake(created);
   });
   return created;
@@ -103,79 +85,10 @@ function wrote(state: InputState, data: string, clock: Clock): void {
   if (data.includes(SUBMIT_KEY)) state.lastSubmitAt = state.lastWriteAt;
 }
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-
-function hasDraft(state: InputState): boolean {
-  return state.unsure || state.draft.length > 0;
-}
-
-function endLine(state: InputState): void {
-  state.draft = '';
-  state.unsure = false;
-}
-
-function backspace(state: InputState): void {
-  if (state.unsure || state.draft === '') return;
-  let last = '';
-  for (const { segment } of graphemes.segment(state.draft)) last = segment;
-  if ([...last].length === 1) state.draft = state.draft.slice(0, -last.length);
-  else state.unsure = true;
-}
-
-/** Reports the terminal sends by itself, and focus / mouse reports: none of them edits the line. */
-function isReport(params: string, final: string): boolean {
-  return final === 'R' || final === 'c' || final === 'y' || final === 'n'      // position, attributes, modes, status
-    || ((final === 'I' || final === 'O') && params === '')                  // focus in / out
-    || ((final === 'M' || final === 'm') && params.startsWith('<'));         // SGR mouse
-}
-
-/** Follow the person's line through one write of theirs (see rule 2). */
-function trackDraft(state: InputState, data: string): void {
-  let i = 0;
-  while (i < data.length) {
-    if (state.inPaste) {
-      const end = data.indexOf(PASTE_END, i);
-      state.draft += data.slice(i, end === -1 ? data.length : end);
-      if (end === -1) break;
-      state.inPaste = false;
-      i = end + PASTE_END.length;
-      continue;
-    }
-    if (data.startsWith(PASTE_START, i)) {
-      state.inPaste = true;
-      i += PASTE_START.length;
-      continue;
-    }
-    const char = String.fromCodePoint(data.codePointAt(i)!);
-    if (char === ESC) {
-      const next = data[i + 1];
-      if (next === undefined) {
-        endLine(state);                                   // a lone Esc
-        i += 1;
-      } else if (next === '[') {                          // CSI: parameters, then one final byte @..~
-        let end = i + 2;
-        while (end < data.length && !/[@-~]/.test(data[end])) end += 1;
-        if (!isReport(data.slice(i + 2, end), data[end] ?? '')) state.unsure = true;
-        i = end + 1;
-      } else if (next === ']' || next === 'P' || next === '_' || next === '^') {
-        // OSC / DCS / APC / PM: a string up to BEL or ST, e.g. the terminal's colour reports (`ESC ] 10 ; rgb:… ESC \`).
-        const bel = data.indexOf('\x07', i + 2);
-        const st = data.indexOf(`${ESC}\\`, i + 2);
-        i = Math.min(data.length, bel === -1 ? Infinity : bel + 1, st === -1 ? Infinity : st + 2);
-      } else {
-        state.unsure = true;                              // SS3 keys (arrows, Home, F1–F4) or Alt+key
-        i += next === 'O' ? 3 : 2;
-      }
-      continue;
-    }
-    if (char === SUBMIT_KEY || char === '\x03') endLine(state);
-    else if (char === '\x15') { if (!state.unsure) endLine(state); }
-    else if (char === '\x7f' || char === '\b') backspace(state);
-    else if (char === '\n' || char >= ' ') state.draft += char;
-    else state.unsure = true;
-    i += char.length;
-  }
-  if (!hasDraft(state)) wake(state);
+/** Rule 2: follow the person's line through one write of theirs; messages waiting on it go once it has ended. */
+function followPerson(state: InputState, data: string): void {
+  state.draft.follow(data);
+  if (!state.draft.open) wake(state);
 }
 
 /**
@@ -196,7 +109,7 @@ export function writeTerminalInput(args: {
     await keepSubmitApart(state, args.data, args.submitSeparationMs, clock);
     args.pty.write(args.data);
     wrote(state, args.data, clock);
-    trackDraft(state, args.data);
+    followPerson(state, args.data);
   });
 
   state.queue = run.then(
@@ -209,50 +122,68 @@ export function writeTerminalInput(args: {
 /** The PTY exited while a message was being typed: nothing more of it is written. */
 class PtyExited extends Error {}
 
+type HostWrite = (data: string, admit?: () => void) => Promise<void>;
+
 /**
- * Type a message for the host once the person has no draft (rule 2). `type` owns the queue until it settles, so
- * keystrokes the person makes meanwhile land after the whole message, its submit key included; each write keeps
- * rule 1 like the person's. `write(data, admit)` asks `admit` right before those bytes go in, after any wait.
- * Resolves `exited`, writing nothing more, when the PTY exits first — before the message or partway through it.
+ * Write admission for a host message: each write keeps rule 1, then — after any wait, right before the bytes go
+ * in — re-checks that this same PTY still takes writes and asks `admit` at that moment. `isWritable` is the PTY's
+ * own state, set when it is killed (e.g. `detachAll`) or exits, not the exit callback, which can come later; the
+ * production wrapper drops a write to a dead process without a word, so this is the only place it is seen.
  */
-export async function writeWhenNoDraft(
-  pty: Pty,
-  submitSeparationMs: number,
-  type: (write: (data: string, admit?: () => void) => Promise<void>) => Promise<void> | void,
-): Promise<'written' | 'exited'> {
-  const state = stateFor(pty);
-  const write = async (data: string, admit?: () => void) => {
+function admittedWrite(state: InputState, pty: Pty, submitSeparationMs: number): HostWrite {
+  return async (data, admit) => {
     await keepSubmitApart(state, data, submitSeparationMs, realClock);
-    // The wait above can outlast the PTY; a write to an exited one is dropped without a word.
-    if (state.exited) throw new PtyExited();
+    if (!pty.isWritable()) throw new PtyExited();
     admit?.();
     pty.write(data);
     wrote(state, data, realClock);
   };
+}
+
+/** One turn on the PTY's queue for a host message: `draft` when the person started a line meanwhile. */
+function typeOnQueue(
+  state: InputState,
+  writable: () => boolean,
+  type: () => Promise<void> | void,
+): Promise<'written' | 'exited' | 'draft'> {
+  const run = state.queue.then(async (): Promise<'written' | 'exited' | 'draft'> => {
+    if (!writable()) return 'exited';
+    if (state.draft.open) return 'draft';
+    try {
+      await type();
+      return 'written';
+    } catch (error) {
+      if (error instanceof PtyExited) return 'exited';
+      throw error;
+    }
+  });
+  state.queue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+/**
+ * Type a message for the host once the person has no draft (rule 2). `type` owns the queue until it settles, so
+ * keystrokes the person makes meanwhile land after the whole message, its submit key included; every write goes
+ * through `admittedWrite`. Resolves `exited`, writing nothing more, when the PTY exits first — before the message
+ * or partway through it.
+ */
+export async function writeWhenNoDraft(
+  pty: Pty,
+  submitSeparationMs: number,
+  type: (write: HostWrite) => Promise<void> | void,
+): Promise<'written' | 'exited'> {
+  const state = stateFor(pty);
+  const write = admittedWrite(state, pty, submitSeparationMs);
   for (;;) {
-    if (state.exited) return 'exited';
-    if (hasDraft(state)) {
+    if (!pty.isWritable()) return 'exited';
+    if (state.draft.open) {
       await new Promise<void>((resolve) => state.waiters.add(resolve));
       continue;
     }
-    let outcome: 'written' | 'exited' | 'draft' = 'draft';
-    const run = state.queue.then(async () => {
-      // The person may have started a new line while this waited for its turn on the queue.
-      if (state.exited) { outcome = 'exited'; return; }
-      if (hasDraft(state)) return;
-      try {
-        await type(write);
-        outcome = 'written';
-      } catch (error) {
-        if (!(error instanceof PtyExited)) throw error;
-        outcome = 'exited';
-      }
-    });
-    state.queue = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    await run;
+    const outcome = await typeOnQueue(state, () => pty.isWritable(), () => type(write));
     if (outcome !== 'draft') return outcome;
   }
 }

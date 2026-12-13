@@ -78,7 +78,8 @@ function afterStartupGate<T>(pty: Pty, next: () => Promise<T>, onExited: () => T
  *     UserPromptSubmit 是两个 hook),所以已经在下面那道门里等着的消息也要被它叫醒(`injectWhenReady`)。
  *  ③ 反过来:这一发带着首句起、引擎报得出 start 而还没报 ⇒ ①不算数(`awaitsFirstTurn`)。TUI 画完、在收下
  *     命令行首句之前会先静一下,那时打进去的字会在它开轮时被冲掉(OpenCode 实测 3/3:消息在 +2.1–2.5 s 写进、
- *     会话 +3.1–3.6 s 才建,引擎库里没有这条,宿主却已记已读)。只等 start,或 `MAX_WAIT_MS`。
+ *     会话 +3.1–3.6 s 才建,引擎库里没有这条,宿主却已记已读)。只等 start;`MAX_WAIT_MS` 到了 start 还没来 ⇒
+ *     这条按「接收前就被拒」失败、对用户显形,❌ 不盲写(引擎可能根本没起来,写进去还会记成已读)。
  * ❌ 不缩 `MAX_WAIT_MS` / `QUIET_PERIOD_MS`:那只是把一个错的等待换成一个错的更小数字。
  */
 function hasSettledPastStartup(pty: Pty, engineInput: EngineInput | undefined): boolean {
@@ -186,6 +187,17 @@ function typeMessage(
   }).then((outcome) => (outcome === 'written' ? 'accepted' : 'not-ready'));
 }
 
+/** A refusal before any byte (`delivery-rejection.ts`): the delivery fails visibly and is not read. */
+function firstTurnNotStartedError(session: Session): Error {
+  return Object.assign(
+    new Error(
+      `${getPlugin(session.providerId).metadata.name} did not start the first turn it was given within `
+      + `${MAX_WAIT_MS / 1000} s, so this message was not typed in.`,
+    ),
+    { deliveryRejectedBeforeAdmission: true },
+  );
+}
+
 function warnInjectFailed(session: Session, messageId: string | undefined, error: unknown): void {
   log.warn('SessionProvider: failed to inject ordinary message', {
     providerId: session.providerId,
@@ -226,7 +238,20 @@ function injectWhenReady(args: {
       });
     };
 
-    const maxWaitTimer = setTimeout(inject, MAX_WAIT_MS);
+    // The deadline: a quiet window never came, so write anyway — unless the engine was waiting to take a first turn
+    // it declares a `start` for and never did. Writing then types into an engine that may not be up at all and
+    // records a read for it; the message fails instead, visibly, with nothing written.
+    const expire = () => {
+      if (quietCounts) {
+        inject();
+        return;
+      }
+      if (injected) return;
+      injected = true;
+      if (quietTimer) clearTimeout(quietTimer);
+      reject(firstTurnNotStartedError(args.session));
+    };
+    const maxWaitTimer = setTimeout(expire, MAX_WAIT_MS);
 
     // 出过字、但此刻还没静够 ⇒ 静默窗**早就开始计时了**,这里只补**差的那一段**。
     // ⚠️ ❌ 不能把这条臂交给下一个 `onData` 去装:如果刚才那个就是最后一个字节,那个事件**不会再来**,

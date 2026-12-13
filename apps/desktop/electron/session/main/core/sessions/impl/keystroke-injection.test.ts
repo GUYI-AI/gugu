@@ -10,6 +10,7 @@ import {
 } from './keystroke-injection';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { writeTerminalInput } from '@main/core/pty/terminal-input';
+import { spawnLocalPty } from '@main/core/pty/local-pty';
 
 const agentRow = vi.hoisted(() => ({ cache: {} as Record<string, unknown> }));
 // The roster read is faked; birthChatSeat, which reads the row, is the real one.
@@ -33,6 +34,7 @@ function ptyDouble() {
   let dataHandler: ((data: string) => void) | undefined;
   const exitHandlers: Array<(info: PtyExitInfo) => void> = [];
   const pty = {
+    isWritable: () => true,
     write,
     resize: vi.fn(),
     kill: vi.fn(),
@@ -308,6 +310,28 @@ describe('injectSessionMessageWhenReady', () => {
     await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-before-first-turn' });
   });
 
+  it('fails the message visibly, writing nothing, when a first turn it awaits never starts', async () => {
+    const target = ptyDouble();
+    recordPtyOutput(target.pty, Date.now() - 60_000);
+    const engine = engineInput(false, true);
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('opencode'),
+      message: { id: 'm-never-started', text: 'to an engine that never came up' },
+      engineInput: engine,
+    });
+    const outcome = accepted.catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(15_000);
+    const error = await outcome;
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain('did not start the first turn');
+    expect((error as { deliveryRejectedBeforeAdmission?: boolean }).deliveryRejectedBeforeAdmission).toBe(true);
+    // A start that comes later does not write it after all.
+    engine.take();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(target.write).not.toHaveBeenCalled();
+  });
+
   it('types a message after the line the person is typing, as its own submit', async () => {
     const target = ptyDouble();
     recordPtyOutput(target.pty, Date.now() - 60_000);
@@ -403,6 +427,7 @@ describe('startup gate(首句走 local-session 的家:门开之前写进 pty 的
     const write = vi.fn();
     const exits: Array<(info: PtyExitInfo) => void> = [];
     const pty = {
+      isWritable: () => true,
       write,
       resize: vi.fn(),
       kill: vi.fn(),
@@ -619,5 +644,32 @@ describe('delivery plan and submit, on the waiting and the settled path', () => 
     await vi.advanceTimersByTimeAsync(900);
     await expect(outcome).resolves.toBe(refusal);
     expect(waiting.write).not.toHaveBeenCalled();
+  });
+});
+
+describe('a message to a PTY that was just detached', () => {
+  it('answers not-ready with no bytes written, before the exit callback has come', async () => {
+    // `detachAll` kills each PTY and unregisters it at once; the exit callback comes when the process is reaped.
+    const pty = spawnLocalPty({
+      id: 'keystroke-detached',
+      command: process.execPath,
+      args: ['-e', "process.stdout.write('ready\\n'); setInterval(() => {}, 1000);"],
+      cwd: process.cwd(),
+      env: { ...process.env, TERM: 'xterm-256color' } as Record<string, string>,
+      cols: 80,
+      rows: 24,
+    });
+    await new Promise<void>((resolve) => pty.onData((data) => { if (data.includes('ready')) resolve(); }));
+    const exited = new Promise<void>((resolve) => pty.onExit(() => resolve()));
+    const write = vi.spyOn(pty, 'write');
+    pty.kill();
+    await expect(injectSessionMessageWhenReady({
+      pty,
+      session: session('opencode'),
+      message: { id: 'm-detached', text: 'after detach' },
+      engineInput: engineInput(true),
+    })).resolves.toEqual({ status: 'not-ready' });
+    expect(write).not.toHaveBeenCalled();
+    await exited;
   });
 });
