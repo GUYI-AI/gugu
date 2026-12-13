@@ -132,9 +132,12 @@ export class SessionCoordinator {
    * neither shows its answer nor settles the latest one's retry). Someone else signed in, or nobody, moves the number on.
    */
   private identityReads = 0
-  /** Fields of who I am saved here, each with the read that was latest when it was saved: a read that went out before
-   *  the save answers with what the server held then, so the saved field stays on top of its answer. */
-  private savedFields: Array<{ read: number; fields: Partial<AuthUser> }> = []
+  /**
+   * Fields of who I am saved here, numbered in order (`saves`). A read answers with what the server held when it fetched
+   * each field: a field saved after that stays on top of its answer, one saved before is in it (a later edit elsewhere wins).
+   */
+  private saves = 0
+  private savedFields: Array<{ save: number; fields: Partial<AuthUser> }> = []
   private refreshFlight: { accessToken: string; settled: Promise<void> } | null = null
   /** A session being stored before it is handed out (acceptSession); the last one started hands out the sign-in. */
   private accepting: Promise<void> | null = null
@@ -179,12 +182,12 @@ export class SessionCoordinator {
   }
   /**
    * These fields of `userId` were saved. They go onto who I am now (❌ a copy taken before the save was awaited: it can be
-   * the placeholder of a profile that has landed since), and stay on top of any read that went out before the save.
+   * the placeholder of a profile that has landed since), and stay on top of a read that fetched them before the save.
    */
   updateUser = (userId: string, fields: Partial<AuthUser>): void => {
     const user = this.snapshot.user
     if (this.snapshot.session?.user.id !== userId || user?.id !== userId) return
-    this.savedFields.push({ read: this.identityReads, fields })
+    this.savedFields.push({ save: ++this.saves, fields })
     this.setSnapshot({ ...this.snapshot, user: { ...user, ...fields } })
   }
   getAccessToken(): string | null { return this.snapshot.session?.access_token ?? null }
@@ -579,6 +582,8 @@ export class SessionCoordinator {
   private async runValidation(session: Session, work: Work): Promise<void> {
     const own = () => this.workIsCurrent(work)
     const read = ++this.identityReads
+    /** The account email comes with the identity check (getUser); the profile with the lookup after it (hydrateUser). */
+    const checked = this.saves
     /** The session to land on while this is still the latest read of the same person signed in; null otherwise. */
     const latest = () => read === this.identityReads ? this.samePersonSignedIn(session) : null
     const retry = (error: Error) => { this.degrade(error); this.retryIdentityRead(session) }
@@ -597,14 +602,20 @@ export class SessionCoordinator {
       }
       if (!data.user) { retry(new Error('Auth user response was empty without an expiry code')); return }
       if (data.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'USER_OWNER_DRIFT', this.snapshot.session); return }
+      const looked = this.saves
       const user = await this.deps.hydrateUser(data.user, AbortSignal.timeout(PROFILE_TIMEOUT_MS))
       const current = latest()
       if (!current) return
       if (!user) { retry(new Error('Canonical identity profile is unavailable')); return }
       this.resetRetry('validate')
-      // Saved before this read went out: in its answer. Saved since: stays on top of it.
-      this.savedFields = this.savedFields.filter(saved => saved.read >= read)
-      const landed = this.savedFields.reduce((merged, saved) => ({ ...merged, ...saved.fields }), user)
+      // A field saved after this read fetched it stays on top of the answer; one saved before is in the answer.
+      const landed: AuthUser = { ...user }
+      for (const { save, fields } of this.savedFields) {
+        for (const [key, value] of Object.entries(fields) as Array<[keyof AuthUser, never]>) {
+          if (save > (key === 'email' ? checked : looked)) landed[key] = value
+        }
+      }
+      this.savedFields = this.savedFields.filter(({ save }) => save > checked)
       this.setSnapshot({ status: this.deps.getPersistedSessionState().warning ? 'degraded' : 'authenticated', session: current, user: landed, error: this.deps.getPersistedSessionState().warning })
     } catch (error) {
       if (!latest()) return

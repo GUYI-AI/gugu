@@ -28,7 +28,7 @@ function session(serial: number, id = 'a') {
  */
 function start({ refusals = 0, misses = 0, renewalMs = 0, checkMs = 0, readMs = 0, answers = [] as Array<{ ms?: number; miss?: boolean }> }) {
   const count = { renewals: 0, checks: 0, reads: 0 }
-  const profile = { name: 'A' }
+  const profile: { name: string; avatar?: string } = { name: 'A' }
   const mirror = { ms: 0 }
   const first = session(0)
   const coordinator = new SessionCoordinator({
@@ -50,10 +50,10 @@ function start({ refusals = 0, misses = 0, renewalMs = 0, checkMs = 0, readMs = 
     hydrateUser: async (user) => {
       const read = ++count.reads
       const answer = answers[read - 1] ?? {}
-      const nickname = profile.name
+      const { name: nickname, avatar: avatarUrl } = profile
       const ms = answer.ms ?? readMs
       if (ms) await new Promise(resolve => setTimeout(resolve, ms))
-      return (answer.miss ?? read <= misses) ? null : { id: user.id, email: user.email ?? '', nickname, bio: null, gugu_number: 137 }
+      return (answer.miss ?? read <= misses) ? null : { id: user.id, email: user.email ?? '', nickname, avatarUrl, bio: null, gugu_number: 137 }
     },
     signOut: async () => ({ error: null }),
     publishSession: () => {},
@@ -219,4 +219,25 @@ it('signed out while who I am is read, back as the same person: the old answer d
   expect(coordinator.getSnapshot().user?.nickname).not.toBe('A')
   await vi.advanceTimersByTimeAsync(2_000)
   expect(coordinator.getSnapshot().user?.nickname).toBe('B')
+})
+
+it('saved while the identity check is out, then edited elsewhere before the profile is fetched: the later edit shows', async () => {
+  const { coordinator, profile } = start({ checkMs: 3_000 })
+  await vi.advanceTimersByTimeAsync(200)
+  coordinator.updateUser('a', { nickname: 'Saved', avatarUrl: 'saved.png' })
+  await vi.advanceTimersByTimeAsync(100)
+  profile.name = 'Later'
+  profile.avatar = 'later.png'
+  await vi.advanceTimersByTimeAsync(3_500)
+  const user = coordinator.getSnapshot().user
+  expect({ nickname: user?.nickname, avatar: user?.avatarUrl, number: user?.gugu_number }).toEqual({ nickname: 'Later', avatar: 'later.png', number: 137 })
+})
+
+it('an email saved while the identity check is out stays: the check answered with the one before', async () => {
+  const { coordinator } = start({ checkMs: 3_000 })
+  await vi.advanceTimersByTimeAsync(200)
+  coordinator.updateUser('a', { email: 'new@example.test' })
+  await vi.advanceTimersByTimeAsync(3_500)
+  const user = coordinator.getSnapshot().user
+  expect({ email: user?.email, nickname: user?.nickname }).toEqual({ email: 'new@example.test', nickname: 'A' })
 })
