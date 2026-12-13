@@ -161,3 +161,34 @@ it('does not discard another unfinished turn on the next write after a failed co
   await commitLeftRunningTurns();
   expect((await journalTurns('S')).map(t => t.startedAt).sort()).toEqual([1000, 6000]);
 });
+
+// The first held prompt keeps its send time, even though its engine turn only opens after Continue.
+it.each([
+  { held: 2, reopen: false }, { held: 1, reopen: false }, { held: 2, reopen: true }, { held: 0, reopen: false },
+])('puts the reset before the first new turn ($held held, reopen: $reopen)', async ({ held, reopen }) => {
+  const { createSessionTimeline, createSessionRecordSource, emptyRecordSource } = await import('@gugu/session-core/session-record');
+  const { keepHistoryAcrossRestart, journalLocator } = await import('./session-journal');
+  const turn = (n: number, startedAt: number, openedAt: number): TranscriptTurn => ({
+    id: `t${n}`, seq: n, initiator: 'user', startedAt, openedAt, endedAt: openedAt + 500, outcome: { kind: 'done' },
+    items: [
+      { kind: 'message', id: `u${n}`, seq: 0, role: 'user', text: `U${n}` },
+      { kind: 'message', id: `a${n}`, seq: 1, role: 'assistant', text: `A${n}` },
+    ],
+  });
+  const before = Date.now() - 10_000;
+  await keepHistoryAcrossRestart('S', 'old', (async function* () { yield [turn(0, before, before)]; })());
+  const at = (await journalTurns('S'))[1]!.startedAt!;
+  const open = () => createSessionTimeline(emptyRecordSource(journalLocator('S')), {
+    sessionId: 'S', journal: createSessionRecordSource(journalLocator('S')),
+  });
+  let timeline = await open();
+  try {
+    const first = turn(1, held ? at - 1000 : at + 1000, at + 1000);
+    await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: first });
+    if (held === 2) await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: turn(2, first.endedAt!, at + 2000) });
+    if (reopen) { timeline.dispose(); timeline = await open(); }
+    await timeline.catchUp();
+    const items = timeline.getSnapshot().turns.flatMap(t => t.items.map(i => i.kind === 'message' ? i.text : i.kind));
+    expect(items).toEqual(['U0', 'A0', 'context-reset', 'U1', 'A1', ...(held === 2 ? ['U2', 'A2'] : [])]);
+  } finally { timeline.dispose(); }
+});
