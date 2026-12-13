@@ -13,7 +13,7 @@ import {
   type ChatFolderPreviewCopy,
   type PreviewAnswer,
 } from '@/session/shared/preview/chat-folder-preview';
-import type { BesideDocument } from '@/session/shared/extensions/app-files-core';
+import type { BesideDocument, PreviewFolders } from '@/session/shared/extensions/app-files-core';
 import type { HtmlPreviewRegistration } from './HtmlPreviewFrame';
 import { registerHtmlPreview } from './html-preview-registration';
 
@@ -64,6 +64,7 @@ interface PhonePreview {
   csp: string;
   onOffline: (holder: BesideOffline) => void;
   beside: Map<string, Promise<BesideDocument | null>>;
+  folders: PreviewFolders;
 }
 const phonePreviews = new Map<string, PhonePreview>();
 let listening = false;
@@ -89,6 +90,7 @@ async function phonePreview(itemId: string, html: string, copy: ChatFolderPrevie
     csp: chatFolderPreviewCsp(origin),
     onOffline,
     beside: new Map(),
+    folders: new Map(),
   });
   const url = `${origin}/${encodeURIComponent(segments.at(-1) ?? '')}`;
   let revision = 0;
@@ -97,7 +99,7 @@ async function phonePreview(itemId: string, html: string, copy: ChatFolderPrevie
     url: `${url}?r=0`,
     update: async (next) => {
       const preview = phonePreviews.get(previewId);
-      if (preview) preview.html = next;
+      if (preview) { preview.html = next; preview.folders = new Map(); }
       return `${url}?r=${++revision}`;
     },
     release: () => {
@@ -127,7 +129,7 @@ async function answerFor(request: PhoneRequest): Promise<PreviewAnswer> {
   let pending = preview.beside.get(path);
   if (!pending) {
     const { besideChatDocument } = await import('../appSlot/phoneAppHost');
-    pending = besideChatDocument(preview.chatId, path);
+    pending = besideChatDocument(preview.chatId, path, preview.folders);
     preview.beside.set(path, pending);
   }
   try {

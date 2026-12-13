@@ -18,7 +18,7 @@ import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBr
 import * as channels from '../connection'
 import { requests } from '../connection/clock'
 import { link } from '../connection/link'
-import { attachMyCopies, isConversationCurrent } from '../conversationChannel'
+import { attachMyCopies, conversationBehind, isConversationCurrent } from '../conversationChannel'
 import { imSelectors, storeConversations, storeRosters, type AccountImRepository } from '../imRepository'
 import { IdentityWriteError } from '../localSyncDb'
 import { rendererLogger } from '../log'
@@ -36,7 +36,7 @@ import { announceTopicLineChange } from '../topicLineChanges'
 import { topicService } from '../topics'
 import { arrivalOf, createAlertClaims, notify, type AlertSettings } from './alerts'
 import { createCellTable } from './cells'
-import { isListed, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
+import { isListed, lineOf, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
 import { createInView } from './inView'
 import { forgetArchivedGroups, noteGroupArchived } from '../groups/archivedGroupsRead'
 import { aliasKey } from './listAnswers'
@@ -317,7 +317,16 @@ export function createAccountList(at: {
     ...stored.chat.flatMap(({ id, value, alias }) => alias === null ? [] : [[aliasKey({ chat_id: id, peer_user_id: value.peer_user_id }), { value: alias }] as const]),
   ]))
   const stops = [
-    table.subscribe((keys) => { leaving(keys); for (const key of keys) if (table.get(key)) inView(key) }),
+    table.subscribe((keys) => {
+      leaving(keys)
+      for (const key of keys) {
+        const c = table.get(key)
+        if (!c) continue
+        inView(key)
+        // An open conversation follows its own channel; a message its list heard of that it has not is asked of it (@@@behind).
+        if (c.base || c.tail.length) conversationBehind(viewerId, key, lineOf(c).latest_seq)
+      }
+    }),
     at.listeners.subscribe(['agent_changed', 'friendship_changed', 'chat_meta_changed'], names, () => undefined),
     at.listeners.subscribe('message_file_changed', (operations) => {
       for (const { payload } of operations) { const id = readRevisionResourceKey(payload, 'message_file_changed').entityId; if (id) noteAttachmentChanged(id, 'account') }
