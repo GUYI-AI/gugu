@@ -219,14 +219,16 @@ describe('#6418 群聊设置 —— 并发与非法输入(code review 回归)', 
 })
 
 describe('settings follow the viewer authority, not roster object identity', () => {
-  it('a roster refresh with the same roles keeps the loaded settings; a role change re-reads them', async () => {
+  it('a roster refresh with the same roles, or someone else\'s role change, keeps the loaded settings; my own role change re-reads them', async () => {
     const props = await renderDrawer('owner-1')
     expect(getSettings).toHaveBeenCalledTimes(1)
     await renderSection('owner-1', { ...props, snapshot: { ...SNAPSHOT, humans: [...SNAPSHOT.humans] } })
     expect(getSettings).toHaveBeenCalledTimes(1)
     expect(q('[data-testid="group-settings-manage"]')).not.toBeNull()
     await renderSection('owner-1', { ...props, snapshot: { ...SNAPSHOT, humans: [humanItem('owner-1', 'owner'), humanItem('member-1', 'admin')] } })
-    await waitForCondition(() => getSettings.mock.calls.length === 2, 'settings re-read after a role change')
+    expect(getSettings).toHaveBeenCalledTimes(1)
+    await renderSection('owner-1', { ...props, snapshot: { ...SNAPSHOT, humans: [humanItem('owner-1', 'admin'), humanItem('member-1', 'admin')] } })
+    await waitForCondition(() => getSettings.mock.calls.length === 2, 'settings re-read after my role change')
   })
   it('the first roster load after opening is not a role change', async () => {
     const props = await renderDrawer('owner-1', { snapshot: { ...SNAPSHOT, humans: [] } })

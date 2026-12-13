@@ -202,6 +202,8 @@ export function createCellTable(viewerId: string, onGap: (group: string) => void
     all: (): Conversation[] => [...conversations.values()],
     listed: (): Conversation[] => [...conversations.values()].filter(isListed),
     fact: (key: string): unknown => facts.get(key)?.value,
+    /** The newest version announced for it and not read yet, if any. */
+    owedVersion: (key: string): string | null => facts.get(key)?.owed?.v ?? null,
     isCurrent: (id: string): boolean => { const c = conversations.get(id); return !!c && isCurrent(c) },
     /** When this channel last stood, if it stands. */
     stoodAt: (channel: string): number | undefined => stood.get(channel),

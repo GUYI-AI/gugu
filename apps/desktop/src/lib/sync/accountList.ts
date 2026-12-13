@@ -233,6 +233,7 @@ export function createAccountList(at: {
 
   const list = createListRead({
     viewerId, table, connection: channels, link, clock: requests, people, unnamed, announce, told, behind,
+    seated: (group, { v, seats }) => rosters.seated(group, v, seats),
     server: {
       myList: ids => ask(chatDb.rpc('my_list', ids ? { p_chat_ids: [...ids] } : {})),
       isMember: async id => await ask(chatDb.rpc('is_member', { p_chat_id: id })) === true,
@@ -322,7 +323,9 @@ export function createAccountList(at: {
     at.listeners.subscribe('message_file_changed', (operations) => {
       for (const { payload } of operations) { const id = readRevisionResourceKey(payload, 'message_file_changed').entityId; if (id) noteAttachmentChanged(id, 'account') }
     }, noteAttachmentChangesSkipped),
-    subscribeRoomChanges((viewer, chatId, kind, v) => { if (viewer === viewerId && kind === 'roster') table.write([{ kind: 'fact-owed', key: rosterKey(chatId), v: String(v) }]) }),
+    subscribeRoomChanges((viewer, chatId, kind, v, seats) => {
+      if (viewer === viewerId && kind === 'roster' && !(seats && rosters.seated(chatId, v, seats))) table.write([{ kind: 'fact-owed', key: rosterKey(chatId), v: String(v) }])
+    }),
     attachMyCopies(viewerId, channels.listen, copies => ingestMessages(viewerId, { writes: copies })),
     bindRosters(viewerId, rosters),
     followAccountEvents({ accountId: viewerId, listen: channels.listenAccount, onAnswered: channels.onAnswered, link }),

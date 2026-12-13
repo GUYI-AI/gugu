@@ -108,6 +108,8 @@ export interface ChatContextValue {
   returnToLatestMessages: () => Promise<void>
   // @@@recipient-read (#521) - each other member's last_read_seq, keyed by user_id; read-receipt
   memberReadSeqs: Record<string, number>
+  /** Where members joined, where the server knows it (@@@roster-delta): a message at or below it is from before them. */
+  memberJoinSeqs: Record<string, number>
   drafts: Record<string, string>
   // @@@at-mention-draft (#4304/#951) - per-chat persisted @-mention targets, parallel to `drafts`.
   draftMentions: Record<string, DraftMention[]>
@@ -214,6 +216,7 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   markMessageVisible: () => {},
   returnToLatestMessages: async () => {},
   memberReadSeqs: {},
+  memberJoinSeqs: {},
   drafts: {},
   draftMentions: {},
   draftAttachments: {},

@@ -37,7 +37,10 @@ function startDrawing(kind: Exclude<AnnotateTool, 'crop'>, point: Point, color: 
   }
 }
 
-export function useAnnotateCanvas(initial: AnnotateDocument, imageBounds?: () => DOMRectReadOnly | undefined) {
+/** The viewer's picture as the editor opens: where it is drawn, and whether the viewer showed all of it. */
+export type ViewerPicture = { rect: DOMRectReadOnly; whole: boolean }
+
+export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () => ViewerPicture | undefined) {
   const { width: initialWidth, height: initialHeight } = initial.crop
   const [history, setHistory] = useState(() => newHistory(initial))
   const [draft, setDraft] = useState<AnnotateDocument | null>(null)
@@ -88,17 +91,28 @@ export function useAnnotateCanvas(initial: AnnotateDocument, imageBounds?: () =>
     const resize = () => setViewport({ width: element.clientWidth, height: element.clientHeight })
     const observer = new ResizeObserver(resize)
     observer.observe(element); resize()
-    const bounds = imageBounds?.()
-    if (bounds) {
-      const rect = element.getBoundingClientRect()
+    const picture = viewerPicture?.()
+    if (picture) {
+      // @@@viewer-picture - the editor opens on the picture where the viewer drew it. A picture the viewer showed whole
+      // stays whole: kept at its size if it fits between the editor's bars, else shrunk just enough to fit, and moved only as
+      // far as it needs to sit inside the stage. A picture the viewer showed in part (zoomed in, or a long screenshot at
+      // full width) is carried over at the viewer's scale around the same centre.
+      // The viewer's scale comes from the rectangle's area, so a quarter-turned view (the viewer rotates its display only;
+      // the editor draws the source upright) and PhotoSwipe's per-side rounding do not skew it; the fit is capped against
+      // the source's own size on both stage sides.
+      const { rect, whole } = picture, stageBox = element.getBoundingClientRect(), width = element.clientWidth, height = element.clientHeight
+      const viewed = Math.sqrt(rect.width * rect.height / (initialWidth * initialHeight))
+      const scale = whole ? Math.min(viewed, width / initialWidth, height / initialHeight) : viewed
+      const place = (center: number, start: number, extent: number, half: number) =>
+        (whole ? Math.min(Math.max(center, start + half), start + extent - half) : center) - start - extent / 2
       setView({
-        zoom: bounds.width / initialWidth / fitFor({ width: element.clientWidth, height: element.clientHeight }, { width: initialWidth, height: initialHeight }),
-        x: bounds.left + bounds.width / 2 - rect.left - element.clientWidth / 2,
-        y: bounds.top + bounds.height / 2 - rect.top - element.clientHeight / 2,
+        zoom: scale / fitFor({ width, height }, { width: initialWidth, height: initialHeight }),
+        x: place(rect.left + rect.width / 2, stageBox.left, width, initialWidth * scale / 2),
+        y: place(rect.top + rect.height / 2, stageBox.top, height, initialHeight * scale / 2),
       })
     }
     return () => observer.disconnect()
-  }, [imageBounds, initialWidth, initialHeight])
+  }, [viewerPicture, initialWidth, initialHeight])
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase(), mod = event.metaKey || event.ctrlKey

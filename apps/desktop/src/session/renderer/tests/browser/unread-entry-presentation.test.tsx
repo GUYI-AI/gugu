@@ -1,12 +1,13 @@
 import { StrictMode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import type { CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
 import { chat, createReactHarness, message, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
+import '@renderer/index.css'
 
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
@@ -87,3 +88,30 @@ it.each([1100, 375])('points to an unmounted mention above, then clears its coun
   expect.soft(before).toContain('↑')
   expect(mention()).toBeNull()
 })
+
+for (const mention of [false, true]) {
+  it.each([375, 1100])(`keeps the ${mention ? 'mention' : 'unread'} jump and dismiss on one surface at %ipx`, async width => {
+    await page.viewport(width, 700)
+    harness = createReactHarness()
+    const consume = vi.fn(), call = { message_id: 'm7', seq: 7 }
+    const entry = mention ? { ...entryOf(consume), calls: 1, locator: { message_id: call.message_id, message_seq: call.seq, first_call: call } } : entryOf(consume)
+    await present(entry, { mobile: width === 375 })
+    await until('both actions are present', () => !!pill() && pill()!.hasAttribute('data-unread-mention') === mention)
+    const jump = pill() as HTMLButtonElement
+    const close = harness.container.querySelector<HTMLButtonElement>('[data-unread-dismiss]')!
+    const a = jump.getBoundingClientRect(), b = close.getBoundingClientRect()
+    expect.soft(b.height).toBe(a.height)
+    if (width === 375) expect.soft(Math.min(a.width, a.height, b.width, b.height)).toBeGreaterThanOrEqual(44)
+    expect.soft(b.top + b.height / 2).toBe(a.top + a.height / 2)
+    expect.soft(b.left).toBe(a.right)
+    expect.soft(getComputedStyle(close).backgroundColor).toBe(getComputedStyle(jump).backgroundColor)
+    expect.soft(getComputedStyle(close).color).toBe(getComputedStyle(jump).color)
+    expect.soft(getComputedStyle(close).borderColor).toBe(getComputedStyle(jump).borderColor)
+    jump.focus()
+    await userEvent.keyboard('{Tab}')
+    expect(document.activeElement).toBe(close)
+    expect(close.getAttribute('aria-label')).toBe('Dismiss new messages')
+    await userEvent.keyboard('{Enter}')
+    expect(consume).toHaveBeenCalledOnce()
+  })
+}

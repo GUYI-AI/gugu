@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { GroupChatFolderRow, GroupMembersRow } from './GroupInfoRows'
+import { GroupAliasRow, GroupChatFolderRow, GroupMembersRow } from './GroupInfoRows'
 import { GroupHeader } from './GroupHeader'
 import { GroupDetailsMain } from './GroupDetailsMain'
 import { GroupFoldersPage } from './GroupFoldersPage'
@@ -17,7 +17,7 @@ import { ChatManagementActions } from './ChatManagementActions'
 import { GroupManagePages } from './GroupManagePages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { AnnouncementDrawer } from './AnnouncementDrawer'
-import { groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
+import { firstLine, groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
 import { isManagePage, useSettingsPages, type OpenablePage } from './useSettingsPages'
 import { SettingsNavRow, SettingsPageFrame, SettingsPageHead } from './groupSettingsUi'
 import {
@@ -34,11 +34,6 @@ const confirmStyle: CSSProperties = { marginTop: 20 }
 const confirmTextStyle: CSSProperties = { fontSize: 'var(--font-body)', color: 'var(--text-secondary)', margin: '0 0 8px' }
 const confirmActionsStyle: CSSProperties = { display: 'flex', gap: 8 }
 const confirmButtonStyle: CSSProperties = { flex: 1 }
-
-function firstLine(text: string | null | undefined): string | null {
-  const line = text?.split('\n').find((part) => part.trim())
-  return line?.trim() || null
-}
 
 interface GroupMembersSectionProps {
   chat: ChatItem
@@ -81,7 +76,7 @@ export function GroupMembersSection({
   const mobileShell = useMobileShell()
   const { page, push, pop, canPop, attachScroll } = useSettingsPages(chatId, initialPage)
 
-  const ownSettings = useGroupChatSettings(settingsState ? null : chatId, groupRoleRevision(snapshot))
+  const ownSettings = useGroupChatSettings(settingsState ? null : chatId, groupRoleRevision(snapshot, currentUserId))
   const { settings, error: settingsError, setError: setSettingsError, update, setAvatarUrl } = settingsState ?? ownSettings
   // A shared hook outlives this panel: opening the panel reads again (ownSettings has just read on its own mount).
   const reloadShared = settingsState?.reload
@@ -213,6 +208,7 @@ function renderGroupMainSettings({
         <SettingsNavRow title={t('group.settings.rules')} testId="group-settings-rules" value={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} onClick={() => openTextPage('rules')} />
         <SettingsNavRow title={t('group.folders.title')} testId="group-settings-devices-folders" value={folderSummary} onClick={openFolders} />
         <SettingsNavRow title={t('group.settings.description')} testId="group-settings-description" value={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} onClick={() => openTextPage('description')} />
+        <GroupAliasRow mobile chat={chat} />
         {viewerIsManager && settings ? (
           <SettingsNavRow title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />
         ) : null}

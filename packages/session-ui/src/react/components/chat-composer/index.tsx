@@ -194,7 +194,7 @@ export interface ChatComposerProps {
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
   /** Compact phone chat row: expressions, then attachment in the same position as Send. */
-  phoneChatActions?: { expressions: React.ReactNode; attachment?: React.ReactNode; roomControls?: React.ReactNode; signedLayout?: boolean };
+  phoneChatActions?: { expressions: React.ReactNode; attachment?: React.ReactNode; roomControls?: React.ReactNode };
   /** Host-owned recipient information immediately before the send action. */
   beforeSubmit?: React.ReactNode;
   /** Render the existing model control in a host-owned phone navigation row. */
@@ -312,7 +312,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const phoneCapsule = mobile && phoneActions;
-  const signedPhoneDraft = props.phoneChatActions?.signedLayout === true;
+  const signedPhoneDraft = !!props.phoneChatActions;
   const phoneEditor = usePhoneComposer(phoneCapsule, rootRef, signedPhoneDraft);
   usePhoneCardMotion(phoneCapsule && signedPhoneDraft, rootRef);
   const inlineImages = inlineImagesWanted && !phoneCapsule;
@@ -817,7 +817,7 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
   const promptEditor = renderComposerPromptEditor(props, state, translate);
   const approval = renderComposerApproval(props, state);
   return (
-    <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && !!props.phoneChatActions && (!props.voice?.recording || signedPhoneDraft) || undefined} data-phone-chat-draft={phoneCapsule && signedPhoneDraft || undefined} data-phone-draft-send={!state.showPhoneAttach || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
+    <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && signedPhoneDraft || undefined} data-phone-chat-draft={phoneCapsule && signedPhoneDraft || undefined} data-phone-draft-send={!state.showPhoneAttach || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
         event.preventDefault(); finishQueueEdit(null);
       }
@@ -920,8 +920,7 @@ function renderComposerToolbar(
     selectedAgentItem, currentContextThreshold,
   } = menus;
   const phoneChat = state.phoneCapsule ? props.phoneChatActions : undefined;
-  const signedChat = state.signedPhoneDraft ? phoneChat : undefined;
-  if (props.voice?.recording && !signedChat) return <ComposerRecordingRow voice={props.voice} disabled={disabled} phone={state.phoneCapsule} />;
+  if (props.voice?.recording && !phoneChat) return <ComposerRecordingRow voice={props.voice} disabled={disabled} phone={state.phoneCapsule} />;
   const attachment = renderComposerAttachmentButton(props, state, translate);
   return (
     <div
@@ -958,10 +957,9 @@ function renderComposerToolbar(
         {!renderHeader && modelControl}
 
         {beforeSubmit}
-        {signedChat ? renderSignedPhoneDraftActions(props, state, translate, signedChat) : <>
+        {phoneChat ? renderSignedPhoneDraftActions(props, state, translate, phoneChat) : <>
           {props.voice && <ComposerMicrophone voice={props.voice} disabled={disabled} />}
-          {phoneChat?.expressions}
-          {phoneChat && state.showPhoneAttach && !state.queue.queueEdit ? (phoneChat.attachment ?? attachment) : renderComposerSendActions(props, state, translate)}
+          {renderComposerSendActions(props, state, translate)}
         </>}
       </div>
     </div>
@@ -1027,7 +1025,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
       triggerTitle={(selected) => selected?.name ?? detachedPermissionLabel?.name ?? translate('composer.permissions')}
       renderTrigger={(selected) => (
         <span
-          ref={props.phoneChatActions?.signedLayout ? fitPhonePermission : undefined}
+          ref={props.phoneChatActions ? fitPhonePermission : undefined}
           data-slot="composer-permission-mode"
           data-permission-mode-id={selected?.id}
           // 档 2 起名字被收掉、只剩图标:悬停时把名字说出来。
@@ -1117,7 +1115,7 @@ function renderComposerSendActions(props: ChatComposerProps, state: ComposerInte
   const { showStop } = state;
   if (state.queue.queueEdit) return renderComposerSaveActions(state, state.queue.queueEdit, translate);
   if (!showSubmitButton) return null;
-  return showStop ? renderComposerStopAction(props, state, translate) : renderComposerSendAction(state, translate, state.phoneCapsule && props.phoneChatActions?.signedLayout ? PhoneChatArrowUp : ArrowUp);
+  return showStop ? renderComposerStopAction(props, state, translate) : renderComposerSendAction(state, translate, state.phoneCapsule && props.phoneChatActions ? PhoneChatArrowUp : ArrowUp);
 }
 
 function renderComposerSaveActions(state: ComposerInteraction, queueEdit: ComposerQueuedPromptEdit, translate: Translate) {

@@ -23,7 +23,7 @@ export type ChatConversationAccess = {
   errorOf: (chatId: string | null) => Error | null
 }
 const EMPTY: ConversationSnapshot = {
-  messageWindow: new ChatHistoryWindow().getSnapshot(), openSettled: false, openCovered: false, loading: false, memberReadSeqs: {},
+  messageWindow: new ChatHistoryWindow().getSnapshot(), openSettled: false, openCovered: false, loading: false, memberReadSeqs: {}, memberJoinSeqs: {},
   activeThreadRootId: null, threadMessages: [], loadingThread: false,
 }
 
@@ -38,11 +38,11 @@ export function useChatConversation(chatId: string | null, access: ChatConversat
   const read = useCallback(() => chatId ? snapshot(chatId, viewport) : EMPTY, [snapshot, chatId, viewport])
   const state = useSyncExternalStore(subscribe, read)
   const actions = useMemo(() => actionsOf(chatId, viewport), [actionsOf, chatId, viewport])
-  const { messageWindow, memberReadSeqs, activeThreadRootId, threadMessages, loadingThread } = state
+  const { messageWindow, memberReadSeqs, memberJoinSeqs, activeThreadRootId, threadMessages, loadingThread } = state
   const { messages, hasOlder: hasMoreOlder } = messageWindow
   const threadScope = useMemo(() => deriveThreadScope({ rootId: activeThreadRootId, messages,
     threadMessages, loadingThread, loadingMessages: state.loading }), [activeThreadRootId, messages, threadMessages, loadingThread, state.loading])
-  return { ...actions, setFollowingTail, messages, messageWindow, memberReadSeqs, hasMoreOlder,
+  return { ...actions, setFollowingTail, messages, messageWindow, memberReadSeqs, memberJoinSeqs, hasMoreOlder,
     loadingOlder: messageWindow.loading === 'older', loadingMessages: state.loading, messageWindowReady: state.openSettled, messageWindowCovered: state.openCovered,
     messagesError: access.errorOf(chatId), activeThreadRootId, threadMessages, loadingThread, threadScope }
 }

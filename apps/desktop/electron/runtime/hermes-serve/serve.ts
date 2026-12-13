@@ -23,7 +23,8 @@ export type AcpMcpServer = {
   env?: { name?: string; value?: string }[];
 };
 
-type PlatformRelay = { baseUrl: string; apiKey: string };
+/** The gateway and the command that prints a fresh ticket for it (`{"access_token","expires_in"}`), run by hermes per request. */
+type PlatformRelay = { baseUrl: string } & ({ keyCommand: string } | { apiKey: string });
 
 /** Secret values never enter the overlay file: it names `${GUGU_HERMES_SECRET_<n>}`, the value rides serve's env. */
 export function managedOverlay(servers: readonly AcpMcpServer[], platform: PlatformRelay | null, preferences: NodeJS.ProcessEnv = {}): { config: Json; env: Record<string, string> } {
@@ -53,12 +54,14 @@ export function managedOverlay(servers: readonly AcpMcpServer[], platform: Platf
   if (window) config.model = { context_length: window };
   if (threshold) config.compression = { threshold: 1, threshold_tokens: threshold };
   if (platform) {
-    env.GUGU_HERMES_PLATFORM_KEY = platform.apiKey;
+    if ('apiKey' in platform) env.GUGU_HERMES_PLATFORM_KEY = platform.apiKey;
     config.providers = {
       [PLATFORM_PROVIDER]: {
         name: 'Gugu',
         base_url: platform.baseUrl,
-        api_key: '${GUGU_HERMES_PLATFORM_KEY}',
+        // Minted per request (cached until its `expires_in`), never a static key: the host renews or rotates the lease
+        // behind it. The command names only a 0600 data file and a loopback URL; the secret is in the file.
+        ...('keyCommand' in platform ? { key_cmd: platform.keyCommand } : { api_key: '${GUGU_HERMES_PLATFORM_KEY}' }),
         // Named providers default to Chat Completions; the protocol is the plugin's declared one (Phase 0: Responses).
         transport: HERMES_TRANSPORT,
       },
@@ -124,7 +127,8 @@ export async function startServe(opts: {
   try {
     const port = await new Promise<number>((resolve, reject) => {
       child = spawnOwnedChild(opts.bin, ['serve', '--isolated', '--host', '127.0.0.1', '--port', '0'], {
-        stdio: ['ignore', 'pipe', 'pipe'],
+        // Vendor stderr can echo a freshly minted key the bridge never sees. Report the exit code, not that stream.
+        stdio: ['ignore', 'pipe', 'ignore'],
         env,
         onError: reject,
       });
@@ -135,7 +139,6 @@ export async function startServe(opts: {
         const ready = /^HERMES_(?:BACKEND|DASHBOARD)_READY port=(\d+)/m.exec(buffered);
         if (ready) resolve(Number(ready[1]));
       });
-      proc.stderr?.on('data', (chunk: Buffer) => process.stderr.write(chunk));
       proc.on('exit', (code, signal) => {
         cleanup();
         reject(new Error(`hermes serve exited before it was ready (code=${code} signal=${signal})`));
