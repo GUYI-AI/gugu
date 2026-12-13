@@ -15,8 +15,13 @@ export const aliasKey = (alias: Pick<Alias, 'chat_id' | 'peer_user_id'>): string
 
 export type MyList = { rows: ListRow[]; people: Identity[]; unnamed: string[]; aliases: Alias[]; revision: string }
 
-/** `joined_at`: where the seat stands in the room's order (joined_at, user_id), where the server says it. */
-export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null; joined_at?: string }
+/**
+ * `joined_at`: where the seat stands in the room's order (joined_at, user_id), where the server says it. `joined_seq` (null:
+ * there before join points were kept) and `last_read_seq`: the seat's join point and read, as open_chat's reads say them,
+ * where the server sends both.
+ */
+export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null; joined_at?: string
+  joined_seq?: number | null; last_read_seq?: number }
 export type Roster = { chat_id: string; v: number; seats: RosterSeat[] }
 /**
  * On disk: a roster as read, or only a version of a room never read. `owed`: a newer version announced and not read yet,
@@ -79,9 +84,12 @@ export function readRosters(data: unknown): { rooms: Roster[]; people: Identity[
       chat_id: chatId, v: count(room, 'roster_v', `roster of ${chatId}`),
       seats: list(room, 'seats', `roster of ${chatId}`).map((seat): RosterSeat => {
         if (!Array.isArray(seat) || typeof seat[0] !== 'string' || typeof seat[2] !== 'string') throw new Error(`roster of ${chatId} has a malformed seat`)
-        const [user_id, role, type, listenMode, joinedAt] = seat
+        const [user_id, role, type, listenMode, joinedAt, joinedSeq, lastRead] = seat
+        // A backend before roster reads sends five; a join point or read it cannot vouch for is left out with the other.
+        const reads = (joinedSeq === null || Number.isSafeInteger(joinedSeq)) && Number.isSafeInteger(lastRead)
         return { user_id, role: (role ?? null) as GroupMemberRole | null, type, listen_mode: typeof listenMode === 'string' ? listenMode : null,
-          ...(typeof joinedAt === 'string' ? { joined_at: joinedAt } : {}) }
+          ...(typeof joinedAt === 'string' ? { joined_at: joinedAt } : {}),
+          ...(reads ? { joined_seq: joinedSeq as number | null, last_read_seq: lastRead as number } : {}) }
       }),
     }
   })
