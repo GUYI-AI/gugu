@@ -152,6 +152,25 @@ describe('live conversation picture lifetime', () => {
     expect(s.watched).toHaveBeenCalledTimes(1);
     expect(s.transport.list).toHaveBeenCalledTimes(1);
   });
+  it.each([{ type: 'show-from-tool', kind: 'browser' }, { type: 'select-source', sourceId: 'page' }] as const)(
+    'retries a refused picture on an explicit $type even when already selected', async action => {
+      const s = setup();
+      s.watched.mockRejectedValueOnce(new Error('temporarily unavailable'));
+      s.current.setOperating(true); s.current.setVisible('chat', true);
+      await vi.waitFor(() => expect(s.report).toHaveBeenCalledTimes(1));
+      const picture = s.current.picture('page')!;
+      document.body.append(picture);
+      expect(picture.querySelector('img')).toBeNull();
+      expect(s.current.model.getSnapshot()).toMatchObject({ visible: true, source: { id: 'page' } });
+      s.current.model.dispatch(action);
+      s.current.model.dispatch(action);
+      expect(s.watched).toHaveBeenCalledTimes(2);
+      await s.paint(1);
+      expect(picture.querySelector('img')?.naturalWidth).toBe(640);
+      s.current.model.dispatch(action);
+      expect(s.watched).toHaveBeenCalledTimes(2);
+      expect(s.transport.list).toHaveBeenCalledTimes(1);
+    });
   it('does not let a delayed read from the previous visibility overwrite a newly opened conversation', async () => {
     const s = setup(); const first = Promise.withResolvers<readonly LiveWindowResourceDescriptor[]>();
     vi.mocked(s.transport.list).mockImplementationOnce(() => first.promise);

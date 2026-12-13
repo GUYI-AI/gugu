@@ -33,7 +33,7 @@ export class LiveWindowConversation {
 
   constructor(context: LiveWindowContext, platform: 'desktop' | 'phone', private transport: LiveWindowTransport, private report: (error: unknown) => void) {
     this.context = { ...context, shown: false };
-    this.model = new LiveWindowModel(platform); this.model.activate(this.context);
+    this.model = new LiveWindowModel(platform, id => this.startPictures(id)); this.model.activate(this.context);
     this.offModel = this.model.subscribe(() => this.inputState());
   }
   getContext() { return this.context; }
@@ -142,11 +142,12 @@ export class LiveWindowConversation {
     });
     this.model.observe(this.context, sources);
   }
-  private startPictures(): void {
+  private startPictures(requestedId?: string): void {
     if (!this.context.shown || this.context.connected === false || this.disposed || this.sourceTab === 'page'
       || this.model.getSnapshot().presentation?.mode === 'closed') return;
     const displayed = new Set(this.model.getSnapshot().sources.map(source => source.id));
     for (const picture of this.pictures.values()) {
+      if (requestedId !== undefined && picture.source.id !== requestedId) continue;
       if (!picture.present || !displayed.has(picture.source.id) || picture.view || picture.opening) continue;
       const epoch = ++picture.epoch;
       const host = this.transport.picture(picture.descriptor, page => {
@@ -194,14 +195,14 @@ export class LiveWindowConversation {
           else await view.close();
           return;
         }
-        picture.view = view; this.inputState();
+        picture.view = view; this.inputState(requestedId);
         if (closedDuringOpen && epoch === picture.epoch) void this.refresh();
       })().catch((error: unknown) => { if (!this.disposed && epoch === picture.epoch) this.report(error); }).finally(() => { picture.opening = null;
         if (!this.disposed && this.context.shown && picture.present && epoch !== picture.epoch) this.startPictures();
       });
     }
   }
-  private inputState(): void {
+  private inputState(requestedId?: string): void {
     const snapshot = this.model.getSnapshot(), state = snapshot.presentation;
     if (state?.mode === 'closed' || this.sourceTab === 'page') {
       for (const picture of this.pictures.values()) this.freeze(picture);
@@ -211,7 +212,7 @@ export class LiveWindowConversation {
     for (const picture of this.pictures.values()) {
       if (!displayed.has(picture.source.id) && (picture.view || picture.opening)) this.freeze(picture);
     }
-    this.startPictures();
+    this.startPictures(requestedId);
     // The small window is only watched; input goes through the enlarged phone window or the desktop picture tab.
     const interactive = snapshot.visible && snapshot.connected && (state?.mode === 'enlarged' || this.sourceTab === 'picture');
     for (const picture of this.pictures.values()) picture.view?.setInteractive(interactive && snapshot.source?.id === picture.source.id);
