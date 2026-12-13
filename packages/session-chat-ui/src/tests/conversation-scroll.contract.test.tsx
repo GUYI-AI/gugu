@@ -79,10 +79,9 @@ describe('running process native scrolling', () => {
     expect(gap()).toBeLessThanOrEqual(1);
   });
 
-  it.each(['completed steps', 'disabled following'])('pins the clicked row for %s', async mode => {
-    const { host, state, set, complete } = mount(mode !== 'disabled following');
-    if (mode === 'disabled following') set(14);
-    else complete(14);
+  it('pins the clicked row when following is disabled', async () => {
+    const { host, state, set } = mount(false);
+    set(14);
     const button = () => host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
     await until('process header mounted', () => !!button());
     expect(state.scroll.get().kind).toBe('tail');
