@@ -252,22 +252,23 @@ describe('called while I was away', () => {
     const { heldRoster } = await import('../../../../apps/desktop/src/lib/rosterChanges')
     const joined = (n: number) => `2026-12-13T05:00:0${n}.5+00:00`
     const seat = (id: string, n: number, type = 'human', role = 'member') => [id, role, type, null, joined(n)]
-    backend.rosters.set('g1', { v: 1, seats: [seat('me', 1), seat('ann', 3), seat('cy', 5)] })
+    backend.rosters.set('g1', { v: 1, seats: [seat('me', 1), seat('dee', 2), seat('ann', 3), seat('cy', 5)] })
     const leave = lookAtRosters(['g1'])
     await settle(30_000)
     expect(heldRoster('me', 'g1')?.v).toBe(1)
     asked.length = 0
-    // cy leaves; bob joins now; an archived agent comes back to the place it joined at; ann becomes an admin.
+    // cy leaves; bob joins now; an archived agent comes back to the place it joined at; ann becomes an admin; dee leaves
+    // and sits down again in one commit (a new joined_at).
     const came = (id: string, n: number, type: string, person?: Record<string, unknown>) => ({ user_id: id, type, left: false, role: 'member', listen_mode: type === 'agent' ? 'passive' : null,
       last_read_seq: 0, joined_seq: 1, joined_at: joined(n), ...(person ? { person } : {}) })
     push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v: 2, seats: [
-      { ...came('ann', 3, 'human'), role: 'admin', joined_at: undefined }, came('bob', 7, 'human', { display_name: 'Bob' }), came('bot', 2, 'agent', { display_name: 'Bot', owner_user_id: 'ann' }),
-      { user_id: 'cy', type: 'human', left: true }] } }])
+      { ...came('ann', 3, 'human'), role: 'admin', joined_at: undefined }, came('bob', 7, 'human', { display_name: 'Bob' }), came('bot', 4, 'agent', { display_name: 'Bot', owner_user_id: 'ann' }),
+      { user_id: 'cy', type: 'human', left: true }, came('dee', 8, 'human', { display_name: 'Dee' })] } }])
     await settle(30_000)
     // No roster read, and the people who came are not read by id: the event carried them.
     expect(asked.filter(({ name, ids }) => name === 'list_rosters' || ids?.includes('bob') || ids?.includes('bot'))).toEqual([])
     // The same room as a whole read answers it: seats in (joined_at, user_id) order.
-    const whole = [seat('me', 1), seat('bot', 2, 'agent'), seat('ann', 3, 'human', 'admin'), seat('bob', 7)]
+    const whole = [seat('me', 1), seat('ann', 3, 'human', 'admin'), seat('bot', 4, 'agent'), seat('bob', 7), seat('dee', 8)]
     expect(heldRoster('me', 'g1')).toMatchObject({ v: 2, seats: whole.map(([user_id, role, type]) => ({ user_id, role, type })) })
     leave()
   })

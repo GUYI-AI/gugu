@@ -27,6 +27,8 @@ export function leftNotificationAudience(chatId: string, left: readonly string[]
   const gone = new Set(left)
   const keep = (ids: string[]) => ids.filter(id => !gone.has(id))
   for (const { args, reading } of notificationAudience.entries(chatId)) {
+    // One still being read may answer from before they left: asked again (the composer draws no partial list meanwhile).
     if (reading.state === 'value') notificationAudience.set(args, { ...reading.value, recipientIds: keep(reading.value.recipientIds) })
+    else void notificationAudience.refresh(...args)
   }
 }

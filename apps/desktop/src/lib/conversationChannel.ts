@@ -32,6 +32,8 @@ type ConversationEvent = NumberedEvent
 
 /** How long the first rows of a send wait for the rest of it (one transaction's rows come milliseconds apart). */
 export const SEND_HOLD_MS = 300
+/** What an open's answer replays at most (reads and room events that came while it was out); past it, it is read again. */
+const EARLY_LIMIT = 1_000
 const log = rendererLogger('chat/conversation-channel')
 
 export function requireConversationRecord(value: unknown, what: string): Record<string, unknown> {
@@ -131,7 +133,13 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   // (the first, or one reading a roster gap) neither is known as of now: what comes meanwhile is kept in order and replayed
   // on its answer. A roster event the answer already covers only puts its seats back as the answer has them.
   let answering = true
-  const early: Array<{ read: [string, number] } | { room: RoomKind; v: number; seats?: RosterSeat[] }> = []
+  let early: Array<{ read: [string, number] } | { room: RoomKind; v: number; seats?: RosterSeat[] }> = []
+  /** More came while it was out than is kept: the answer is read again instead of replaying a part of it. */
+  let overflowed = false
+  const keep = (said: (typeof early)[number]) => {
+    if (early.length < EARLY_LIMIT) early.push(said)
+    else { early = []; overflowed = true }
+  }
   let work: Promise<void> = Promise.resolve()
   let settleOpened = () => {}
   const opened = new Promise<void>(resolve => { settleOpened = resolve })
@@ -157,10 +165,15 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     rooms = { ...opened.room }
     answering = false
     for (const ev of [...pending.keys()]) if (ev <= opened.ev) pending.delete(ev)
-    for (const said of early.splice(0)) {
-      if ('read' in said) ports.read(...said.read)
-      else if (said.room === 'roster' && said.v <= rooms.roster) { if (said.seats) ports.room('roster', said.v, said.seats, true) }
-      else noteRoom(said.room, said.v, said.seats)
+    const said = early
+    early = []
+    if (overflowed) { overflowed = false; answering = true; void reopen() }
+    else for (const [i, one] of said.entries()) {
+      // A roster this answer cannot carry on from opens it again: the rest, reads too, waits for that answer in order.
+      if (answering) { early = said.slice(i); break }
+      if ('read' in one) ports.read(...one.read)
+      else if (one.room === 'roster' && one.v <= rooms.roster) { if (one.seats) ports.room('roster', one.v, one.seats, true) }
+      else noteRoom(one.room, one.v, one.seats)
     }
     settleOpened()
     await drain()
@@ -223,6 +236,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       if (stopped) return
       if (since.truncated) { pending.clear(); held = null; await open(); return }
       for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
+      heardRooms(since.room)
       filled = true
     }
   }
@@ -230,12 +244,15 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   // Each roster event is one version past the last, with the seats that changed: applied as it comes. A skipped version
   // or one without seats (too many to carry) is read once; its answer is the next base, and what came since goes after it.
   const noteRoom = (room: RoomKind, v: number, seats?: RosterSeat[]) => {
-    if (answering || !rooms) { early.push({ room, v, seats }); return }
+    if (answering || !rooms) { keep({ room, v, seats }); return }
     if (v <= rooms[room]) return
     if (room === 'roster' && (!seats || v !== rooms.roster + 1)) { answering = true; ports.room(room, v, undefined); void reopen(); return }
     rooms[room] = v
     ports.room(room, v, seats)
   }
+
+  // Room events carry no number: what moved while events were missed is known only from the versions events_since answers.
+  const heardRooms = (room?: RoomVersions) => { if (room) for (const kind of ROOM_KINDS) noteRoom(kind, room[kind]) }
 
   const onEvent = (name: string, payload: unknown) => {
     if (stopped) return
@@ -247,7 +264,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     }
     if (event.kind === 'read') {
       if (event.user_id === viewerId) return
-      if (answering) early.push({ read: [event.user_id, event.last_read_seq] })
+      if (answering) keep({ read: [event.user_id, event.last_read_seq] })
       else ports.read(event.user_id, event.last_read_seq)
       return
     }
@@ -263,8 +280,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     const since = await ports.eventsSince(held)
     if (stopped || held === null) return
     if (since.truncated) { pending.clear(); held = null; await open(); return }
-    // Room events carry no number: what moved while the link was down is known only from the versions it answers.
-    if (since.room) for (const kind of ROOM_KINDS) noteRoom(kind, since.room[kind])
+    heardRooms(since.room)
     for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
     await drain()
   }

@@ -123,6 +123,83 @@ describe('roster deltas (@@@roster-delta)', () => {
   })
 })
 
+// A roster its answer cannot carry on from (no seats, a skipped version) is a barrier: what came after it, reads too, waits
+// in order for the next answer (Q1283).
+describe('falling behind again while an answer replays (@@@roster-delta)', () => {
+  const came = (id: string) => ({ user_id: id, type: 'human', left: false, role: 'member', listen_mode: 'active', last_read_seq: 0, joined_seq: 9 })
+  /** A rig whose opens answer only when told, at the roster version given then. */
+  function held() {
+    const answers: Array<{ resolve: (roster: number) => void; reject: (error: Error) => void }> = []
+    const r = rig()
+    r.ports.open.mockImplementation(() => new Promise((resolve, reject) => answers.push({ resolve: roster => resolve({ ev: 5, room: { ...ROOM, roster } }), reject })))
+    return { r, answer: async (roster: number) => { answers.shift()!.resolve(roster); await settle(); await settle() },
+      fail: async () => { answers.shift()!.reject(new Error('down')); await settle(); await settle() } }
+  }
+
+  it.each([
+    ['without seats', { kind: 'roster', v: 4 }],
+    ['skipped', { kind: 'roster', v: 5, seats: [came(A)] }],
+  ])('a roster %s met while replaying stops the replay: the reads after it wait for the next answer', async (_case, event) => {
+    const { r, answer } = held()
+    r.subscribed(); await settle()
+    r.emit('room', event)
+    r.emit('read', { user_id: A, last_read_seq: 7 })
+    await answer(3)
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    expect(r.ports.read).not.toHaveBeenCalled()
+    await answer(event.v)
+    expect(r.ports.read.mock.calls).toEqual([[A, 7]])
+  })
+
+  it('two rosters without seats in a row: each read waits for the answer that covers where it came', async () => {
+    const { r, answer } = held()
+    r.subscribed(); await settle()
+    r.emit('room', { kind: 'roster', v: 4 })
+    r.emit('read', { user_id: A, last_read_seq: 7 })
+    await answer(3)
+    r.emit('room', { kind: 'roster', v: 5 })
+    r.emit('read', { user_id: A, last_read_seq: 8 })
+    await answer(4)
+    expect(r.ports.read.mock.calls).toEqual([[A, 7]]) // came between v4 and v5: v4's answer carries on to it
+    expect(r.ports.open).toHaveBeenCalledTimes(3)
+    await answer(5)
+    expect(r.ports.read.mock.calls).toEqual([[A, 7], [A, 8]])
+  })
+
+  it('a repair whose answer fails keeps what came for the retry', async () => {
+    const { r, answer, fail } = held()
+    r.subscribed(); await settle()
+    r.emit('room', { kind: 'roster', v: 4 })
+    r.emit('read', { user_id: A, last_read_seq: 7 })
+    await answer(3)
+    await fail()
+    expect(r.ports.read).not.toHaveBeenCalled()
+    await new Promise(resolve => setTimeout(resolve, 1_100)) // the retry clock's first step
+    await answer(4)
+    expect(r.ports.read.mock.calls).toEqual([[A, 7]])
+  })
+
+  it('more than it keeps while an open is out: none of it is replayed, the conversation is read again', async () => {
+    const { r, answer } = held()
+    r.subscribed(); await settle()
+    for (let seq = 1; seq <= 1_001; seq++) r.emit('read', { user_id: A, last_read_seq: seq })
+    await answer(3)
+    expect(r.ports.read).not.toHaveBeenCalled()
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    await answer(3)
+    r.emit('read', { user_id: A, last_read_seq: 1_002 })
+    expect(r.ports.read.mock.calls).toEqual([[A, 1_002]])
+  })
+
+  it('a numbered gap filled by events_since also learns the roster moved', async () => {
+    const r = rig(undefined, async () => ({ events: [6, 7].map(n => readConversationEvent(CHAT, 'message', message(n, n), B)) as never[], truncated: false, room: { ...ROOM, roster: 4 } }))
+    r.subscribed(); await settle()
+    r.emit('message', message(8, 8)); await settle(); await settle()
+    expect(r.ports.room.mock.calls).toEqual([['roster', 4, undefined]])
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('a conversation\'s channel', () => {
   it('opened while the link is down: asks once, then reads once the wave holding its channel is answered, and lands each next event with no read', async () => {
     const r = rig(undefined, undefined, { down: true })

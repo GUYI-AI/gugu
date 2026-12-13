@@ -186,11 +186,12 @@ export function createRosters(at: {
         const joined_at = seat.joined_at ?? was.get(seat.user_id)?.joined_at
         return { user_id: seat.user_id, role: seat.role as RosterSeat['role'], type: seat.type, listen_mode: seat.listen_mode, ...(joined_at ? { joined_at } : {}) }
       }
-      const next = held.seats.flatMap(seat => { const moved = now.get(seat.user_id); return !moved ? [seat] : moved.left ? [] : [sits(moved)] })
-      // Who came stands where a whole read would put them: (joined_at, user_id).
+      // Who came, or sat down again in one commit (a new joined_at), stands where a whole read puts them: (joined_at, user_id).
+      const placed = (seat: EventSeat) => !seat.left && (!was.has(seat.user_id) || (!!seat.joined_at && seat.joined_at !== was.get(seat.user_id)!.joined_at))
+      const next = held.seats.flatMap(seat => { const moved = now.get(seat.user_id); return !moved ? [seat] : moved.left || placed(moved) ? [] : [sits(moved)] })
       const after = (a: RosterSeat, b: RosterSeat) => !!a.joined_at && !!b.joined_at && (a.joined_at > b.joined_at || (a.joined_at === b.joined_at && a.user_id > b.user_id))
       for (const seat of seats) {
-        if (seat.left || was.has(seat.user_id)) continue
+        if (!placed(seat)) continue
         const place = sits(seat), at = next.findIndex(other => after(other, place))
         next.splice(at < 0 ? next.length : at, 0, place)
       }
