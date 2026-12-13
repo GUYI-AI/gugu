@@ -404,6 +404,27 @@ describe('an enqueuing host (session-life)', () => {
       } finally { vi.useRealTimers() }
     })
 
+    it("one row's receipt landing does not cancel another row's owed retry", async () => {
+      vi.useFakeTimers()
+      try {
+        const cloud = cloudWith(1, 2)
+        let failFirst = true
+        const { deps } = makeDeps(cloud, { markRead: async (input) => {
+          if (input.messageId === row(1).id && failFirst) { failFirst = false; throw failing(503) }
+          await cloud.markRead(input)
+        } })
+        const source = (seq: number) => [{ row: row(seq) }] as never
+        const first = (): void => void markInboxRowsRead(AGENT, source(1), deps, first).catch(() => undefined)
+        first()
+        await vi.advanceTimersByTimeAsync(0)
+        await markInboxRowsRead(AGENT, source(2), deps, () => {})
+        expect(cloud.readRows.has(`${row(2).id}:${AGENT}`)).toBe(true)
+        expect(cloud.readRows.has(`${row(1).id}:${AGENT}`)).toBe(false)
+        await vi.advanceTimersByTimeAsync(1_000)
+        await vi.waitFor(() => expect(cloud.readRows.has(`${row(1).id}:${AGENT}`)).toBe(true))
+      } finally { vi.useRealTimers() }
+    })
+
     it('a refusal that is neither a network error nor a 5xx is not retried', async () => {
       vi.useFakeTimers()
       try {

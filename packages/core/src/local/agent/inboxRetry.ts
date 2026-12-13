@@ -66,7 +66,12 @@ export function retryInboxReceipt(agentUserId: string, error: unknown, again: ()
   log.warn({ agentUserId, attempt: retry.attempts, delayMs, err }, 'agent inbox receipt failed; said again after a delay')
 }
 
+/** One landed. What other rows still owe stays owed: ONE ROW'S SUCCESS SAYS NOTHING ABOUT ANOTHER ROW'S FAILURE. */
 export function clearInboxReceiptRetry(agentUserId: string): void {
+  if (!receiptRetries.get(agentUserId)?.again.size) dropInboxReceiptRetry(agentUserId)
+}
+
+function dropInboxReceiptRetry(agentUserId: string): void {
   const retry = receiptRetries.get(agentUserId)
   if (retry?.timer) clearTimeout(retry.timer)
   receiptRetries.delete(agentUserId)
@@ -74,5 +79,5 @@ export function clearInboxReceiptRetry(agentUserId: string): void {
 
 export function resetInboxRetries(): void {
   for (const agentUserId of retries.keys()) clearInboxRetry(agentUserId)
-  for (const agentUserId of receiptRetries.keys()) clearInboxReceiptRetry(agentUserId)
+  for (const agentUserId of receiptRetries.keys()) dropInboxReceiptRetry(agentUserId)
 }
