@@ -127,6 +127,10 @@ export class SessionCoordinator {
   private resumeUnsubscribe: (() => void) | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private readonly recoveredAccessTokens = new Set<string>()
+  /** The refused pass whose recovery is in flight: the pass that recovery hands out counts as recovered from then on. */
+  private recovering: string | null = null
+  /** The generation whose acceptance started the identity read of a placeholder: that read and its retries are its own. */
+  private placeholderReadGeneration = -1
   private refreshFlight: { accessToken: string; settled: Promise<void> } | null = null
   /** A session being stored before it is handed out (acceptSession); the last one started hands out the sign-in. */
   private accepting: Promise<void> | null = null
@@ -331,10 +335,17 @@ export class SessionCoordinator {
     if (current.access_token !== rejected) return current.access_token
     // 刚换来的证又被拒:再换也不会好(比如服务端时钟/签名配置本身错了),交回常规的降级重试,别换证风暴。
     if (this.recoveredAccessTokens.has(rejected)) return null
-    const next = await this.renewedFrom(rejected, true)
+    // A pass refused while another one's recovery is in flight is the pass that recovery is handing out (its identity read
+    // can be answered before the recovery returns): spent like a recovered one, whatever the timing.
+    if (this.recovering !== null && this.recovering !== rejected) return null
+    this.recovering = rejected
+    let next: string | null
+    try { next = await this.renewedFrom(rejected, true) } finally { if (this.recovering === rejected) this.recovering = null }
     if (next === null) return null
     this.recoveredAccessTokens.add(next)
-    if (validate && this.snapshot.session) await this.validateSession(this.snapshot.session, this.generation)
+    // A placeholder handed out by the renewal is already being read by its acceptance: ❌ a second read of the same generation.
+    if (validate && this.snapshot.session && this.placeholderReadGeneration !== this.generation)
+      await this.validateSession(this.snapshot.session, this.generation)
     return next
   }
 
@@ -529,10 +540,9 @@ export class SessionCoordinator {
     // @@@identity-read-survives-generation A new generation drops the identity read in flight (its work is stale). The user
     // handed out is then still the placeholder: read it for this generation, whatever the acceptance (a refresh landing
     // during the start's read), ❌ leave the placeholder (my name stays empty in my menu for the whole run).
-    // Not awaited: a renewal is over once its session is handed out. Its caller marks the new pass recovered first, so a
-    // refusal of this read waits on the validate backoff (❌ renews again at once: the #6723 storm), and a caller that
-    // validates the new pass joins this read instead of starting a second.
-    else if (user.identityPending) void this.validateSession(session, generation)
+    // Not awaited: a renewal is over once its session is handed out. A refusal of this read during a recovery gets no renewal
+    // of its own (recoverRejectedAccessToken: `recovering`) and waits on the validate backoff (❌ the #6723 storm).
+    else if (user.identityPending) { this.placeholderReadGeneration = generation; void this.validateSession(session, generation) }
   }
 
   private validateSession(session: Session, generation: number, foreground = false): Promise<void> {
