@@ -40,13 +40,16 @@ import {
 // @@@2062 Do not upload a feedback draft. Keep pasted or selected images in local draft storage; upload to the private bucket only on submit.
 const WINDOW_SHOT = 'window'
 function feedbackFieldPresentation(mobile: boolean): {
-  addSize: React.CSSProperties; description: React.CSSProperties; counter: React.CSSProperties; titleSize: string | undefined
+  addSize: React.CSSProperties; description: React.CSSProperties; counter: React.CSSProperties; titleSize: string | undefined;
+  labelType: React.CSSProperties; requiredColor: string
 } {
   return {
     addSize: mobile ? {} : { width: 64, height: 64, border: '1.5px dashed var(--border-strong)' },
-    description: mobile ? {} : { resize: 'vertical', padding: '9px 11px 22px', border: '1px solid var(--border-strong)' },
+    description: mobile ? { minHeight: 102 } : { minHeight: 88, resize: 'vertical', padding: '9px 11px 22px', border: '1px solid var(--border-strong)' },
     counter: mobile ? {} : { position: 'absolute', right: 10, bottom: 8 },
     titleSize: mobile ? undefined : 'var(--font-heading)',
+    labelType: mobile ? {} : { fontSize: 'var(--font-body)', fontWeight: 600 },
+    requiredColor: mobile ? 'var(--danger-fg)' : 'var(--danger)',
   }
 }
 
@@ -186,12 +189,12 @@ export function FeedbackModal({ context, attachments, onClose }: {
     }
   }
 
-  const fieldLabel: React.CSSProperties = { fontSize: 'var(--font-body)', fontWeight: 600, color: 'var(--fg)', marginBottom: 6 }
-  const required = <span style={{ color: 'var(--danger)' }}> *</span>
+  const fieldLabel: React.CSSProperties = { ...fields.labelType, color: 'var(--fg)', marginBottom: 6 }
+  const required = <span style={{ color: fields.requiredColor }}> *</span>
 
   const screenshots = () => <>
     {/* 截图(可选,多张;粘贴或选文件;提交才上传) */}
-    <div style={fieldLabel}>
+    <div className="gg-feedback-shots-label" style={fieldLabel}>
       {t('feedback.screenshots')}
       <span style={{ fontWeight: 400, color: 'var(--muted-fg)' }}>
         {shots.length > 0
@@ -262,7 +265,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
 
   return (
     <Sheet onClose={handleClose} focusFrame={mobile} mobileFitContent desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
-      <div onPaste={handlePaste} style={{ position: 'relative', padding: mobile ? '0 16px max(16px, env(safe-area-inset-bottom))' : '22px 22px 20px', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
+      <div onPaste={handlePaste} style={{ position: 'relative', padding: mobile ? '0 20px max(16px, env(safe-area-inset-bottom))' : '22px 22px 20px', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
         {mobile && <PhoneSheetHandle onDismiss={handleClose} disabled={submitting} />}
         <button
           type="button"
@@ -292,7 +295,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
 
         <div style={{ overflowY: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {/* 问题描述(必填,限长计数) */}
-          <div style={fieldLabel}>{t('feedback.description')}{required}</div>
+          <div className="gg-feedback-description-label" style={fieldLabel}>{t('feedback.description')}{required}</div>
           <div className="gg-feedback-description" style={{ position: 'relative', marginBottom: 14 }}>
             <textarea
               value={content}
@@ -300,7 +303,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
               maxLength={FEEDBACK_CONTENT_MAX}
               rows={4}
               placeholder={t('feedback.descriptionPlaceholder')}
-              style={{ ...fields.description, width: '100%', minHeight: 88, borderRadius: 'var(--radius-control)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
+              style={{ ...fields.description, width: '100%', borderRadius: 'var(--radius-control)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
             />
             <span className="gg-feedback-count" style={{ ...fields.counter, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)' }}>
               {content.length}/{FEEDBACK_CONTENT_MAX}

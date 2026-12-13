@@ -129,7 +129,7 @@ function InstallConsentSheet() {
   }
   return (
     // The visible title names the sheet (`titleId`): without it the sheet adds a hidden copy, and the title is read twice.
-    <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" mobileFitContent={mobile} testId="app-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
+    <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" mobileFitContent={mobile} focusFrame={mobile} testId="app-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
       <div className={mobile ? "flex min-h-0 flex-1 flex-col gap-3 !px-5 !pt-5 !pb-[max(20px,env(safe-area-inset-bottom))]" : "flex min-h-0 flex-1 flex-col gap-3 !p-5"}>
         <div className="flex items-center gap-2">
           {ask.requester ? <RequesterFace requester={ask.requester} /> : null}

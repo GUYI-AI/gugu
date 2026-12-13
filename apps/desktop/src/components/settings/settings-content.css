@@ -445,3 +445,105 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-detail[data-mobile] .gg-phone-file-facts > span { order: -1; margin-inline-start: 0; }
 .gg-settings-detail[data-mobile] .gg-phone-file-facts > b { color: inherit; font-weight: var(--font-weight-regular); }
 .gg-settings-detail[data-mobile] .gg-phone-file-facts > b::before { content: '· '; }
+
+/* Match the styles inside the actual native phone shell, whose broader row rules load after the pane styles. */
+.gg-settings-detail[data-mobile] > .gg-pane-header .gg-pane-heading-title[data-title-level='panel'],
+.gg-settings-detail[data-mobile] .gg-settings-row .gg-settings-row-title {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: var(--font-weight-medium);
+}
+.gg-settings-detail[data-mobile] > .gg-pane-header .gg-pane-heading-title[data-title-level='panel'] {
+  font-weight: var(--font-weight-semibold);
+}
+.gg-settings-detail[data-mobile] .gg-settings-row .gg-settings-row-description {
+  margin-top: 0;
+  font-size: var(--font-caption);
+  line-height: var(--phone-settings-caption-leading);
+}
+.gg-settings-detail[data-mobile] .gg-settings-row .gg-settings-row-value,
+.gg-settings-detail[data-mobile] :is(#settings-language, #settings-voice-input-language, #settings-account-occupation, #settings-voice-input-model-choice) {
+  font-weight: var(--font-weight-regular);
+}
+.gg-settings-nav-pane[data-mobile] div.gg-settings-identity {
+  padding-top: var(--spacing-sm);
+  margin-bottom: 10px;
+}
+
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] { gap: var(--spacing-sm); }
+.gg-settings-detail[data-mobile] .gg-account-profile-photo .gg-settings-row .gg-settings-row-title {
+  font-size: var(--font-caption);
+  line-height: var(--phone-settings-caption-leading);
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] [data-settings-group='editor'] div.gg-settings-row {
+  padding-block: var(--spacing-xs);
+  min-height: var(--control-h-touch);
+  row-gap: var(--spacing-xs);
+}
+.gg-settings-detail[data-mobile] [data-testid='settings-account'] .gg-settings-actions { padding-block: var(--spacing-xs); }
+[data-settings-section='general'] .gg-settings-detail[data-mobile] .gg-settings-page { gap: var(--spacing-xl); }
+[data-settings-section='general'] .gg-settings-detail[data-mobile] div.gg-settings-row {
+  padding-block: var(--spacing-xs);
+  min-height: var(--control-h-touch);
+}
+.gg-settings-detail[data-mobile] .gg-settings-row.gg-phone-appearance .gg-settings-row-title {
+  color: var(--muted-fg);
+  font-size: var(--font-caption);
+  line-height: var(--phone-settings-caption-leading);
+  font-weight: var(--font-weight-semibold);
+}
+.gg-settings-detail[data-mobile] .gg-phone-appearance .gg-segtab {
+  font-size: var(--font-caption);
+  line-height: var(--phone-settings-caption-leading);
+}
+.gg-settings-detail[data-mobile] :is([data-testid='settings-notifications-blocked'], .gg-phone-notification-battery) [data-slot='button'] {
+  justify-content: flex-start;
+  padding-inline: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--fg);
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: var(--font-weight-medium);
+}
+
+.gg-settings-detail[data-mobile] .gg-phone-file-meter { margin-top: var(--spacing-md); }
+.gg-settings-detail[data-mobile] .gg-phone-file-legend > [data-testid] > span[aria-hidden] { margin-inline-end: var(--spacing-sm); }
+.gg-settings-detail[data-mobile] .gg-phone-file-class-name { font-weight: var(--font-weight-medium); }
+[data-settings-section='files'] .gg-settings-detail[data-mobile] [data-testid='file-storage-clean'] { padding-inline-start: var(--spacing-md); }
+
+div.phone-market { padding-block-start: var(--spacing-md); }
+.phone-market .phone-market-tabs { margin-bottom: var(--spacing-sm); }
+.phone-market .phone-market-filters { gap: var(--spacing-lg); }
+.phone-market :is(.phone-market-tabs, .phone-market-categories) [role='tab'] {
+  font-size: var(--font-caption);
+  line-height: calc(16px * var(--text-scale, 1));
+}
+.phone-market :is(.phone-market-tabs, .phone-market-categories) [role='tab']:not([aria-selected='true']) { color: var(--fg); }
+.phone-market .phone-market-search > svg:first-child { display: none; }
+
+[data-testid='feedback-modal'][data-sheet-mobile='true'] :is(.gg-feedback-description-label, .gg-feedback-shots-label) {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-description-label { font-weight: var(--font-weight-medium); }
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-shots-label > span {
+  font-size: var(--font-caption);
+  line-height: var(--phone-settings-caption-leading);
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'],
+[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > div:first-child { color: var(--text-secondary); }
+[data-testid='feedback-modal'][data-sheet-mobile='true'] [data-testid='feedback-attachments'] > label > span {
+  font-size: var(--font-prose-phone);
+  line-height: var(--lh-prose-phone);
+  font-weight: var(--font-weight-medium);
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] :is(.gg-feedback-submit, .gg-feedback-cancel) {
+  color: var(--fg);
+  font-size: var(--font-caption);
+  line-height: var(--phone-settings-caption-leading);
+}
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-submit {
+  padding-inline: var(--spacing-xl);
+  color: var(--primary-fg);
+}

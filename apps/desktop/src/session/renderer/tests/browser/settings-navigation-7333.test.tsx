@@ -16,6 +16,7 @@ import '@/i18n/registerMainCatalog';
 import '@/i18n/registerSettingsCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
+import '@/mobile/phone-shell.css';
 
 const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null, storage: null as FileStorageOverview | null, phone: false }));
 vi.mock('@/lib/productTour', async original => ({ ...await original<object>(), useProductTourState: () => ({ state: 'value', value: tourFixture.value, stale: false, error: null }), saveProductTourState: vi.fn(async () => {}) }));
@@ -33,6 +34,12 @@ vi.mock('@/platform', async original => {
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@/store/devicesRead', () => ({ readDevices: async () => [] }));
+vi.mock('@/mobile/phone-device/nativePhoneActions', async original => {
+  const actual = await original<typeof import('@/mobile/phone-device/nativePhoneActions')>();
+  return { ...actual, nativePhoneActions: { ...actual.nativePhoneActions,
+    deviceInfo: async () => ({ brand: 'Google', manufacturer: 'Google', install_key: 'fixture', registration_id: 'fixture' }),
+  } };
+});
 vi.mock('@/lib/accountLinkingAdapter', async original => ({
   ...await original<object>(),
   accountGoogleAvailable: () => true,
@@ -77,6 +84,8 @@ const user: AuthUser = { id: 'settings-7333', nickname, gugu_number: 7333, email
 const teamUser: AuthUser = { ...user, accountKind: 'team_member' };
 let harness: ReturnType<typeof createReactHarness>;
 let previousTheme: string | undefined;
+const batteryGuidanceMarker = 'gugu.android.chat-notifications.battery-guidance-v1';
+let previousBatteryGuidance: string | null;
 function NavHost() {
   const [section, setSection] = useState<ActiveSection>('general');
   return <SettingsNav user={user} sections={desktopSections} activeSection={section} onSelect={setSection} />;
@@ -89,6 +98,7 @@ beforeEach(async () => {
   tourFixture.value = null;
   tourFixture.storage = null;
   tourFixture.phone = false;
+  previousBatteryGuidance = localStorage.getItem(batteryGuidanceMarker);
   await page.viewport(1200, 900);
   await i18n.changeLanguage('zh-CN');
   // Production Vite supplies this build constant; keep the real About section in this test.
@@ -100,6 +110,8 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness.cleanup();
+  if (previousBatteryGuidance === null) localStorage.removeItem(batteryGuidanceMarker);
+  else localStorage.setItem(batteryGuidanceMarker, previousBatteryGuidance);
   vi.unstubAllGlobals();
   if (previousTheme) document.documentElement.dataset.theme = previousTheme;
   else delete document.documentElement.dataset.theme;
@@ -124,6 +136,8 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
 
   it('opens the real Me, Account and General settings at the D lane reference viewport', async () => {
     tourFixture.phone = true;
+    localStorage.removeItem(batteryGuidanceMarker);
+    harness.container.setAttribute('data-phone-shell', '');
     await page.viewport(348, 694);
     harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
     const settingsUser = { ...user, nickname: 'settings-fixture', gugu_number: 104843, email: 'y@example.test' };
@@ -157,6 +171,7 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     const back = account.element().querySelector('.gg-pane-header button')!;
     expect(Math.round(back.getBoundingClientRect().width)).toBe(44);
     expect(tier(account.element().querySelector('.gg-pane-title')!).slice(0, 2)).toEqual([15, 20]);
+    expect(tier(account.element().querySelector('label[for="settings-account-name"]')!.closest('.gg-settings-row-title')!)).toEqual([15, 20, '500']);
     await capture('F55');
 
     await userEvent.click(account.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!);
@@ -188,6 +203,9 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     const hints = page.getByTestId('settings-general-hints').element();
     hints.querySelector('.gg-settings-row')!.scrollIntoView({ block: 'start' });
     await expect.element(page.getByTestId('settings-notifications-blocked')).toBeVisible();
+    await expect.element(page.getByRole('button', {
+      name: i18n.t('settings.general.notificationsAndroidBatteryAllow', { ns: 'main' }),
+    })).toBeVisible();
     await capture('F58');
   });
 

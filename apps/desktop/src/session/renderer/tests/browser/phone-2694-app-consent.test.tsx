@@ -41,6 +41,7 @@ it.each([{ width: 348, height: 694 }, { width: 1100, height: 800 }])('renders th
     const confirm = page.getByTestId('app-consent-confirm').element()
     const cancel = page.getByTestId('app-consent-cancel').element()
     if (width === 348) {
+      await vi.waitFor(() => expect(document.activeElement).toBe(sheet.element()))
       expect(confirm.getBoundingClientRect().top).toBeGreaterThan(cancel.getBoundingClientRect().bottom)
     } else {
       expect(confirm.getBoundingClientRect().left).toBeGreaterThan(cancel.getBoundingClientRect().right)

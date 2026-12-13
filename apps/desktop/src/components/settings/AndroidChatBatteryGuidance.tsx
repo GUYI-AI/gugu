@@ -33,6 +33,7 @@ export function AndroidChatBatteryGuidance() {
   if (!shown || (allowedDuringVisit && !onePlus)) return null
   const restricted = !allowedDuringVisit
   return <SettingsRow
+    className="gg-phone-notification-battery"
     stack
     description={<>
       {restricted && <span>{t('settings.general.notificationsAndroidBattery')}</span>}

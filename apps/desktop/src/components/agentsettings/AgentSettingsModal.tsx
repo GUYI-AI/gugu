@@ -87,6 +87,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
     <Sheet
       zIndex={zIndex}
       fullScreenMobile
+      focusFrame={mobileShell}
       desktopWidth="880px"
       desktopMaxHeight="580px" desktopHeight="580px"
       onClose={requestClose}
@@ -141,7 +142,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
           {mobilePane === 'nav' && <div className="flex min-w-0 items-center gap-3 px-2">
             <Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} size={52} isAgent={agent.type === 'agent'} />
             <div className="flex min-w-0 flex-col gap-1">
-              <span className="truncate text-[length:var(--font-prose-phone)] leading-[var(--lh-prose-phone)]">{agent.display_name}</span>
+              <span className="relative -top-[2px] truncate text-[length:var(--font-prose-phone)] font-medium leading-[var(--lh-prose-phone)]">{agent.display_name}</span>
               <span className="flex min-w-0 items-center gap-1 text-[length:var(--font-caption)] leading-[calc(16px*var(--text-scale,1))] text-[var(--muted-fg)]"
                 data-testid="agent-settings-header-status" data-tone={headerStatus.tone ?? undefined}>
                 <AgentContactStatusMark tone={headerMarkTone} />{headerStatus.text}
@@ -197,7 +198,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
       return <nav className="min-w-0 flex-1 flex-col overflow-y-auto px-5 py-2" data-testid="phone-agent-settings-menu"
         style={{ display: mobilePane === 'nav' ? 'flex' : 'none' }}>
         {entries.map(({ tab, label }) => (
-          <button key={tab} type="button" className="gg-pressable flex min-h-12 w-full items-center justify-between gap-2 text-left text-[length:var(--font-prose-phone)] leading-[var(--lh-prose-phone)]"
+          <button key={tab} type="button" className="gg-pressable flex min-h-12 w-full items-center justify-between gap-2 text-left text-[length:var(--font-prose-phone)] font-medium leading-[var(--lh-prose-phone)]"
             data-testid={tab === 'webhooks' ? 'agent-settings-webhooks' : undefined} onClick={() => selectTab(tab)}>
             <span>{label}</span><ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[var(--muted-fg)]" />
           </button>

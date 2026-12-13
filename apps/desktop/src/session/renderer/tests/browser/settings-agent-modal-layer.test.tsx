@@ -103,6 +103,8 @@ it('shows the F48 owner menu and F49 empty schedule with its add and back action
   });
   const nav = page.getByTestId('phone-agent-settings-menu');
   await expect.element(nav).toBeVisible();
+  const frame = page.getByTestId('agent-settings-modal');
+  await until('the mobile modal opens on its frame rather than the Back control', () => document.activeElement === frame.element());
   const rows = Array.from(nav.element().querySelectorAll('button'));
   expect(rows).toHaveLength(5);
   for (const row of rows) {
@@ -118,6 +120,8 @@ it('shows the F48 owner menu and F49 empty schedule with its add and back action
     await page.screenshot({ path: `__screenshots__/phone-2694-D/${id}.png`, animations: 'disabled' });
   };
   await capture('F48');
+  await userEvent.keyboard('{Tab}');
+  expect(frame.element().querySelector('button')).toBe(document.activeElement);
   await page.getByRole('button', { name: i18n.t('settings.nav.tasks', { ns: 'agents' }) }).click();
   const empty = page.getByText(i18n.t('settings.tasks.empty', { ns: 'agents' }));
   await expect.element(empty).toBeVisible();

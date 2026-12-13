@@ -55,11 +55,11 @@ function AgentTasksHeader({ mobile, count, showForm, onToggle, t }: {
   mobile: boolean; count: number | null; showForm: boolean; onToggle: () => void; t: TFunction<'agents'>
 }) {
   return (
-    <div className={mobile ? "mb-2 flex" : asClass.tasksHead}>
+    <div className={mobile ? "mb-[6px] flex" : asClass.tasksHead}>
       {/* Not read yet: the count's place is a placeholder, ❌「（0）」. */}
       {!mobile && <div className={asClass.tasksHeading}>{count !== null ? t('settings.tasks.title', { count }) : <>{t('settings.tasks.titleLabel')} <Unknown className="w-[2ch]" /></>}</div>}
       <Button size="sm" variant={mobile ? "ghost" : "primary"}
-        className={mobile ? "justify-start px-0 text-[length:var(--font-prose-phone)] leading-[var(--lh-prose-phone)] text-[var(--fg)]" : undefined}
+        className={mobile ? "justify-start border-x-0 px-0 text-[length:var(--font-prose-phone)] leading-[var(--lh-prose-phone)] text-[var(--fg)]" : undefined}
         onClick={onToggle} data-testid="agent-task-add">
         {!mobile && <SquarePlus size={13} />}
         {showForm ? t('common.collapse') : t('common.add')}
