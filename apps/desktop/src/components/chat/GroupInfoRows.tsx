@@ -123,7 +123,7 @@ export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile
   const input = (
     <label className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? 'gap-4' : 'gap-1'}`}>
       <AliasInput key={chat.id} data-testid="group-alias-input" aria-label={t('profile.alias')} alias={chat.alias} onSave={save}
-        className={`-mx-1 max-w-full px-1 py-0.5 text-end text-[var(--muted-fg)] [field-sizing:content] ${mobile ? 'text-[length:var(--font-body)] leading-[var(--lh-body)]' : 'text-[length:var(--font-caption)] leading-[var(--lh-caption)]'}`} />
+        className={`-mx-1 max-w-full px-1 py-px text-end text-[var(--muted-fg)] [field-sizing:content] ${mobile ? 'text-[length:var(--font-body)] leading-[var(--lh-body)]' : 'text-[length:var(--font-caption)] leading-[var(--lh-caption)]'}`} />
       <Pencil aria-hidden className={`size-3.5 shrink-0 text-[var(--faint-fg)] ${mobile ? 'mx-px' : ''}`} />
     </label>
   )
