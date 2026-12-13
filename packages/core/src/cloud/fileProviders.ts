@@ -173,12 +173,11 @@ const textBytes = (bytes: Uint8Array): FileBytes => ({ size: bytes.byteLength, r
  */
 export async function requestFileUpload(endpoint: AttachmentsEndpoint, context: FileContext): Promise<FileUploadRequest> {
   // Over plain HTTP with the RPC named literally: the release contract gate reads the name and the argument keys from here.
-  const url = `${endpoint.supabaseUrl.replace(/\/+$/, '')}/rest/v1/rpc/file_upload_request`
   // Under the file reads' one retry budget (retryFileDownload), as every other request of a read: a busy server or a
   // dropped line is asked again there, not by the preview.
-  const answer = await retryFileDownload(() => ({ stage: 'metadata', url }), async () => {
+  const answer = await retryFileDownload(() => ({ stage: 'metadata', url: endpoint.supabaseUrl }), async () => {
     const token = endpoint.getAccessToken ? await endpoint.getAccessToken() : endpoint.token
-    const response = await (endpoint.fetch ?? egress.fetch)(url, {
+    const response = await (endpoint.fetch ?? egress.fetch)(`${endpoint.supabaseUrl.replace(/\/+$/, '')}/rest/v1/rpc/file_upload_request`, {
       method: 'POST', signal: context.signal, body: JSON.stringify({ p_ref: context.ref, p_as: context.actor.actorId }),
       headers: { apikey: endpoint.anonKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Content-Profile': 'chat', 'Accept-Profile': 'chat' },
     })
