@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // The start's identity check is refused (bad_jwt) and the pass is renewed once. The renewal hands out a user still being
 // read (the placeholder): that read is the generation's only one, and a refusal of it gets no renewal of its own, it waits
-// on the validate backoff (#6723). Every answer here is immediate, so nothing depends on which await lands first.
+// on the validate backoff (#6723). Every answer here is immediate unless a case says otherwise, so nothing depends on which
+// await lands first. Who I am belongs to the person: a renewal of the same person's pass does not drop the read in flight.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SessionCoordinator } from '../../../../apps/desktop/src/lib/sessionCoordinator'
 
@@ -19,15 +20,16 @@ function session(serial: number, id = 'a') {
 
 /**
  * `refusals`: identity checks refused before one is answered; `misses`: identity reads that find no row before one does;
- * `renewalMs`: how long a renewal takes.
+ * `renewalMs`, `checkMs`, `readMs`: how long a renewal, an identity check and an identity read take.
  */
-function start({ refusals = 0, misses = 0, renewalMs = 0 }) {
+function start({ refusals = 0, misses = 0, renewalMs = 0, checkMs = 0, readMs = 0 }) {
   const count = { renewals: 0, checks: 0, reads: 0 }
   const first = session(0)
   const coordinator = new SessionCoordinator({
     getSession: async () => ({ data: { session: first }, error: null }),
     getUser: async () => {
       count.checks += 1
+      if (checkMs) await new Promise(resolve => setTimeout(resolve, checkMs))
       if (count.checks <= refusals) return { data: { user: null }, error: { code: 'bad_jwt' } } as never
       return { data: { user: coordinator.getSnapshot().session!.user }, error: null } as never
     },
@@ -39,7 +41,11 @@ function start({ refusals = 0, misses = 0, renewalMs = 0 }) {
     restoreSession: async () => ({ data: { session: first }, error: null }) as never,
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) as never,
     subscribeResume: () => () => {},
-    hydrateUser: async (user) => (++count.reads <= misses ? null : { id: user.id, email: user.email ?? '', nickname: 'A', bio: null }),
+    hydrateUser: async (user) => {
+      const read = ++count.reads
+      if (readMs) await new Promise(resolve => setTimeout(resolve, readMs))
+      return read <= misses ? null : { id: user.id, email: user.email ?? '', nickname: 'A', bio: null }
+    },
     signOut: async () => ({ error: null }),
     publishSession: () => {},
     writeMirror: async () => {},
@@ -97,4 +103,32 @@ it('signed out while a recovery is in flight: the recovery hands out nothing, an
   await vi.advanceTimersByTimeAsync(10_000)
   expect({ handedOut: await recovering, status: coordinator.getSnapshot().status, session: coordinator.getSnapshot().session, renewals: count.renewals })
     .toEqual({ handedOut: null, status: 'anonymous', session: null, renewals: 1 })
+})
+
+it('the same person\'s pass renewed while who I am is read: the read lands, on the new pass', async () => {
+  const { coordinator, count } = start({ readMs: 3_000 })
+  await vi.advanceTimersByTimeAsync(1_000)
+  void coordinator.refresh()
+  await vi.advanceTimersByTimeAsync(5_000)
+  const { user, session } = coordinator.getSnapshot()
+  expect({ nickname: user?.nickname, pass: session?.refresh_token, renewals: count.renewals, reads: count.reads })
+    .toEqual({ nickname: 'A', pass: 'a:1', renewals: 1, reads: 1 })
+})
+
+it('the identity check refused after the same person\'s pass was renewed: no renewal for the old pass, read again on the clock', async () => {
+  const { coordinator, count } = start({ refusals: 1, checkMs: 2_000 })
+  await vi.advanceTimersByTimeAsync(500)
+  void coordinator.refresh()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect({ renewals: count.renewals, nickname: coordinator.getSnapshot().user?.nickname, pass: coordinator.getSnapshot().session?.refresh_token })
+    .toEqual({ renewals: 1, nickname: 'A', pass: 'a:1' })
+})
+
+it('a read that found no row waits on the clock; the same person\'s pass renewed meanwhile: the read still comes, once', async () => {
+  const { coordinator, count } = start({ misses: 1 })
+  await vi.advanceTimersByTimeAsync(100)
+  expect(count.reads).toBe(1)
+  void coordinator.refresh()
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect({ reads: count.reads, nickname: coordinator.getSnapshot().user?.nickname }).toEqual({ reads: 2, nickname: 'A' })
 })

@@ -127,6 +127,9 @@ export class SessionCoordinator {
   private resumeUnsubscribe: (() => void) | null = null
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private readonly recoveredAccessTokens = new Set<string>()
+  /** Reads of who I am, numbered as they start, and the latest that landed: one landing after a later one is stale. */
+  private identityReads = 0
+  private identityReadLanded = 0
   private refreshFlight: { accessToken: string; settled: Promise<void> } | null = null
   /** A session being stored before it is handed out (acceptSession); the last one started hands out the sign-in. */
   private accepting: Promise<void> | null = null
@@ -505,7 +508,7 @@ export class SessionCoordinator {
   private async acceptSession(event: string, session: Session, validate: boolean, expected?: Work, onPublished?: () => void): Promise<void> {
     if (!this.active || (expected && !this.workIsCurrent(expected, false))) { onPublished?.(); return }
     const release = this.beginAuthHandoff()
-    const generation = this.nextGeneration()
+    const generation = this.nextGeneration(sameIdentity(this.snapshot, session))
     const work = sessionWork(generation, session)
     let accepted!: () => void
     const accepting = this.accepting = new Promise<void>((resolve) => { accepted = resolve })
@@ -552,29 +555,58 @@ export class SessionCoordinator {
     void promise.then(clear, clear)
     return promise
   }
+  /**
+   * @@@identity-read-is-the-person's — who I am belongs to the person, not to the pass the read went out with: a renewal of
+   * the same person's pass (a new generation) does not drop it (❌ my name stayed empty in my menu for the whole run). The
+   * read lands on the current session; only someone else signed in, or nobody, ends it. A pass renewed meanwhile makes the
+   * old pass's refusal moot: the read goes again on the validate clock with the current one (❌ recover the old pass).
+   */
   private async runValidation(session: Session, work: Work): Promise<void> {
+    const own = () => this.workIsCurrent(work)
+    const read = ++this.identityReads
+    const retry = (error: Error) => { this.degrade(error); this.retryIdentityRead(session) }
     try {
       const { data, error } = await this.deps.getUser(session.access_token)
-      if (!this.workIsCurrent(work)) return
+      if (!this.samePersonSignedIn(session)) return
       if (error) {
+        if (!own()) { this.retryIdentityRead(session); return }
         if (isRejectedAccessToken(error) && await this.recoverRejectedAccessToken(session.access_token, true) !== null) return
         // 换证路径里可能已经换了会话(刷新成功后的新代验证、或换了号),旧会话的降级别盖到新会话上。
-        if (!this.workIsCurrent(work)) return
-        await this.authCallFailed(error, 'User validation failed', session, 'USER_EXPIRED', 'validate', work, () => this.validateSession(session, work.generation))
+        if (!own()) return
+        // #7172 the server no longer takes this sign-in ⇒ expired; anything else ⇒ read again on the validate clock.
+        if (isPermanentAuthError(error)) { await this.transitionWithoutSession('expired', 'USER_EXPIRED', session); return }
+        retry(errorOf(error, 'User validation failed'))
         return
       }
-      if (!data.user) { this.degrade(new Error('Auth user response was empty without an expiry code')); this.scheduleRetry('validate', work, () => this.validateSession(session, work.generation)); return }
-      if (data.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'USER_OWNER_DRIFT', session); return }
+      if (!data.user) { retry(new Error('Auth user response was empty without an expiry code')); return }
+      if (data.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'USER_OWNER_DRIFT', this.snapshot.session); return }
       const user = await this.deps.hydrateUser(data.user, AbortSignal.timeout(PROFILE_TIMEOUT_MS))
-      if (!this.workIsCurrent(work)) return
-      if (!user) { this.degrade(new Error('Canonical identity profile is unavailable')); this.scheduleRetry('validate', work, () => this.validateSession(session, work.generation)); return }
+      const current = this.samePersonSignedIn(session)
+      if (!current) return
+      if (!user) { retry(new Error('Canonical identity profile is unavailable')); return }
+      if (read < this.identityReadLanded) return
+      this.identityReadLanded = read
       this.resetRetry('validate')
-      this.setSnapshot({ status: this.deps.getPersistedSessionState().warning ? 'degraded' : 'authenticated', session, user, error: this.deps.getPersistedSessionState().warning })
+      this.setSnapshot({ status: this.deps.getPersistedSessionState().warning ? 'degraded' : 'authenticated', session: current, user, error: this.deps.getPersistedSessionState().warning })
     } catch (error) {
-      if (!this.workIsCurrent(work)) return
-      this.degrade(errorOf(error, 'User hydration failed'))
-      this.scheduleRetry('validate', work, () => this.validateSession(session, work.generation))
+      if (!this.samePersonSignedIn(session)) return
+      retry(errorOf(error, 'User hydration failed'))
     }
+  }
+  /** The session now signed in when it is the same person as `session` (its pass may have been renewed); null otherwise. */
+  private samePersonSignedIn(session: Session): Session | null {
+    const current = this.snapshot.session
+    return this.active && current && sameIdentity(this.snapshot, session) ? current : null
+  }
+  /**
+   * Reads who I am again on the validate clock, with the pass signed in when it is due (the same person's, renewed or not).
+   * One key: a failure while one waits swaps in its read and keeps the turn (connection/clock.ts `failed`), so two never run.
+   */
+  private retryIdentityRead(session: Session): void {
+    requests.failed('auth validate', () => {
+      const current = this.samePersonSignedIn(session)
+      if (current) void this.validateSession(current, this.generation)
+    })
   }
 
   /** The link is up again: an expiring session refreshes now, whatever backoff its last failure set. */
@@ -683,11 +715,12 @@ export class SessionCoordinator {
   }
   private clockOf(purpose: RetryPurpose) { return purpose === 'terminal-storage' || purpose === 'mirror' ? this.local : requests }
   private resetRetry(purpose: RetryPurpose): void { this.clockOf(purpose).done(`auth ${purpose}`) }
-  private nextGeneration(): number {
+  /** `samePerson`: the next session is the same person's (a renewed pass); who they are is still being read (runValidation). */
+  private nextGeneration(samePerson = false): number {
     this.generationAbort.abort(); this.generationAbort = new AbortController()
     this.generation += 1; this.terminalFlight = null; this.recoveryFlight = null; this.validationFlight = null
     this.local.clear()
-    for (const purpose of [...NETWORK_RETRIES, 'due']) requests.done(`auth ${purpose}`)
+    for (const purpose of [...NETWORK_RETRIES, 'due']) if (!(samePerson && purpose === 'validate')) requests.done(`auth ${purpose}`)
     if (this.refreshTimer) clearTimeout(this.refreshTimer); this.refreshTimer = null
     return this.generation
   }
