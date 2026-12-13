@@ -1107,6 +1107,92 @@ describe('roster deltas keep the rings current with no read', () => {
     }
   })
 
+  // What the channel says while an open is out comes after that open's answer, in the order it came (Q1277).
+  async function answerAfter(id: string, rows: MessageItem[], said: (fire: (event: string, payload: unknown) => Promise<void>) => Promise<void>,
+    answer: { v: number; reads: Record<string, number>; joins?: Record<string, number> }, first?: Record<string, number>) {
+    const { deriveReadReceipt, deriveMessageSendState } = await import('@gugu/core/shared/ui/messageState')
+    list.rows = [{ ...chatA, id, kind: 'group' }]
+    messagesByChat = { [id]: rows }
+    network.resolve()
+    const out = deferred<Record<string, number>>()
+    let n = 0
+    readSeqs.mockReset().mockImplementation(async chatId => chatId !== id ? {} : ++n === 1 && first ? first : out.promise)
+    joinSeqs.mockReset().mockImplementation(chatId => chatId === id ? answer.joins ?? {} : {})
+    const harness = await mount()
+    const fire = (event: string, payload: unknown) => act(async () => { for (const receive of channelListeners.get('chat:' + id + '|*')!) receive(payload, event) })
+    await act(async () => { select(id) })
+    if (first) await act(async () => { await conversationOpened('user1', id) })
+    await vi.waitFor(() => expect(n).toBe(first ? 1 : 1), WAIT)
+    rosterV.current = answer.v
+    await said(fire)
+    await act(async () => { out.resolve(answer.reads); await out.promise })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    const ring = (messageId: string) => {
+      const frame = framesOf(id).at(-1)!, row = frame.messages.find(m => m.id === messageId)!
+      const facts = { agentIds: new Set<string>(), wakes: new Map(), joins: frame.memberJoinSeqs }
+      const receipt = deriveReadReceipt(row, frame.memberReadSeqs, facts)!
+      return `${receipt.readCount}/${receipt.totalRecipients}${deriveMessageSendState(row, frame.memberReadSeqs, facts) === 'read' ? ' read' : ''}`
+    }
+    return { harness, ring, n: () => n, out, reads: () => sharedAccess.read(id).memberReadSeqs }
+  }
+
+  it('a repair out: one leaves and one joins after its snapshot, then a read; all of it lands on the answer', async () => {
+    const id = 'q-repair-swap'
+    const g = await answerAfter(id, [mine('m2', id, 2), mine('m3', id, 3)], async fire => {
+      await fire('room', { kind: 'roster', v: 1 }) // no seats: repaired, its snapshot at v1
+      await vi.waitFor(() => expect(vi.mocked(openConversation).mock.calls.filter(call => call[1] === id)).toHaveLength(2), WAIT)
+      await fire('room', { kind: 'roster', v: 2, seats: [gone('b')] })
+      await fire('room', { kind: 'roster', v: 3, seats: [came('c', 0, 2)] })
+      await fire('read', { user_id: 'a', last_read_seq: 3 })
+    }, { v: 1, reads: { a: 2, b: 3 } }, { a: 2, b: 1 })
+    try {
+      await vi.waitFor(() => expect(g.reads()).toEqual({ a: 3, c: 0 }), WAIT) // the answer lands through the store's queue
+      expect(g.ring('m2')).toBe('1/1 read') // c joined at 2: not theirs; b left
+      expect(g.ring('m3')).toBe('1/2')
+    } finally { g.out.resolve({}); g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('a first open out: an old read, a leave and a rejoin its answer covers; the old seat\'s read is not carried', async () => {
+    const id = 'q-rejoin-covered'
+    const g = await answerAfter(id, [mine('m2', id, 2), mine('m6', id, 6)], async fire => {
+      await fire('read', { user_id: 'x', last_read_seq: 9 })
+      await fire('room', { kind: 'roster', v: 1, seats: [gone('x')] })
+      await fire('room', { kind: 'roster', v: 2, seats: [came('x', 0, 5)] })
+    }, { v: 2, reads: { a: 2, x: 0 }, joins: { x: 5 } })
+    try {
+      await vi.waitFor(() => expect(g.reads()).toEqual({ a: 2, x: 0 }), WAIT) // the answer lands through the store's queue
+      expect(g.ring('m6')).toBe('0/2')
+      expect(g.n()).toBe(1)
+    } finally { g.out.resolve({}); g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('a first open out: a read then a leave its answer covers; the one who left does not come back', async () => {
+    const id = 'q-leave-covered'
+    const g = await answerAfter(id, [mine('m2', id, 2)], async fire => {
+      await fire('read', { user_id: 'b', last_read_seq: 2 })
+      await fire('room', { kind: 'roster', v: 1, seats: [gone('b')] })
+    }, { v: 1, reads: { a: 1 } })
+    try {
+      await vi.waitFor(() => expect(g.reads()).toEqual({ a: 1 }), WAIT) // the answer lands through the store's queue
+      expect(g.ring('m2')).toBe('0/1')
+    } finally { g.out.resolve({}); g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('an answer covering part of what came: the covered event is not applied again, the next one is, once', async () => {
+    const id = 'q-partly-covered'
+    const g = await answerAfter(id, [mine('m3', id, 3)], async fire => {
+      await fire('room', { kind: 'roster', v: 1, seats: [came('c', 0, 1)] })
+      await fire('read', { user_id: 'c', last_read_seq: 3 })
+      await fire('room', { kind: 'roster', v: 2, seats: [came('d', 0, 1)] })
+      await fire('read', { user_id: 'd', last_read_seq: 3 })
+    }, { v: 1, reads: { a: 3, c: 1 }, joins: { c: 1 } })
+    try {
+      await vi.waitFor(() => expect(g.reads()).toEqual({ a: 3, c: 3, d: 3 }), WAIT) // the answer lands through the store's queue
+      expect(g.ring('m3')).toBe('3/3 read')
+      expect(g.n()).toBe(1)
+    } finally { g.out.resolve({}); g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
   it('a window opened again draws its last rings at once, newcomers still out of old messages', async () => {
     const id = 'delta-warm'
     const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1 })

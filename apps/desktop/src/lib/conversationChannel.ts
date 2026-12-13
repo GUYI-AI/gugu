@@ -82,9 +82,10 @@ type ConversationPorts = {
   read: (userId: string, lastReadSeq: number) => void
   /**
    * Room information of this kind moved past what the open read (to `v`). A roster with `seats` is the whole change from
-   * the version before; a roster without them is not known here and the conversation is being opened again.
+   * the version before; a roster without them is not known here and the conversation is being opened again. `covered`:
+   * seats of an event the last open's answer already has, said after it in the order they came.
    */
-  room: (kind: RoomKind, v: number, seats?: readonly RosterSeat[]) => void
+  room: (kind: RoomKind, v: number, seats?: readonly RosterSeat[], covered?: true) => void
   /** Something outside the contract or a failed read: said loudly; the conversation is opened again on its next use. */
   failed: (error: unknown) => void
   /** It is current again (@@@current): what asks for that may go now. */
@@ -126,7 +127,11 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   /** @@@current. The read that will make it so while that is out. */
   let current: boolean | Promise<void> = false
   const pending = new Map<number, NumberedEvent>()
-  const earlyRooms: Array<{ room: RoomKind; v: number; seats?: RosterSeat[] }> = []
+  // @@@roster-delta - who sits in it and how far each has read, in the order the channel said it. While an open is out
+  // (the first, or one reading a roster gap) neither is known as of now: what comes meanwhile is kept in order and replayed
+  // on its answer. A roster event the answer already covers only puts its seats back as the answer has them.
+  let answering = true
+  const early: Array<{ read: [string, number] } | { room: RoomKind; v: number; seats?: RosterSeat[] }> = []
   let work: Promise<void> = Promise.resolve()
   let settleOpened = () => {}
   const opened = new Promise<void>(resolve => { settleOpened = resolve })
@@ -145,12 +150,18 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   }
 
   const open = async () => {
+    answering = true
     const opened = await ports.open()
     if (stopped) return
     held = opened.ev
     rooms = { ...opened.room }
+    answering = false
     for (const ev of [...pending.keys()]) if (ev <= opened.ev) pending.delete(ev)
-    for (const early of earlyRooms.splice(0)) noteRoom(early.room, early.v, early.seats)
+    for (const said of early.splice(0)) {
+      if ('read' in said) ports.read(...said.read)
+      else if (said.room === 'roster' && said.v <= rooms.roster) { if (said.seats) ports.room('roster', said.v, said.seats, true) }
+      else noteRoom(said.room, said.v, said.seats)
+    }
     settleOpened()
     await drain()
   }
@@ -216,15 +227,14 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     }
   }
 
-  // @@@roster-delta - each roster event is one version past the last, with the seats that changed: applied as it comes.
-  // A skipped version or one without seats (too many to carry) is read once; the open's answer is the next base.
+  // Each roster event is one version past the last, with the seats that changed: applied as it comes. A skipped version
+  // or one without seats (too many to carry) is read once; its answer is the next base, and what came since goes after it.
   const noteRoom = (room: RoomKind, v: number, seats?: RosterSeat[]) => {
-    if (!rooms) { earlyRooms.push({ room, v, seats }); return }
+    if (answering || !rooms) { early.push({ room, v, seats }); return }
     if (v <= rooms[room]) return
-    const unknown = room === 'roster' && (!seats || v !== rooms.roster + 1)
+    if (room === 'roster' && (!seats || v !== rooms.roster + 1)) { answering = true; ports.room(room, v, undefined); void reopen(); return }
     rooms[room] = v
-    ports.room(room, v, unknown ? undefined : seats)
-    if (unknown) void reopen()
+    ports.room(room, v, seats)
   }
 
   const onEvent = (name: string, payload: unknown) => {
@@ -235,7 +245,12 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       refused(error)
       return
     }
-    if (event.kind === 'read') { if (event.user_id !== viewerId) ports.read(event.user_id, event.last_read_seq); return }
+    if (event.kind === 'read') {
+      if (event.user_id === viewerId) return
+      if (answering) early.push({ read: [event.user_id, event.last_read_seq] })
+      else ports.read(event.user_id, event.last_read_seq)
+      return
+    }
     if (event.kind === 'room') { noteRoom(event.room, event.v, event.seats); return }
     if (held !== null && event.ev <= held) return
     pending.set(event.ev, event)

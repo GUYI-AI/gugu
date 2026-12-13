@@ -290,7 +290,9 @@ describe('a conversation\'s channel', () => {
     r.emit('room', { kind: 'roster', v: 3 })
     r.emit('room', { kind: 'roster', v: 4 })
     r.subscribed(); await settle()
-    expect(r.ports.room.mock.calls).toEqual([['roster', 4, undefined]]) // a roster without seats is read again
+    // Said while the first open was out, replayed on its answer: v3 it covers, v4 without seats is read again.
+    expect(r.ports.room.mock.calls).toEqual([['roster', 4, undefined]])
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
     r.emit('room', { kind: 'settings', v: 2 })
     r.emit('room', { kind: 'settings', v: 2 })
     expect(r.ports.room.mock.calls).toEqual([['roster', 4, undefined], ['settings', 2, undefined]])
