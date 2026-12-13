@@ -53,11 +53,17 @@ describe('blocks', () => {
 describe('judge', () => {
   test('a zone block that stayed the same and is not kept fails; rewritten, removed and kept ones pass', () => {
     expect(check({ zone: ['f.ts'], keep: [
-      { blocks: ['f.ts#kept', 'f.ts#untouched'], why: 'their contract is unchanged' },
+      { block: 'f.ts#kept', why: 'its contract is unchanged' },
+      { block: 'f.ts#untouched', why: 'reads the same input' },
       { block: 'f.ts#LIMIT', why: 'the same budget' },
       { block: 'f.ts#Holder', why: 'the class itself stays' },
+      { block: 'f.ts#Holder.read', why: 'reads as before' },
     ] })).toMatchObject({ unchanged: [], errors: [] })
     expect(check({ zone: ['f.ts'], keep: [] }).unchanged).toEqual(['f.ts#untouched', 'f.ts#kept', 'f.ts#Holder', 'f.ts#Holder.read', 'f.ts#LIMIT'])
+  })
+
+  test('keeping a class keeps its own text, not its members', () => {
+    expect(check({ zone: ['f.ts#Holder'], keep: [{ block: 'f.ts#Holder', why: 'the class itself stays' }] }).unchanged).toEqual(['f.ts#Holder.read'])
   })
 
   test('a removed member and a rewritten one pass; an unchanged one fails unless kept', () => {
@@ -98,12 +104,18 @@ describe('judge', () => {
       { block: 'f.ts#missing', why: 'x' },
       { block: 'f.ts#untouched', why: ' ' },
       { block: 'f.ts', why: 'whole file' },
+      { blocks: ['f.ts#kept'], why: 'one reason for several' } as never,
+      { block: 'f.ts#missing', why: 'again' },
     ] }).errors).toEqual([
       'f.ts#missing: no such block on the base',
       'f.ts#missing: not in the zone',
       'f.ts#untouched: says why it stays',
       'f.ts#untouched: not in the zone',
       'f.ts: a whitelist entry names a block (path#Name)',
+      '{"blocks":["f.ts#kept"],"why":"one reason for several"}: a whitelist entry names one block, with its own why',
+      'f.ts#missing: kept twice',
+      'f.ts#missing: no such block on the base',
+      'f.ts#missing: not in the zone',
       'f.ts#nothing: no such block on the base',
       'g.ts: not on the base',
     ])

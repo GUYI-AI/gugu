@@ -1,7 +1,7 @@
 // A rewrite's affected zone must be rewritten. The zone and the whitelist live in scripts/checks/rewrite-zone.json:
-// `zone` names files (`path`) or blocks (`path#Name`); `keep` names blocks judged to stay as they are (`block`, or
-// several sharing one reason as `blocks`), each with why; `out` names files looked at and left out of the zone, with why
-// (read by people, not by this check).
+// `zone` names files (`path`) or blocks (`path#Name`); `keep` names blocks judged to stay as they are, one block to an
+// entry, each with its own why (a class's entry keeps the class's own text, not its members); `out` names files looked at
+// and left out of the zone, with why (read by people, not by this check).
 // Every block of the zone, as it is on the base, that the whitelist does not keep must be gone or changed on the head;
 // one still there with the same text fails, listed as `path#Name`. So does one whose text, its name aside, turns up in a
 // block of a source file the change touched or added: a block moved to another file, or renamed, is not rewritten, and
@@ -29,7 +29,7 @@ import ts from 'typescript'
 
 export const MANIFEST = 'scripts/checks/rewrite-zone.json'
 
-export type Keep = { block: string; why: string } | { blocks: string[]; why: string }
+export type Keep = { block: string; why: string }
 export type Manifest = { pr: number; zone: string[]; keep: Keep[]; out?: { file: string; why: string }[] }
 
 const SOURCE = /\.[cm]?[jt]sx?$/
@@ -189,17 +189,18 @@ function split(entry: string): { file: string; name: string | null } {
 /** The whitelisted blocks, `path#Name`, each checked against the base and the zone. */
 function whitelisted(manifest: Manifest, of: (file: string) => Parsed, errors: string[]): Set<string> {
   const kept = new Set<string>()
-  const keeps = manifest.keep.flatMap(entry => ('blocks' in entry ? entry.blocks : [entry.block]).map(block => ({ block, why: entry.why })))
-  for (const { block, why } of keeps) {
+  for (const entry of manifest.keep) {
+    const { block, why } = entry
+    if (typeof block !== 'string') { errors.push(`${JSON.stringify(entry)}: a whitelist entry names one block, with its own why`); continue }
     const { file, name } = split(block)
     if (!name) { errors.push(`${block}: a whitelist entry names a block (path#Name)`); continue }
     if (!why?.trim()) errors.push(`${block}: says why it stays`)
-    const found = [...(of(file).base?.keys() ?? [])].filter(one => within(one, name))
-    if (!found.length) errors.push(`${block}: no such block on the base`)
+    if (kept.has(block)) errors.push(`${block}: kept twice`)
+    if (!of(file).base?.has(name)) errors.push(`${block}: no such block on the base`)
     if (!manifest.zone.some(entry => { const zone = split(entry); return zone.file === file && (!zone.name || within(name, zone.name) || within(zone.name, name)) })) {
       errors.push(`${block}: not in the zone`)
     }
-    for (const one of found) kept.add(`${file}#${one}`)
+    kept.add(block)
   }
   return kept
 }
