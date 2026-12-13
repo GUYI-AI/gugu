@@ -161,3 +161,9 @@ export function useGroupChatSettings(chatId: string | null, revision?: string, a
 }
 
 export type GroupChatSettingsState = ReturnType<typeof useGroupChatSettings>
+
+/** The first non-empty line of a rules or description text: the value at the end of its row. */
+export function firstLine(text: string | null | undefined): string | null {
+  const line = text?.split('\n').find((part) => part.trim())
+  return line?.trim() || null
+}

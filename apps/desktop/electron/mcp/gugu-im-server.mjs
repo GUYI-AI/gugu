@@ -308,8 +308,9 @@ async function fullMessageId(deps, id, chatId = null, chatLabel = chatId) {
 
 /**
  * Every id argument of an IM tool written short, before its handler: message ids (client_message_id is the agent's own
- * key, never looked up), and recipients written `aid:` + a prefix — matched among the chat's members, the ones a message
- * there can address (the same matcher, idPrefix.ts).
+ * key, never looked up), and recipients written `user:`/`aid:` + a prefix — matched among the members of the chat the
+ * message goes to, however chat_id names it (the owner's address names the private chat with them), the ones a message
+ * there can address (the same matcher, idPrefix.ts). A short recipient never reaches the database as written.
  */
 async function resolveMessagePrefixes(args, deps) {
   const prefixed = (value) => typeof value === 'string' && uuidPrefixRange(value) !== null
@@ -323,8 +324,13 @@ async function resolveMessagePrefixes(args, deps) {
   const out = { ...args }
   for (const field of fields) out[field] = await fullMessageId(deps, out[field], chatId, address)
   for (const field of lists) out[field] = await Promise.all(out[field].map((value) => fullMessageId(deps, value, chatId, address)))
-  if (recipients && chatId) {
-    const members = (await memberRowsOfMyChat(chatId, deps)).map((row) => String(row.user_id))
+  // With no chat_id the send itself is refused (requireChat); there is nothing to match the prefix among.
+  if (recipients && address) {
+    // The owner's address names the private chat of this agent and its owner: those two are its members, known without
+    // opening it (a write the owner reads in this session or its terminal never opens that chat).
+    const members = chatId
+      ? (await memberRowsOfMyChat(chatId, deps)).map((row) => String(row.user_id))
+      : [String(deps.context.agentId), await currentAuthUserId(deps)]
     out.to_user_ids = out.to_user_ids.map((id) => prefixed(id) ? matchIdPrefix({
       kind: 'user', id, rows: members, keyOf: (member) => member, noun: 'members',
       notFound: (written) => `to_user_ids: no member of chat ${address} matches ${written}; message_members lists them (someone outside the chat takes the whole id)`,
@@ -444,7 +450,7 @@ async function recipientRefusal(error, chatId, deps) {
     ? /^A whisper goes to a member of this chat: (\S+) is not a member of \S+$/.exec(legacyMessage) : null
   if (!notMember && !oldWhisper) return error
   const ids = oldWhisper ? [oldWhisper[1]] : String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
-  return new Error(`Recipients are not members of chat ${chatId}: ${ids.join(', ')}. ${await addressableMembers(chatId, deps)}`)
+  return new Error(`Recipients are not members of chat ${chatId}: ${ids.map((id) => `user:${id}`).join(', ')}. ${await addressableMembers(chatId, deps)}`)
 }
 /** Who a refused send can go to instead, so the agent corrects the address from the refusal itself rather than guessing. */
 async function addressableMembers(chatId, deps) {
