@@ -146,6 +146,41 @@ beforeEach(() => {
 });
 
 describe('App workspace file operations', () => {
+  describe('chat preview folder lookups', () => {
+    const root = 'Attachments/gallery';
+    const missing = { data: null, error: { hint: 'workspace_folder_not_found', message: 'No such folder' }, status: 400 };
+    it('one missing directory answers a burst and repeated requests, without hiding a later retry or another preview', async () => {
+      const { files } = fixture();
+      const scope = new Map();
+      const get = (name: string) => files.besideDocument(CHAT, root + '/' + name, scope);
+      backend.rpc.mockReturnValue(missing);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const names = Array.from({ length: 58 }, (_, index) => 'asset' + index + '.png');
+        for (let wave = 0; wave < 5; wave++) {
+          if (wave > 0) vi.advanceTimersByTime(7_000);
+          expect(await Promise.all(names.map(get))).toEqual(names.map(() => null));
+        }
+        expect(backend.rpc).toHaveBeenCalledTimes(1);
+        backend.rpc.mockImplementation(originalRpc);
+        expect((await files.besideDocument(CHAT, root + '/notes.md', new Map()))?.kind).toBe('text');
+        expect((await files.besideDocument(CHAT, 'other/notes.md', scope))?.kind).toBe('text');
+        vi.advanceTimersByTime(32_000); // 60s from the first failure, not the last hit
+        expect((await get('notes.md'))?.kind).toBe('text');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+    it('a missing file, a failed read and a live folder never throttle their siblings', async () => {
+      const { files } = fixture();
+      const scope = new Map();
+      const get = (name: string) => files.besideDocument(CHAT, root + '/' + name, scope);
+      expect(await get('late.png')).toBeNull();
+      backend.rpc.mockReturnValueOnce(fail('temporary', 503));
+      await expect(get('notes.md')).rejects.toThrow('temporary');
+      expect((await get('notes.md'))?.kind).toBe('text');
+    });
+  });
   describe('existing chatFile discovery for New tab', () => {
     const name = '輪廻転生.code-reincarnation.json';
     const manifest = { id: 'code-reincarnation', contributes: { tabs: [{ name: 'main', chatFile: name, opensFiles: { chat: ['.code-reincarnation.json'] } }] } } as never;
@@ -287,14 +322,14 @@ describe('App workspace file operations', () => {
     expect(await files.readAtPath(CHAT, 'notes.md', 3)).toMatchObject({ state: 'ready', content: '', totalSize: 4, truncated: true });
     expect(await files.readAtPath(CHAT, 'absent.md', 20)).toEqual({ state: 'missing' });
     expect(await files.readAtPath(CHAT, 'notes.md', 20)).toMatchObject({ state: 'ready', content: 'note', totalSize: 4, exact: true });
-    expect(await files.besideDocument(CHAT, 'notes.md')).toEqual({ kind: 'text', text: 'note', contentType: 'text/markdown' });
+    expect(await files.besideDocument(CHAT, 'notes.md', new Map())).toEqual({ kind: 'text', text: 'note', contentType: 'text/markdown' });
     expect(await files.readAtPath(CHAT, 'front.png', 20)).toEqual({ state: 'unavailable' });
     const kept = () => verifiedFileHandle(new Uint8Array([1, 2, 3]), {
       item_id: IMAGE, chat_id: CHAT, file_name: 'front.png', content_type: 'image/png',
     });
     const bytes = await kept();
     resolveFile.mockResolvedValueOnce(bytes).mockImplementation(kept);
-    const beside = await files.besideDocument(CHAT, 'front.png');
+    const beside = await files.besideDocument(CHAT, 'front.png', new Map());
     expect(beside).toEqual({ kind: 'file', file: bytes, contentType: 'image/png' });
     if (beside?.kind === 'file') await beside.file.dispose();
     expect(await files.readAtPath(CHAT, 'front.png', 20)).toMatchObject({ state: 'ready', content: '', binary: true, totalSize: 3, truncated: false });

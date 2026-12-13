@@ -644,11 +644,13 @@ async function asListed(token: string, row: ItemRow, actor: string): Promise<Ite
  * from macOS, an emoji, an invisible character), so a path means one thing whoever asks. `actor` = the agent, or the person
  * themselves. The rows it lists carry no epoch, so each is read again by its id.
  */
-async function itemsByPath(token: string, chatId: string, path: string, actor: string): Promise<ItemRow[]> {
+async function itemsByPath(token: string, chatId: string, path: string, actor: string, preview?: PreviewFolders): Promise<ItemRow[]> {
   const parts = path.split('/').map((part) => part.trim()).filter(Boolean);
   const named = parts.pop();
   if (named === undefined) return [];
-  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: named, p_folder: parts.join('/'), p_exact: true }).catch(
+  const folder = parts.join('/');
+  const list = () => agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: named, p_folder: folder, p_exact: true });
+  const found = await (preview && folder ? previewList(preview, actor, folder, list) : list()).catch(
     (error: unknown) => {
       if (error instanceof AppFileError && error.code === 'not-found') return [];
       throw error;
@@ -759,6 +761,7 @@ async function agentRows(token: string, name: string, args: Record<string, unkno
   const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc(name, args);
   // Its doors say not-a-member and not-found in one sentence each, on purpose (a chat it is not in is not there); the
   // folder's (子文件夹, gugu-supabase 20261016012659) say their code in hint — deleting what someone else made among them.
+  if (error?.hint === 'workspace_folder_not_found') throw new MissingFolder('not-found', error.message);
   if (error) throw new AppFileError(codeOf(error), error.message,
     error.hint === 'file_upload_needed' ? { reason: 'upload-needed' } : folderRuleDetail(error.hint, error.details));
   return (Array.isArray(data) ? data : data ? [data] : []) as ItemRow[];
@@ -1654,16 +1657,38 @@ async function appFileDocumentPlace(runtime: AppFileRuntime, itemId: string): Pr
   return row && row.kind !== 'folder' ? { chatId: row.chat_id, path: row.path } : null;
 }
 
+class MissingFolder extends AppFileError {}
+export type PreviewFolders = Map<string, number | Promise<boolean>>;
+
+// A page may request many different files of one absent directory. Share the first *listing*, not the file:
+// other names still get their own answer if the folder exists. A new document or registration starts afresh.
+async function previewList(scope: PreviewFolders, actor: string, folder: string, list: () => Promise<ItemRow[]>): Promise<ItemRow[]> {
+  const key = actor + '/' + folder;
+  const prior = scope.get(key);
+  if (prior instanceof Promise) return await prior ? list() : [];
+  if (prior !== undefined && prior > Date.now()) return [];
+  const rows = list();
+  const present = rows.then(() => true, (error: unknown) => !(error instanceof MissingFolder));
+  scope.set(key, present);
+  if (scope.size > 64) scope.delete(scope.keys().next().value!);
+  const exists = await present;
+  if (scope.get(key) === present) {
+    if (exists) scope.delete(key);
+    else scope.set(key, Date.now() + 60_000);
+  }
+  return rows;
+}
+
 /**
  * A file a document's page names beside it (`<img src="shots/a.png">`), by its path from the top of the same chat's
  * folder, read as the signed-in person: the database finds it only for a member (`workspace_list_as`), and its bytes
  * come through the one resolver an opened file's do (in the cloud, or fetched from the machine that keeps it). Null:
  * no such file. A file kept on a machine that is off is said as such, before any byte is asked for.
  */
-async function readBesideAppDocument(runtime: AppFileRuntime, chatId: string, path: string): Promise<BesideDocument | null> {
+async function readBesideAppDocument(runtime: AppFileRuntime, chatId: string, path: string, preview: PreviewFolders): Promise<BesideDocument | null> {
   const { platform } = runtime;
   const { token, userId } = await platform.account();
-  const rows = (await itemsByPath(token, chatId, path, userId)).filter((row) => row.kind !== 'folder');
+  const rows = (await itemsByPath(token, chatId, path, userId, preview)).filter((row) => row.kind !== 'folder');
   if (rows.length === 0) return null;
   if (rows.length > 1) throw new AppFileError('ambiguous', `More than one file is at ${path}`);
   const row = rows[0]!;
