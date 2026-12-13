@@ -346,7 +346,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         }
         // An unknown type that could not be read stays what it was before reading: no preview.
         if (readingKind === 'unsupported') { setRead({ content: null, binary: true }); return }
-        if (backWhileReading && !(error instanceof OfflinePreviewRead) && failureOf(error, t).transient) { setAttempt((n) => n + 1); return }
+        // Only while the link is still up: one that came back and broke again during the read waits for its next return.
+        if (backWhileReading && link.state() === 'up' && !(error instanceof OfflinePreviewRead) && failureOf(error, t).transient) { setAttempt((n) => n + 1); return }
         // The read already checked the holder afresh. A closed preview must not start another metadata read after sign-out.
         const offline = error instanceof OfflinePreviewRead ? error.holder : null
         setWaitingFor(offline)
