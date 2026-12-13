@@ -42,7 +42,7 @@ export type UnreadableHolder = { machine: string; deviceId: string; itemId: stri
  * (`serverMachineNotices`), so the two say the same thing. That machine, or null.
  */
 export async function unreadableHolder(itemId: string, known?: FileMetadata): Promise<UnreadableHolder | null> {
-  // `known`: a read the line failed asks no one: the resolver is behind the same line, and asking it would wait out the
+  // `known`: the backend's link is down, so the resolver is behind the line that failed and asking it would wait out the
   // line's retries a second time. What the read knew of the file, and the device list as it is now, say it instead.
   const file = known ?? await fileMetadata(itemId).catch(() => null)
   if (file?.status !== 'ready' || file.revision.source !== 'local' || !file.revision.host_device_id) return null

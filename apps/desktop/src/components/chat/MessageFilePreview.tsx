@@ -309,8 +309,10 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         }).finally(() => { reading = false })
       } catch (error) {
         if (!live) throw error
-        // A failure the line caused is judged from what the read knew (no second wait on the same line).
-        const known: FileMetadata | undefined = isTransientFileReadError(error) ? readingFile.fileMetadata ?? metadata ?? { status: 'failed', sha256: null } : undefined
+        // The backend's link is down: asking the resolver would wait out that line a second time, so what the read knew says
+        // where the file is. The link is up (a device link failed, a busy server): the resolver says it, at once.
+        const backendDown = isTransientFileReadError(error) && link.state() !== 'up'
+        const known: FileMetadata | undefined = backendDown ? readingFile.fileMetadata ?? metadata ?? { status: 'failed', sha256: null } : undefined
         const holder = source.kind === 'item' ? await unreadableHolder(source.itemId, known) : null
         if (holder) throw new OfflinePreviewRead(holder, error)
         throw error
