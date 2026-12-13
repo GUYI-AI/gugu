@@ -41,7 +41,16 @@ export function setMessageWindow(accountId: string, chatId: string, root: string
   const sorted = orderMessages(rows).slice(-MAX_WINDOW).map(row => { const old = shown.get(row.id); return old && shallowEqualMessage(old, row) ? old : row })
   windows.set(key(chatId, root), { chatId, root, rows: sorted })
   const unchanged = previous.length === sorted.length && sorted.every((row, index) => row === previous[index])
-  if (!root && !unchanged) publishers.get(accountId)?.(chatId, sorted)
+  if (root || unchanged) return
+  // @@@contiguous-window: the cache only adds what is published. A window that starts past the end of the one published
+  // before is a stretch across a hole: what was published before is withdrawn, so it is not shown joined to it.
+  const seqs = (list: readonly MessageItem[]) => list.filter(row => row.seq > 0).map(row => row.seq)
+  const kept = new Set(sorted.map(row => row.id))
+  if (Math.min(...seqs(sorted)) > Math.max(...seqs(previous)) + 1) {
+    const withdrawn = previous.filter(row => row.seq > 0 && !kept.has(row.id)).map(row => row.id)
+    if (withdrawn.length) publishers.get(accountId)?.(chatId, [], withdrawn)
+  }
+  publishers.get(accountId)?.(chatId, sorted)
 }
 
 /** Null means the account is not open (logged out or not yet initialized). An empty window is still authoritative. */
