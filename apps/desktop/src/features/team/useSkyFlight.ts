@@ -153,6 +153,9 @@ function zoom(before: Frame, after: Frame, exit: HTMLDivElement, initial: Points
     })
     layer.querySelector<SVGSVGElement>('.gg-team-sky-lines')!.style.removeProperty('opacity')
     layer.querySelectorAll<HTMLElement>(labels).forEach(el => el.style.removeProperty('opacity'))
+    // Resolve the last avatar pose before restoring transitions. A dropped frame would otherwise trigger a second glide.
+    const avatar = layer.querySelector('.gg-team-sky-person')
+    if (avatar) void getComputedStyle(avatar).opacity
     delete layer.dataset.flying
   }
   const start = performance.now()
