@@ -220,6 +220,22 @@ const READING = '[data-testid="chat-message-list"][role="status"]';
 const TAIL_WAIT_MS = 10_000;
 
 /**
+ * A handoff still waiting belongs to the key that started it: any key or press after it, even where focus already is
+ * (typing on in the box, clicking back into it), drops it. `quiet()` until then; `done()` stops listening.
+ */
+function untouched(doc: Document): { quiet: () => boolean; done: () => void } {
+  let touched = false;
+  const touch = () => { touched = true; done(); };
+  const done = () => {
+    doc.removeEventListener('keydown', touch, true);
+    doc.removeEventListener('pointerdown', touch, true);
+  };
+  doc.addEventListener('keydown', touch, true);
+  doc.addEventListener('pointerdown', touch, true);
+  return { quiet: () => !touched, done };
+}
+
+/**
  * On to the newest message of `frame`, while `still()` holds. A long list mounts only the rows near its view and may
  * hold an older stretch: it goes back to its latest the way its own button does, and the keyboard follows once the
  * tail is drawn. False when there is no message to go to.
@@ -235,6 +251,7 @@ function focusNewest(frame: HTMLElement, still: () => boolean): boolean {
   }
   const view = frame.ownerDocument.defaultView!;
   const deadline = view.performance.now() + TAIL_WAIT_MS;
+  const input = untouched(frame.ownerDocument);
   const toTail = () => {
     const notice = frame.querySelector<HTMLElement>(TAIL_NOTICE);
     if (notice) notice.click();
@@ -242,14 +259,16 @@ function focusNewest(frame: HTMLElement, still: () => boolean): boolean {
   };
   toTail();
   const settle = () => {
-    if (!still() || taken(frame.ownerDocument)) return;
+    if (!input.quiet() || !still() || taken(frame.ownerDocument)) return input.done();
     const row = atTail() ? newest() : undefined;
-    if (row) focusRow(frame, row);
-    else if (view.performance.now() < deadline) {
+    if (row) {
+      input.done();
+      focusRow(frame, row);
+    } else if (view.performance.now() < deadline) {
       // The newer stretch is still being read in: its button is still there and is not pressed twice.
       if (!frame.querySelector(TAIL_NOTICE)) toTail();
       view.requestAnimationFrame(() => view.requestAnimationFrame(settle));
-    }
+    } else input.done();
   };
   view.requestAnimationFrame(() => view.requestAnimationFrame(settle));
   return true;
@@ -275,19 +294,24 @@ function openMainChat(head: HTMLElement, topics: HTMLElement): void {
   if (!chatId) throw new Error('the head row is outside its group');
   head.click();
   // Anything the person did meanwhile (a click, another key) wins.
+  const input = untouched(doc);
   const still = () => lit.get()?.row === head || focused(doc) === head;
   const deadline = view.performance.now() + TAIL_WAIT_MS;
   let opened = false;
   const settle = () => {
-    if (!still()) return;
+    if (!input.quiet() || !still()) return input.done();
     const regions = regionsOf(doc);
     const pane = regions[regions.indexOf(topics) + 1];
     opened ||= !!pane?.matches(PANE) && !!pane.querySelector(`[data-chat-slot="${CSS.escape(chatId)}"]`);
     if (opened && pane && !pane.querySelector(READING)) {
+      input.done();
       if (!focusNewest(pane, still)) enter(pane);
     } else if (view.performance.now() < deadline) view.requestAnimationFrame(settle);
-    // A slow read leaves the keyboard on the group's row; a chat that never opened is a fault.
-    else if (!opened) throw new Error('the main chat did not open beside its topics');
+    else {
+      input.done();
+      // A slow read leaves the keyboard on the group's row; a chat that never opened is a fault.
+      if (!opened) throw new Error('the main chat did not open beside its topics');
+    }
   };
   view.requestAnimationFrame(settle);
 }

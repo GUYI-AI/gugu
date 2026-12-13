@@ -497,6 +497,61 @@ describe('back to the message box', () => {
     }
   });
 
+  describe('Escape over a chat that holds an older stretch, with its latest page read slowly', () => {
+    /** g1–g2 drawn, newer ones behind the chat's "back to latest"; `release` is the latest page arriving. */
+    const olderStretch = () => {
+      const pane = $('[data-screen-block] [data-pane-content]');
+      const box = composer();
+      const list = document.createElement('div');
+      list.dataset.unreadStreamSurface = 'main';
+      list.style.cssText = 'height:200px;overflow:auto';
+      const row = (id: string) => {
+        const line = document.createElement('div');
+        line.dataset.msgId = id;
+        line.innerHTML = `<div data-message-bubble>${id}</div>`;
+        return line;
+      };
+      list.append(row('g1'), row('g2'));
+      const notice = document.createElement('div');
+      notice.dataset.testid = 'chat-tail-notice';
+      notice.textContent = 'Back to latest';
+      pane.replaceChildren(list, notice, box);
+      return () => {
+        notice.remove();
+        list.append(row('g3'), row('g4'));
+        list.scrollTop = list.scrollHeight;
+      };
+    };
+    const twoFrames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+
+    it('with nothing pressed meanwhile, lands on the newest message once the page is in', async () => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}');
+      expect(at()).toBe('prompt-editor');
+      release();
+      await until('the newest message takes the keyboard', at, (row) => row === 'g4');
+      await press('k');
+      expect(at()).toBe('g3');
+    });
+
+    it.each([
+      ['clicking back into the box and typing', true],
+      ['typing on in the box', false],
+    ])('%s meanwhile keeps the keyboard in the box', async (_, clickBack) => {
+      const release = olderStretch();
+      composer().focus();
+      await press('{Escape}');
+      if (clickBack) await userEvent.click(composer());
+      await press('x');
+      release();
+      for (let n = 0; n < 6; n++) await twoFrames();
+      await press('y');
+      expect(at()).toBe('prompt-editor');
+      expect(composer().textContent).toBe('xy');
+    });
+  });
+
   it("a chat's message box, floating over the end of its messages, works as an agent's does", async () => {
     const pane = $('[data-screen-block] [data-pane-content]');
     const box = composer();
