@@ -37,11 +37,15 @@ export type ForwardedCopy = { itemId: string; messageId: string }
 export type OutboxOperation =
   | { kind: 'message' }
   | { kind: 'upload' }
-  /** `file`: where a kept file is on disk, so a restart can publish it again; absent for a pasted file (bytes only). */
-  | { kind: 'nativeAttachment'; commit: Omit<CommitArgs, 'staging_key'>; file?: DiskFile }
+  /**
+   * `file`: where a kept file is on disk, so a restart can publish it again; absent for a pasted file (bytes only).
+   * `committedAt` (both file kinds): when it was sent. Its row keeps when it was staged; what was queued meanwhile and the
+   * messages that carry the rest of its comments (gugu#5530) come after this.
+   */
+  | { kind: 'nativeAttachment'; commit: Omit<CommitArgs, 'staging_key'>; file?: DiskFile; committedAt?: string }
   /** `copies`: a task card's files, each sent ahead of it as its own forward (the file, and that send's message). */
   | { kind: 'forward'; source: { kind: 'message'; id: string; copies?: ForwardedCopy[] } | { kind: 'file'; id: string } }
-  | { kind: 'attachment'; commit: CommitArgs }
+  | { kind: 'attachment'; commit: CommitArgs; committedAt?: string }
   | { kind: 'topic'; input: CreateTopicInput & { topicId: string } }
 
 export interface OutboxRecord {

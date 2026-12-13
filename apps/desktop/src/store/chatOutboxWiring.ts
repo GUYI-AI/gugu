@@ -448,9 +448,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     const onRows = (change: (rows: MessageItem[]) => MessageItem[]) => record.payload.threadRootId
       ? io.activeThreadRootId(record.chatId) === record.payload.threadRootId && io.setThreadMessages(change, record.chatId)
       : io.setMessagesAndCache(change, record.chatId)
-    // Their places on screen follow the time the send's row keeps (a file's is when it was staged, not committed).
-    const kept = outbox.pendingFor(record.chatId, record.payload.threadRootId ?? null).find(row => row.clientMessageId === record.clientMessageId)
-    const since = Date.parse(kept?.enqueuedAt ?? record.enqueuedAt)
+    // Their places on screen follow when the send was sent, as its record keeps it (a file's row keeps when it was staged).
+    const operation = record.operation
+    const since = Date.parse(operation?.kind === 'attachment' || operation?.kind === 'nativeAttachment' ? operation.committedAt ?? record.enqueuedAt : record.enqueuedAt)
     let previous = record.clientMessageId
     for (const [index, annotations] of rest.entries()) {
       const id = followingMessageId(record.clientMessageId, index + 1)
@@ -644,9 +644,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       // The bytes stay in hand until the row is sent: a commit that finds its upload gone sends them again.
       if (uploadAgainWith) uploadRetries.set(message.id, uploadAgainWith)
       attachmentTimings.set(message.id, timing)
+      const committedAt = new Date().toISOString()
       const operation: OutboxOperation = 'staging_key' in prepared
-        ? { kind: 'attachment', commit: { ...commit, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes, ...message.image_dimensions } }
-        : { kind: 'nativeAttachment', commit, file: diskFileOf(prepared.local) }
+        ? { kind: 'attachment', commit: { ...commit, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes, ...message.image_dimensions }, committedAt }
+        : { kind: 'nativeAttachment', commit, file: diskFileOf(prepared.local), committedAt }
       if ('local' in prepared) nativeFiles.set(message.id, prepared.local)
       const record = outboxRecordForMessage(message, operation, dependsOn)
       if (await outbox.commitUpload(record)) await queueFollowingLater(record)
