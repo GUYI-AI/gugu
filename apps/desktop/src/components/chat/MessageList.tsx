@@ -5,7 +5,7 @@ import { useAppActive } from '@/lib/onScreenChat'
 import { useAuth } from '@/store/auth'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { holdMessageFigureViews, messageFigureSlots, useMessageFigureRows } from './messageFigureRetention'
-import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref } from 'react'
+import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEvent } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
@@ -321,6 +321,9 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
   const onSenderAvatar = (event: { target: EventTarget }) => (event.target as Element).closest('[data-message-sender-id]') !== null
   const mentionGestures = mentionTarget ? {
     ...avatarLongPress,
+    onTouchStart: (event: TouchEvent<HTMLDivElement>) => {
+      if (onSenderAvatar(event)) avatarLongPress.onTouchStart(event)
+    },
     onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
       if (!onSenderAvatar(event)) return
       mentionedThisPress.current = false
