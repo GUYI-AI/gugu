@@ -141,17 +141,21 @@ const inputIndexes = new WeakMap<readonly TimelineInsert[], ReturnType<typeof de
 
 const insertTurnId = (id: string) => `pending:${id}:turn`;
 
+/** The ids of the person's messages in `turn`. */
+export function saidIn(turn: TranscriptTurn): string[] {
+  return turn.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.id] : []);
+}
+
 /**
- * `turns` without a message's own turn (`insertTurn`) where another of them holds that message: the turn it went into.
- * One message, drawn once, where it ran.
+ * `turns` without a message's own turn (`insertTurn`) where another of them holds that message, or `ranElsewhere` names
+ * it: the turn it went into, wherever that is. One message, drawn once, where it ran.
  */
-export function withoutRanInserts(turns: readonly TranscriptTurn[]): TranscriptTurn[] {
+export function withoutRanInserts(turns: readonly TranscriptTurn[], ranElsewhere: readonly string[] = []): TranscriptTurn[] {
   const own = (turn: TranscriptTurn) => {
     const only = turn.items.length === 1 ? turn.items[0]! : null;
     return only?.kind === 'message' && turn.id === insertTurnId(only.id) ? only.id : null;
   };
-  const ran = new Set(turns.flatMap((turn) => own(turn) !== null ? []
-    : turn.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.id] : [])));
+  const ran = new Set([...ranElsewhere, ...turns.flatMap((turn) => own(turn) !== null ? [] : saidIn(turn))]);
   return turns.filter((turn) => { const id = own(turn); return id === null || !ran.has(id); });
 }
 

@@ -224,6 +224,34 @@ it.each([
   ])).toEqual(['round 1', 'R1', 'context-reset', 'first', 'A1-OK', 'context-reset', 'second', 'A2-OK']);
 });
 
+// The same journal while the second session's first message is being answered: the stand-in a restart copied of it is
+// in the journal, and the turn it went into is not yet, only with the runtime; then the runtime lets go of it before the
+// journal has it; then the journal has it. The message is drawn once at each, after the second restart line.
+it('draws a held message once while the turn it went into runs, and until the journal has that turn', async () => {
+  await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+  await writeFile(join(mocks.userData, 'session-journal', 'S.jsonl'), [
+    copied(exchange('old-1', 1000, 'round 1', 'R1')), copied(heldStandIn('new-1', 5000, 'first')), copied(exchange('new-1', 5000, 'first', 'A1-OK', 9100)),
+    copied(restartLine('old-thread', 9000).turn as TranscriptTurn), copied(heldStandIn('new-2', 14000, 'second')),
+    restartLine('middle-thread', 15000),
+  ].map((one) => JSON.stringify(one) + '\n').join(''));
+  const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('S')), {
+    sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S')),
+  });
+  const drawn = () => timeline.getSnapshot().turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
+  const settled = exchange('new-2', 14000, 'second', 'A2-OK', 15100);
+  const { endedAt: _endedAt, outcome: _outcome, ...running } = settled;
+  const shown = ['round 1', 'R1', 'context-reset', 'first', 'A1-OK', 'context-reset', 'second', 'A2-OK'];
+  try {
+    timeline.syncActiveTurn(running as TranscriptTurn);
+    expect(drawn()).toEqual(shown);
+    timeline.syncActiveTurn(null);
+    expect(drawn()).toEqual(shown);
+    await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: settled });
+    await vi.waitFor(() => expect(timeline.getSnapshot().turns.some((turn) => turn.id === settled.id && turn.endedAt !== undefined)).toBe(true), { timeout: 5000 });
+    expect(drawn()).toEqual(shown);
+  } finally { timeline.dispose(); }
+});
+
 // The first held prompt keeps its send time, even though its engine turn only opens after Continue.
 it.each([
   { held: 2, reopen: false }, { held: 1, reopen: false }, { held: 2, reopen: true }, { held: 0, reopen: false },
