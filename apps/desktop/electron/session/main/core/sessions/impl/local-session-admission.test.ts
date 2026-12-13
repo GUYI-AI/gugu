@@ -19,6 +19,17 @@ describe('LocalSessionAdmission.hasTakenInput', () => {
     expect(admission.hasTakenInput()).toBe(true);
   });
 
+  it('wakes whoever waits for that start when it lands later', async () => {
+    admission = new LocalSessionAdmission('s', 'spawn-1');
+    let woke = false;
+    void admission.whenInputTaken().then(() => { woke = true; });
+    await settled();
+    expect(woke).toBe(false);
+    start('spawn-1');
+    await settled();
+    expect(woke).toBe(true);
+  });
+
   it('ignores another spawn and a subagent of this one', async () => {
     admission = new LocalSessionAdmission('s', 'spawn-1');
     start('spawn-0');

@@ -9,6 +9,7 @@ import {
   setPtyStartupGate,
 } from './keystroke-injection';
 import { getPlugin } from '@main/core/agents/plugin-registry';
+import { writeTerminalInput } from '@main/core/pty/terminal-input';
 
 const agentRow = vi.hoisted(() => ({ cache: {} as Record<string, unknown> }));
 // The roster read is faked; birthChatSeat, which reads the row, is the real one.
@@ -30,19 +31,31 @@ function session(providerId: Session['providerId']): Session {
 function ptyDouble() {
   const write = vi.fn();
   let dataHandler: ((data: string) => void) | undefined;
-  let exitHandler: ((info: PtyExitInfo) => void) | undefined;
+  const exitHandlers: Array<(info: PtyExitInfo) => void> = [];
   const pty = {
     write,
     resize: vi.fn(),
     kill: vi.fn(),
     onData: (handler: (data: string) => void) => { dataHandler = handler; },
-    onExit: (handler: (info: PtyExitInfo) => void) => { exitHandler = handler; },
+    onExit: (handler: (info: PtyExitInfo) => void) => { exitHandlers.push(handler); },
   } as unknown as Pty;
   return {
     pty,
     write,
     emitData: (data: string) => dataHandler?.(data),
-    emitExit: () => exitHandler?.({ exitCode: 0, signal: undefined }),
+    emitExit: () => { for (const handler of exitHandlers) handler({ exitCode: 0, signal: undefined }); },
+  };
+}
+
+/** What the engine's hooks said: taken already, or a start still to come (`take`). */
+function engineInput(taken = false) {
+  let take!: () => void;
+  const edge = new Promise<void>((resolve) => { take = resolve; });
+  if (taken) take();
+  return {
+    hasTakenInput: () => taken,
+    whenInputTaken: () => edge,
+    take: () => { taken = true; take(); },
   };
 }
 
@@ -101,6 +114,8 @@ describe('injectSessionMessageWhenReady', () => {
       message: { id: 'm-immediate', text: 'mid-turn message' },
     });
 
+    // No quiet window to wait for; only OpenCode's declared separation after the bootstrap's submit key.
+    await vi.advanceTimersByTimeAsync(30);
     await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-immediate' });
     expect(target.write).toHaveBeenCalledExactlyOnceWith('mid-turn message\r');
   });
@@ -119,11 +134,13 @@ describe('injectSessionMessageWhenReady', () => {
     await expect(bootstrap).resolves.toBeUndefined();
     target.write.mockClear();
 
-    await expect(injectSessionMessageWhenReady({
+    const beforeExit = injectSessionMessageWhenReady({
       pty: target.pty,
       session: session('opencode'),
       message: { id: 'm-before-exit', text: 'direct before exit' },
-    })).resolves.toEqual({ status: 'accepted', messageId: 'm-before-exit' });
+    });
+    await vi.advanceTimersByTimeAsync(30);
+    await expect(beforeExit).resolves.toEqual({ status: 'accepted', messageId: 'm-before-exit' });
     expect(target.write).toHaveBeenCalledExactlyOnceWith('direct before exit\r');
 
     target.emitExit();
@@ -155,6 +172,10 @@ describe('injectSessionMessageWhenReady', () => {
       session: session('opencode'),
       message: { id: 'm-after-max-wait', text: 'second message' },
     });
+    // Right behind the first message's submit key: only OpenCode's declared separation stands between them.
+    await vi.advanceTimersByTimeAsync(29);
+    expect(target.write).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     await expect(second).resolves.toEqual({ status: 'accepted', messageId: 'm-after-max-wait' });
     expect(target.write).toHaveBeenCalledExactlyOnceWith('second message\r');
   });
@@ -207,7 +228,8 @@ describe('injectSessionMessageWhenReady', () => {
       session: session('opencode'),
       message: { id: 'm-settled', text: 'from the chat page' },
     });
-    // ⚠️ 一格时间都不推进:旧行为下这里必须是 0 次写。
+    // ⚠️ 不推进时间(只让排队的写入落下):旧行为下这里必须是 0 次写。
+    await vi.advanceTimersByTimeAsync(0);
     expect(target.write).toHaveBeenCalledExactlyOnceWith('from the chat page\r');
     await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-settled' });
   });
@@ -236,10 +258,56 @@ describe('injectSessionMessageWhenReady', () => {
       pty: target.pty,
       session: session('opencode'),
       message: { id: 'm-busy', text: 'while it works' },
-      inputTaken: true,
+      engineInput: engineInput(true),
     });
+    await vi.advanceTimersByTimeAsync(0);
     expect(target.write).toHaveBeenCalledExactlyOnceWith('while it works\r');
     await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-busy' });
+  });
+
+  it('wakes a message already waiting when the engine reports its turn start only afterwards', async () => {
+    const target = ptyDouble();
+    // OpenCode posts its session before its start; Qwen's SessionStart and UserPromptSubmit are separate hooks.
+    // A message handed over between the two waits here while the spinner keeps the PTY busy.
+    recordPtyOutput(target.pty, Date.now());
+    const engine = engineInput(false);
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('opencode'),
+      message: { id: 'm-late-start', text: 'before the start' },
+      engineInput: engine,
+    });
+    const spinner = setInterval(() => target.emitData('.'), 20);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(target.write).not.toHaveBeenCalled();
+    engine.take();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(target.write).toHaveBeenCalledExactlyOnceWith('before the start\r');
+    clearInterval(spinner);
+    await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-late-start' });
+  });
+
+  it('types a message after the line the person is typing, as its own submit', async () => {
+    const target = ptyDouble();
+    recordPtyOutput(target.pty, Date.now() - 60_000);
+    const type = (data: string) => writeTerminalInput({ pty: target.pty, data, submitSeparationMs: 0 });
+    for (const key of 'draft-') await type(key);
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('opencode'),
+      message: { id: 'm-draft', text: 'message' },
+      engineInput: engineInput(true),
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('d|r|a|f|t|-');
+    await type('\r');
+    // OpenCode reads an Enter and what follows within ~10 ms as one line (#5588): the message keeps its
+    // declared separation after the person's submit key.
+    await vi.advanceTimersByTimeAsync(29);
+    expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('d|r|a|f|t|-|\r');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(target.write.mock.calls.map(([data]) => data).join('|')).toBe('d|r|a|f|t|-|\r|message\r');
+    await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-draft' });
   });
 
   it('still waits for the first byte when the PTY has produced no output at all', async () => {
@@ -462,6 +530,7 @@ describe('delivery plan and submit, on the waiting and the settled path', () => 
       message: { id: 'm-kimi-settled', text: 'marker' },
       beforeAdmission,
     });
+    await vi.advanceTimersByTimeAsync(0);
     expect(target.write.mock.calls.length).toBeGreaterThan(2);
     expect(target.write.mock.calls.every(([value]) => typeof value === 'string' && value.length <= 1)).toBe(true);
     expect(target.write.mock.calls.at(-1)?.[0]).not.toBe('\r');

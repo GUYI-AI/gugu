@@ -90,6 +90,7 @@ import {
   type EmdashPtySessionpageStartInfo,
 } from './emdash-pty-sessionpage-hook';
 import {
+  type EngineInput,
   injectSessionMessageWhenReady,
   injectSystemBootstrapWhenReady,
   planSystemBootstrap,
@@ -280,12 +281,12 @@ export class LocalSessionProvider implements SessionProvider {
     session: Session,
     message: SessionMessage,
     beforeAdmission?: () => void,
-    inputTaken = false,
+    engineInput?: EngineInput,
   ): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }> {
     const ptySessionId = makePtySessionId(session.projectId, session.id, session.id);
     const pty = this.ptysBySession.get(ptySessionId);
     if (!pty) return { status: 'not-ready' };
-    return injectSessionMessageWhenReady({ pty, session, message, beforeAdmission, inputTaken });
+    return injectSessionMessageWhenReady({ pty, session, message, beforeAdmission, engineInput });
   }
 
   async startSession(
@@ -1389,7 +1390,7 @@ export class LocalSessionProvider implements SessionProvider {
             id: message.id,
             text: message.text,
             kind: message.kind,
-          }, beforeAdmission, admission.hasTakenInput()),
+          }, beforeAdmission, admission),
         });
         return;
       }

@@ -1,67 +1,162 @@
 import type { Pty } from './pty';
 
 /**
- * 把用户的按键写进 harness 的 stdin，并保持**一次提交是两个事件**这件事在字节上仍然看得出来。
+ * The one way input reaches an agent PTY: what a person types (`writeTerminalInput`) and what the host types for
+ * a chat message (`writeWhenNoDraft`). Both run on one queue per PTY, and this file alone decides whether the person
+ * has a line they have not submitted yet.
  *
- * 终端把每一次按键当独立事件写出去，这在字节流上没有任何标记：正文和随后的回车挨得够近时，
- * harness 一次 read 就把两者一起收走。对于用回车结算 composer 的 TUI，这意味着回车可能结算的是
- * 一个还没收下正文的 composer —— 那一条提交就此消失，屏幕上不留痕迹、也没有任何错误
- * (#4525，Codex 0.147 实测)。
+ * Two rules live here:
  *
- * 所以宿主在写出提交键之前，等到它与上一次写入之间至少隔开这家自己声明的间隔。
- * ⚠️ 这不是忙闲探测，也不是「等 harness 准备好」——正文照旧立即写出，只有提交键会被推迟，
- * 且只在**声明了**这条约束的 harness 上推迟；没声明的家一个毫秒都不多付
- * (见 `SessionpageTerminalInputDeclaration`)。
+ * 1. A submit stays a separate event in the byte stream (#4525), on both sides. When a submit key and the bytes
+ *    next to it arrive together, a harness can read them at once and settle the wrong composer: text right before
+ *    it is lost (Codex 0.147), and text right after it joins the line it submits (OpenCode 1.18: a person's Enter
+ *    and a chat message 1 ms later became one queued prompt). So a submit key waits until it is the harness's
+ *    declared separation after the previous write, and the next write waits as long after the submit key. Other
+ *    text goes out at once; harnesses that declare nothing pay nothing.
+ *
+ * 2. A chat message is never typed into the person's unfinished line. The composer is shared: typed into a draft,
+ *    the message and the draft become one line, and the person's own Enter then submits an empty one. So a message
+ *    waits while the person has a draft and goes in once that line ends. There is deliberately no deadline: a draft
+ *    still there means the composer is in use, and writing anyway after a timeout is this same bug again.
+ *
+ *    The draft is read from the bytes the person sends, nothing else:
+ *    - It opens with printable text (bracketed-paste content included) and newlines typed inside it.
+ *    - Backspace takes one character off.
+ *    - Enter, Ctrl-C, Ctrl-U and a lone Esc end it.
+ *    - Escape sequences (arrows, focus reports, mouse reports — OpenCode turns mouse reporting on) and other
+ *      control keys do not count.
+ *    The count is an approximation: a word deleted with Ctrl-W or Alt-Backspace, or text deleted after moving the
+ *    cursor, is still counted. It can only err towards "there is a draft", so a message then waits until the
+ *    person presses Enter, Ctrl-U or Esc. It never writes into text that is still there.
  */
 
-/** 终端上的提交键。xterm 的 Enter 发这一个字节。 */
 const SUBMIT_KEY = '\r';
+const ESC = '\x1b';
+const PASTE_START = '\x1b[200~';
+const PASTE_END = '\x1b[201~';
 
-type SessionState = {
+type InputState = {
   lastWriteAt: number;
+  lastSubmitAt: number;
   queue: Promise<void>;
+  /** Characters the person has typed since their line last ended. */
+  draft: number;
+  inPaste: boolean;
+  exited: boolean;
+  /** Messages waiting for the draft to end (or the PTY to exit). */
+  waiters: Set<() => void>;
 };
 
-const inputStateByPtySession = new Map<string, SessionState>();
+const inputStates = new WeakMap<Pty, InputState>();
 
-function stateFor(ptySessionId: string): SessionState {
-  const existing = inputStateByPtySession.get(ptySessionId);
+function stateFor(pty: Pty): InputState {
+  const existing = inputStates.get(pty);
   if (existing) return existing;
-  const created: SessionState = { lastWriteAt: 0, queue: Promise.resolve() };
-  inputStateByPtySession.set(ptySessionId, created);
+  const created: InputState = {
+    lastWriteAt: 0,
+    lastSubmitAt: 0,
+    queue: Promise.resolve(),
+    draft: 0,
+    inPaste: false,
+    exited: false,
+    waiters: new Set(),
+  };
+  inputStates.set(pty, created);
+  pty.onExit(() => {
+    // Whatever waits on this PTY hears it is gone; anything after that starts from a clean state.
+    if (inputStates.get(pty) === created) inputStates.delete(pty);
+    created.exited = true;
+    wake(created);
+  });
   return created;
 }
 
-/** 该会话不再存在时丢掉它的状态；PTY 注销时调用。 */
-export function forgetTerminalInputSession(ptySessionId: string): void {
-  inputStateByPtySession.delete(ptySessionId);
+function wake(state: InputState): void {
+  for (const waiter of state.waiters) waiter();
+  state.waiters.clear();
+}
+
+type Clock = { now: () => number; delay: (ms: number) => Promise<void> };
+
+const realClock: Clock = {
+  now: () => Date.now(),
+  delay: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+};
+
+/** Rule 1: hold `data` back until it is `separationMs` clear of the submit key next to it. */
+async function keepSubmitApart(state: InputState, data: string, separationMs: number, clock: Clock): Promise<void> {
+  if (separationMs <= 0) return;
+  const since = data === SUBMIT_KEY ? state.lastWriteAt : state.lastSubmitAt;
+  const elapsed = clock.now() - since;
+  if (elapsed < separationMs) await clock.delay(separationMs - elapsed);
+}
+
+function wrote(state: InputState, data: string, clock: Clock): void {
+  state.lastWriteAt = clock.now();
+  if (data.includes(SUBMIT_KEY)) state.lastSubmitAt = state.lastWriteAt;
+}
+
+/** Follow the person's line through one write of theirs (see rule 2). */
+function trackDraft(state: InputState, data: string): void {
+  let i = 0;
+  while (i < data.length) {
+    if (state.inPaste) {
+      if (data.startsWith(PASTE_END, i)) {
+        state.inPaste = false;
+        i += PASTE_END.length;
+      } else {
+        state.draft += 1;
+        i += 1;
+      }
+      continue;
+    }
+    if (data.startsWith(PASTE_START, i)) {
+      state.inPaste = true;
+      i += PASTE_START.length;
+      continue;
+    }
+    const char = data[i];
+    if (char === ESC) {
+      const next = data[i + 1];
+      if (next === undefined) {
+        state.draft = 0;                                  // a lone Esc
+        i += 1;
+      } else if (next === '[') {                          // CSI: parameters, then one final byte @..~
+        let end = i + 2;
+        while (end < data.length && !/[@-~]/.test(data[end])) end += 1;
+        i = end + 1;
+      } else {
+        i += next === 'O' ? 3 : 2;                         // SS3 (application cursor keys) or Alt+key
+      }
+      continue;
+    }
+    if (char === SUBMIT_KEY || char === '\x03' || char === '\x15') state.draft = 0;
+    else if (char === '\x7f' || char === '\b') state.draft = Math.max(0, state.draft - 1);
+    else if (char === '\n' || char >= ' ') state.draft += 1;
+    i += 1;
+  }
+  if (state.draft === 0) wake(state);
 }
 
 /**
- * 写入一段用户输入。返回的 promise 在字节真的落进 PTY 之后 resolve，因此调用方等它就是在等
- * 写入本身；顺序由每会话一条的队列保证，被推迟的提交键不会被后来的按键越过。
+ * Write what the person typed. Resolves once the bytes are in the PTY; the per-PTY queue keeps the order, so a
+ * held-back submit key is never overtaken by later keystrokes.
  */
 export function writeTerminalInput(args: {
-  ptySessionId: string;
   pty: Pty;
   data: string;
   submitSeparationMs: number;
   now?: () => number;
   delay?: (ms: number) => Promise<void>;
 }): Promise<void> {
-  const now = args.now ?? Date.now;
-  const delay = args.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const state = stateFor(args.ptySessionId);
+  const clock: Clock = { now: args.now ?? realClock.now, delay: args.delay ?? realClock.delay };
+  const state = stateFor(args.pty);
 
   const run = state.queue.then(async () => {
-    // 只有提交键需要与前一次写入分开：它是唯一一个「结算」的按键，也是唯一一个被误结算时
-    // 会让整条提交静默消失的按键。普通字符继续逐字节直写。
-    if (args.data === SUBMIT_KEY && args.submitSeparationMs > 0) {
-      const elapsed = now() - state.lastWriteAt;
-      if (elapsed < args.submitSeparationMs) await delay(args.submitSeparationMs - elapsed);
-    }
+    await keepSubmitApart(state, args.data, args.submitSeparationMs, clock);
     args.pty.write(args.data);
-    state.lastWriteAt = now();
+    wrote(state, args.data, clock);
+    trackDraft(state, args.data);
   });
 
   state.queue = run.then(
@@ -69,4 +164,43 @@ export function writeTerminalInput(args: {
     () => undefined,
   );
   return run;
+}
+
+/**
+ * Type a message for the host once the person has no draft (rule 2). `type` owns the queue until it settles, so
+ * keystrokes the person makes meanwhile land after the whole message, its submit key included; each write keeps
+ * rule 1 like the person's. Resolves `exited` when the PTY exits first, without writing.
+ */
+export async function writeWhenNoDraft(
+  pty: Pty,
+  submitSeparationMs: number,
+  type: (write: (data: string) => Promise<void>) => Promise<void> | void,
+): Promise<'written' | 'exited'> {
+  const state = stateFor(pty);
+  const write = async (data: string) => {
+    await keepSubmitApart(state, data, submitSeparationMs, realClock);
+    pty.write(data);
+    wrote(state, data, realClock);
+  };
+  for (;;) {
+    if (state.exited) return 'exited';
+    if (state.draft > 0) {
+      await new Promise<void>((resolve) => state.waiters.add(resolve));
+      continue;
+    }
+    let outcome: 'written' | 'exited' | 'draft' = 'draft';
+    const run = state.queue.then(async () => {
+      // The person may have started a new line while this waited for its turn on the queue.
+      if (state.exited) { outcome = 'exited'; return; }
+      if (state.draft > 0) return;
+      await type(write);
+      outcome = 'written';
+    });
+    state.queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    await run;
+    if (outcome !== 'draft') return outcome;
+  }
 }

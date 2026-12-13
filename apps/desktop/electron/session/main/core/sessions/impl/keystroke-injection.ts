@@ -2,6 +2,7 @@ import { getPlugin } from '../../agents/plugin-registry';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import type { Pty } from '../../pty/pty';
 import { ptyOutputActivity } from '../../pty/pty-output-activity';
+import { writeWhenNoDraft } from '../../pty/terminal-input';
 import { log } from '../../../lib/logger';
 import type { Session } from '../../../../../../src/session/shared/core/sessions/sessions';
 import {
@@ -20,6 +21,12 @@ function multilineEncodingFor(session: Session): 'bracketed-paste' | 'plain' {
 const QUIET_PERIOD_MS = 800;
 const MAX_WAIT_MS = 15_000;
 const readyPtys = new WeakSet<Pty>();
+
+/** This spawn's engine, as its hooks tell it: whether it has taken input yet, and the moment it does. */
+export type EngineInput = {
+  hasTakenInput(): boolean;
+  whenInputTaken(): Promise<void>;
+};
 
 /**
  * 这条 PTY 的**启动门**:门开之前,写进它的一切消息(首句、排队的消息、用户刚发的)都先等着。
@@ -47,10 +54,6 @@ function afterStartupGate<T>(pty: Pty, next: () => Promise<T>, onExited: () => T
   return gate.then((outcome) => (outcome === 'exited' ? onExited() : next()));
 }
 
-function writeKeystrokes(pty: Pty, text: string): void {
-  for (const character of text) pty.write(character);
-}
-
 /**
  * 「这条 PTY 已经过了启动期」是一个**粘性事实**:一旦成立就永远成立(启动只发生一次)。
  * 成立之后普通消息一律直接写 —— 回合正在刷屏时也不等静默,那是 spec keystroke-injection
@@ -66,14 +69,16 @@ function writeKeystrokes(pty: Pty, text: string): void {
  * ⇒ 它的来路是两个**引擎自己给出的**事实,不是谁先注入一次:
  *  ① PTY 出过字、且此刻已经静了 ≥ QUIET_PERIOD_MS(`pty-output-activity.ts`,spawn 同一回合起就在记)——
  *     TUI 画完、停在输入框;
- *  ② 这一发的引擎经 hook 报过一次开轮(`LocalSessionAdmission.hasTakenInput`)—— 它已经收下过一次输入。
+ *  ② 这一发的引擎经 hook 报过一次开轮(`EngineInput`,即 `LocalSessionAdmission`)—— 它已经收下过一次输入。
  *     首句随命令行进去(opencode `--prompt`、qwen…)而 agent 正忙时,转圈动画一直在出字,①永远不成立,
  *     忙时第一条群消息就在下面那道门里等满 `MAX_WAIT_MS`(mac1 实测 15.2 s,闲时 0.2 s)。
+ *     这个开轮可能**晚于**消息交到这里(OpenCode 先 post session 再 post start;Qwen 的 SessionStart 与
+ *     UserPromptSubmit 是两个 hook),所以已经在下面那道门里等着的消息也要被它叫醒(`injectWhenReady`)。
  * ❌ 不缩 `MAX_WAIT_MS` / `QUIET_PERIOD_MS`:那只是把一个错的等待换成一个错的更小数字。
  */
-function hasSettledPastStartup(pty: Pty, inputTaken: boolean): boolean {
+function hasSettledPastStartup(pty: Pty, engineInput: EngineInput | undefined): boolean {
   if (readyPtys.has(pty)) return true;
-  if (inputTaken) {
+  if (engineInput?.hasTakenInput()) {
     readyPtys.add(pty);
     return true;
   }
@@ -148,24 +153,39 @@ function deliveryPlan(session: Session, text: string): { error: Error } | Delive
   return { keystroke: promptDelivery.kind === 'keystroke', submitSequence, submitDelayMs, payload };
 }
 
-/** After the keystrokes: ask `beforeAdmission` again, then submit, after `submitDelayMs` when one is declared. */
-function submitAfterKeystrokes(
-  args: { pty: Pty; beforeAdmission?: () => void },
+/**
+ * Type one message: `beforeAdmission` is asked right before the first byte and again before the submit key.
+ * The writes go through the PTY's one input entry (`terminal-input.ts`), which holds them back while the person
+ * has an unsubmitted draft and keeps the whole message, submit key included, together on the PTY's input queue.
+ */
+function typeMessage(
+  args: { pty: Pty; session: Session; beforeAdmission?: () => void },
   plan: DeliveryPlan,
-  resolve: (status: 'accepted') => void,
-  reject: (error: unknown) => void,
-): void {
-  const submit = () => {
-    try {
-      args.beforeAdmission?.();
-      args.pty.write(plan.submitSequence);
-      resolve('accepted');
-    } catch (error) {
-      reject(error);
+): Promise<'accepted' | 'not-ready'> {
+  const separationMs = resolveSessionpageSessionIntegration(args.session.providerId, 'tui')
+    .terminalInput?.submitSeparationMs ?? 0;
+  return writeWhenNoDraft(args.pty, separationMs, async (write) => {
+    args.beforeAdmission?.();
+    if (!plan.keystroke) {
+      await write(`${plan.payload}${plan.submitSequence}`);
+      return;
     }
-  };
-  if (plan.submitDelayMs && plan.submitDelayMs > 0) setTimeout(submit, plan.submitDelayMs);
-  else submit();
+    for (const character of plan.payload) await write(character);
+    if (plan.submitDelayMs && plan.submitDelayMs > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, plan.submitDelayMs));
+    }
+    args.beforeAdmission?.();
+    await write(plan.submitSequence);
+  }).then((outcome) => (outcome === 'written' ? 'accepted' : 'not-ready'));
+}
+
+function warnInjectFailed(session: Session, messageId: string | undefined, error: unknown): void {
+  log.warn('SessionProvider: failed to inject ordinary message', {
+    providerId: session.providerId,
+    sessionId: session.id,
+    messageId,
+    error: String(error),
+  });
 }
 
 function injectWhenReady(args: {
@@ -174,6 +194,7 @@ function injectWhenReady(args: {
   text: string;
   messageId?: string;
   beforeAdmission?: () => void;
+  engineInput?: EngineInput;
 }): Promise<'accepted' | 'not-ready'> {
   if (!args.text.trim()) return Promise.resolve('accepted');
 
@@ -190,24 +211,10 @@ function injectWhenReady(args: {
       injected = true;
       if (quietTimer) clearTimeout(quietTimer);
       clearTimeout(maxWaitTimer);
-      try {
-        args.beforeAdmission?.();
-        if (plan.keystroke) {
-          writeKeystrokes(args.pty, plan.payload);
-          submitAfterKeystrokes(args, plan, resolve, reject);
-          return;
-        }
-        args.pty.write(`${plan.payload}${plan.submitSequence}`);
-        resolve('accepted');
-      } catch (error) {
-        log.warn('SessionProvider: failed to inject ordinary message', {
-          providerId: args.session.providerId,
-          sessionId: args.session.id,
-          messageId: args.messageId,
-          error: String(error),
-        });
+      typeMessage(args, plan).then(resolve, (error: unknown) => {
+        warnInjectFailed(args.session, args.messageId, error);
         reject(error);
-      }
+      });
     };
 
     const maxWaitTimer = setTimeout(inject, MAX_WAIT_MS);
@@ -222,6 +229,9 @@ function injectWhenReady(args: {
       quietTimer = setTimeout(inject, Math.max(QUIET_PERIOD_MS - (Date.now() - activity.lastDataAt), 0));
     }
 
+    // The engine's own turn start can land after this message got here: it ends the wait the same way.
+    void args.engineInput?.whenInputTaken().then(inject);
+
     args.pty.onData(() => {
       if (injected) return;
       sawAnyOutput = true;
@@ -231,52 +241,19 @@ function injectWhenReady(args: {
 
     args.pty.onExit(() => {
       readyPtys.delete(args.pty);
-      const messageWasInjected = injected;
+      if (injected) return;
       injected = true;
       if (quietTimer) clearTimeout(quietTimer);
       clearTimeout(maxWaitTimer);
-      if (!messageWasInjected) {
-        log.warn('SessionProvider: PTY exited before ordinary message could be injected', {
-          providerId: args.session.providerId,
-          sessionId: args.session.id,
-          messageId: args.messageId,
-          sawAnyOutput,
-        });
-        resolve('not-ready');
-      }
+      log.warn('SessionProvider: PTY exited before ordinary message could be injected', {
+        providerId: args.session.providerId,
+        sessionId: args.session.id,
+        messageId: args.messageId,
+        sawAnyOutput,
+      });
+      resolve('not-ready');
     });
   });
-}
-
-function injectImmediately(args: {
-  pty: Pty;
-  session: Session;
-  text: string;
-  messageId: string;
-  beforeAdmission?: () => void;
-}): Promise<'accepted'> {
-  const plan = deliveryPlan(args.session, args.text);
-  if ('error' in plan) return Promise.reject(plan.error);
-
-  try {
-    args.beforeAdmission?.();
-    if (plan.keystroke) {
-      writeKeystrokes(args.pty, plan.payload);
-      return new Promise<'accepted'>((resolve, reject) => {
-        submitAfterKeystrokes(args, plan, resolve, reject);
-      });
-    }
-    args.pty.write(`${plan.payload}${plan.submitSequence}`);
-    return Promise.resolve('accepted');
-  } catch (error) {
-    log.warn('SessionProvider: failed to inject ordinary message', {
-      providerId: args.session.providerId,
-      sessionId: args.session.id,
-      messageId: args.messageId,
-      error: String(error),
-    });
-    return Promise.reject(error);
-  }
 }
 
 export function injectSessionMessageWhenReady(args: {
@@ -284,8 +261,8 @@ export function injectSessionMessageWhenReady(args: {
   session: Session;
   message: { id: string; text: string };
   beforeAdmission?: () => void;
-  /** This spawn's engine reported a turn start (hooks): it has already taken input, so startup is over. */
-  inputTaken?: boolean;
+  /** This spawn's engine, from its hooks: once it has taken input, startup is over. */
+  engineInput?: EngineInput;
 }): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }> {
   return afterStartupGate(
     args.pty,
@@ -299,27 +276,36 @@ function injectSessionMessagePastGate(args: {
   session: Session;
   message: { id: string; text: string };
   beforeAdmission?: () => void;
-  inputTaken?: boolean;
+  engineInput?: EngineInput;
 }): Promise<{ status: 'not-ready' } | { status: 'accepted'; messageId: string }> {
-  if (hasSettledPastStartup(args.pty, args.inputTaken === true)) {
-    return injectImmediately({
+  const typed = hasSettledPastStartup(args.pty, args.engineInput)
+    ? typeImmediately(args)
+    : injectWhenReady({
       pty: args.pty,
       session: args.session,
       text: args.message.text,
       messageId: args.message.id,
       beforeAdmission: args.beforeAdmission,
-    }).then(() => ({ status: 'accepted', messageId: args.message.id }));
-  }
-  return injectWhenReady({
-    pty: args.pty,
-    session: args.session,
-    text: args.message.text,
-    messageId: args.message.id,
-    beforeAdmission: args.beforeAdmission,
-  }).then((status) => {
+      engineInput: args.engineInput,
+    });
+  return typed.then((status) => {
     if (status !== 'accepted') return { status };
     readyPtys.add(args.pty);
     return { status, messageId: args.message.id };
+  });
+}
+
+function typeImmediately(args: {
+  pty: Pty;
+  session: Session;
+  message: { id: string; text: string };
+  beforeAdmission?: () => void;
+}): Promise<'accepted' | 'not-ready'> {
+  const plan = deliveryPlan(args.session, args.message.text);
+  if ('error' in plan) return Promise.reject(plan.error);
+  return typeMessage(args, plan).catch((error: unknown) => {
+    warnInjectFailed(args.session, args.message.id, error);
+    throw error;
   });
 }
 

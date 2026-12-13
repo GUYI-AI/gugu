@@ -19,6 +19,8 @@ export class LocalSessionAdmission {
   private readonly stopListening: () => void;
   private readonly stopInput: () => void;
   private inputTaken = false;
+  private markInputTaken!: () => void;
+  private readonly inputTakenEdge = new Promise<void>((resolve) => { this.markInputTaken = resolve; });
 
   /**
    * @param expectedNativeSessionId the session this spawn was told to resume. A provider that comes
@@ -32,6 +34,7 @@ export class LocalSessionAdmission {
     this.stopInput = agentHookService.on('agent:event', (event) => {
       if (event.sourceId !== sourceId || event.type !== 'start' || event.payload.origin === 'subagent') return;
       this.inputTaken = true;
+      this.markInputTaken();
       this.stopInput();
     });
     this.stopListening = agentHookService.on('agent:session', (event) => {
@@ -57,6 +60,15 @@ export class LocalSessionAdmission {
    */
   hasTakenInput(): boolean {
     return this.inputTaken;
+  }
+
+  /**
+   * Resolves at that same edge. A start can land after a message was handed over (OpenCode posts its session
+   * before its start; Qwen's SessionStart and UserPromptSubmit are separate hooks), so a write already waiting
+   * hears it instead of sitting out its deadline. Never resolves for a spawn that exits without one.
+   */
+  whenInputTaken(): Promise<void> {
+    return this.inputTakenEdge;
   }
 
   waitUntilReady(): Promise<void> {
