@@ -85,6 +85,7 @@ describe('disclosures while following the conversation', () => {
   });
 
   it.each([
+    ['finished turn summary', '[data-conversation-process="work:process"]', [], { height: 300 }],
     ['grouped shell commands', '[data-slot="tool-run"]', ['[data-conversation-process="work:process"]'], { commands: 30, height: 300 }],
     ['received messages', '[data-agent-activity]', [], { received: 20 }],
   ] as const)('pins the %s at its header when opening them would push it above the view', async (_, selector, opened, size) => {

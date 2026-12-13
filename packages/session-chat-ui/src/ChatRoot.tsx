@@ -2045,10 +2045,12 @@ export function ChatRoot(props: ChatRootProps) {
      * put the header above its top, the row is pinned and read from its head. Closing only shrinks, so it keeps following.
      */
     const toggleFollowing = (id: string, anchorId: string, index: number) => {
-      const before = heightFrom(index), bottomTop = contentH() - viewHeight();
+      const before = heightFrom(index), bottomTop = contentH() - viewHeight(), top = virt.top(index) + padTop();
+      const offset = (scrollEl?.scrollTop ?? 0) - top;
+      // A disclosure that adds rows re-follows within the toggle, so the pin takes the header's place from before it.
       viewState().toggleCollapsed(id);
       const grown = heightFrom(index) - before;
-      if (index >= 0 && grown > 0 && virt.top(index) + padTop() < bottomTop + grown) pinDisclosureRow(anchorId, index);
+      if (index >= 0 && grown > 0 && top < bottomTop + grown) setAnchor({ kind: 'anchor', itemId: anchorId, edge: 'top', offset });
     };
 
     const onClick = (e: Event) => {
