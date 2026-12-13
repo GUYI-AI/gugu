@@ -1696,6 +1696,8 @@ function rootName() {
 function showSearch(open, focus = open) {
   $('search').hidden = !open
   $('search-toggle').setAttribute('aria-expanded', String(open))
+  // Search hides the place switch without resizing the bar. Measure again once the switch is back.
+  if (!open) fitTools($('place-switch').parentElement, $('sort-label'))
   if (focus) $('filter').focus()
 }
 
