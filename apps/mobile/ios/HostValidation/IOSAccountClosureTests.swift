@@ -96,12 +96,62 @@ final class IOSShellThemeTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 16_000_000)
             }
             XCTAssertEqual(controller.traitCollection.userInterfaceStyle, style)
-            // Named, not `.default`: the system's text colour leaked into the cold-start cross-fade (@@@ios-status-bar-style).
-            XCTAssertEqual(controller.preferredStatusBarStyle, style == .dark ? .lightContent : .darkContent)
+            // What the scene's status bar shows, not just what the controller would answer (@@@ios-status-bar-style).
+            let shown = await statusBarStyle(of: controller, becoming: style == .dark ? .lightContent : .darkContent)
+            XCTAssertEqual(shown, style == .dark ? .lightContent : .darkContent)
             var white: CGFloat = -1
             XCTAssertTrue(try XCTUnwrap(controller.view.backgroundColor).resolvedColor(with: controller.traitCollection).getWhite(&white, alpha: nil))
             XCTAssertEqual(white, level, accuracy: 0.001)
         }
+    }
+
+    /// A saved preference opposite to the system's, put on the window the way the scene delegate does at launch: the
+    /// status bar takes the saved one, not the system's (Beta 1213: white clock over the white app at a cold start).
+    func testStatusBarTakesASavedThemeOppositeToTheSystem() async throws {
+        let controller = try shellController()
+        let window = try XCTUnwrap(controller.view.window)
+        let system = try XCTUnwrap(window.windowScene).traitCollection.userInterfaceStyle
+        let opposite = system == .dark ? "light" : "dark"
+        let before = window.overrideUserInterfaceStyle
+        defer { window.overrideUserInterfaceStyle = before; GuguShellTheme.save(before == .dark ? "dark" : before == .light ? "light" : "system") }
+        GuguShellTheme.save(opposite)
+        window.overrideUserInterfaceStyle = GuguShellTheme.saved
+        let expected: UIStatusBarStyle = opposite == "dark" ? .lightContent : .darkContent
+        let shown = await statusBarStyle(of: controller, becoming: expected)
+        XCTAssertEqual(shown, expected)
+    }
+
+    /// The full-screen image viewer turns the status bar white on its black page, and leaving it gives back the theme's.
+    func testStatusBarFollowsTheImageViewerInAndOut() async throws {
+        let controller = try shellController()
+        let window = try XCTUnwrap(controller.view.window)
+        let before = window.overrideUserInterfaceStyle
+        defer { window.overrideUserInterfaceStyle = before }
+        window.overrideUserInterfaceStyle = .light
+        let light = await statusBarStyle(of: controller, becoming: .darkContent)
+        XCTAssertEqual(light, .darkContent)
+        controller.setImageViewerActive(true)
+        let viewing = await statusBarStyle(of: controller, becoming: .lightContent)
+        XCTAssertEqual(viewing, .lightContent)
+        controller.setImageViewerActive(false)
+        let left = await statusBarStyle(of: controller, becoming: .darkContent)
+        XCTAssertEqual(left, .darkContent)
+    }
+
+    private func shellController() throws -> GuguViewController {
+        try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }.compactMap { $0.rootViewController as? GuguViewController }.first)
+    }
+
+    /// The style the scene's status bar shows, read until it is `expected` or 3 s pass (UIKit applies it on a later pass).
+    private func statusBarStyle(of controller: GuguViewController, becoming expected: UIStatusBarStyle) async -> UIStatusBarStyle? {
+        let deadline = ProcessInfo.processInfo.systemUptime + 3
+        var shown = controller.view.window?.windowScene?.statusBarManager?.statusBarStyle
+        while shown != expected, ProcessInfo.processInfo.systemUptime < deadline {
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            shown = controller.view.window?.windowScene?.statusBarManager?.statusBarStyle
+        }
+        return shown
     }
 
     private func hasShellTone(_ controller: GuguViewController, style: UIUserInterfaceStyle, level: CGFloat) -> Bool {
