@@ -111,26 +111,71 @@ final class IOSShellThemeTests: XCTestCase {
 // The keyboard shortens the web view; nothing scrolls the page up under the shell (@@@keyboard-ends-web-view).
 @MainActor
 final class IOSKeyboardShellTests: XCTestCase {
-    func testWebViewEndsAtTheKeyboardAndNeverPans() throws {
+    private func shell() throws -> (controller: GuguViewController, web: WKWebView, container: UIView, window: UIWindow) {
         let controller = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .flatMap { $0.windows }.compactMap { $0.rootViewController as? GuguViewController }.first)
-        let web = try XCTUnwrap(controller.webView)
         let container = try XCTUnwrap(controller.view)
-        let screen = container.window?.bounds ?? container.bounds
+        return (controller, try XCTUnwrap(controller.webView), container, try XCTUnwrap(container.window))
+    }
+
+    /// The keyboard's end frame as UIKit gives it: in the screen's coordinates, with the screen as the object.
+    private func keyboard(_ end: CGRect, on window: UIWindow) {
+        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: window.screen,
+                                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
+    }
+
+    private func docked(_ height: CGFloat, on window: UIWindow) -> CGRect {
+        let screen = window.screen.bounds
+        return CGRect(x: 0, y: screen.maxY - height, width: screen.width, height: height)
+    }
+
+    func testWebViewEndsAtTheKeyboardAndNeverPans() throws {
+        let (_, web, container, window) = try shell()
         let resting = container.bounds.maxY - container.safeAreaInsets.bottom
-        func keyboard(height: CGFloat) {
-            let end = CGRect(x: 0, y: screen.maxY - height, width: screen.width, height: height)
-            NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
-                                            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: end])
-        }
-        keyboard(height: 336)
-        XCTAssertEqual(web.frame.maxY, container.convert(CGPoint(x: 0, y: screen.maxY - 336), from: nil).y, accuracy: 0.5)
+        keyboard(docked(336, on: window), on: window)
+        XCTAssertEqual(web.frame.maxY, window.screen.bounds.maxY - 336, accuracy: 0.5)
         // WKWebView reveals a focused field by scrolling itself, with the keyboard's animation.
         web.scrollView.setContentOffset(CGPoint(x: 0, y: 336), animated: true)
         XCTAssertEqual(web.scrollView.contentOffset, .zero)
         XCTAssertNil(web.scrollView.layer.animationKeys())
-        keyboard(height: 0)
+        keyboard(docked(0, on: window), on: window)
         XCTAssertEqual(web.frame.maxY, resting, accuracy: 0.5)
+    }
+
+    // A window that does not start at the top of the screen (Stage Manager): the keyboard's screen top is not its window top.
+    func testAWindowLowerOnTheScreenEndsAtTheKeyboardsScreenTop() throws {
+        let (_, web, container, window) = try shell()
+        let original = window.frame
+        defer {
+            window.frame = original
+            keyboard(docked(0, on: window), on: window)
+        }
+        window.frame = CGRect(x: original.minX, y: original.minY + 100, width: original.width, height: original.height - 100)
+        container.layoutIfNeeded()
+        keyboard(docked(336, on: window), on: window)
+        XCTAssertEqual(web.frame.maxY, window.screen.bounds.maxY - 336 - window.frame.minY, accuracy: 0.5)
+    }
+
+    // A floating keyboard, or one in the window beside this one, covers nothing here.
+    func testAKeyboardOutsideTheWindowLeavesThePageWhole() throws {
+        let (_, web, container, window) = try shell()
+        let resting = container.bounds.maxY - container.safeAreaInsets.bottom
+        let screen = window.screen.bounds
+        keyboard(CGRect(x: screen.maxX + 20, y: screen.midY, width: 320, height: 260), on: window)
+        XCTAssertEqual(web.frame.maxY, resting, accuracy: 0.5)
+        keyboard(docked(0, on: window), on: window)
+    }
+
+    // Undocking a keyboard into a floating one mid-window: it overlaps the page but not its bottom edge.
+    func testAFloatingKeyboardOverThePageGivesBackTheDockedCut() throws {
+        let (_, web, container, window) = try shell()
+        let resting = container.bounds.maxY - container.safeAreaInsets.bottom
+        let screen = window.screen.bounds
+        keyboard(docked(336, on: window), on: window)
+        XCTAssertLessThan(web.frame.maxY, resting - 300)
+        keyboard(CGRect(x: screen.midX - 160, y: screen.midY - 130, width: 320, height: 260), on: window)
+        XCTAssertEqual(web.frame.maxY, resting, accuracy: 0.5)
+        keyboard(docked(0, on: window), on: window)
     }
 }
 // Explicitly opt in only on a newly created simulator; ordinary native suites never seed a login.
