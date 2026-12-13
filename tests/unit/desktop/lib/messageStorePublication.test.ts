@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { displayIdentity, message } from '../../../support/testHarness'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { confirmSentMessage, imSelectors, openImRepository, type OutboxRecord } from '../../../../apps/desktop/src/lib/imRepository'
-import { clearMessageWindows, initializeMessageWindows, messageWindow, publishMessageWindows, setMessageWindow } from '../../../../apps/desktop/src/lib/messageWindows'
+import { acceptMessageWrites, clearMessageWindows, initializeMessageWindows, messageWindow, publishMessageWindows, setMessageWindow } from '../../../../apps/desktop/src/lib/messageWindows'
 
 afterEach(() => clearMessageWindows('viewer'))
 const row = (id: string, seq = 1) => message({ id, seq, chat_id: 'room', sender_user_id: 'peer', to_user_ids: ['viewer'] })
@@ -41,6 +41,32 @@ it('names what was published before as left behind only when the next window sta
   const later = Array.from({ length: 30 }, (_, i) => row('later' + i, 81 + i))
   setMessageWindow('viewer', 'room', null, later)
   expect(publish.mock.calls.at(-1)).toEqual(['room', later, undefined, undefined])
+})
+
+// A view change (hiding or clearing for myself) is one batch that clears the conversation and writes its rows again. Its
+// rows are read back from the store after (@@@contiguous-window), so the clear waits for them: never drawn empty between.
+it('a batch that clears a conversation and writes rows into it again publishes the clear with the rows read back', () => {
+  initializeMessageWindows('viewer')
+  const publish = vi.fn()
+  publishMessageWindows('viewer', publish)
+  setMessageWindow('viewer', 'room', null, [row('old', 2), row('kept', 3)])
+  publish.mockClear()
+  const kept = row('kept', 3)
+  expect(acceptMessageWrites('viewer', [{ type: 'deleteChat', chatId: 'room' }, { type: 'put', message: kept }])).toEqual([{ chatId: 'room', root: null }])
+  expect(publish).not.toHaveBeenCalled()
+  setMessageWindow('viewer', 'room', null, [kept])
+  expect(publish.mock.calls).toEqual([['room', null], ['room', [kept], undefined, undefined]])
+  // My view changed: each stored row deleted, the answer's written again, in one batch.
+  publish.mockClear()
+  acceptMessageWrites('viewer', [{ type: 'delete', chatId: 'room', id: 'kept' }, { type: 'put', message: kept }])
+  expect(publish).not.toHaveBeenCalled()
+  setMessageWindow('viewer', 'room', null, [kept])
+  expect(publish.mock.calls).toEqual([['room', [], ['kept']], ['room', [kept], undefined, undefined]])
+  // Nothing written again: what went is published at once.
+  acceptMessageWrites('viewer', [{ type: 'delete', chatId: 'room', id: 'kept' }])
+  expect(publish.mock.calls.at(-1)).toEqual(['room', [], ['kept']])
+  acceptMessageWrites('viewer', [{ type: 'deleteChat', chatId: 'room' }])
+  expect(publish.mock.calls.at(-1)).toEqual(['room', null])
 })
 
 // @@@selected-change: a write to other tables must not call an identities subscriber again with the same map. The chat
