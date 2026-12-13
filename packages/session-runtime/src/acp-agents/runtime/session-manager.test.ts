@@ -1,4 +1,4 @@
-import { decodePermissionRequest, decodeSessionUpdate } from '@gugu/session-core/acp';
+import { decodePermissionRequest, decodeSessionUpdate, type TranscriptTurn } from '@gugu/session-core/acp';
 import type { SessionConfigOption, SessionUpdate } from '@agentclientprotocol/sdk';
 import type { LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
 import { err, isOk } from '@gugu/session-shared';
@@ -1064,6 +1064,29 @@ describe('AcpRuntime session manager', () => {
       }
       await rt.dispose();
     }
+  });
+
+  // The engine has no record of a never-ran session, so it starts a new one, and the words queued meanwhile go there.
+  // The line "the engine started a new session" stands before the first of them: that is the first thing it received.
+  it('draws the new engine session line before the first queued words the new session receives', async () => {
+    const neverRan = '019ff4fc-1e4b-7a20-a24a-353f95aa51b7';
+    const h = makeAcpHarness();
+    const rt = new AcpRuntime(h.deps);
+    h.agent.initialize.mockResolvedValueOnce({ protocolVersion: 1, agentCapabilities: { loadSession: true } });
+    h.agent.loadSession.mockRejectedValueOnce({ code: -32600, message: `no rollout found for thread id ${neverRan}` });
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'thread-first' });
+
+    const result = await rt.startSession(makeStartInput({
+      sessionId: 'conv-never-ran-queued', providerSessionId: neverRan, freshIfProviderSessionMissing: true,
+      initialQueue: [{ text: 'first', origin: 'manual' }],
+    }));
+    expect(result).toMatchObject({ success: true, data: { providerSessionId: 'thread-first' } });
+    await h.agent.called('prompt');
+    const history = rt.getChatHistory('conv-never-ran-queued');
+    const drawn = [...history.committed, ...(history.active ? [history.active] : [])]
+      .flatMap((turn: TranscriptTurn) => turn.items.flatMap((item) => item.kind === 'context-reset' ? ['context-reset'] : item.kind === 'message' && item.role === 'user' ? [item.text] : []));
+    expect(drawn).toEqual(['context-reset', 'first']);
+    await rt.dispose();
   });
 
   // 阳控:同一个开关在**运行时分叉**上必须是 true —— 否则上面那条即使写死 false 也会绿。
