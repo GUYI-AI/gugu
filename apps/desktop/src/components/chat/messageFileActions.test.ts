@@ -27,3 +27,11 @@ it('a file has the file rows; a file with nothing to read offers no Download', (
   expect(gone.onDownload).toBeUndefined()
   expect(messageFileActions({ fileName: 'clip.mp4', read: async () => bytes }, handlers()).about).toBe('file')
 })
+
+it('a file with no words around it (a task\'s upload) still has its rows enabled: they act on the file', async () => {
+  const { messageActionItems } = await import('./messageActionItems')
+  const rows = messageFileActions({ fileName: 'Image 1', mimeType: 'image/*', read: async () => bytes }, handlers())
+  const items = messageActionItems({ content: '', about: rows.about, onCopy: rows.copyAttachment, onDownload: rows.onDownload },
+    ((key: string) => key) as never)
+  expect(items.map(item => [item.key, !!item.disabled])).toEqual([['copy', false], ['download', false]])
+})

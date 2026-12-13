@@ -65,7 +65,8 @@ export type MessageActionItem = {
 
 /** 一条消息能做的事。右键 / ⋯ / 长按 / 文件预览共用,按提供的 handler 取适合当前场景的动作。 */
 export function messageActionItems(target: MessageActionTarget, t: TFunction<'messaging'>): MessageActionItem[] {
-  const hasContent = !!target.content && !target.isRetracted
+  // A file's or a picture's menu acts on the file: it has content though its message has no words (a task's upload).
+  const hasContent = (!!target.content || FILE_ABOUTS.has(target.about)) && !target.isRetracted
   const items: MessageActionItem[] = []
   const add = (key: string, icon: IconComponent, onSelect?: () => void,
     flags: Pick<MessageActionItem, 'disabled' | 'danger' | 'fold'> = {}, label = t(`message.actions.${key}`)) => {
@@ -111,6 +112,8 @@ export function messageActionItems(target: MessageActionTarget, t: TFunction<'me
  * The rows of a menu about the words, a link (Chrome, Finder, VS Code: only the link's own), a file or a picture. A menu
  * holds only what a click cannot do: a click opens a link or a file, so neither menu has an Open row.
  */
+const FILE_ABOUTS: ReadonlySet<MessageMenuAbout | undefined> = new Set(['file', 'image', 'image-only'])
+
 const ABOUT_ROWS: Record<Exclude<MessageMenuAbout, 'message'>, readonly string[]> = {
   selection: ['copy', 'quoteSelection', 'quoteToComposer', 'comment'],
   link: ['openLinkSystem', 'openLinkWithApp', 'revealLink', 'copyLink'],
