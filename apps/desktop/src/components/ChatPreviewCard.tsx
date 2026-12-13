@@ -60,7 +60,7 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const source = topicsSourceChatId(chat)
   const topics = source ? topicsOfChat.peekValue(source) : undefined
   const topicAnchors = useMemo(() => topics && topicsBySourceMessage(topics), [topics])
-  const rowProps = useMemo(() => readOnlyRowProps({ rows, messages: listedMessages, isGroupChat: isRoomChat(chat.kind), memberProfiles, topicAnchors }),
+  const rowProps = useMemo(() => readOnlyRowProps({ rows, messages: listedMessages, isRoomChat: isRoomChat(chat.kind), memberProfiles, topicAnchors }),
     [chat.kind, listedMessages, memberProfiles, rows, topicAnchors])
   if (line.messagesError && rows.length === 0) return <MessageLoadFailure error={line.messagesError} inline={false} onRetry={() => line.refreshMessages(chat.id)} />
   if (rows.length === 0) return <p className="px-4 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{line.loadingMessages ? <AwaitingNetwork>{t('chatPreview.loading')}</AwaitingNetwork> : t('chatPreview.empty')}</p>
