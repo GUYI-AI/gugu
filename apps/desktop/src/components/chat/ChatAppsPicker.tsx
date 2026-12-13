@@ -40,7 +40,7 @@ export function ChatAppsPicker({ chatId, onOpen, mobile, anchor, onClose }: {
         : <ReadingSlot reading={installed} placeholder="m-2 w-32">{(value) => <ChatAppRows chatId={chatId} installed={value} onOpen={onOpen} onClose={onClose} />}</ReadingSlot>}
     </div>
   )
-  return mobile ? <Sheet onClose={onClose} finalFocus={anchor} mobileFitContent testId="chat-apps-phone-sheet" ariaLabel={t('header.apps')}>{body}</Sheet> : (
+  return mobile ? <Sheet onClose={onClose} finalFocus={anchor} focusFrame mobileFitContent testId="chat-apps-phone-sheet" ariaLabel={t('header.apps')}>{body}</Sheet> : (
     <Popover.Portal><Popover.Positioner anchor={anchor} side="bottom" align="end" sideOffset={4} collisionPadding={8}>
       <Popover.Popup aria-label={t('header.apps')} finalFocus={anchor} className={`${menuSurfaceClassName} w-max min-w-40 max-w-[min(calc(var(--spacing)*80),calc(100vw-var(--spacing)*4))]`}>{body}</Popover.Popup>
     </Popover.Positioner></Popover.Portal>

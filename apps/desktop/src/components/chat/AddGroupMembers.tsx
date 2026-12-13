@@ -80,7 +80,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   const requestsError = requests.state === 'error' ? groupPanelError(requests.error) : null
 
   return (
-    <Sheet onClose={onClose} {...MEMBER_PICKER_SHEET} fullScreenMobile={false} mobileHeight="87dvh" testId="group-add-members-sheet" ariaLabel={t('group.picker.title')}>
+    <Sheet onClose={onClose} {...MEMBER_PICKER_SHEET} focusFrame={mobile} fullScreenMobile={false} mobileHeight="87dvh" testId="group-add-members-sheet" ariaLabel={t('group.picker.title')}>
       <MemberPicker
         title={t('group.picker.title')}
         confirmLabel={(count) => (count > 0 ? t('group.picker.addWithCount', { count }) : t('group.picker.add'))}

@@ -201,7 +201,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
     return avatar ? <Avatar {...avatar} size={mobile ? 32 : 'md'} /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
   }
   return (
-    <Sheet onClose={onBack} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
+    <Sheet onClose={onBack} focusFrame={mobile} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
       <div className={cn('flex flex-col gap-3', mobile ? '!p-4' : '!p-5')}>
         <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('forward.sendTo')}</div>
         {only && !mobile ? (

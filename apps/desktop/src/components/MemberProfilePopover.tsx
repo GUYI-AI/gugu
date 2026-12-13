@@ -125,7 +125,7 @@ export function MemberProfilePopover({
   // 手机是共用的底部面板(#6836):贴着锚点的 284 宽卡片在整行宽的成员页上左右都放不下,会整张落在屏外。
   if (mobile) {
     return (
-      <Sheet onClose={_onClose} mobileFitContent testId={testId} ariaLabel={ariaLabel}>
+      <Sheet onClose={_onClose} focusFrame mobileFitContent testId={testId} ariaLabel={ariaLabel}>
         <div {...memberData} className={profile.member.profileScope === 'group' ? 'gg-room-profile-sheet' : undefined}>
           {profile.member.profileScope === 'group' && <IconButton size="lg" className="gg-room-profile-close" aria-label={t('common.close')} onClick={_onClose}><X /></IconButton>}
           {card}

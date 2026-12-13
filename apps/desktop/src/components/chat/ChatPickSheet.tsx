@@ -113,6 +113,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       desktopWidth={props.sources ? 'min(704px, 100%)' : 'min(480px, 100%)'}
       desktopHeight="min(640px, calc(100dvh - 32px))"
       fullScreenMobile
+      focusFrame={mobile}
       testId={props.testId}
       ariaLabel={props.title}
       zIndex={props.zIndex}
