@@ -150,6 +150,49 @@ describe('App workspace file operations', () => {
     const name = '輪廻転生.code-reincarnation.json';
     const manifest = { id: 'code-reincarnation', contributes: { tabs: [{ name: 'main', chatFile: name, opensFiles: { chat: ['.code-reincarnation.json'] } }] } } as never;
     const list = () => fixture().files.appInChat(CHAT, manifest, true);
+    const home = '.appdata/code-reincarnation';
+    const open = () => fixture().files.appInChat.call({ groupFile: async (_chat: string, itemId: string) => ({ itemId }) } as never, CHAT, manifest);
+    // A missing folder is an RPC error even when the caller treats it as an empty list.
+    function emptyChat() {
+      let created = false;
+      const misses: unknown[] = [];
+      backend.rpc.mockImplementation((op, args) => {
+        if (op === 'workspace_mkdir_as') created = true;
+        if (op === 'workspace_list_as' && args.p_folder === home && !created) {
+          misses.push(args.p_folder);
+          return { data: null, error: { hint: 'workspace_folder_not_found', message: 'No such folder' }, status: 400 };
+        }
+        return originalRpc(op, args);
+      });
+      return misses;
+    }
+    it('checks the exact name once per visit without probing an uncreated App folder', async () => {
+      const misses = emptyChat();
+      for (let visit = 0; visit < 2; visit++) expect(await list()).toEqual({ files: [] });
+      expect(misses).toEqual([]);
+      expect(backend.rpc.mock.calls).toEqual(Array.from({ length: 2 }, () => ['workspace_list_as',
+        expect.objectContaining({ p_name: name, p_exact: true, p_chat_id: CHAT, p_as_user_id: PERSON })]));
+    });
+    it('creates the folder only on explicit open, before checking it for a racing file', async () => {
+      const misses = emptyChat();
+      expect(await open()).toMatchObject({ open: { itemId: DOC } });
+      expect(misses).toEqual([]);
+      expect(backend.rpc).toHaveBeenCalledWith('workspace_mkdir_as', expect.objectContaining({ p_path: home }));
+      expect(backend.rpc).toHaveBeenCalledWith('workspace_create_document_as', expect.objectContaining({ p_folder: FOLDER, p_content: '{}' }));
+    });
+    it('prefers its own direct file over legacy, nested and other App copies, regardless of directory case', async () => {
+      const candidates = [
+        { ...document, id: IMAGE, filename: name, path: 'Old/' + name },
+        { ...document, id: COPY, filename: name, path: home + '/nested/' + name },
+        { ...document, id: SECOND_IMAGE, filename: name, path: home + '-extra/' + name },
+        { ...document, filename: name, path: home.toUpperCase() + '/' + name },
+      ];
+      backend.rpc.mockImplementation((op, args) => op === 'workspace_list_as'
+        ? ok(args.p_folder ? [candidates[3]] : candidates) : ok(candidates.filter((item) => item.id === args.p_item_id)));
+      expect(await list()).toMatchObject({ files: [{ itemId: DOC }] });
+      expect(await open()).toMatchObject({ open: { itemId: DOC } });
+      expect(backend.rpc.mock.calls.map(([op]) => op)).not.toContain('workspace_move_as');
+    });
     it('returns the existing file of this chat by id without opening or moving it', async () => {
       const path = `.appdata/code-reincarnation/${name}`;
       backend.rpc.mockImplementation((op, args) => op === 'workspace_list_as' && args.p_name === name

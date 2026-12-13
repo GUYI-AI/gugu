@@ -648,12 +648,7 @@ async function itemsByPath(token: string, chatId: string, path: string, actor: s
   const parts = path.split('/').map((part) => part.trim()).filter(Boolean);
   const named = parts.pop();
   if (named === undefined) return [];
-  return itemsNamed(token, chatId, named, actor, parts.join('/'));
-}
-
-/** The chat's items named `name` (by the database's own rule, `p_exact`): in `folder` (a path, '' the top), or anywhere in the chat when it is not given. */
-async function itemsNamed(token: string, chatId: string, name: string, actor: string, folder?: string): Promise<ItemRow[]> {
-  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: name, ...(folder !== undefined ? { p_folder: folder } : {}), p_exact: true }).catch(
+  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: named, p_folder: parts.join('/'), p_exact: true }).catch(
     (error: unknown) => {
       if (error instanceof AppFileError && error.code === 'not-found') return [];
       throw error;
@@ -1326,18 +1321,24 @@ async function openAppInChat(this: { groupFile(chatId: string | undefined, itemI
   if (!candidate) throw new AppFileError('invalid', `${manifest.id}.${tab.name} does not open ${name} in a chat`);
   const { token, userId } = await platform.account();
   const folder = appDataFolder(manifest.id);
-  const inFolder = () => itemsByPath(token, chatId, `${folder}/${name}`, userId);
-  const found = (await inFolder()).find((item) => item.kind !== 'folder') ?? await legacyAppFile(runtime, token, chatId, manifest.id, name, userId, existingOnly);
-  if (existingOnly) return { files: found ? [{ itemId: found.id, name: found.filename, displayName: found.filename }] : [] };
-  const row = found ?? await madeOnce(token, name, userId, inFolder, async () => insertDocument(token, { chatId, name,
-      content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId: await folderIdFor(token, chatId, folder, userId) }, userId));
+  let row = await appDataFile(runtime, token, chatId, manifest.id, name, userId, existingOnly);
+  if (existingOnly) return { files: row ? [{ itemId: row.id, name: row.filename, displayName: row.filename }] : [] };
+  if (!row) {
+    const parentId = await folderIdFor(token, chatId, folder, userId);
+    row = await madeOnce(token, name, userId, () => itemsByPath(token, chatId, `${folder}/${name}`, userId),
+      () => insertDocument(token, { chatId, name, content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId }, userId));
+  }
   return { open: { ...(await this.groupFile(chatId, row.id)), choice: { kind: 'one', candidate } } };
 }
 
-/** A chat's App data file from before `.appdata`, by its name anywhere: the first one made, moved into the App's folder only on an explicit App open. */
-async function legacyAppFile(runtime: AppFileRuntime, token: string, chatId: string, appId: string, name: string, actor: string, existingOnly: boolean): Promise<ItemRow | null> {
-  // Another App's `.appdata` folder keeps its own file of that name.
-  const [first, ...others] = (await itemsNamed(token, chatId, name, actor)).filter((item) => item.kind !== 'folder' && !String(item.path ?? '').startsWith('.appdata/'))
+// A chat that has never opened this App has no data folder to list. Ask once by exact name across the chat
+// (including legacy copies). Only a file directly in this App's folder takes precedence over the oldest legacy one.
+async function appDataFile(runtime: AppFileRuntime, token: string, chatId: string, appId: string, name: string, actor: string, existingOnly: boolean): Promise<ItemRow | null> {
+  const matches = (await listedRows(token, { p_chat_id: chatId, p_as_user_id: actor, p_name: name, p_exact: true })).filter((item) => item.kind !== 'folder');
+  const folder = appDataFolder(appId).toLowerCase();
+  const own = matches.find((item) => item.path.toLowerCase() === `${folder}/${item.filename.toLowerCase()}`);
+  if (own) return own;
+  const [first, ...others] = matches.filter((item) => !item.path.toLowerCase().startsWith('.appdata/'))
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || a.id.localeCompare(b.id));
   if (!first || existingOnly) return first ?? null;
   runtime.platform.warn('App data file moved into its .appdata folder', { app: appId, chat: chatId, name, moved: first.id, from: first.path ?? null, others: others.map((item) => item.id) });
