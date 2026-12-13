@@ -68,6 +68,15 @@ describe('writeWhenNoDraft: the person\'s unsubmitted line', () => {
     expect(await messageWaits(['\x1b[<35;10;5M', '\x1b[<35;11;5M', '\x1b[I', '\x1b[O', '\x1b[A', '\x1bOB'])).toBe(false);
   });
 
+  it('does not take the terminal\'s own answers to a TUI\'s queries for typing', async () => {
+    // What the terminal sends back when OpenCode asks at startup: cursor position, mode reports, device
+    // attributes and colour reports (ST- and BEL-terminated).
+    expect(await messageWaits([
+      '\x1b[1;1R', '\x1b[?2004;0$y', '\x1b[?1;2c',
+      '\x1b]10;rgb:1f1f/2323/2828\x1b\\', '\x1b]4;1;rgb:cdcd/3131/3131\x1b\\', '\x1b]11;rgb:ffff/ffff/ffff\x07',
+    ])).toBe(false);
+  });
+
   it('keeps keys the person presses during a message behind the whole message', async () => {
     const target = ptyDouble();
     let release!: () => void;

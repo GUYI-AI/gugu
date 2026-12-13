@@ -23,8 +23,8 @@ import type { Pty } from './pty';
  *    - It opens with printable text (bracketed-paste content included) and newlines typed inside it.
  *    - Backspace takes one character off.
  *    - Enter, Ctrl-C, Ctrl-U and a lone Esc end it.
- *    - Escape sequences (arrows, focus reports, mouse reports — OpenCode turns mouse reporting on) and other
- *      control keys do not count.
+ *    - Escape sequences (arrows, focus reports, mouse reports — OpenCode turns mouse reporting on — and the
+ *      terminal's own answers to a TUI's queries, such as colour reports) and other control keys do not count.
  *    The count is an approximation: a word deleted with Ctrl-W or Alt-Backspace, or text deleted after moving the
  *    cursor, is still counted. It can only err towards "there is a draft", so a message then waits until the
  *    person presses Enter, Ctrl-U or Esc. It never writes into text that is still there.
@@ -125,6 +125,13 @@ function trackDraft(state: InputState, data: string): void {
         let end = i + 2;
         while (end < data.length && !/[@-~]/.test(data[end])) end += 1;
         i = end + 1;
+      } else if (next === ']' || next === 'P' || next === '_' || next === '^') {
+        // OSC / DCS / APC / PM: a string up to BEL or ST. The terminal sends these itself, e.g. its answers to
+        // the colour queries a TUI makes at startup (`ESC ] 10 ; rgb:… ESC \\`) — never typing.
+        const bel = data.indexOf('\x07', i + 2);
+        const st = data.indexOf(`${ESC}\\`, i + 2);
+        const ends = [bel === -1 ? Infinity : bel + 1, st === -1 ? Infinity : st + 2];
+        i = Math.min(data.length, ...ends);
       } else {
         i += next === 'O' ? 3 : 2;                         // SS3 (application cursor keys) or Alt+key
       }
