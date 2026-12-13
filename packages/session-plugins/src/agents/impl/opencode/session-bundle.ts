@@ -74,7 +74,6 @@ export const opencodeSessionBundleDescriptor = {
   credentialLifecycle: {
     'acp': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'serve-process-descendants',
       reopenEntry: 'host-session-reload',
@@ -83,7 +82,6 @@ export const opencodeSessionBundleDescriptor = {
     },
     'tui': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',

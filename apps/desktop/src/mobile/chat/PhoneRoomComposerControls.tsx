@@ -25,8 +25,6 @@ import './room-composer-catalog'
 import { phoneMenuBar } from '../composer/phone-menu-bar'
 
 type PhoneRoomComposerControlsProps = {
-  keepVisibleWhileEditing?: boolean
-  belowDraft?: boolean
   chatId: string
   topics: readonly TopicSummary[]
   topicsReady: boolean
@@ -44,7 +42,7 @@ export function PhoneRoomComposerControls(props: PhoneRoomComposerControlsProps)
   return <RoomComposerControls key={`${props.chatId}:${props.current?.chatId ?? ''}`} {...props} />
 }
 
-function RoomComposerControls({ belowDraft, keepVisibleWhileEditing, chatId, topics, topicsReady, topicRead, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
+function RoomComposerControls({ chatId, topics, topicsReady, topicRead, current, onPick, members, roster, userId, profileOpener, onOpenAgent }: PhoneRoomComposerControlsProps) {
   const { t } = useTranslation('mobileRoomControls')
   const { t: tm } = useTranslation('messaging')
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
@@ -69,9 +67,9 @@ function RoomComposerControls({ belowDraft, keepVisibleWhileEditing, chatId, top
     if (topic && id !== current?.chatId) onPick(topic)
   }
   return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
-    <PhoneComposerControlRow keepVisibleWhileEditing={keepVisibleWhileEditing}>
-      {menu.includes('topics') && <PhoneRoomMenu belowDraft={belowDraft} open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
-        control={<PhoneComposerControl label={t('topics')} labelContent={belowDraft ? <Hash aria-hidden /> : null} menuExpanded={view === 'topics'} menuArrow={<RoomMenuArrow expanded={view === 'topics'} />} active={!!current} dot={roomTopicsDot(chatId, rows, chats)} testId="phone-room-topics" />}>
+    <PhoneComposerControlRow keepVisibleWhileEditing>
+      {menu.includes('topics') && <PhoneRoomMenu belowDraft open={view === 'topics'} onOpenChange={show('topics')} label={t('topics')}
+        control={<PhoneComposerControl label={t('topics')} labelContent={<Hash aria-hidden />} menuExpanded={view === 'topics'} menuArrow={<RoomMenuArrow expanded={view === 'topics'} />} active={!!current} dot={roomTopicsDot(chatId, rows, chats)} testId="phone-room-topics" />}>
         {topicRead?.failed ? <MenuRow><span role="alert" className="min-w-0 flex-1">{t('common.loadFailed', { ns: 'contacts' })}</span><Button variant="ghost" size="sm" onClick={topicRead.retry}>{t('retry')}</Button></MenuRow>
           : !topicsReady && rows.length === 0 ? <AwaitingNetwork><MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow></AwaitingNetwork> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}
           lead={current && <>
@@ -79,8 +77,8 @@ function RoomComposerControls({ belowDraft, keepVisibleWhileEditing, chatId, top
             <MenuSeparator />
           </>} />}
       </PhoneRoomMenu>}
-      {menu.includes('agents') && <PhoneRoomMenu belowDraft={belowDraft} open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
-        control={<PhoneComposerControl label={t('agents')} labelContent={belowDraft ? <Bot aria-hidden /> : null} menuExpanded={view === 'agents'} menuArrow={<RoomMenuArrow expanded={view === 'agents'} />} testId="phone-room-agents" />}>
+      {menu.includes('agents') && <PhoneRoomMenu belowDraft open={view === 'agents'} onOpenChange={show('agents')} label={t('agents')}
+        control={<PhoneComposerControl label={t('agents')} labelContent={<Bot aria-hidden />} menuExpanded={view === 'agents'} menuArrow={<RoomMenuArrow expanded={view === 'agents'} />} testId="phone-room-agents" />}>
         <PhoneMenuRows items={roster.ready && !roster.failed ? agents : []} nameOf={agent => agent.displayName}>
           {agent => <RoomAgentRow key={agent.id} profile={agent} userId={userId} openProfile={openProfile} draftChatId={current?.chatId ?? chatId} close={() => setView(null)}
             onOpen={onOpenAgent ? target => { if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />}

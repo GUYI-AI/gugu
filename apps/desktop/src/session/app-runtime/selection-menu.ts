@@ -15,6 +15,7 @@ export function selectionMenuApi(host: GuguHost) {
   let shown: Shown | null = null;
   let menu: HTMLElement | null = null;
   let pressing = false;
+  let touchId: number | null = null;
   // While the file menu (showContextMenu) is open: two menus never on screen at once.
   let held = false;
 
@@ -50,15 +51,19 @@ export function selectionMenuApi(host: GuguHost) {
     document.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || (menu && event.composedPath().includes(menu))) return;
       pressing = true;
+      touchId = event.pointerType === 'touch' ? event.pointerId : null;
       draw();
     }, true);
-    for (const ended of ['pointerup', 'pointercancel']) {
-      document.addEventListener(ended, () => {
-        if (!pressing) return;
-        pressing = false;
-        draw();
-      }, true);
-    }
+    const end = () => {
+      if (!pressing) return;
+      pressing = false;
+      touchId = null;
+      draw();
+    };
+    for (const ended of ['pointerup', 'pointercancel']) document.addEventListener(ended, end, true);
+    document.addEventListener('click', event => {
+      if (touchId !== null && event.detail > 0 && 'pointerId' in event && touchId === event.pointerId) end();
+    }, true);
   };
 
   return {

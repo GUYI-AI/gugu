@@ -14,7 +14,6 @@ export default {
     "pigeonPack": "Pigeon stickers",
     "packSendFailed": "Could not send this sticker.",
     "add": "Add {{name}} to draft",
-    "close": "Close",
     "loading": "Loading…"
   },
   "humanDm": { "notFriends": "This person isn’t in your contacts.", "addFriend": "Add contact" },

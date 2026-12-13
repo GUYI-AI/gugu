@@ -248,7 +248,6 @@ export {
   setEmdashPlatformInjector,
   setEmdashPlatformCheckpoint,
   setEmdashPlatformRelease,
-  withEmdashPlatformSessionRestart,
   type EmdashPlatformCheckpoint,
   type EmdashPlatformInjection,
   type EmdashPlatformInjector,

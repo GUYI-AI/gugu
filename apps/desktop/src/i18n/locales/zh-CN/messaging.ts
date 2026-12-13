@@ -14,7 +14,6 @@ export default {
     "pigeonPack": "鸽子表情包",
     "packSendFailed": "未能发送这张表情包。",
     "add": "将「{{name}}」加入草稿",
-    "close": "关闭",
     "loading": "载入中…"
   },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
