@@ -61,14 +61,18 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     if (!seed || at === undefined || this.histories.get(chatId)?.written) return
     const { known, held } = this.account(chatId)
     if (at >= known) return
-    // @@@seed-seat - it becomes who sits at that version, seat by seat, each with the roster's own join point and read: no
-    // equal join time or join point proves a seat continuous (a rejoin can repeat both), so the seed's are not carried on.
-    // A read the roster has not seen yet only waits for the line. Seats without reads (a backend before roster reads) or
-    // not held at that version: not drawn until the line writes.
+    // @@@seed-seat - it becomes who sits at that version, seat by seat, with the roster's join point. The roster version
+    // orders who sits, not how far they read: a read the line drew may be newer than the roster's, so a seat at the seed's
+    // join point keeps the further of the two. That is safe for a rejoin at the same point too: nothing came between leaving
+    // and coming back, so the old read is at most the join point, and nothing at or below it counts the seat. Any other join
+    // point is a new seat and takes the roster's read. Seats without reads (a backend before roster reads) or not held at
+    // that version: not drawn until the line writes.
     const seats = held?.v === known ? held.seats.filter(seat => seat.user_id !== this.accountId) : null
     if (seats?.every(seat => seat.last_read_seq !== undefined && seat.joined_seq !== undefined)) {
+      const read = (seat: HeldSeat) => seat.user_id in seed.memberReadSeqs && (seed.memberJoinSeqs[seat.user_id] ?? null) === seat.joined_seq
+        ? Math.max(seed.memberReadSeqs[seat.user_id]!, seat.last_read_seq!) : seat.last_read_seq!
       this.readSeeds.set(chatId, {
-        memberReadSeqs: Object.fromEntries(seats.map(seat => [seat.user_id, seat.last_read_seq!])),
+        memberReadSeqs: Object.fromEntries(seats.map(seat => [seat.user_id, read(seat)])),
         memberJoinSeqs: Object.fromEntries(seats.flatMap(seat => seat.joined_seq == null ? [] : [[seat.user_id, seat.joined_seq]])),
       })
       this.seedRosters.set(chatId, known)

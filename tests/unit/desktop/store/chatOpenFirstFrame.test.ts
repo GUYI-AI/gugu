@@ -1446,6 +1446,9 @@ describe('roster deltas keep the rings current with no read', () => {
     ['a join after the messages', true, [['user1', null, 0], ['a', null, 3], ['b', null, 1], ['c', 3, 0]], { a: 3, b: 1, c: 0 }, { c: 3 }, '1/2'],
     ['a left and came back, b left', true, [['user1', null, 0], ['a', 3, 0]], { a: 0 }, { a: 3 }, '0/0'],
     ['a leave, from a backend without roster reads', false, [['user1', null, 0], ['b', null, 1]], {}, {}, '0/1'],
+    // Q1395: the roster version orders who sits, not reads; a's read the line drew (3) is newer than the roster's (2).
+    ['a join, and a read the roster is behind on', true, [['user1', null, 0], ['a', null, 2], ['b', null, 1], ['c', 3, 0]], { a: 3, b: 1, c: 0 }, { c: 3 }, '1/2'],
+    ['a leave, and a read the roster is behind on', true, [['user1', null, 0], ['a', null, 2]], { a: 3 }, {}, '1/1 read'],
   ] as const)('a whole read lands with %s after a reopened window drew its seed', async (mode, reads, seats, drawn, joins, answered) => {
     const { bindRosters, announceRosterCells } = await import('../../../../apps/desktop/src/lib/rosterChanges')
     let known = 0, held: ReadonlyArray<readonly [string, number | null, number]> = [['user1', null, 0], ['a', null, 3], ['b', null, 1]]
@@ -1472,12 +1475,13 @@ describe('roster deltas keep the rings current with no read', () => {
     } finally { answer.resolve({}); unbind(); g.harness.cleanup(); readSeqs.mockReset() }
   })
 
-  // gugu-supabase #659 and Q1320 round 5: equal join points (or join times) prove no continuity, a rejoin can repeat
-  // them. The seed takes each seat's join point and read from the whole read, so the old seat's read is never carried on.
+  // gugu-supabase #659 and Q1320 round 5: a rejoin can repeat the join time, and with nothing sent between, the join point.
+  // At another join point the seat is new and the old read is not carried on; at the same one the further read is kept,
+  // and it is at most the join point, so no message after the rejoin is drawn read by them.
   it.each([
     ['at the same join point', 3],
     ['at a later join point (Q1320 round 5: (1, 3) then (3, 0), same joined_at)', 1],
-  ] as const)('a whole read with a seat taken again %s: the old seat\'s read is not carried on', async (_name, firstJoin) => {
+  ] as const)('a whole read with a seat taken again %s: no message after the rejoin is drawn read', async (_name, firstJoin) => {
     const { bindRosters, announceRosterCells } = await import('../../../../apps/desktop/src/lib/rosterChanges')
     const { deriveReadReceipt } = await import('@gugu/core/shared/ui/messageState')
     let known = 0, held: ReadonlyArray<readonly [string, number | null, number]> = [['user1', null, 0], ['a', firstJoin, 3], ['b', null, 1]]
@@ -1499,10 +1503,10 @@ describe('roster deltas keep the rings current with no read', () => {
       known = 1; held = [['user1', null, 0], ['a', 3, 0], ['b', null, 1]] // a left and came back at 3: the new seat has read nothing
       await act(async () => { announceRosterCells('user1', [id]) })
       const frame = framesOf(id).at(-1)!
-      expect(frame.memberReadSeqs).toEqual({ a: 0, b: 1 })
+      expect(frame.memberReadSeqs).toEqual({ a: firstJoin === 3 ? 3 : 0, b: 1 })
       expect(frame.memberJoinSeqs).toEqual({ a: 3 })
       expect(ring('m3')).toBe('0/1') // from before a joined: b only
-      expect(ring('m4')).toBe('0/2') // after the rejoin: the new seat has read nothing
+      expect(ring('m4')).toBe('0/2') // after the rejoin: nothing the new seat counts is read
     } finally { answer.resolve({}); unbind(); g.harness.cleanup(); readSeqs.mockReset() }
   })
 
