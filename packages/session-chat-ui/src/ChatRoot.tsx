@@ -2026,11 +2026,8 @@ export function ChatRoot(props: ChatRootProps) {
       return true;
     };
 
-    const pinDisclosureRow = (target: HTMLElement, itemId: string, index: number) => {
+    const pinDisclosureRow = (itemId: string, index: number) => {
       if (index < 0 || !scrollEl) return;
-      // Opening or closing live steps preserves an existing tail. Readers in history keep the clicked row.
-      if (anchor().kind === 'tail' && props.stickToBottom !== false
-        && target.matches('[data-conversation-process][data-live="true"]')) return;
       const offset = scrollEl.scrollTop - (virt.top(index) + padTop());
       setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
     };
@@ -2041,7 +2038,12 @@ export function ChatRoot(props: ChatRootProps) {
       const collapseTarget = target.closest<HTMLElement>('[data-collapse-id]');
       if (collapseTarget?.dataset.collapseId) {
         const id = collapseTarget.dataset.collapseId;
-        // Pin the row through its height tween. Namespaced toggle IDs can supply a different row anchor.
+        // Every disclosure, opened or closed, keeps a followed tail: the bottom stays and the clicked row moves up.
+        if (anchor().kind === 'tail' && props.stickToBottom !== false) {
+          viewState().toggleCollapsed(id);
+          return;
+        }
+        // Readers in history keep what they clicked. Pin the row through its height tween. Namespaced toggle IDs can supply a different row anchor.
         const anchorId = collapseTarget.dataset.collapseAnchor ?? id;
         const idx = unitIndexOf(anchorId);
         const activity = activityLaneRanges().find(lane => lane.index === idx);
@@ -2063,7 +2065,7 @@ export function ChatRoot(props: ChatRootProps) {
           viewState().toggleCollapsed(id);
           return;
         }
-        pinDisclosureRow(collapseTarget, anchorId, idx);
+        pinDisclosureRow(anchorId, idx);
         viewState().toggleCollapsed(id);
         return;
       }
