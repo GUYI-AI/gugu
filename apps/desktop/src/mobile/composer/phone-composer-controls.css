@@ -33,7 +33,7 @@
 .gg-phone-topic-count {
   position: absolute; top: 1px; left: 28px; height: 16px; min-width: 16px; width: max-content; padding-inline: 4px;
   border-radius: 999px; font-size: var(--font-caption); font-weight: 600; line-height: 16px; text-align: center;
-  color: white; background: var(--danger-solid); box-shadow: 0 0 0 1px var(--bg);
+  color: var(--color-white); background: var(--danger-solid); box-shadow: 0 0 0 1px var(--bg);
 }
 .gg-phone-cast { position: relative; display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; }
 .gg-phone-composer-controls-items .gg-phone-composer-control[data-disconnected] { color: var(--muted-fg); opacity: .55; }
@@ -49,7 +49,7 @@
 
 .gg-phone-target-caption {
   display: flex; gap: 4px; align-items: center; white-space: nowrap; overflow: hidden;
-  font-size: var(--t-button); line-height: var(--l-button); color: var(--muted-fg);
+  font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg);
 }
 .gg-phone-target-caption > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gg-phone-target-caption > span:last-child { flex: none; max-width: 42%; }
