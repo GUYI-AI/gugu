@@ -444,7 +444,7 @@ it('counts a transfer that ran out of retries in another process (NETWORK_ERROR,
 it('asks nothing while the system says it is offline, says a line that drops mid-read at once, and retries while online', async () => {
   const { retryFileDownload, setFileReadsOffline, FileDownloadFailure } = await import('../../../../packages/core/src/cloud/fileDownloadRetry')
   let offline = true
-  setFileReadsOffline(() => offline)
+  setFileReadsOffline(() => offline, { before: true })
   try {
     const failing = vi.fn(async () => { throw network() })
     const said = vi.fn(async () => undefined)
@@ -465,5 +465,8 @@ it('asks nothing while the system says it is offline, says a line that drops mid
     await expect(read).resolves.toBe('answer')
     expect(said).toHaveBeenCalledTimes(2)
     expect(FileDownloadFailure).toBeDefined()
+    // A sampled reading (main's net.isOnline) that says offline wrongly blocks nothing: a read that would succeed does.
+    setFileReadsOffline(() => true)
+    await expect(retryFileDownload(() => ({ stage: 'metadata', url: 'https://backend.example' }), async () => 'answer')).resolves.toBe('answer')
   } finally { setFileReadsOffline(() => false) }
 })

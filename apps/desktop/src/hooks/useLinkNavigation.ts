@@ -69,9 +69,10 @@ function listenForLinkNavigation(readState: () => LinkNavigationState, readTrans
     const isCurrent = () => asked === generation && readState().ownerId === state.ownerId
     const done: Promise<LinkOpenResult> = routeLinkRequest(request, state, isCurrent, readTranslate).catch((error: unknown) => {
       if ((asked !== generation || owner !== readState().ownerId) && request.target.kind !== 'file') return undefined
+      // A file asked for since superseded says nothing, its failure (offline or other) included: the newer one is shown.
+      if (!isCurrent()) throw new OpenSuperseded()
       // A file that did not open is not a deleted message: say so plainly (its cause stays on the error for App pages).
-      // An offline answer for a request since superseded opens nothing.
-      if (error instanceof OpenOffline) throw isCurrent() ? error : new OpenSuperseded()
+      if (error instanceof OpenOffline) throw error
       throw error instanceof OpenSuperseded ? error : targetError(request.target, error, readTranslate())
     }).finally(() => { if (opening?.done === done) opening = null })
     if (file) opening = { file, done }
