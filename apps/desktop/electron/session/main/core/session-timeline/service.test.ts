@@ -2025,9 +2025,9 @@ describe('session timeline service', () => {
       broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'two' } });
       await vi.advanceTimersByTimeAsync(250);
       expect(healthy.mock.calls.map(([e]) => (e as { changed?: Array<{ title: string }> }).changed?.[0]?.title)).toEqual([undefined, 'one', 'two']);
-      // Its base stayed at the first list, so this push still carries the row to it.
+      // After a failed send it gets the whole list, not a delta against a base it may or may not hold.
       expect(flaky).toHaveBeenCalledTimes(3);
-      expect(flaky.mock.calls[2]![0]).toMatchObject({ subscriptionId: 'subs-flaky', changed: [expect.objectContaining({ title: 'two' })] });
+      expect(flaky.mock.calls[2]![0]).toMatchObject({ subscriptionId: 'subs-flaky', full: { sessions: [expect.objectContaining({ title: 'two' })] } });
 
       service.unsubscribeSessions('subs-healthy');
       service.unsubscribeSessions('subs-flaky');
@@ -2041,6 +2041,43 @@ describe('session timeline service', () => {
       expect(later.mock.calls[1]![0].changed[0]).toMatchObject({ title: 'three' });
     } finally {
       for (const id of ['subs-healthy', 'subs-flaky', 'subs-later']) service.unsubscribeSessions(id);
+      service.setSessionStatusFeed(null);
+      vi.useRealTimers();
+    }
+  });
+
+  it('送到一半就抛错(这一份已经到了这个订阅者):下一次推送给它整份,哪怕列表又变回原样', async () => {
+    vi.useFakeTimers();
+    try {
+      service.setSessionStatusFeed(() => () => undefined);
+      state.rows = [row({ title: 'A' })];
+      const shown: Array<{ full?: { sessions: Array<{ title: string }> }; changed?: Array<{ title: string }> }> = [];
+      let failAfterDelivery = true;
+      const viewer = vi.fn((event: object) => {
+        shown.push(event as (typeof shown)[number]);
+        if (failAfterDelivery && !('full' in event)) throw new Error('a later window failed');
+      });
+      expect(await service.subscribeSessions('subs-partial', viewer)).toMatchObject({ ok: true });
+
+      state.rows = [row({ title: 'B' })];
+      broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'B' } });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(shown.at(-1)!.changed![0]!.title).toBe('B');
+
+      // Back to A: the host's last good base is A, so a delta would be empty and the viewer would keep showing B.
+      failAfterDelivery = false;
+      state.rows = [row({ title: 'A' })];
+      broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'A' } });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(shown.at(-1)!.full!.sessions[0]!.title).toBe('A');
+
+      // Resynced: back to deltas.
+      state.rows = [row({ title: 'C' })];
+      broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'C' } });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(shown.at(-1)!.changed![0]!.title).toBe('C');
+    } finally {
+      service.unsubscribeSessions('subs-partial');
       service.setSessionStatusFeed(null);
       vi.useRealTimers();
     }

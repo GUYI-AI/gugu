@@ -671,8 +671,11 @@ function changesSessionList(channel: string, data: unknown): boolean {
   return LISTED_FIELDS.some((field) => field in changes);
 }
 
-/** One subscriber: the list it was last sent; deltas are computed against it. null until its base is out. */
-type SessionsSubscriber = { emit: (event: SessionpageSessionsEvent) => void; last: SessionpageSessionsListResult | null };
+/**
+ * One subscriber: the list it was last sent (deltas are computed against it; null until its base is out), and whether a
+ * send to it failed — then what it holds is unknown (a send can fail after reaching it), so its next push is a full list.
+ */
+type SessionsSubscriber = { emit: (event: SessionpageSessionsEvent) => void; last: SessionpageSessionsListResult | null; resync: boolean };
 const sessionsSubscriptions = new Map<string, SessionsSubscriber>();
 
 /**
@@ -703,13 +706,19 @@ async function pushSessionsOnce(watch: SessionsWatch): Promise<void> {
   log.debug('sessionTimeline: session list pushed', { subscribers: ready.length, listMs: Math.round(performance.now() - startedAt) });
   for (const [subscriptionId, subscriber] of ready) {
     if (sessionsSubscriptions.get(subscriptionId) !== subscriber) continue;
-    // One subscriber's failed send costs only that subscriber this push: its base stays where it was, so the next push
-    // carries this change to it again. ❌ The others miss it, or the pushes stop for everyone.
+    // One subscriber's failed send costs only that subscriber: its next push is a full list, even when nothing changed
+    // (a delta that reached it before the send failed would otherwise leave it on a list the host never sent again).
+    // ❌ The others miss the push, or the pushes stop for everyone.
     try {
-      const delta = sessionListDelta(subscriber.last!, next);
-      if (delta) subscriber.emit({ subscriptionId, ...delta });
+      if (subscriber.resync) subscriber.emit({ subscriptionId, full: next });
+      else {
+        const delta = sessionListDelta(subscriber.last!, next);
+        if (delta) subscriber.emit({ subscriptionId, ...delta });
+      }
       subscriber.last = next;
+      subscriber.resync = false;
     } catch (error) {
+      subscriber.resync = true;
       log.error('sessionTimeline: 会话列表推送没送到', { subscriptionId, error: String(error) });
     }
   }
@@ -780,7 +789,7 @@ export async function subscribeSessions(
   }
   // 先登记、挂上变化来源再算底:算的那一会儿里来了变化,那次推送可能在底出来之前跑而跳过这条(last 还是 null),
   // 所以底推出去之后补排一次。算的那一会儿里退订了,拆的就是这一条(❌ 给死掉的线留一条孤儿)。
-  const mine: SessionsSubscriber = { emit, last: null };
+  const mine: SessionsSubscriber = { emit, last: null, resync: false };
   sessionsSubscriptions.set(subscriptionId, mine);
   watchSessions(sessionStatusFeed);
   const changesBefore = sessionsChanges;

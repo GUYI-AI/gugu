@@ -94,6 +94,8 @@ describe('the answered-Ask record', () => {
     await deliver(event(id, 'start'));
     await deliver(event(id, 'stop'));
     expect(readAnsweredAsks([id]).get(id)).toEqual(ANSWER);
+    // The session list asks for every listed session at once: more ids than SQLite takes as parameters still read.
+    expect(readAnsweredAsks([...Array.from({ length: 40_000 }, (_, i) => `absent-${i}`), id]).get(id)).toEqual(ANSWER);
     expect(vi.mocked(events.emit)).not.toHaveBeenCalledWith(sessionChangedChannel, expect.objectContaining({ changes: { lastAnswered: true } }));
 
     await deliver(event(id, 'start'));
