@@ -427,6 +427,40 @@ describe('每个入口记着上次停在哪一屏(fe-continuity A16)', () => {
     expect(chatsOn(screen)).toEqual(['agent']);
   });
 
+  it('群里摆开的几个智能体收起来后,其中一个没了:剩下的仍在那个群下,点群整组回来', () => {
+    const screen = new ScreenLayoutStore();
+    screen.show(chat('g1'));
+    screen.withinEntry(() => screen.show(s('a')));
+    screen.withinEntry(() => screen.showBeside(s('b')));
+    screen.withinEntry(() => screen.showBeside(s('c')));
+    screen.show(chat('g2'));
+    screen.forgetSession('a');
+    expect(screen.parked[0]?.entry, 'the remaining split keeps its group').toBe(contentKey(chat('g1')));
+    screen.show(chat('g1'));
+    expect(chatsOn(screen)).toEqual(['b', 'c']);
+  });
+
+  it('同时在这屏和一个收起来的组里(从别的群加进来):它没了,两处都放掉', () => {
+    const screen = new ScreenLayoutStore();
+    screen.show(s('x'));
+    screen.showBeside(s('a'));
+    // The state reached when an agent of another group joins this screen: its own group's split, parked, still holds it.
+    const elsewhere = new ScreenLayoutStore();
+    elsewhere.show(s('a'));
+    elsewhere.showBeside(s('b'));
+    elsewhere.showBeside(s('c'));
+    elsewhere.show(s('z'));
+    screen.parked.push(JSON.parse(JSON.stringify(elsewhere.parked[0])));
+    // Control: it is in both places.
+    expect(sessionsOn(screen)).toEqual(['x', 'a']);
+    expect(screen.parkedContents).toContainEqual({ kind: 'session', ...s('a') });
+    screen.forgetSession('a');
+    expect(sessionsOn(screen)).toEqual(['x']);
+    expect(screen.parkedContents).not.toContainEqual({ kind: 'session', ...s('a') });
+    screen.show(s('b'));
+    expect(sessionsOn(screen)).toEqual(['b', 'c']);
+  });
+
   it('回主群(群标题,或在这个群的屏里再点它那一行):回到群本身,记着的那一屏不要了', () => {
     const screen = new ScreenLayoutStore();
     screen.show(chat('g1'));

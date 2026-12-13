@@ -662,7 +662,7 @@ export function windowFocused(windowId: string): void {
 
 /**
  * 这条会话没了(归档、删除):它那块收掉,导航跟到还在屏上的那块。返回它是不是屏上唯一一块(那时由调用方带人离开)。
- * 它不在这屏上、在收起来的组里:从那组拿出来 —— ❌ 留着,切回那组时它那块又摆出来,是一块空白。
+ * 收起来的组里有它(它不在这屏上,或同时在这屏和某个组里):从那些组拿出来 —— ❌ 留着,切回那组时它那块又摆出来,是一块空白。
  */
 export function forgetSessionOnScreen(sessionId: string): boolean {
   const windowed = auxWindows.windowOfSession(sessionId);
@@ -679,6 +679,8 @@ export function forgetSessionOnScreen(sessionId: string): boolean {
   if (screenLayout.order.length > 1) {
     const wasFocused = screenLayout.focusedBlockId === blockId;
     screenLayout.close(blockId);
+    // 屏上这块收了,收起来的组里也可能还有它(从别的群加进来的):那里也放掉。
+    screenLayout.forgetSession(sessionId);
     if (wasFocused) followFocus();
     return false;
   }
