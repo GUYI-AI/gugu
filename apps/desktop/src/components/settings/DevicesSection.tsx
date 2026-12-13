@@ -20,6 +20,7 @@ import {
   type DeviceRowModel,
 } from '../../lib/deviceRowModel'
 import { rendererLogger } from '../../lib/log'
+import { useMobileShell } from '../../hooks/useMobileShell'
 import { useSshSignInStates } from '../../hooks/useSshSignInStates'
 import { useSshLinkProblems, useSshUpgrades } from '../../hooks/useSshLinkProblems'
 import { sshMachineAddresses, sshMachineIdsOf, watchSshMachineAddresses } from '../../lib/sshMachineAddresses'
@@ -74,6 +75,7 @@ export function DevicesSection({
   onUpgrade?: () => void
 } = {}) {
   const { t } = useTranslation('settings')
+  const mobile = useMobileShell()
   const { toast } = useToast()
   const { devices: deviceRows, phones, loading, error, refresh, rename } = useDevicesStore()
   const cloudComputer = useCloudComputer()
@@ -225,7 +227,7 @@ export function DevicesSection({
     {(showTools || (canAddServer && !addingServer)) && (
       <div className="gg-device-tools" data-testid="settings-devices-tools">
         {showTools && <SearchField
-          className="min-w-0 flex-1"
+          className={cn("min-w-0 flex-1", mobile && "rounded-full border-transparent bg-[var(--muted)]")}
           value={query}
           placeholder={t('devices.search')}
           onChange={(e) => setQuery(e.currentTarget.value)}
@@ -236,11 +238,11 @@ export function DevicesSection({
         {canAddServer && !addingServer && <AddServerButton defaultOpen={addMenuFromIntent} onPick={setAddingServer} />}
       </div>
     )}
-    {showTools && <SegmentedTabs items={filterItems} value={filter} onChange={setFilter} variant="underline" ariaLabel={t('devices.filter.label')} />}
+    {showTools && <SegmentedTabs items={filterItems} value={filter} onChange={setFilter} variant={mobile ? "pill" : "underline"} ariaLabel={t('devices.filter.label')} />}
   </>
 
   return (
-    <SettingsPage data-testid={AUTOMATION_TEST_IDS.settingsDevicesPane}>
+    <SettingsPage data-testid={AUTOMATION_TEST_IDS.settingsDevicesPane} className={mobile ? "gap-3" : undefined}>
       {addingServer && (
         <AddServerPanel
           key={relogin?.deviceId ?? 'add'}

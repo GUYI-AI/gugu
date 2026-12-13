@@ -16,12 +16,16 @@ div.gg-phone-capabilities {
 .gg-phone-device-page .gg-settings-card,
 .gg-phone-setup .gg-settings-card,
 .gg-phone-capabilities .gg-settings-card { border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+.gg-phone-capabilities .gg-settings-row + .gg-settings-row,
 .gg-phone-device-page .gg-settings-row + .gg-settings-row,
 .gg-phone-setup .gg-settings-row + .gg-settings-row { border-top: 0; }
+.gg-phone-capabilities .gg-settings-row,
 .gg-phone-device-page .gg-settings-row,
 .gg-phone-setup .gg-settings-row { min-height: 56px; padding-inline: 0; column-gap: 12px; }
+.gg-phone-capabilities .gg-settings-row-title,
 .gg-phone-device-page .gg-settings-row-title,
 .gg-phone-setup .gg-settings-row-title { font-size: var(--font-prose); line-height: var(--lh-prose); }
+.gg-phone-capabilities .gg-settings-row-description,
 .gg-phone-device-page .gg-settings-row-description,
 .gg-phone-setup .gg-settings-row-description,
 .gg-phone-device-page .gg-settings-note,
@@ -95,4 +99,17 @@ div.gg-phone-setup-body { display: flex; flex: 1 1 auto; flex-direction: column;
 @media (max-width: 359px) {
   div.gg-phone-setup-body, .gg-phone-setup-footer { padding-inline: var(--spacing-lg); }
   .gg-phone-setup-field-main { padding-inline: var(--spacing-md); gap: var(--spacing-sm); }
+}
+
+
+.gg-phone-device-page .gg-phone-host-control .gg-settings-row-control > div {
+  gap: var(--spacing-xs);
+}
+.gg-phone-device-page .gg-phone-host-control [data-slot='button'] {
+  border-radius: var(--radius-capsule);
+}
+.gg-phone-capabilities .gg-settings-group + .gg-settings-group,
+.gg-phone-device-page .gg-settings-group + .gg-settings-group {
+  border-top: 1px solid var(--border);
+  padding-top: var(--spacing-lg);
 }

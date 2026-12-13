@@ -4,6 +4,9 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { Button } from '../../components/ui/Button'
+import { IconButton } from '../../components/ui/IconButton'
+import { X } from '@/lib/icons'
+import { useMobileShell } from '../../hooks/useMobileShell'
 import { Sheet } from '../../components/ui/Sheet'
 import { RefreshFailed } from '../../components/ui/RefreshFailed'
 import { MachineLimitNotice } from '../../components/settings/addServer/MachineLimitNotice'
@@ -34,6 +37,7 @@ type Decision = { code: string; busy: boolean; error: string | null; final: { st
  * 执行了登录才点 —— 与网页确认页同一条防钓鱼规矩。点完等云端答了才换结局,❌ 先报「已允许」。
  */
 export function ServerLoginApproveSheet({ code, onDone }: { code: string | null; onDone: () => void }) {
+  const mobile = useMobileShell()
   const { t } = useTranslation('settings')
   const reading = useReplica(serverLoginRequest, code === null ? null : [code])
   const [decision, setDecision] = useState<Decision | null>(null)
@@ -72,7 +76,7 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
         {/* Read before (an earlier open), read again failed: what was read stays, said with a retry (❌ shown as current). */}
         {reading.state === 'value' && code !== null && !decided?.final
           ? <RefreshFailed reading={reading} /> : null}
-        {view.kind === 'request' && <RequestBody view={view} onDecide={(approve) => decide(view.request, approve)} />}
+        {view.kind === 'request' && <RequestBody view={view} onDecide={(approve) => decide(view.request, approve)} onClose={mobile ? onDone : undefined} />}
         {view.kind === 'final' && (
           <>
             <h2 className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t(`devices.approveServer.final.${view.state}.title`)}</h2>
@@ -92,9 +96,11 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
 function RequestBody({
   view,
   onDecide,
+  onClose,
 }: {
   view: Extract<View, { kind: 'request' }>
   onDecide: (approve: boolean) => void
+  onClose?: () => void
 }) {
   const { t } = useTranslation('settings')
   const { machine } = view.request
@@ -107,10 +113,15 @@ function RequestBody({
   ]
   return (
     <>
-      <h2 className="text-[length:var(--font-title)] font-semibold text-[var(--fg)] [overflow-wrap:anywhere]">
-        {t('devices.approveServer.ask', { host })}
-      </h2>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--card)] px-4 py-3 text-[length:var(--font-body)]">
+      <div className="flex items-start gap-2">
+        <h2 className="min-w-0 flex-1 text-[length:var(--font-title)] font-semibold text-[var(--fg)] [overflow-wrap:anywhere]">
+          {t('devices.approveServer.ask', { host })}
+        </h2>
+        {onClose && <IconButton size="sm" aria-label={t('devices.approveServer.close')} disabled={view.busy} onClick={onClose}>
+          <X size={18} />
+        </IconButton>}
+      </div>
+      <dl className={onClose ? "grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-[var(--radius-xl)] bg-[var(--muted)] px-4 py-3 text-[length:var(--font-caption)]" : "grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--card)] px-4 py-3 text-[length:var(--font-body)]"}>
         {rows.filter(([, value]) => value).map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-[var(--text-secondary)]">{label}</dt>
@@ -120,7 +131,7 @@ function RequestBody({
       </dl>
       <p className="text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">{t('devices.approveServer.warning')}</p>
       {view.error && <p className="text-[length:var(--font-body)] text-[var(--danger-fg)]" role="alert">{view.error}</p>}
-      <Button variant="primary" size="lg" disabled={view.busy} onClick={() => onDecide(true)} data-testid="server-login-approve-allow">
+      <Button variant="primary" size="lg" className={onClose ? "rounded-full" : undefined} disabled={view.busy} onClick={() => onDecide(true)} data-testid="server-login-approve-allow">
         {t('devices.approveServer.allow', { host })}
       </Button>
       <Button variant="ghost" size="lg" disabled={view.busy} onClick={() => onDecide(false)} data-testid="server-login-approve-deny">

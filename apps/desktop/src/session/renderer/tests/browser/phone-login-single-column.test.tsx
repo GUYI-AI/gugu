@@ -4,6 +4,7 @@ import { page } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
 import '@/i18n/registerMainCatalog'
+import { AuthContext } from '@/store/auth'
 import '@/styles/tokens.css'
 
 const hostState = vi.hoisted(() => ({ kind: 'capacitor' as 'capacitor' | 'electron' }))
@@ -58,4 +59,27 @@ it('retains the desktop login layout at the same wide size', async () => {
   await until('the desktop login form is ready', () => !!host.querySelector('input[type="email"]'))
   expect(host.querySelector('.gugu-auth-brand')!.getBoundingClientRect().width).toBeGreaterThan(500)
   expect(host.querySelector('input')!.getBoundingClientRect().height).toBe(40)
+})
+
+
+it('shows an expired personal login at the F69 viewport and keeps the team login switch', async () => {
+  hostState.kind = 'capacitor'
+  document.documentElement.setAttribute('data-theme', 'light')
+  await page.viewport(347, 754)
+  await i18n.changeLanguage('zh-CN')
+  root.render(<AuthContext.Provider value={{ user: null, loading: false, status: 'expired', updateUser: vi.fn(), logout: vi.fn() }}>
+    <LoginPage />
+  </AuthContext.Provider>)
+  const rootPage = page.getByTestId('login-page')
+  await expect.element(rootPage).toBeVisible()
+  await expect.element(page.getByRole('alert')).toHaveTextContent(i18n.t('auth.sessionExpired'))
+  expect(rootPage.element().querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe('')
+  expect(rootPage.element().querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+  if (import.meta.env.VITE_PHONE_2694_D_CAPTURE) {
+    await document.fonts.ready
+    console.info('phone-2694-D', { id: 'F69', innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio })
+    await page.screenshot({ path: '__screenshots__/phone-2694-D/F69.png', animations: 'disabled' })
+  }
+  await page.getByRole('button', { name: i18n.t('loginEntry', { ns: 'team' }) }).click()
+  await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
 })

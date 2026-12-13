@@ -23,6 +23,7 @@ import './login/login.css'
 import { TeamAuthPane } from '@/features/team/TeamAuthPane'
 import { teamInvitation } from '@/features/team/invitation'
 import { useMobileShell } from '@/hooks/useMobileShell'
+import { useAuth } from '@/store/auth'
 
 const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 function stepMotion(reduceMotion: boolean, enterFrom: number) {
@@ -36,6 +37,7 @@ function PrimaryButton({ disabled, loading, label }: { disabled: boolean; loadin
 }
 export function LoginPage() {
   const mobile = useMobileShell()
+  const { status: authStatus } = useAuth()
   const { t, i18n } = useTranslation('main')
   const { t: tTeam } = useTranslation('team')
   const invitation = useSyncExternalStore(teamInvitation.subscribe, teamInvitation.getSnapshot)
@@ -136,7 +138,8 @@ export function LoginPage() {
   // AnimatePresence needs the keyed step forms as direct children so it can animate the outgoing form.
   const form = () => {
     const askingEmail = step === 'email'
-    const formError = askingEmail ? error : otpSend.error || error
+    const expired = mobile && authStatus === 'expired' && !registering
+    const formError = askingEmail ? error || (expired ? t('auth.sessionExpired') : '') : otpSend.error || error
     const disabled = otpBlocked || (askingEmail ? !email : otpSend.phase !== 'sent' || otpCode.length !== 6)
     // Our validation uses the app language. Native bubbles can use the OS language and cover the submit button.
     return <motion.form key={step} {...stepMotion(reduceMotion, askingEmail ? -10 : 10)} onSubmit={askingEmail ? handleRequestOtp : handleVerifyOtp} noValidate={askingEmail} className="gugu-auth-form">
@@ -187,7 +190,7 @@ export function LoginPage() {
         onAccepted={confirmed => { setConsent(confirmed); setEmail(''); resetCode() }}
         onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : loginCard()}</div>
   }
-  return <main className="gugu-auth-page" data-mobile={mobile || undefined}>
+  return <main className="gugu-auth-page" data-testid="login-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'}>
       <aside className="gugu-auth-brand" aria-label={t('brand.name')}>
         <AuthBrandMotion />
