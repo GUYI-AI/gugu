@@ -13,20 +13,24 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
     if (!gesture.claim()) return;
     event.preventDefault(); event.stopImmediatePropagation();
   };
-  const listeners: Array<[string, EventListener, AddEventListenerOptions | boolean | undefined]> = [
-    ['pointerdown', gesture.down as EventListener, undefined],
-    ['pointermove', gesture.move as EventListener, undefined],
-    ['contextmenu', context as EventListener, true],
-    ['pointerup', gesture.clear, undefined], ['pointercancel', gesture.clear, undefined], ['pointerleave', gesture.clear, undefined],
-    ['click', gesture.click as EventListener, true],
-    ['touchstart', gesture.touchStart as EventListener, { passive: true }],
-    ['touchend', gesture.touchEnd as EventListener, { passive: false }],
-  ];
-  for (const [type, listener, options] of listeners) bubble.addEventListener(type, listener, options);
+  const pointers = ['pointerup', 'pointercancel', 'pointerleave'] as const;
+  bubble.addEventListener('pointerdown', gesture.down);
+  bubble.addEventListener('pointermove', gesture.move);
+  bubble.addEventListener('contextmenu', context, true);
+  for (const type of pointers) bubble.addEventListener(type, gesture.clear);
+  bubble.addEventListener('click', gesture.click, true);
+  bubble.addEventListener('touchstart', gesture.touchStart, { passive: true });
+  bubble.addEventListener('touchend', gesture.touchEnd, { passive: false });
   bubble.ownerDocument.addEventListener('scroll', gesture.clear, true);
   return () => {
     gesture.clear();
-    for (const [type, listener, options] of listeners) bubble.removeEventListener(type, listener, options);
+    bubble.removeEventListener('pointerdown', gesture.down);
+    bubble.removeEventListener('pointermove', gesture.move);
+    bubble.removeEventListener('contextmenu', context, true);
+    for (const type of pointers) bubble.removeEventListener(type, gesture.clear);
+    bubble.removeEventListener('click', gesture.click, true);
+    bubble.removeEventListener('touchstart', gesture.touchStart);
+    bubble.removeEventListener('touchend', gesture.touchEnd);
     bubble.ownerDocument.removeEventListener('scroll', gesture.clear, true);
   };
 }
