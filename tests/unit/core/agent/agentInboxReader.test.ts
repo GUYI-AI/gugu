@@ -517,6 +517,23 @@ describe('an enqueuing host (session-life)', () => {
       } finally { vi.useRealTimers() }
     })
 
+    it('a sign-out while the first row of a batch is in flight stops the batch: the second row is not said', async () => {
+      const cloud = cloudWith(1, 2)
+      const asked: string[] = []
+      let landed: (() => void) | undefined
+      const { deps } = makeDeps(cloud, { markRead: async (input) => {
+        asked.push(input.messageId)
+        if (asked.length === 1) await new Promise<void>(resolve => { landed = resolve })
+        await cloud.markRead(input)
+      } })
+      const work = markInboxRowsRead(AGENT, [{ row: row(1) }, { row: row(2) }] as never, deps, () => {})
+      await vi.waitFor(() => expect(landed).toBeDefined())
+      forgetInboxReceiptDebts()
+      landed!()
+      await expect(work).rejects.toThrow(/signed out/)
+      expect(asked).toEqual([row(1).id])
+    })
+
     it('a refusal that is neither a network error nor a 5xx is not retried', async () => {
       vi.useFakeTimers()
       try {

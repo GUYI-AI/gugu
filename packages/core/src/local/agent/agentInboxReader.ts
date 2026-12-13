@@ -1190,6 +1190,12 @@ async function settleAccepted(agentUserId: string, sources: readonly AgentInboxS
 const owed = (what: 'read' | 'closed', agentUserId: string, sources: readonly AgentInboxSource[]): string =>
   `${what}:${agentUserId}:${sources.map(source => source.row.id).join(',')}`
 
+/** Between two rows of one batch the account may have signed out: the rest is not this sign-in's to say. It throws,
+ * so the rows stay owed (an accepted row stays unsettled) and the sign-in that owns them says them. */
+function stillSignedIn(era: number): void {
+  if (era !== inboxReceiptEra()) throw new Error('The account signed out before the rest of this batch was said')
+}
+
 const transient = (error: unknown): boolean => {
   const status = (error as { status?: unknown } | null)?.status
   return (typeof status === 'number' && status >= 500) || isTransientNetworkError(error)
@@ -1257,8 +1263,10 @@ export async function closeInboxRows(agentUserId: string, sources: readonly Agen
   reason: InboxRowsClosed['reason']): Promise<void> {
   const messageIds = sources.filter(source => !source.row.app).map(source => source.row.id)
   // One call a row: the cloud function holds one row's lock and nothing else, so it cannot deadlock with another writer.
+  const era = inboxReceiptEra()
   const close = deps.closeRows ?? (async (input: InboxRowsClosed) => {
     for (const messageId of input.messageIds) {
+      stillSignedIn(era)
       await identityRpc('agent_inbox_mark', { p_agent_user_id: input.agentUserId, p_message_id: messageId, p_what: 'closed', p_reason: input.reason }, deps.accessToken)
     }
   })
@@ -1291,10 +1299,12 @@ async function advanceCursor(
       appSeqs.set(key, Math.max(appSeqs.get(key) ?? member.row.app.seq, member.row.app.seq))
     }
   }
+  const era = inboxReceiptEra()
   for (const [chatId, chatMembers] of byChat) {
     const ordered = [...chatMembers].sort((a, b) => a.row.seq - b.row.seq)
     for (const member of ordered) {
       try {
+        stillSignedIn(era)
         if (member.row.app) {
           const seq = appSeqs.get(appKey(member.row.app))
           if (seq === undefined) continue
