@@ -11,6 +11,7 @@ import {
 } from './agentSettingsStyles'
 import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
+import { IconButton } from '../ui/IconButton'
 import { Unknown } from '../ui/Unknown'
 import { Avatar } from '../Avatar'
 import { useMobileShell } from '../../hooks/useMobileShell'
@@ -126,19 +127,20 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
       return (
         <div className="flex shrink-0 flex-col gap-6 px-3 pt-2">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              className="gg-pressable grid size-[var(--control-h-touch)] shrink-0 place-items-center rounded-full border border-[var(--border)] bg-[var(--card)] text-[var(--fg)] shadow-lift"
+            <IconButton
+              size="lg"
+              shape="pill"
+              className="shrink-0 border border-[var(--border)] bg-[var(--card)] text-[var(--fg)] shadow-lift"
               aria-label={mobilePane === 'detail' ? t('settings.back') : t('settings.close')}
               onClick={() => (mobilePane === 'detail' ? setMobilePane('nav') : requestClose())}
             >
               <ChevronLeft size={20} />
-            </button>
+            </IconButton>
             {mobilePane === 'detail' && <h2 className="text-[length:var(--font-body)] font-semibold">{detailTitle}</h2>}
           </div>
           {mobilePane === 'nav' && <div className="flex min-w-0 items-center gap-3 px-2">
             <Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} size="md" isAgent={agent.type === 'agent'} />
-            <div className="flex min-w-0 flex-col gap-0.5">
+            <div className="flex min-w-0 flex-col gap-[var(--spacing-2xs)]">
               <span className="truncate text-[length:var(--font-title)]">{agent.display_name}</span>
               <span className="flex min-w-0 items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]"
                 data-testid="agent-settings-header-status" data-tone={headerStatus.tone ?? undefined}>

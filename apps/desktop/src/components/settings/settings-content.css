@@ -122,7 +122,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   padding-inline: 12px;
 }
 :is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group > .gg-settings-card {
-  border: 0;
+  border-width: 0;
   border-radius: 0;
   overflow: visible;
 }
@@ -151,7 +151,9 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   min-width: 0;
   min-height: 80px;
   resize: vertical;
-  border: 1px solid transparent;
+  border-width: 1px;
+  border-style: solid;
+  border-color: transparent;
   border-radius: var(--radius-xl);
   background: var(--muted);
   padding: 12px 16px;

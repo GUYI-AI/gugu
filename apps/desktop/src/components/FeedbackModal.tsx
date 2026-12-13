@@ -299,7 +299,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
         </div>
 
         {/* 底部:取消 / 提交 */}
-        <div className={mobile ? "mt-3 flex flex-col items-stretch gap-2" : "flex justify-end gap-2.5"}>
+        <div className={mobile ? "mt-3 flex-col items-stretch" : undefined} style={{ display: 'flex', justifyContent: 'flex-end', gap: mobile ? 8 : 10 }}>
           <Button
             variant={mobile ? 'ghost' : 'secondary'}
             size={mobile ? 'lg' : 'sm'}
