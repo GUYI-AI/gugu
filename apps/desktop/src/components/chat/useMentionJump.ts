@@ -14,10 +14,12 @@ export type MentionJumpScope = {
   accountId: string | null | undefined
   /** The main line is the one drawn here. */
   presented: boolean
+  /** This conversation's open has settled: what its snapshot holds is read, and what comes after lands live. */
+  opened: boolean
 }
 type Input = MentionJumpScope & {
   chatId: string | null | undefined
-  /** This opening's entry: the list's first_call and the tail as they were when it opened. */
+  /** This opening's entry: the list's first_call as it opened, and the opening's generation. */
   entry: CapturedUnreadEntry | null | undefined
   messages: readonly MessageItem[]
   isAtBottomRef: RefObject<boolean>
@@ -43,7 +45,7 @@ export type MentionPill = { count: number | null; below: boolean; busy: boolean;
  * both end. Jumping does not run the first-unread window/commit path: that path writes the read watermark.
  */
 export function useMentionJump(input: Input) {
-  const { accountId, chatId, entry, messages, presented, isAtBottomRef, atTail, landed, scrollerRef, onError } = input
+  const { accountId, chatId, entry, messages, presented, opened, isAtBottomRef, atTail, landed, scrollerRef, onError } = input
   const [cursor, setCursor] = useState<CallStopCursor | null>(null)
   const [busy, setBusy] = useState(false)
   const [below, setBelow] = useState(false)
@@ -60,10 +62,13 @@ export function useMentionJump(input: Input) {
   useEffect(() => {
     if (!entry || entry.chatId !== chatId) return
     leftBottomRef.current = false
-    setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.through))
+    setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.generation))
   }, [entry, chatId])
-  const answer = valueOf(useReplica(openingCalls, cursor?.first != null ? [cursor.chatId, cursor.first, cursor.tail] : null))
-  const stops = callStops(cursor, answer)
+  const answer = valueOf(useReplica(openingCalls, cursor?.first != null && opened ? [cursor.chatId, cursor.first, cursor.generation] : null))
+  // A render can come before the effects above catch up with another conversation or a new opening: it draws nothing of
+  // the one before.
+  const current = !!cursor && cursor.chatId === chatId && (!entry || entry.chatId !== chatId || entry.generation === cursor.generation)
+  const stops = current ? callStops(cursor, answer) : null
   const stopsRef = useRef(stops)
   stopsRef.current = stops
   useEffect(() => watchLiveCalls((calls) => {
@@ -94,7 +99,7 @@ export function useMentionJump(input: Input) {
   // placed instead of hiding the pill meanwhile.
   const appActive = useAppActive()
   const stop = stops?.[0]
-  const ahead = callStopsAhead(cursor, answer, messages, accountId).join(' ')
+  const ahead = callStopsAhead(current ? cursor : null, answer, messages, accountId).join(' ')
   const opening = cursor?.opening ?? null
   const placedRef = useRef<{ opening: object | null; seqs: Set<number>; drawn: boolean }>({ opening: null, seqs: new Set(), drawn: false })
   if (placedRef.current.opening !== opening) placedRef.current = { opening, seqs: new Set(), drawn: false }

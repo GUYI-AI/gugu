@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { callStops, callStopsAhead, callsThrough, startCallStops, takeCallStop, withLiveCalls } from '../../../../apps/desktop/src/lib/messages/callStopCursor'
+import { callStops, callStopsAhead, startCallStops, takeCallStop, withLiveCalls } from '../../../../apps/desktop/src/lib/messages/callStopCursor'
 import { liveCallsOf } from '../../../../apps/desktop/src/lib/messages/liveCalls'
 import type { ChannelMessage } from '../../../../apps/desktop/src/lib/channelMessageRow'
 
@@ -60,10 +60,6 @@ describe('the pill counts only the server\'s calls of the opening and the calls 
     expect(callStopsAhead(takeCallStop(cursor, 41), [7, 21, 41], rows, 'me')).toEqual([7, 21, 45])
   })
 
-  it('a row\'s calls cover its public tail, or a later call that reached only me', () => {
-    expect(callsThrough({ next_message_seq: 41, latest_call: null })).toBe(40)
-    expect(callsThrough({ next_message_seq: 41, latest_call: { message_id: 'm42', seq: 42, chat_id: 'c', created_at: '', preview: '' } })).toBe(42)
-  })
 })
 
 describe('the server\'s answer for an opening', () => {

@@ -251,7 +251,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     line: { messages, messageWindow, unreadEntry, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
     chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
     viewportKey, remember: true, navigate: surfaceVisible, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
-  }, { accountId: user?.id, presented: surfaceVisible && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface && !threadScope.isOpen })
+  }, { accountId: user?.id, opened: messageWindowReady, presented: surfaceVisible && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface && !threadScope.isOpen })
 
   // #1708 来源消息(群右栏工作区 App 的 gugu.showMessage):不在加载段里的先按锚点载进来,再定位 + 闪烁;载不到 → fail-loud toast。
   const showMessage = useSourceMessageReveal({

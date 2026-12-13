@@ -40,8 +40,9 @@ const clickTo = async (n:number) => {
 }
 const cleanups: (()=>void)[] = []
 afterEach(()=>{for(const cleanup of cleanups.splice(0))cleanup();harness.cleanup();vi.mocked(readNextCalls).mockReset()})
-// The server's calls of the opening (readNextCalls pages them), and a promise the answer waits for (a slow server).
-type Server = { calls?: number[]; answer?: Promise<void> }
+// The server's calls when asked (readNextCalls pages them), a promise the answer waits for (a slow server), and whether
+// the conversation's open has settled (false: the test settles it).
+type Server = { calls?: number[]; answer?: Promise<void>; opened?: boolean }
 async function open(width:number, count:number, second:number, race=false, server:Server={}) {
   await page.viewport(width,700)
   harness=createReactHarness()
@@ -55,13 +56,13 @@ async function open(width:number, count:number, second:number, race=false, serve
     return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group')}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="mention-opening" mobile={width===375}/></div></ChatStoreProvider>
   }
   const list = rows(second)
-  const show = async (entry?: CapturedUnreadEntry | null, messages = list) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages, unreadEntry:entry??null,jumpToUnreadEntry:vi.fn()}})
+  const view={opened:server.opened??true}
+  const show = async (entry?: CapturedUnreadEntry | null, messages = list) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages, messageWindowReady:view.opened, unreadEntry:entry??null,jumpToUnreadEntry:vi.fn()}})
   await show()
   await act(async()=>nav.beginChatOpen('group'))
   const entry=nav!.entryFor('group')!
   expect(entry.calls).toBe(count)
-  const calls=server.calls??[7,second]
-  vi.mocked(readNextCalls).mockImplementation(async(_,after) => { await server.answer; return calls.filter(n=>n>after) })
+  vi.mocked(readNextCalls).mockImplementation(async(_,after) => { const calls=server.calls??[7,second]; await server.answer; return calls.filter(n=>n>after) })
   if(race){
     // The open response already includes the queued event: only the server's calls of the opening hold it.
     const announced=vi.fn()
@@ -87,11 +88,11 @@ async function open(width:number, count:number, second:number, race=false, serve
     nav!.finishChatOpen('group')
   }
   await show(entry)
-  await until('pill and tail',()=>(!!server.answer||!!pill()) && !!rect(40))
+  await until('pill and tail',()=>(!!server.answer||!view.opened||!!pill()) && !!rect(40))
   await settled()
   expect(nav!.entryFor('group')).toBe(entry)
   expect(sees(7)).toBe(false)
-  return {entry,show,chatsRef,list}
+  return {entry,show,chatsRef,list,view,nav:()=>nav}
 }
 it.each([1100,375])('open snapshot overtakes the captured count at %i', async width=>{
   await open(width,1,21,true)
@@ -317,6 +318,55 @@ it.each([1100,375])('a newer mention landing after the answer joins the pill at 
   expect(readNextCalls).toHaveBeenCalledOnce()
 })
 
+// The opening's calls are read once its open has settled: a mention the open's snapshot absorbs (so it never lands live)
+// is in the answer, whether it arrived before or after the opening began (Dot's review, the read/live gap).
+it.each([1100,375])('a mention absorbed by the open snapshot is in the answer at %i', async width=>{
+  const server:Server={calls:[7],opened:false}
+  const {entry,show,chatsRef,view}=await open(width,1,21,false,server)
+  for(let i=0;i<10;i++) await new Promise(requestAnimationFrame)
+  expect(readNextCalls).not.toHaveBeenCalled()
+  expect(pill()).toBeNull()
+  // 21 arrives while the open is on its way; the snapshot covers it, so no live call is announced.
+  server.calls=[7,21]
+  chatsRef.current=[listed(2)]
+  view.opened=true
+  await show(entry)
+  await until('the answer is drawn',()=>!!pill())
+  await settled()
+  expect(pill()?.textContent).toContain('2 mentions')
+  await clickTo(7)
+  expect(pill()?.textContent).toContain('1 mention')
+  await clickTo(21)
+  expect(pill()).toBeNull()
+  expect(readNextCalls).toHaveBeenCalledOnce()
+})
+
+// Every opening reads its own calls: reopening with the same first call never shows the previous opening's answer, settled
+// or still on its way (Dot's review: 21 retracted between the openings).
+it.each([[1100,'settled'],[375,'settled'],[1100,'in flight'],[375,'in flight']] as const)('a reopening reads its own calls at %i, previous read %s', async(width,previous)=>{
+  const held=Promise.withResolvers<void>()
+  const server:Server={calls:[7,21],...previous==='in flight'?{answer:held.promise}:{}}
+  const {show,nav}=await open(width,2,21,false,server)
+  if(previous==='settled') expect(pill()?.textContent).toContain('2 mentions')
+  server.calls=[7]
+  server.answer=undefined
+  const labels:string[]=[]
+  const changes=new MutationObserver(()=>labels.push(pill()?.textContent??'none'))
+  changes.observe(document.body,{subtree:true,childList:true,characterData:true})
+  cleanups.push(()=>changes.disconnect())
+  await act(async()=>nav().beginChatOpen('group'))
+  const reopened=nav().entryFor('group')!
+  await show(reopened)
+  await until('the reopening\'s answer is drawn',()=>!!pill())
+  held.resolve()
+  await settled()
+  expect(pill()?.textContent).toContain('1 mention')
+  expect(labels.filter(text=>text.includes('2 mentions'))).toEqual([])
+  expect(readNextCalls).toHaveBeenCalledTimes(2)
+  await clickTo(7)
+  expect(pill()).toBeNull()
+})
+
 // A mention seen in passing is taken from the pill, and only it: the one not yet seen stays, now below.
 it.each([1100,375])('a mention seen in passing leaves the one not yet seen at %i', async width=>{
   await open(width,2,21)
@@ -402,7 +452,7 @@ async function openPagedMentions() {
   }
   vi.mocked(readNextCalls).mockImplementation(async(_,after)=>pagedMentions.filter(n=>n>after).slice(0,20))
   const consume=vi.fn()
-  const unreadEntry:CapturedUnreadEntry={chatId:'group',calls:25,through:69,
+  const unreadEntry:CapturedUnreadEntry={chatId:'group',calls:25,generation:1,
     locator:{message_id:'m20',message_seq:20,first_call:first},consume}
   await renderWithAppProviders(harness,<Content/>,{chat:{chats:[group],activeChat:group,activeChatId:'group',unreadEntry}})
   await until('the opening mention pill is present',()=>!!pill() && !!rect(40))

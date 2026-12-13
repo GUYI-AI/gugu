@@ -1,4 +1,4 @@
-import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { callAlbum, callsMe, type LiveCall } from './liveCalls'
 
 /**
@@ -13,10 +13,10 @@ export type CallStopCursor = {
   chatId: string
   /** The same object for the whole opening: a press still current when calls join or stops are taken. */
   opening: object
-  /** This opening's first call, null for none (or dismissed), and the conversation's tail as it opened (callsThrough):
-   * together they name the server's answer for this opening. */
+  /** This opening's first call, null for none (or dismissed), and the opening's generation: together they name the
+   * server's answer for this opening. */
   first: number | null
-  tail: number
+  generation: number
   /** Calls that landed on the open conversation since it opened. */
   live: readonly number[]
   /** The sends (sender:send_group_id) already a live stop: the other files of one send are not another. */
@@ -25,16 +25,8 @@ export type CallStopCursor = {
   taken: ReadonlySet<number>
 }
 
-export function startCallStops(chatId: string, first: number | null, tail = 0): CallStopCursor {
-  return { chatId, opening: {}, first, tail, live: [], albums: new Set(), taken: new Set() }
-}
-
-/**
- * The last seq a list row's calls cover: its public tail, or a later call that reached only me (a whisper in a group
- * moves the calls and `latest_call`, never the group's tail).
- */
-export function callsThrough(chat: Pick<ChatItem, 'next_message_seq' | 'latest_call'>): number {
-  return Math.max(chat.next_message_seq - 1, chat.latest_call?.seq ?? 0)
+export function startCallStops(chatId: string, first: number | null, generation = 0): CallStopCursor {
+  return { chatId, opening: {}, first, generation, live: [], albums: new Set(), taken: new Set() }
 }
 
 export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]): CallStopCursor {

@@ -11,9 +11,11 @@ import {
 } from '../chatUnreadLocator'
 import { getUnreadLocatorWindow } from '../chatUnreadLocatorMessages'
 import { commitUnreadLocatorWindow, type UnreadLocatorCommit } from '../chatUnreadLocatorWindow'
-import { callsThrough } from './callStopCursor'
 
 type User = { id: string }
+
+/** Openings so far, for each entry's `generation`. */
+let openings = 0
 type CancelChatOpenRef = MutableRefObject<(chatId: string, error: Error) => void>
 
 type Deps = {
@@ -144,7 +146,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
       // Something calling on you: the pill says how many and lands on the first of them; otherwise on the first unread.
       const calls = locator.first_call ? chat.calls : 0
       const saved = locator.first_call ? { ...locator, message_id: locator.first_call.message_id, message_seq: locator.first_call.seq } : locator
-      const entry = { chatId, epoch: getMessageSnapshotEpoch(chatId), locator: saved, calls, through: callsThrough(chat), consume: () => consumeUnreadEntry(chatId, saved) }
+      const entry = { chatId, epoch: getMessageSnapshotEpoch(chatId), locator: saved, calls, generation: ++openings, consume: () => consumeUnreadEntry(chatId, saved) }
       setUnreadEntries((previous) => ({ ...previous, [chatId]: entry }))
     } else dropUnreadEntry(chatId) // an opening with nothing new has no first unread: an earlier opening's pill goes
   }, [deps.chatsRef, getMessageSnapshotEpoch, consumeUnreadEntry, dropUnreadEntry])
