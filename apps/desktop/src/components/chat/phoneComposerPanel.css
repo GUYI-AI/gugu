@@ -1,10 +1,17 @@
+/* Replace the 40px session row at both ends of the existing keyboard motion. IME overlap can hide the tray body,
+   but the row's space still has to be handed off. Only the phone composer exposes data-phone-panel-open. */
+[data-slot='composer'][data-phone-panel-open]:has([data-phone-composer-controls]:not([hidden])) ~ .gg-phone-composer-panel {
+  --gg-phone-picker-row-floor: 40px;
+}
+
 /* The keyboard's slot, measured: both pickers fill the same height (use-phone-picker-transition.ts). */
 .gg-phone-composer-panel {
   display: flex;
   flex-direction: column;
   flex: none;
   box-sizing: border-box;
-  block-size: max(0px, calc(var(--gg-phone-picker-height) - var(--gg-phone-picker-occupied)));
+  --gg-phone-picker-rest: calc(var(--gg-phone-picker-row-floor, 0px) + env(safe-area-inset-bottom, 0px));
+  block-size: max(var(--gg-phone-picker-row-floor, 0px), calc(var(--gg-phone-picker-height) - var(--gg-phone-picker-occupied)));
   /* Bleed the panel to the viewport edges. */
   margin-inline: calc(-1 * var(--phone-chat-dock-inline-inset, 0px));
   padding-bottom: env(safe-area-inset-bottom);
@@ -27,10 +34,10 @@
 
 /* Opened with no keyboard up, the tray rises like one: from the safe area the closed dock already left below the editor. */
 .gg-phone-composer-panel[data-phone-panel-motion='rises'] { animation: gg-phone-panel-rise var(--transition-phone-keyboard); }
-@keyframes gg-phone-panel-rise { from { block-size: env(safe-area-inset-bottom, 0px); } }
+@keyframes gg-phone-panel-rise { from { block-size: var(--gg-phone-picker-rest); } }
 /* Closed, it falls the same way back to that safe area; opened again meanwhile, it turns round where it is. */
 .gg-phone-composer-panel:is([data-phone-panel-motion='falls'], [data-phone-panel-motion='returns']) { transition: block-size var(--transition-phone-keyboard); }
-.gg-phone-composer-panel[data-phone-panel-motion='falls'] { block-size: env(safe-area-inset-bottom, 0px); }
+.gg-phone-composer-panel[data-phone-panel-motion='falls'] { block-size: var(--gg-phone-picker-rest); }
 @media (prefers-reduced-motion: reduce) { .gg-phone-composer-panel[data-phone-panel-motion] { animation: none; transition: none; } }
 .gg-phone-composer-panel > .gg-phone-composer-panel-scroll {
   flex: none;

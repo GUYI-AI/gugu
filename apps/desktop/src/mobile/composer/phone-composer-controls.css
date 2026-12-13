@@ -1,16 +1,13 @@
 /* Conversation keys are a separate band, independent of draft text, focus and IME. */
 .gg-phone-composer-controls { min-width: 0; width: 100%; flex: none; }
-.gg-phone-composer-controls[hidden], [data-phone-expanded] .gg-phone-composer-controls { display: none; }
+.gg-phone-composer-controls[hidden],
+[data-phone-expanded] .gg-phone-composer-controls,
+[data-phone-panel-open] .gg-phone-composer-controls { display: none; }
 /* The expanded editor covers the hidden session row; its Send and Expand keys keep their compact bottom edge. */
 [data-phone-expanded]:has(.gg-phone-composer-controls:not([hidden])) { --gg-phone-expanded-session-row: 40px; }
 .gg-phone-composer-controls-items {
   display: flex; align-items: center; justify-content: space-evenly;
   width: 100%; height: 40px; min-height: 0; gap: 0;
-  /* CSS keeps visibility visible until the exit ends, while the row loses height with the picker. */
-  transition: height var(--transition-phone-keyboard), opacity var(--transition-phone-keyboard), visibility var(--transition-phone-keyboard);
-}
-[data-phone-panel-open] .gg-phone-composer-controls-items {
-  height: 0; opacity: 0; visibility: hidden; pointer-events: none;
 }
 .gg-phone-composer-controls-items .gg-phone-composer-control {
   flex: 0 0 44px; width: 44px; min-width: 44px; height: 40px; min-height: 40px; position: relative;
@@ -43,7 +40,6 @@
 }
 @keyframes gg-phone-cast-scan { to { transform: translateY(10px); } }
 @media (prefers-reduced-motion: reduce) {
-  .gg-phone-composer-controls-items { transition: none; }
   [data-live-window-toggle][data-running]:not([data-disconnected]) .gg-phone-cast::after { animation: none; transform: translateY(5px); }
 }
 

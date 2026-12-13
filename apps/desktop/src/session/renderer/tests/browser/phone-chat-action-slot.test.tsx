@@ -4,6 +4,7 @@ import { readRecentPhotoFile } from '@/mobile/phone-device/recentPhotos'
 import { registerImageViewerHost, type ImageViewerItem } from '@/lib/imageViewer'
 import { cdp, page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
+import { pressBack } from '@/components/ui/sheetStack'
 import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
 import { SessionConversation } from '@/components/session-watch/SessionConversation'
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
@@ -823,13 +824,67 @@ it.each([
   }
 })
 
+it('C F40 motion: one picker height replaces the session row on the measured viewport', async () => {
+  const { root } = await mount('im', 'light', true, { width: 348, height: 694 })
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+  const u = view(root)
+  const row = u.get('[data-phone-composer-controls]')
+  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
+  const top = () => u.input.getBoundingClientRect().top
+  const home = top()
+  expect(row.getBoundingClientRect().height).toBe(40)
+  await capture('C-F40-motion-00-closed-348x694')
+
+  await act(async () => { u.expression().click() })
+  const track = async (name: string, start: number, end: number) => {
+    const tray = panel()!
+    const move = tray.getAnimations()[0]
+    expect(move).toBeDefined()
+    move.pause()
+    expect(Number(move.effect!.getTiming().duration)).toBe(250)
+    const samples: number[] = []
+    for (const time of [0, 125, 249.9]) {
+      move.currentTime = time
+      const size = tray.getBoundingClientRect().height
+      samples.push(size)
+      expect(row.getBoundingClientRect().height).toBe(0)
+      expect(top() + size).toBeCloseTo(home + 40, 0)
+      await capture(`C-F40-motion-${name}-${Math.round(time)}ms-348x694`)
+    }
+    expect(samples[0]).toBeCloseTo(start, 0)
+    expect(samples[2]).toBeCloseTo(end, 0)
+    expect(samples[1]).toBeGreaterThan(Math.min(start, end))
+    expect(samples[1]).toBeLessThan(Math.max(start, end))
+    move.finish()
+  }
+  await track('01-open', 40, 296)
+  await until('emoji tray reached its final height', () => panel()?.getBoundingClientRect().height === 296)
+  await act(async () => { pressBack() })
+  await track('02-close', 296, 40)
+  await until('the row retakes the slot after the last frame', () => !panel() && row.getBoundingClientRect().height === 40)
+  expect(top()).toBeCloseTo(home, 0)
+  await capture('C-F40-motion-03-closed-348x694')
+})
+
 it('returns focus and releases the attachment tray even without a resize', async () => {
   const { root } = await mount('im', 'light', true)
   await page.viewport(375, 808)
   const u = view(root)
-  const panel = () => root.querySelector('[data-testid="chat-composer-phone-panel"]')
+  const panel = () => root.querySelector<HTMLElement>('[data-testid="chat-composer-phone-panel"]')
   await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })) })
-  await page.elementLocator(u.attach()).click()
+  await settle()
+  const top = () => u.input.getBoundingClientRect().top
+  const rest = top()
+  await act(async () => { u.attach().click() })
+  const rise = panel()?.getAnimations()[0]
+  expect(rise).toBeDefined()
+  if (rise) {
+    rise.pause()
+    rise.currentTime = 0
+    // The picker replaces the session keys at the first frame; it must not briefly drop the input.
+    expect(top()).toBeCloseTo(rest, 0)
+    rise.play()
+  }
   await until('attachment tray is up', () => panel()?.getBoundingClientRect().height === 296)
   await page.elementLocator(u.attach()).click()
   await until('hardware keyboard releases the tray', () => !panel())

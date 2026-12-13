@@ -82,7 +82,8 @@ export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, 
   const controls = panelOpen ? panelId : undefined
   const keyboardLabel = t(attachOpen ? 'composerExpressions.keyboard' : 'composer.attach')
   const actions = {
-    panelOpen,
+    // The tray replaces the session row until its final frame, including while it falls.
+    panelOpen: shown,
     expressions: <PhoneComposerExpressionButton open={expressionsOpen} disabled={!enabled} controls={controls} onClick={() => toggle('expressions')} />,
     attachment: <ComposerToolbarButton title={keyboardLabel} aria-label={keyboardLabel} aria-controls={controls} aria-expanded={attachOpen}
       disabled={!enabled} data-testid="chat-composer-attach-menu" data-phone-attachment="" data-phone-keyboard={attachOpen || undefined}
