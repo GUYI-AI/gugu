@@ -85,6 +85,16 @@ final class IOSShellThemeTests: XCTestCase {
         let web = try XCTUnwrap(controller.webView)
         for _ in 0..<120 where web.isLoading { try await Task.sleep(nanoseconds: 250_000_000) }
         XCTAssertFalse(web.isOpaque, "An opaque web view flashes white before a dark page paints")
+        // The page tells the shell its own theme once as it boots (startShellChromeTone), which can land after `isLoading` ends
+        // and after a call below. Wait for the app to render and that call to reach the window before driving it.
+        let pagePreference = try await web.callAsyncJavaScript("for (let i = 0; i < 120 && !document.getElementById('root')?.childElementCount; i++) await new Promise(r => setTimeout(r, 250)); return document.documentElement.dataset.themePreference ?? null",
+                                                               arguments: [:], in: nil, contentWorld: .page) as? String
+        let pageStyle = try XCTUnwrap(GuguShellTheme.style(pagePreference), "the page has no theme preference yet")
+        let booted = ProcessInfo.processInfo.systemUptime + 3
+        while controller.view.window?.overrideUserInterfaceStyle != pageStyle, ProcessInfo.processInfo.systemUptime < booted {
+            try await Task.sleep(nanoseconds: 16_000_000)
+        }
+        XCTAssertEqual(controller.view.window?.overrideUserInterfaceStyle, pageStyle)
         // One of the two is opposite to the system's appearance: the window then carries a saved theme the system does not
         // have, as at a cold start with them different (the scene delegate sets the same override from the saved one).
         let system = try XCTUnwrap(controller.view.window?.windowScene).traitCollection.userInterfaceStyle
