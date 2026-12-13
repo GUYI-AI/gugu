@@ -14,7 +14,7 @@ vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error:
 vi.mock('./native-prompt-receipts', () => ({ keepNativePromptReceipts: (sessionId: string, turn: unknown) => mocks.receipts.push({ sessionId, turn }) }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { commitLeftRunningTurns, journalCommittedTurn, journalLocator, journalTurns, keepHistoryAcrossRestart, keepRunningTurn } = await import('./session-journal');
+const { commitLeftRunningTurns, journalCommittedTurn, journalLocator, journalTurns, keepHistoryAcrossRestart, keepRunningTurn, revertJournal } = await import('./session-journal');
 
 beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); mocks.receipts = []; });
 afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
@@ -110,6 +110,18 @@ it('keeps a recorded turn with its terminals, and a terminal exiting later as th
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'backfill', turn: { ...failed, terminals: [exited] } });
   expect(await ids()).toEqual(['S:turn:7@1000', 'S:turn:7@1000']);
   expect((await journalTurns('S'))[0]!.terminals).toEqual([exited]);
+});
+
+// A revert point the runtime learns once the turn has committed (a late receipt) revises the turn: a line of its own,
+// so the journal, which an ACP session's turns are read from, holds the point and can be reverted to it.
+it('keeps a revert point learned after the turn committed, and reverts to it', async () => {
+  const anchored = { ...failed, items: failed.items.map((item, index) => index === 0 ? { ...item, revertAnchor: 'native-7' } : item) } as TranscriptTurn;
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'claude', source: 'live', turn: failed });
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'claude', source: 'revision', turn: anchored });
+  expect(await ids()).toEqual(['S:turn:7@1000', 'S:turn:7@1000']);
+  expect(await journalTurns('S')).toEqual([anchored]);
+  await revertJournal('S', 'native-7');
+  expect(await journalTurns('S')).toEqual([]);
 });
 
 const live = (startedAt: number): TranscriptTurn => ({ ...committed(undefined), startedAt, outcome: undefined, endedAt: undefined });
