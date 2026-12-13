@@ -25,6 +25,8 @@ let seen: Array<{ path: string; at: number; old: boolean; status: number }> = []
 let refused = new Map<string, number>()
 /** Whether the refresh token is still taken. */
 let renewal: 'ok' | 'revoked' = 'ok'
+/** How long reading who I am takes (a REST read of my identity row, up to its 15 s budget on a slow link). */
+let identityReadMs = 0
 let stopCoordinator = () => {}
 
 beforeEach(() => {
@@ -33,6 +35,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW)
   seen = []
   renewal = 'ok'
+  identityReadMs = 0
   window.localStorage.clear()
   const later = <T>(ms: number, value: () => T) => new Promise<T>(resolve => setTimeout(() => resolve(value()), ms))
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -75,7 +78,7 @@ async function start(stored: string) {
     restoreSession: (value) => supabase.auth.setSession(value),
     onAuthStateChange: (listener) => supabase.auth.onAuthStateChange((event, value) => listener(event, value)),
     signOut: async () => ({ error: null }),
-    hydrateUser: async (value) => ({ id: value.id, email: value.email ?? '', nickname: 'A', bio: null }),
+    hydrateUser: (value) => new Promise(resolve => setTimeout(() => resolve({ id: value.id, email: value.email ?? '', nickname: 'A', bio: null }), identityReadMs)),
     publishSession: publishRendererSession,
     writeMirror: async () => {},
     clearMirror: async () => {},
@@ -152,4 +155,23 @@ it('started with a live sign-in and read during the restore: not renewed, and wh
   const user = coordinator.getSnapshot().user
   expect({ renewals: renewals(), errors: answers.filter(answer => answer.error).length, nickname: user?.nickname, pending: user?.identityPending ?? false })
     .toEqual({ renewals: 0, errors: 0, nickname: 'A', pending: false })
+})
+
+it('started with a sign-in about to expire and a slow read of who I am: the renewal on the coordinator\'s timer lands meanwhile, and who I am is still read', async () => {
+  refused = new Map()
+  identityReadMs = 3_000
+  const { coordinator } = await start(jwt(Math.floor(NOW / 1000) + 100, 'soon'))
+  await vi.advanceTimersByTimeAsync(20_000)
+  const user = coordinator.getSnapshot().user
+  expect({ renewals: renewals(), nickname: user?.nickname, pending: user?.identityPending ?? false }).toEqual({ renewals: 1, nickname: 'A', pending: false })
+})
+
+it('the same, with a read during the restore: renewed once, and who I am is still read', async () => {
+  refused = new Map()
+  identityReadMs = 3_000
+  const { chatDb, coordinator } = await start(jwt(Math.floor(NOW / 1000) + 100, 'soon'))
+  await readAt(chatDb, [10])
+  await vi.advanceTimersByTimeAsync(20_000)
+  const user = coordinator.getSnapshot().user
+  expect({ renewals: renewals(), nickname: user?.nickname, pending: user?.identityPending ?? false }).toEqual({ renewals: 1, nickname: 'A', pending: false })
 })

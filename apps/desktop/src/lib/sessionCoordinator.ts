@@ -503,6 +503,7 @@ export class SessionCoordinator {
     const work = sessionWork(generation, session)
     let accepted!: () => void
     const accepting = this.accepting = new Promise<void>((resolve) => { accepted = resolve })
+    let user: AuthUser
     try {
       try { await this.deps.commitPersistedSession(session, this.generationAbort.signal) }
       catch (error) { if (this.generationIsCurrent(generation)) this.degrade(errorOf(error, 'Session persistence failed')); throw error }
@@ -516,11 +517,15 @@ export class SessionCoordinator {
       else resetAuthSessionBoundary()
       this.deps.publishSession(event, session)
       const warning = this.deps.getPersistedSessionState().warning
-      this.setSnapshot({ status: warning ? 'degraded' : 'authenticated', session, user: previous ?? userFromSession(session), error: warning })
+      user = previous ?? userFromSession(session)
+      this.setSnapshot({ status: warning ? 'degraded' : 'authenticated', session, user, error: warning })
       this.scheduleRefresh(session)
     } finally { release(); onPublished?.(); accepted(); if (this.accepting === accepting) this.accepting = null }
     await this.setMirrorDesired(session, work)
-    if (validate) await this.validateSession(session, generation)
+    // @@@identity-read-survives-generation A new generation drops the identity read in flight (its work is stale). The user
+    // handed out is then still the placeholder: read it for this generation, whatever the acceptance (a refresh landing
+    // during the start's read), ❌ leave the placeholder (my name stays empty in my menu for the whole run).
+    if (validate || user.identityPending) await this.validateSession(session, generation)
   }
 
   private validateSession(session: Session, generation: number, foreground = false): Promise<void> {
