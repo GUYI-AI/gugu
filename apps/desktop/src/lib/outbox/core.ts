@@ -193,6 +193,7 @@ export function createOutbox(deps: {
   let lastOrder = 0
   let loading: Promise<string | null> = Promise.resolve(null)
   let loadFailed = false
+  let loadAttempt = 0
   let writes: Promise<unknown> = Promise.resolve()
   let snapshot: readonly OutboxItem[] = []
   let disposed = false
@@ -226,10 +227,14 @@ export function createOutbox(deps: {
     return persist(item.accountId, [item])
   }
 
-  async function load(next: string | null, gen: number): Promise<string | null> {
+  // A load stages what it read and publishes it once, after its write-back is on disk and only if it is still the current
+  // attempt of the current account: a failed or unconfirmed write-back publishes nothing, and the next load reads the disk.
+  async function load(next: string | null, gen: number, attempt: number): Promise<string | null> {
     if (!next) return null
     const rows = await deps.storage.list(next)
-    if (!current(gen)) return account
+    const stale = () => !current(gen) || attempt !== loadAttempt
+    if (stale()) return account
+    const staged: OutboxItem[] = []
     const restarted: OutboxItem[] = []
     for (const row of rows) {
       // A write that died in flight is sent again: the id makes the replay harmless. A start is itself a sign the target
@@ -238,10 +243,14 @@ export function createOutbox(deps: {
       const item = row.state === 'sending' || (row.state as string) === 'held' ? { ...row, state: 'queued' as const }
         : (row.state === 'waiting' || row.state === 'failed' && row.failure?.reason === 'unreachable') && row.retryAt !== 0 ? { ...row, retryAt: 0 } : row
       if (item !== row) restarted.push(item)
-      lastOrder = Math.max(lastOrder, item.order)
-      items.set(item.id, { ...item, rev: item.rev ?? 0 })
+      staged.push({ ...item, rev: item.rev ?? 0 })
     }
     if (restarted.length) await persist(next, restarted)
+    if (stale()) return account
+    for (const item of staged) {
+      lastOrder = Math.max(lastOrder, item.order)
+      items.set(item.id, item)
+    }
     publish()
     for (const item of items.values()) notify(item)
     pump()
@@ -260,14 +269,16 @@ export function createOutbox(deps: {
     items.clear()
     lastOrder = 0
     account = next
-    publish()
+    // The new account's load is in place before anyone hears of the change: a reader it wakes waits on that load.
     startLoad(next, generation)
+    publish()
   }
 
   // A load that failed (its database was gone) fails the callers waiting on it, once; the next caller loads again.
   function startLoad(next: string | null, gen: number): void {
     loadFailed = false
-    const attempt: Promise<string | null> = load(next, gen).catch((error: unknown) => {
+    loadAttempt += 1
+    const attempt: Promise<string | null> = load(next, gen, loadAttempt).catch((error: unknown) => {
       log.error({ error: String(error) }, 'outbox rows could not be loaded')
       if (loading === attempt) loadFailed = true
       throw error

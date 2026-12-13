@@ -1,5 +1,5 @@
-import { afterEach, expect, it } from 'vitest'
-import { createOutbox, type Outbox } from '../../../../apps/desktop/src/lib/outbox/core'
+import { afterEach, expect, it, vi } from 'vitest'
+import { createOutbox, type Outbox, type OutboxItem, type OutboxStorage } from '../../../../apps/desktop/src/lib/outbox/core'
 import { fakeAccount, memoryStorage } from '../store/chatOutboxHarness'
 
 /**
@@ -30,4 +30,74 @@ it('a failed first load fails the waiting write once, and the next write loads a
   await box.settled('n2')
   expect(sent).toEqual(['before', 'second'])
   expect(await box.loaded()).toBe('me')
+})
+
+/** A storage whose answers each test scripts: list by call number, write until it says otherwise. */
+function scripted(list: (call: number) => Promise<OutboxItem[]>, write: OutboxStorage['write'] = async () => {}) {
+  let lists = 0
+  return { storage: { list: () => list(++lists), write } as OutboxStorage, lists: () => lists }
+}
+const row = (id: string, order: number, state: OutboxItem['state']): OutboxItem =>
+  ({ accountId: 'me', id, kind: 'note', lane: 'notes', order, dependsOn: [], payload: {}, state, attempts: 0, rev: 0 })
+const quiet = { name: 'note', lane: () => 'notes', ready: () => false, async send() { throw new Error('not reached') } }
+
+it('a load whose write-back fails publishes nothing, and the next load starts from the disk', async () => {
+  const failed = new Error('write-back refused')
+  // The disk had a write that died in flight; by the next read it is gone (another window sent it).
+  const { storage } = scripted(async (call) => call === 1 ? [row('old', 9, 'sending')] : [], async () => { throw failed })
+  box = createOutbox({ storage, account: fakeAccount('me'), now: () => 1 })
+  box.register(quiet)
+  await expect(box.loaded()).rejects.toBe(failed)
+  expect(box.get('old')).toBeUndefined()
+  expect(box.items()).toEqual([])
+  storage.write = async () => {}
+  expect(await box.loaded()).toBe('me')
+  expect(box.items()).toEqual([])
+  expect((await box.enqueue('note', {}, { id: 'new' })).order).toBe(1)
+})
+
+it('a load is not seen before its write-back is on disk', async () => {
+  let confirm!: () => void
+  const { storage } = scripted(async () => [row('old', 9, 'sending')], () => new Promise<void>((resolve) => { confirm = resolve }))
+  box = createOutbox({ storage, account: fakeAccount('me'), now: () => 1 })
+  const loading = box.loaded()
+  await vi.waitFor(() => expect(confirm).toBeDefined())
+  expect(box.get('old')).toBeUndefined()
+  confirm()
+  await loading
+  expect(box.get('old')?.state).toBe('queued')
+})
+
+it('a write-back that lands after the account signed out and back in publishes nothing', async () => {
+  const writes: Array<() => void> = []
+  const { storage } = scripted(async (call) => call === 1 ? [row('old', 9, 'sending')] : [row('fresh', 1, 'queued')],
+    () => new Promise<void>((resolve) => { writes.push(resolve) }))
+  const account = fakeAccount('me')
+  box = createOutbox({ storage, account, now: () => 1 })
+  const stale = box.loaded()
+  await vi.waitFor(() => expect(writes).toHaveLength(1))
+  account.set(null); await box.loaded()
+  account.set('me'); await box.loaded()
+  const states: string[] = []
+  let publishes = 0
+  box.subscribe(() => { publishes += 1 })
+  box.register({ ...quiet, onState: (item) => { states.push(item.id) } })
+  const before = states.length
+  writes[0]()
+  await stale
+  expect(publishes).toBe(0)
+  expect(states.slice(before)).toEqual([])
+  expect(box.items().map((item) => item.id)).toEqual(['fresh'])
+})
+
+it('a reader woken by the sign-out waits on the new account\'s load', async () => {
+  const { storage } = scripted(async () => [])
+  const account = fakeAccount('me')
+  box = createOutbox({ storage, account, now: () => 1 })
+  await box.loaded()
+  let during: Promise<string | null> | undefined
+  const stop = box.subscribe(() => { during ??= box.loaded() })
+  account.set(null)
+  stop()
+  expect(await during).toBeNull()
 })
