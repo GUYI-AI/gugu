@@ -149,7 +149,10 @@ function failureOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
 /** A failed read as the reader is told it, and the one log line of it (name and code; never the server's prose). */
 function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead {
   const read = failureOf(error, t)
-  return { ...read, error: messageForUser(error, { fallback: read.error!, scope: 'chat/file-open' }) }
+  const said = messageForUser(error, { fallback: read.error!, scope: 'chat/file-open' })
+  // A failure the line caused is said by the preview, the same on every host: a fetch the page made itself fails as
+  // "Failed to fetch" (said generically there), one desktop main made as a FileDownloadFailure.
+  return { ...read, error: read.transient ? read.error : said }
 }
 /** Only a server refusal takes already shown bytes down; a network/5xx failure says nothing about them. */
 function previewRefusal(error: unknown): Error | null {
