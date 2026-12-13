@@ -3,10 +3,14 @@ import { flushSync } from 'react-dom'
 import { useState, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { AddFriendContent } from '@/components/chat/chatList/PlusMenu'
+import { CreateGroupChatSheet } from '@/components/CreateGroupChatModal'
 import { Sheet } from '@/components/ui/Sheet'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n'
+import '@/i18n/registerContactsCatalog'
+import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 
 // Exercise the native phone shell at both phone and iPad widths. Data and services are not involved.
@@ -15,6 +19,11 @@ vi.mock('@/platform', async (original) => {
   return { ...actual, platform: new Proxy(actual.platform, { get: (target, key, receiver) =>
     key === 'kind' ? 'capacitor' : Reflect.get(target, key, receiver) }) }
 })
+
+vi.mock('@/store/chatContext', async original => ({ ...await original<object>(), useChatStore: () => ({ createGroupChat: vi.fn() }) }))
+vi.mock('@/store/contactsContext', async original => ({ ...await original<object>(), useContactsStore: () => ({ contacts: [], sentRequests: [] }) }))
+vi.mock('@/store/auth', async original => ({ ...await original<object>(), useAuth: () => ({ user: null }) }))
+vi.mock('@/lib/replica', async original => ({ ...await original<object>(), useReplica: () => ({ state: 'idle' }), useReplicaFetching: () => false }))
 
 let root: Root | undefined
 afterEach(() => {
@@ -109,7 +118,7 @@ for (const width of [390, 1180]) {
         expect(apply).toHaveBeenCalledOnce()
         await keyboard.hide(mode)
         // The sheet glides back over the phone motion (sheetKeyboardFollow.ts, #4716): its resting box is where that lands.
-        await waitForEntranceSettled(box)
+        await waitForEntranceSettled(box.parentElement!, { subtree: true })
         const restored = box.getBoundingClientRect()
         for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(restored[key] - before[key])).toBeLessThanOrEqual(1)
       })
@@ -143,4 +152,100 @@ for (const width of [390, 1180]) {
       expect(document.querySelector('[data-testid=parent-sheet]')).not.toBeNull()
     })
   }
+}
+
+// Stable geometry cannot detect the modal scrim flashing BELOW the moving sheet.
+async function bottomPixel(x?: number) {
+  const image = new Image()
+  image.src = `data:image/png;base64,${await page.screenshot({ save: false, base64: true })}`
+  await image.decode()
+  const context = document.createElement('canvas').getContext('2d')!
+  context.drawImage(image, x ?? Math.floor(image.width / 2), image.height - 3, 1, 1, 0, 0, 1, 1)
+  return [...context.getImageData(0, 0, 1, 1).data]
+}
+
+for (const fit of [false, true]) {
+  it(`adjustResize: ${fit ? 'fit-content' : '85dvh'} keeps the card surface under the moving edge when the keyboard hides`, async () => {
+    await page.viewport(375, 720)
+    const keyboard = keyboardViewport(720)
+    mount(<PhoneViewportShell mobile data-phone-shell="">
+      <Sheet testId="moving-sheet" mobileFitContent={fit} onClose={() => {}}>
+        <Form name="Search" onApply={() => {}} />
+      </Sheet>
+    </PhoneViewportShell>)
+    const box = await settled('moving-sheet')
+    const ink = await bottomPixel()
+    await userEvent.click(box.querySelector('input')!)
+    await keyboard.show('adjustResize')
+    await waitForEntranceSettled(box.parentElement!, { subtree: true })
+    const start = box.getBoundingClientRect().top
+    // Freeze the real first paint before yielding to the runner, even if the browser is busy.
+    const animate = Element.prototype.animate
+    vi.spyOn(Element.prototype, 'animate').mockImplementation(function (this: Element, frames, options) {
+      const animation = animate.call(this, frames, options)
+      if (this === box || this === box.parentElement) { animation.pause(); animation.currentTime = 0 }
+      return animation
+    })
+    await keyboard.hide('adjustResize')
+    expect(Math.abs(box.getBoundingClientRect().top - start)).toBeLessThan(1)
+    expect(await bottomPixel()).toEqual(ink)
+  })
+}
+
+for (const group of [true, false]) {
+  it(`adjustResize: ${group ? 'New group chat' : 'Add contact'} paints the whole visible card on every keyboard frame`, async ({ onTestFinished }) => {
+    const rootElement = document.documentElement
+    const theme = rootElement.dataset.theme
+    rootElement.dataset.theme = 'light'
+    onTestFinished(() => { if (theme === undefined) delete rootElement.dataset.theme; else rootElement.dataset.theme = theme })
+    await page.viewport(375, 720)
+    const keyboard = keyboardViewport(720)
+    mount(<PhoneViewportShell mobile data-phone-shell="">
+      {group ? <CreateGroupChatSheet open onClose={vi.fn()} onCreated={vi.fn()} /> :
+        <Sheet testId="contact" onClose={vi.fn()}><AddFriendContent onClose={vi.fn()} /></Sheet>}
+    </PhoneViewportShell>)
+    const box = await settled(group ? 'create-group-modal' : 'contact')
+    const layer = box.parentElement!
+    const input = box.querySelector('input')!
+    await userEvent.click(input)
+    let motion: Animation | undefined
+    const animate = Element.prototype.animate
+    vi.spyOn(Element.prototype, 'animate').mockImplementation(function (this: Element, frames, options) {
+      const animation = animate.call(this, frames, options)
+      if (this === box || this === layer) {
+        motion = animation
+        motion.pause()
+        motion.currentTime = 0
+      }
+      return animation
+    })
+    for (const direction of ['show', 'hide'] as const) {
+      motion = undefined
+      await keyboard[direction]('adjustResize')
+      // The WebView already ends at the rising keyboard: the card's first frame lies wholly inside it, never below.
+      if (direction === 'show') {
+        const first = box.getBoundingClientRect()
+        expect(first.top).toBeGreaterThanOrEqual(0)
+        expect(first.bottom).toBeLessThanOrEqual(innerHeight + 1)
+      }
+      // Set inside the animate spy, which TypeScript cannot see from this loop.
+      const glide = motion as Animation | undefined
+      if (!glide) {
+        reachable(input, 0, innerHeight)
+        continue
+      }
+      await glide.ready
+      const duration = Number(glide.effect!.getTiming().duration)
+      for (let i = 0; i <= 12; i++) {
+        glide.currentTime = duration * i / 12
+        // Once the top corners are in view the card must extend all the way to the IME.
+        if (box.getBoundingClientRect().top > innerHeight - 40) continue
+        // Sample the left gutter: card or footer in light mode, never the grey modal scrim.
+        expect((await bottomPixel(10))[0]).toBeGreaterThan(210)
+      }
+      glide.finish()
+      await waitForEntranceSettled(layer, { subtree: true })
+      reachable(input, 0, innerHeight)
+    }
+  })
 }
