@@ -524,11 +524,10 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       {mobile && surfaceVisible && isGroupChat && <PhoneGroupAgentCreation key={activeChat.id} chatId={activeChat.id} name={shownActiveChatName} />}
 
       {/* #7199 没读出来 ≠ 没聊过:读失败时说读不到 + 重试,❌ 往下落进首次对话欢迎页 / 「暂无消息」。 */}
-      {messagesError && !(loadingMessages && chatListRows.length === 0) && (
-        <MessageLoadFailure error={messagesError} inline={chatListRows.length > 0} onRetry={() => refreshMessages(activeChatId ?? undefined)} />
+      {/* readBackError: nothing drawn and the read back to drawn history failed (@@@underfilled-edge); its retry reads back. */}
+      {(messagesError ?? readBackError) && !(loadingMessages && chatListRows.length === 0) && (
+        <MessageLoadFailure error={(messagesError ?? readBackError)!} inline={chatListRows.length > 0} onRetry={messagesError ? () => refreshMessages(activeChatId ?? undefined) : retryReadBack} />
       )}
-      {/* Nothing drawn and the read back to drawn history failed (@@@underfilled-edge): the same failure, its retry reads back. */}
-      {!messagesError && readBackError && chatListRows.length === 0 && <MessageLoadFailure error={readBackError} inline={false} onRetry={retryReadBack} />}
 
       {chatListRows.length === 0 && (loadingMessages || !(messagesError || readBackError)) && (
         /* @@@2186 — 还在读(owner 11-23:❌ 骨架屏)或 agent 运行态(activeAgentActivity)且尚无消息:空态让位、保留空白 list 容器。这曾由
