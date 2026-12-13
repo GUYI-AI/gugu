@@ -318,21 +318,27 @@ it('fits the phone map above its legend and retains units for approximate sizes'
 })
 
 it.each([
-  { locale: 'en', width: 393, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
-  { locale: 'en', width: 320, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
-  { locale: 'zh-CN', width: 360, label: '你能看到的', lines: 1, count: '0 个智能体', estimate: '上千个智能体' },
-])('fits the focused label and member counts on the $locale phone sky at $width px with large text', async ({ locale, width, label, lines, count, estimate }) => {
+  { locale: 'en', width: 320, scale: 1.5, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
+  { locale: 'en', width: 360, scale: 1.5, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
+  { locale: 'en', width: 412, scale: 1, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Hundreds of agents' },
+  { locale: 'en', width: 393, scale: 1.25, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
+  { locale: 'en', width: 320, scale: 1.25, label: 'Agents you can see', lines: 2, count: '0 agents', estimate: 'Thousands of agents' },
+  { locale: 'zh-CN', width: 360, scale: 1.25, label: '你能看到的', lines: 1, count: '0 个智能体', estimate: '上千个智能体' },
+])('fits the focused label and member counts on the $locale phone sky at $width px and scale $scale', async ({ locale, width, scale, label, lines, count, estimate }) => {
   await page.viewport(width, 778)
   await i18n.changeLanguage(locale)
   const base = spied(), style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
   const roster: TeamApi['roster'] = async input => {
     const data = await base.roster(input), seat = data.rows[0]
     if (input.filter.unit_ids?.[0] !== 'unit-mobile' || seat?.state !== 'active') return data
-    return { ...data, total_count: 3, rows: ['Alexandria Montgomery', 'Christopher Jenkins', 'Taylor Montgomery'].map((name, i) => ({
-      ...seat, id: seat.id + i, identity_id: seat.identity_id + i, name, agents: i < 2 ? 'thousands' : { agent_count: 0, working: 0, waiting: 0, idle: 0 },
+    const names = scale === 1.25 ? ['Alexandria Montgomery', 'Christopher Jenkins', 'Taylor Montgomery']
+      : ['Alexandria Montgomery Example', '赵Luna张小北 Montgomery Example', '南宫西门欧阳诸葛司马 Example']
+    const bucket = width === 412 ? 'hundreds' : 'thousands'
+    return { ...data, total_count: names.length, rows: names.map((name, i) => ({
+      ...seat, id: seat.id + i, identity_id: seat.identity_id + i, name, agents: i < 2 ? bucket : { agent_count: 0, working: 0, waiting: 0, idle: 0 },
     })) }
   }
-  style.setProperty('--text-scale', '1.25')
+  style.setProperty('--text-scale', String(scale))
   try {
     await mount({ ...base, roster }, <div style={{ display: 'flex', height: 778 }}><TeamMobilePage /></div>)
     const focus = async (name: string) => {
@@ -344,15 +350,21 @@ it.each([
     const department = await focus('研发部')
     const rows = [...sky().querySelectorAll<HTMLElement>('.gg-team-sky-item')]
     const avatars = sky().querySelectorAll('.gg-team-sky-person')
+    const canvas = document.createElement('canvas').getContext('2d')!
     const counts = rows.map(row => row.querySelector('i')!.textContent)
     for (const [i, row] of rows.entries()) {
       const box = row.getBoundingClientRect(), avatar = avatars[i].getBoundingClientRect()
       const name = row.querySelector('b')!, total = row.querySelector('i')!
       expect(name.clientWidth).toBeGreaterThan(0)
+      canvas.font = getComputedStyle(name).font
+      const minimum = canvas.measureText(name.textContent![0] + '…').width
+      expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(minimum)
       expect(name.clientWidth).toBeLessThan(name.scrollWidth)
       expect(total.scrollWidth).toBeLessThanOrEqual(total.clientWidth)
       expect(total.getBoundingClientRect().right).toBeLessThanOrEqual(sky().getBoundingClientRect().right)
       expect(box.top + box.height / 2).toBeCloseTo(avatar.top + avatar.height / 2, 1)
+      const x = box.left + box.width / 2
+      for (const y of [box.top + 1, box.bottom - 1]) expect(document.elementFromPoint(x, y)?.closest('button')).toBe(row)
       if (i) expect(box.top).toBeGreaterThan(rows[i - 1].getBoundingClientRect().bottom)
     }
     const group = await focus('移动小队')

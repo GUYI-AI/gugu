@@ -76,7 +76,7 @@ function DepartmentScene({ branch, scene, phone, loading, onOpen, openPerson, op
           </ButtonPrimitive>
         : item.kind === 'agent'
         ? <span key={item.star.key} className="gg-team-sky-item" style={placed(item.word)}><b title={item.agent.name}>{item.agent.name}</b><i>{t(item.agent.bucket)}</i></span>
-        : <ButtonPrimitive key={item.star.key} className="gg-team-sky-item" data-member={item.kind === 'person' || undefined} style={placed(item.word)} onClick={press(item.kind === 'department' ? () => onOpen(item.branch.key) : seatAct(item.seat))}>
+        : <ButtonPrimitive key={item.star.key} className="gg-team-sky-item" data-member={item.kind === 'person' ? item.seat.id : undefined} style={placed(item.word)} onClick={press(item.kind === 'department' ? () => onOpen(item.branch.key) : seatAct(item.seat))}>
           <b>{item.kind === 'department' ? item.branch.name : item.seat.name}</b>
           <i>{item.kind === 'department' ? t('departmentPeople', { count: item.branch.counts.member_count }) : memberCount(item.seat)}</i></ButtonPrimitive>)}
       {child.rest && <span className="gg-team-sky-item" data-rest="" style={vars({ '--x': child.rest.x, '--y': child.rest.y, '--width': child.rest.width })}>
@@ -156,9 +156,29 @@ function StarMap({ context, tree, openPerson, openGroup, openMore, branches, bra
   & OpenGroup & { branches: SkyBranch[]; branch?: SkyBranch; size: SkySize; scale: number; navigate: (key: string) => void }) {
   const reads = useDepartmentReads({ context }, branch)
   const overview = useMemo(() => skyOverview(branches, size), [branches, size])
-  const scene = branch && skyDepartment(branch, size, reads.direct, reads.people, reads.agents, reads.groups)
-  const focus = branch?.key ?? ROOT_KEY, stars = scene?.stars ?? overview.stars
+  const focus = branch?.key ?? ROOT_KEY
+  const [measured, setMeasured] = useState<{ focus: string; size: SkySize; heights: Map<string, number> }>()
+  const heights = measured?.focus === focus && measured.size === size ? measured.heights : undefined
+  const scene = branch && skyDepartment(branch, size, reads.direct, reads.people, reads.agents, reads.groups, heights)
+  const stars = scene?.stars ?? overview.stars
   const { layer, exit } = useSkyFlight(focus, stars, size, scale)
+  useLayoutEffect(() => {
+    if (!size.phone || !scene) return
+    const rows = layer.current!.querySelectorAll<HTMLElement>('.gg-team-sky-item[data-member]')
+    if (!rows.length) return
+    const measure = () => {
+      let next: Map<string, number> | undefined
+      for (const row of rows) {
+        const id = row.dataset.member!, height = row.offsetHeight
+        if (height && height !== heights?.get(id)) (next ??= new Map(heights)).set(id, height)
+      }
+      if (next) setMeasured({ focus, size, heights: next })
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    rows.forEach(row => observer.observe(row))
+    return () => observer.disconnect()
+  }, [focus, size, scene, heights, layer])
   return <>
     {reads.failed && <TeamReadFailed reading={reads.failed} />}
     <div ref={exit} aria-hidden="true" className="gg-team-sky-exit" inert />

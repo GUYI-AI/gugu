@@ -122,8 +122,7 @@ export type SkyPreview = { star: SkyStar; word: SkyWord } & ({ kind: 'department
 export type SkyEdge = { key: string; end: string; path: string; length: number; small: boolean; dashed: boolean }
 export type SkyDepartment = { focus: SkyStar; children: SkyChild[]; more: { star: SkyStar; word: SkyWord; count: number; departments: number; agents: number | null } | null; edges: SkyEdge[]; stars: SkyStar[] }
 const ROWS = 7
-// A phone preview can need a name and two lines for the count, plus space between members.
-const PHONE_MEMBER_GAP = 6, PHONE_MEMBER_STEP = 3 * 16 + PHONE_MEMBER_GAP
+const PHONE_MEMBER_GAP = 6, PHONE_MEMBER_MIN_HEIGHT = 48
 
 /** The departments shown under this one and how many of its people have a place beside them; the last row says who is left. */
 export function skyRows(branch: SkyBranch, people: number): { departments: SkyBranch[]; room: number } {
@@ -169,7 +168,7 @@ function groupStar(group: BirthGroup, base: Pick<SkyStar, 'from' | 'x' | 'y'>): 
 /** One department: itself on the left, a column of what is in it, and a glimpse of what each of those holds. */
 export function skyDepartment(branch: SkyBranch, { width, height, phone }: SkySize, direct: DirectPeople | undefined,
   people: ReadonlyMap<string, DirectPeople>, agents: ReadonlyMap<string, { rows: AgentPreview[]; total: number }>,
-  groups: ReadonlyMap<string, { rows: BirthGroup[]; total: number }> = new Map()): SkyDepartment {
+  groups: ReadonlyMap<string, { rows: BirthGroup[]; total: number }> = new Map(), memberHeights?: ReadonlyMap<string, number>): SkyDepartment {
   const total = direct?.total ?? branch.direct, { departments, room } = skyRows(branch, total), seats = direct?.rows.slice(0, Math.min(room, DEPARTMENT_CARDS)) ?? []
   const left = phone ? 64 : Math.max(96, width * .1), column = left + (width - left) * (phone ? .38 : .33), far = phone ? column + 62 : Math.min(column + (width - column) * .46, width - 180)
   const top = phone ? 12 : 26, bottom = height - (phone ? 104 : 48), middle = (top + bottom) / 2
@@ -204,13 +203,16 @@ export function skyDepartment(branch: SkyBranch, { width, height, phone }: SkySi
   const children = rows.map((row, index): SkyChild => {
     const tall = weights[index] * unit, y = cursor + tall / 2
     const members = phone && row.kind === 'department' && row.branch.direct > 0
-    const capacity = Math.max(1, Math.floor((tall + PHONE_MEMBER_GAP) / PHONE_MEMBER_STEP))
+    // Measure the full candidate list before truncating it. A wrapped count can itself push a member into overflow.
+    const memberStep = PHONE_MEMBER_GAP + Math.max(PHONE_MEMBER_MIN_HEIGHT, ...inside[index].items.map(item =>
+      item.kind === 'person' ? memberHeights?.get(item.seat.id) ?? 0 : 0))
+    const capacity = Math.max(1, Math.floor((tall + PHONE_MEMBER_GAP) / memberStep))
     const { items, lines, count, departments: hidden } = members && capacity < inside[index].lines ? contents(row, capacity) : inside[index]
     cursor += tall
     const key = row.kind === 'department' ? row.branch.key : `${branch.key}/${row.seat.id}`, size = row.kind === 'department' ? row.branch.counts.agents.agent_count : 0
     const star: SkyStar = { key, x: column, y, r: row.kind === 'person' ? Math.max(11, radius(size)) : radius(size), glow: glow(size), from: focus.key, tone: 'star', ...row.kind === 'person' ? { seat: row.seat } : {} }
     stars.push(star); edges.push(skyCurve(focus, star, false))
-    const step = members ? PHONE_MEMBER_STEP : Math.min(40, tall * .86 / Math.max(1, lines)), first = y - step * (lines - 1) / 2
+    const step = members ? memberStep : Math.min(40, tall * .86 / Math.max(1, lines)), first = y - step * (lines - 1) / 2
     const preview = items.map((item, at): SkyPreview => {
       const base = { x: far, y: first + at * step, from: key }
       const dot: SkyStar = item.kind === 'group' ? groupStar(item.group, base)
