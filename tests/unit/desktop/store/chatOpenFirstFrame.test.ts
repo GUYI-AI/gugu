@@ -729,21 +729,21 @@ describe('打开会话的第一帧', () => {
       await read('b', 4)
       expect(sharedAccess.read(id).memberReadSeqs).toEqual({ b: 4 })
       const partial = state(framesOf(id).at(-1)!)
+      // A read of a member of the painted answer advances it; its denominator stays that answer's.
+      expect(partial.receipt).toMatchObject(listed ? { readCount: 2, totalRecipients: 3 } : { totalRecipients: 0 })
       await act(async () => { select(null) })
       await act(async () => { second.resolve({ a: 3, b: 2, c: 1 }); await second.promise })
       frames.length = 0
       await act(async () => { select(id) })
       const first = state(framesOf(id)[0]!)
+      expect(first.receipt).toMatchObject(listed ? { readCount: 2, totalRecipients: 3 } : { totalRecipients: 0 })
       expect(sharedAccess.read(id).memberReadSeqs).toEqual({})
       await act(async () => { third.resolve({ a: 3, b: 4, c: 1 }); await conversationOpened('user1', id) })
       expect(n).toBe(3)
       expect(state(framesOf(id).at(-1)!).receipt).toMatchObject({ readCount: 2, totalRecipients: 3 })
       await read('c', 3)
       expect(state(framesOf(id).at(-1)!)).toMatchObject({ receipt: { readCount: 3, totalRecipients: 3 }, sent: 'read' })
-      for (const frame of [first, partial]) {
-        expect(frame.sent).not.toBe('read')
-        expect(frame.receipt?.totalRecipients).toBe(0)
-      }
+      for (const frame of [first, partial]) expect(frame.sent).not.toBe('read')
     } finally { second.resolve({}); third.resolve({}); harness.cleanup(); readSeqs.mockReset() }
   })
 
@@ -780,6 +780,42 @@ describe('打开会话的第一帧', () => {
       await harness.render(createElement(Owner, { viewer: id }))
       expect(before.view('chatA', {}).memberReadSeqs).toEqual({})
       expect(owner.view('chatA', {}).memberReadSeqs).toEqual({})
+    } finally { harness.cleanup() }
+  })
+
+  it('keeps a read conversation’s painted reads through a roster change and a read of someone it does not count', async () => {
+    const { useChatWindowCache } = await import('../../../../apps/desktop/src/store/chatWindowPublication')
+    const { announceRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+    const harness = createReactHarness()
+    const groups = { current: [{ ...chatA, kind: 'group' as const }] }
+    let cache!: ReturnType<typeof useChatWindowCache>['cache']
+    function Owner() {
+      cache = useChatWindowCache('user1', groups).cache
+      return null
+    }
+    try {
+      await harness.render(createElement(Owner))
+      cache.set('chatA', [msgA1])
+      const leave = cache.subscribe('chatA', () => {}, () => () => undefined)
+      const painted = () => cache.view('chatA', {}).memberReadSeqs
+      // Before any complete answer a read paints nothing.
+      cache.patchView('chatA', { memberReadSeqs: { a1: 2 } }, 'a1')
+      expect(painted()).toEqual({})
+      cache.patchView('chatA', { memberReadSeqs: { a1: 3, a2: 1 } })
+      const answered = painted()
+      expect(answered).toEqual({ a1: 3, a2: 1 })
+      // A member who joined reads: not counted, and nothing painted goes away.
+      cache.patchView('chatA', { memberReadSeqs: { a1: 3, a2: 1, newcomer: 9 } }, 'newcomer')
+      expect(painted()).toBe(answered)
+      announceRosterChanges('user1', [{ chatId: 'chatA', memberId: 'newcomer', left: false }])
+      expect(painted()).toBe(answered)
+      // A counted member still advances.
+      cache.patchView('chatA', { memberReadSeqs: { a1: 3, a2: 5, newcomer: 9 } }, 'a2')
+      expect(painted()).toEqual({ a1: 3, a2: 5 })
+      // The next open is the new denominator.
+      cache.patchView('chatA', { memberReadSeqs: { a1: 3, a2: 5, newcomer: 9 } }, null)
+      expect(painted()).toEqual({ a1: 3, a2: 5, newcomer: 9 })
+      leave()
     } finally { harness.cleanup() }
   })
 

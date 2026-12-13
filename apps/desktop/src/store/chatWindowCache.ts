@@ -1,4 +1,5 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { advanceMemberReadSeq } from '@gugu/core/shared/ui/messageState'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import { ChatHistoryWindow, type HistoryWindow } from './chatHistoryWindow'
 import { trimToMessageWindow } from './chatMessageWindow'
@@ -67,6 +68,8 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     for (const id of [...this.keys()]) this.delete(id)
     super.clear()
   }
+  /** A line reads it now: its channel opens it again when what it holds goes stale (its roster changing). */
+  isRead(chatId: string): boolean { return !!this.histories.get(chatId)?.stopReading }
   isObserved(chatId: string): boolean { return (this.listeners.get(chatId)?.size ?? 0) > 0 }
   isFollowingTail(chatId: string): boolean { return [...this.listeners.get(chatId)?.values() ?? []].some((viewport) => viewport.following === true && viewport.window?.isFollowingTail()) }
   rows(chatId: string): MessageItem[] {
@@ -94,11 +97,15 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     const entry = this.histories.get(chatId)
     if (!entry || Object.entries(patch).every(([key, value]) => Object.is(entry.view[key as keyof ConversationSnapshot], value))) return
     if (patch.memberReadSeqs && this.accountId) {
-      // A delta can advance only a member of this opening's complete answer. A borrowed seed
-      // never shares its object with the new window, whose live reads start empty.
-      const prior = entry.view.memberReadSeqs
-      if (reader === null || (this.readSeeds.get(chatId) === prior && Object.hasOwn(prior, reader))) this.readSeeds.set(chatId, patch.memberReadSeqs)
-      else this.readSeeds.delete(chatId)
+      // @@@read-seed - what is painted: the last complete answer (an open, reader null), whose members alone are the
+      // denominator. A read advances a member of it; a read of anyone else (a member who joined since) is not painted
+      // until the next open answers, and the painted reads stay meanwhile. A borrowed seed never shares its object
+      // with the new window, whose live reads start empty.
+      const seed = this.readSeeds.get(chatId)
+      if (reader === null) this.readSeeds.set(chatId, patch.memberReadSeqs)
+      else if (seed && Object.hasOwn(seed, reader) && Object.hasOwn(patch.memberReadSeqs, reader)) {
+        this.readSeeds.set(chatId, advanceMemberReadSeq(seed, reader, patch.memberReadSeqs[reader]!))
+      }
     }
     entry.view = { ...entry.view, ...patch }
     this.publish(chatId)

@@ -32,7 +32,8 @@ export function useChatWindowCache(accountId: string | null, chats: { current: r
   const cache = useMemo(() => new ChatWindowCache(accountId, id => chats.current.find(row => row.id === id)?.kind === 'group'), [accountId, chats])
   useEffect(() => {
     const stop = subscribeRosterChanges((viewer, changes) => {
-      if (viewer === accountId) for (const { chatId } of changes) cache.forgetReadSeed(chatId)
+      // A conversation a line reads is opened again on its own roster change; its reads stay painted until it answers.
+      if (viewer === accountId) for (const { chatId } of changes) if (!cache.isRead(chatId)) cache.forgetReadSeed(chatId)
     })
     return () => { stop(); cache.clearReadSeeds() }
   }, [accountId, cache])
