@@ -123,9 +123,35 @@ async function readComposer(name: string) {
   }
   await act(async () => attach()?.click())
   const trayWithDraft = !!panelOf()
+  await act(async () => attach()?.click())
+  await until('the tray has fallen', () => !panelOf())
+  const expandJump = await expandAndCollapse(root, composer)
   harness!.cleanup()
   harness = undefined
-  return { empty, attachTray, expressionTray, withDraft, trayWithDraft }
+  return { empty, attachTray, expressionTray, withDraft, trayWithDraft, expandJump }
+}
+
+// Send and Expand stay exactly where they are on every frame while the editor expands and collapses again.
+async function expandAndCollapse(root: HTMLElement, composer: HTMLElement) {
+  await act(async () => writeComposer(root.querySelector('[data-slot="composer"] [contenteditable]'), 'One\nTwo\nThree'))
+  await until('Expand is offered', () => !!composer.querySelector('[data-phone-editor-toggle]'))
+  await settled(composer)
+  const keys = () => ['[data-phone-send]', '[data-phone-editor-toggle]'].map(selector => composer.querySelector(selector)!.getBoundingClientRect())
+  const before = keys()
+  let jump = 0
+  for (const step of ['expand', 'collapse']) {
+    await act(async () => composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!.click())
+    const started = performance.now()
+    while (performance.now() - started < 600) {
+      await new Promise(requestAnimationFrame)
+      for (const [index, box] of keys().entries()) {
+        const was = before[index]!
+        jump = Math.max(jump, Math.abs(box.left - was.left), Math.abs(box.top - was.top), Math.abs(box.right - was.right), Math.abs(box.bottom - was.bottom))
+      }
+    }
+    expect(composer.hasAttribute('data-phone-expanded'), step).toBe(step === 'expand')
+  }
+  return Math.round(jump * 10) / 10
 }
 
 it('draws one phone composer in a group, a topic, a thread, a private chat and an agent session, with and without a draft', async () => {
@@ -143,6 +169,7 @@ it('draws one phone composer in a group, a topic, a thread, a private chat and a
   expect(group.attachTray.original).toBe(true)
   expect(group.expressionTray.height).toBeGreaterThan(0)
   expect(group.empty.keys).toEqual([[44, 44], [44, 44]])
+  expect(group.expandJump, 'Send and Expand move while the editor expands or collapses').toBe(0)
   for (const [name, one] of Object.entries(read)) {
     const room = name !== 'dm' && name !== 'agent'
     expect.soft(one.empty.roomControlsInComposer, `${name}: room controls in the tool row`).toBe(room)

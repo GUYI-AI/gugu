@@ -546,6 +546,9 @@ it.each([{ width: 347, theme: 'light' as const }, { width: 390, theme: 'light' a
   const toggle = u.get('[data-phone-editor-toggle]')
   const toggleX = toggle.getBoundingClientRect().x
   const compact = u.input.getBoundingClientRect()
+  const keysAtRest = () => [u.mic, u.send()].map(key => { const box = key.getBoundingClientRect(); return [box.right, box.bottom] })
+  await waitForEntranceSettled(u.get('[data-slot="composer"]'), { subtree: true })
+  const resting = keysAtRest()
   await page.elementLocator(toggle).click()
   await until('the chat editor finishes expanding', () => toggle.getAttribute('aria-expanded') === 'true' && u.get('[data-slot="composer-bar"]').getAnimations().every(animation => animation.playState === 'finished'))
   const bar = u.get('[data-slot="composer-bar"]')
@@ -555,8 +558,9 @@ it.each([{ width: 347, theme: 'light' as const }, { width: 390, theme: 'light' a
   expect(getComputedStyle(bar).borderRadius).toBe('0px')
   expect(editor.getBoundingClientRect().left).toBe(28)
   expect(toggle.getBoundingClientRect().x).toBe(toggleX)
-  expect(u.mic.getBoundingClientRect().bottom).toBe(476)
-  expect(u.send().getBoundingClientRect().right).toBe(width - 16)
+  // The keys keep their resting place in the expanded editor.
+  expect(keysAtRest()).toEqual(resting)
+  expect(u.send().getBoundingClientRect().right).toBe(width - 12)
   expect(u.get('[data-slot="composer-input"] [contenteditable]')).toBe(editor)
   expect(editor.textContent).toBe(draft)
   await page.elementLocator(toggle).click()
@@ -748,7 +752,7 @@ it.each(phones)('$surface: keeps actions below a full-width draft and above the 
       await until('phone shell tracks the keyboard', () => u.get('[data-phone-shell]').getBoundingClientRect().height === height)
       await waitForEntranceSettled(u.get('[data-slot="composer"]'), { subtree: true })
       const input = u.input.getBoundingClientRect()
-      expect(input.width).toBe(width - (surface === 'im' ? 24 : 32))
+      expect(input.width).toBe(width - 24)
       expect(u.editor.getBoundingClientRect().width).toBe(input.width - 32)
       let edge = input.left
       const keys = [u.mic, u.expression(), u.attach(), ...(raised ? [u.send()] : [])]
@@ -802,7 +806,7 @@ it('folds only the permission text that cannot fit beside Send, without losing i
       await waitForEntranceSettled(u.get('[data-slot="composer"]'), { subtree: true })
       expect(document.activeElement).toBe(permission)
       expect(permission.getAttribute('aria-label')).toBe(permissionName)
-      expect(u.input.getBoundingClientRect().width).toBe(width - 32)
+      expect(u.input.getBoundingClientRect().width).toBe(width - 24)
       expect(permission.getBoundingClientRect().right).toBeLessThanOrEqual(u.mic.getBoundingClientRect().left)
       expect(icon.getBoundingClientRect().width > 0).toBe(width === 320)
     }

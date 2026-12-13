@@ -1,3 +1,4 @@
+import { act } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -20,6 +21,7 @@ import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft'
 import type { SessionpageSessionCreateRequest } from '@gugu/session-core/session-record/contract'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { writeComposer } from '../../../../../../../tests/support/composerEditor'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerAgentsCatalog'
 import '@/i18n/registerMainCatalog'
@@ -138,6 +140,7 @@ afterEach(() => {
   composerDrafts.discard(mobileCreationDraftKey(fixture.owner, group.chatId))
   dismissNotice('voice-input')
   document.documentElement.removeAttribute('data-theme')
+  document.documentElement.removeAttribute('data-phone-root')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -154,7 +157,8 @@ async function mount(theme: 'light' | 'dark', inGroup = false, needsComposer = t
   await page.viewport(width, 844); setLocalePreference('zh-CN'); writeThemePreference(theme)
   followRendererSession('SIGNED_IN', fixture.owner)
   host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.dataset.taScope = ''
-  // Match MainLayout's phone shell boundary; the production CreateSessionPage/ThreadComposer stay real.
+  // Match MainLayout's phone shell boundary and its root mark for sheets outside it; the production CreateSessionPage/ThreadComposer stay real.
+  document.documentElement.toggleAttribute('data-phone-root', true)
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--ta-panel-bg)'
   root = createRoot(host); render(theme, inGroup)
   const surface = () => document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')
@@ -295,6 +299,31 @@ it('New task opens expressions and attachments in the chat tray, not a sheet', a
   await page.getByTestId('chat-composer-attach-menu').click()
   await until('the attachments in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-attach-panel"]'))
   expect(['photos', 'camera', 'file'].map(entry => !!panel()!.querySelector(`[data-testid="chat-composer-attach-${entry}"]`))).toEqual([true, true, true])
+})
+// Send and Expand stay exactly where they are on every frame while the editor expands and collapses again, on the page and on a group's sheet.
+it.each([false, true])('New agent (in a group: %s): Send and Expand do not move while the editor expands or collapses', async inGroup => {
+  await mount('light', inGroup)
+  const composer = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"] [data-slot="composer"]')!
+  await act(async () => writeComposer(composer.querySelector('[contenteditable]'), 'One\nTwo\nThree'))
+  await until('Expand is offered', () => !!composer.querySelector('[data-phone-editor-toggle]'))
+  await Promise.allSettled(composer.getAnimations({ subtree: true }).map(animation => animation.finished))
+  const keys = () => ['[data-phone-send]', '[data-phone-editor-toggle]'].map(selector => composer.querySelector(selector)!.getBoundingClientRect())
+  const before = keys()
+  expect(before.map(box => [Math.round(box.width), Math.round(box.height)])).toEqual([[44, 44], [36, 40]])
+  let jump = 0
+  for (const step of ['expand', 'collapse']) {
+    await act(async () => composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!.click())
+    const started = performance.now()
+    while (performance.now() - started < 600) {
+      await new Promise(requestAnimationFrame)
+      for (const [index, box] of keys().entries()) {
+        const was = before[index]!
+        jump = Math.max(jump, Math.abs(box.left - was.left), Math.abs(box.top - was.top), Math.abs(box.right - was.right), Math.abs(box.bottom - was.bottom))
+      }
+    }
+    expect(composer.hasAttribute('data-phone-expanded'), step).toBe(step === 'expand')
+  }
+  expect(Math.round(jump * 10) / 10).toBe(0)
 })
 it.each(['light', 'dark'] as const)('%s: New task opens its picker without a draft, retains a File and removes it without creating', async theme => {
   await mount(theme)

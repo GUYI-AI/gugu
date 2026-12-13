@@ -56,21 +56,25 @@
 /* Split the existing 12px inset around the count: this pill has no leading avatar. */
 [data-phone-chat-surface] .gg-phone-chat-dock .rtb-more .rtb-pill { padding-inline: 6px; }
 
-/* The room or agent toolbar stays in the same moving card as the draft, above either the keyboard or its picker. */
-[data-phone-shell] [data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:not([data-phone-expanded]) {
+/* The room or agent toolbar stays in the same moving card as the draft, above either the keyboard or its picker. The
+   expanded editor keeps the same rows, so its keys and Expand stay where they are while it grows and shrinks. A sheet
+   (a group's New agent) hangs outside the shell, so the phone is also read from the root. Each rule outranks the
+   session-ui phone-chat-draft.css rule it overrides, whichever stylesheet loads last. */
+:is([data-phone-shell], [data-phone-root]) [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-chat-actions] {
   --gg-phone-draft-inline-end: 16px;
   --phone-key-width: 44px;
   --phone-key-height: 44px;
   --phone-send-inset: 6px;
 }
-[data-phone-shell] [data-phone-capsule][data-phone-chat-draft][data-slot='composer']:not([data-phone-expanded]) [data-slot='composer-input'] { margin-inline-end: 0; padding-inline-end: 16px; }
-[data-phone-shell] [data-slot='composer'][data-phone-capsule][data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-bar'] {
+:is([data-phone-shell], [data-phone-root]) [data-phone-capsule][data-phone-chat-draft][data-phone-chat-actions][data-slot='composer'] [data-slot='composer-input'] { margin-inline-end: 0; padding-inline-end: 16px; }
+:is([data-phone-shell], [data-phone-root]) [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-chat-actions] [data-slot='composer-bar'] {
   isolation: isolate; background: transparent; border-bottom-left-radius: 0; border-bottom-right-radius: 0;
 }
-[data-phone-shell] [data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-bar']::before {
+:is([data-phone-shell], [data-phone-root]) [data-phone-chat-draft] [data-slot='composer-bar']::before {
   content: ''; position: absolute; inset: 0 0 52px; border-radius: var(--phone-draft-radius, 24px); background: var(--muted); z-index: -1;
 }
-[data-phone-shell] [data-slot='composer'][data-phone-chat-draft]:not([data-phone-expanded]) [data-slot='composer-phone-chat-tools'] {
+:is([data-phone-shell], [data-phone-root]) [data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar']::before { border-radius: 0; }
+:is([data-phone-shell], [data-phone-root]) [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-phone-chat-tools'] {
   position: static; grid-column: 1 / -1; grid-row: 4; justify-content: flex-end; margin-top: 8px;
 }
 [data-agent-conversation] [data-phone-chat-draft]:not([data-phone-expanded]) { background: var(--bg); }

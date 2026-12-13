@@ -130,7 +130,7 @@ it.each(['dark', 'light'] as const)('%s: expand/collapse preserves editor identi
   expect(compositionEnd).toHaveBeenCalledTimes(1)
 })
 
-it('grows and shrinks over 250 ms while the bottom keys stay put from the first frame on', async () => {
+it('grows and shrinks over 250 ms while the bottom keys stay put, from the first frame on', async () => {
   await mount()
   await page.viewport(390, 548)
   await page.getByTestId('chat-composer').fill('第一行\n第二行\n第三行')
@@ -140,19 +140,15 @@ it('grows and shrinks over 250 ms while the bottom keys stay put from the first 
   const key = (name: string) => host!.querySelector(`[data-phone-${name}]`)!.getBoundingClientRect().bottom
   const compact = bar.getBoundingClientRect().height
   for (const step of ['expand', 'collapse'] as const) {
+    const keys = [key('send'), key('editor-toggle')]
     const from = bar.getBoundingClientRect().height
     const toggle = host!.querySelector<HTMLElement>('[data-phone-editor-toggle]')!
     toggle.click()
-    // The expanded card puts Expand in the row of keys from its first frame; collapsing keeps them there until the card
-    // has shrunk, then hands Expand back to the input's band. While the card moves, no key slides.
-    await new Promise(requestAnimationFrame)
-    const keys = [key('send'), key('editor-toggle')]
-    const heights: number[] = [bar.getBoundingClientRect().height]
+    const heights: number[] = []
     const started = performance.now()
     while (performance.now() - started < 400) {
       await new Promise(requestAnimationFrame)
       heights.push(bar.getBoundingClientRect().height)
-      if (!host!.querySelector('[data-phone-expanded]')) continue
       expect(Math.abs(key('send') - keys[0])).toBeLessThan(0.1)
       expect(Math.abs(key('editor-toggle') - keys[1])).toBeLessThan(0.1)
     }
