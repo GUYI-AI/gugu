@@ -1,72 +1,99 @@
 // @vitest-environment jsdom
 // @@@underfilled-edge with nothing drawn: every row of the window is a hidden notice, so no list is mounted (no scroller). The
-// pager reads the page above without layout — only while the conversation is on screen, once per cursor; a failed read is
-// reported (readBackError) and stands until a retry lands (❌ "loading" with no read in flight, ❌ asked again in a loop).
-import { act, createElement } from 'react'
+// pager reads the page above without layout — only while the conversation is on screen, once per cursor. A failed read is the
+// window's (olderFailed): it stands until an older page lands, is said by readBackError, and is asked again only by a retry on
+// screen or by coming back on screen (❌ "loading" with no read in flight, ❌ reads while hidden, ❌ asked again in a loop).
+import { act, createElement, useSyncExternalStore } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { HistoryWindow } from '@/store/chatHistoryWindow'
+import { ChatHistoryWindow, type FetchHistoryPage } from '@/store/chatHistoryWindow'
 import { useChatHistoryPagination } from '@/components/chat/useChatHistoryPagination'
 import { createReactHarness, message } from '../../../support/testHarness'
 
 const chatId = 'all-hidden'
 const hidden = (seq: number, version = 0) => message({ id: `n${seq}`, chat_id: chatId, seq, content_type: 'system', sender_user_id: 'agent',
   client_message_id: `turn-failure:n${seq}:undelivered`, content: `notice v${version}` })
-const page = (version = 0) => Array.from({ length: 30 }, (_, i) => hidden(i + 211, version))
-const historyWindow = (messages: MessageItem[]): HistoryWindow => ({
-  chatId, messages, firstItemIndex: 100000, hasOlder: true, hasNewer: false, loading: null, change: 'reset', navigation: 'reset',
-  navigationVersion: 1, viewVersion: 1, newMessageCount: 0, latestSeen: 240,
-})
+const drawn = (seq: number) => message({ id: `m${seq}`, chat_id: chatId, seq, content: `m${seq}` })
+const newest = (version = 0) => Array.from({ length: 30 }, (_, i) => hidden(i + 211, version))
 const frames = () => act(async () => { for (let i = 0; i < 3; i += 1) await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve))) })
 
 let harness: ReturnType<typeof createReactHarness> | null = null
 afterEach(() => { harness?.cleanup(); harness = null })
 
-function mount(loadOlder: () => Promise<void>) {
+function mount(fetchPage: FetchHistoryPage) {
+  const history = new ChatHistoryWindow()
+  history.reset(chatId, newest())
+  const loadOlder = () => history.load('older', fetchPage).then(() => undefined)
   const seen: Array<ReturnType<typeof useChatHistoryPagination>> = []
-  const Probe = ({ messages, shown }: { messages: MessageItem[]; shown: boolean }) => {
-    seen.push(useChatHistoryPagination({ resetKey: chatId, messages, enabled: true, shown, scroller: null, atBottom: true, loadOlder, window: historyWindow(messages) }))
+  const Probe = ({ shown }: { shown: boolean }) => {
+    const window = useSyncExternalStore(history.subscribe, history.getSnapshot)
+    seen.push(useChatHistoryPagination({ resetKey: chatId, messages: window.messages, enabled: true, shown, scroller: null, atBottom: true, loadOlder, window }))
     return null
   }
   harness = createReactHarness()
-  const render = async (messages: MessageItem[], shown = true) => { await harness!.render(createElement(Probe, { messages, shown })); await frames() }
-  return { seen, render }
+  const show = async (shown: boolean) => { await harness!.render(createElement(Probe, { shown })); await frames() }
+  return { history, seen, show, last: () => seen.at(-1)! }
 }
 
-it('reads back once without a list, reports a failure, and asks again only on retry', async () => {
-  const loadOlder = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined)
-  const { seen, render } = mount(loadOlder)
-  await render(page())
-  expect(loadOlder).toHaveBeenCalledTimes(1)
-  expect(seen.at(-1)!.readBackError?.message).toBe('offline')
+it('reports a failed read-back and asks again only on a retry, which clears it when a page lands', async () => {
+  const fetchPage = vi.fn<FetchHistoryPage>().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([drawn(150), hidden(151)])
+  const { history, show, last } = mount(fetchPage)
+  await show(true)
+  expect(fetchPage).toHaveBeenCalledTimes(1)
+  expect(last().readBackError?.message).toBe('offline')
 
-  // A realtime row that changes nothing drawn: no read on its own while the failure stands.
-  await render([...page(), hidden(241)])
-  expect(loadOlder).toHaveBeenCalledTimes(1)
+  // A realtime notice changes nothing drawn: no read on its own while the failure stands.
+  await act(async () => { history.update([...history.getSnapshot().messages, hidden(241)]) })
+  await frames()
+  expect(fetchPage).toHaveBeenCalledTimes(1)
 
-  await act(async () => { await seen.at(-1)!.retryReadBack() })
-  expect(loadOlder).toHaveBeenCalledTimes(2)
-  expect(seen.at(-1)!.readBackError).toBeNull()
+  await act(async () => { await last().retryReadBack() })
+  expect(fetchPage).toHaveBeenCalledTimes(2)
+  expect(last().readBackError).toBeNull()
 })
 
-it('does not read for a conversation that is not on screen, and reads when it is shown', async () => {
-  const loadOlder = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
-  const { render } = mount(loadOlder)
-  await render(page(), false)
-  await render([...page(), hidden(241)], false)
-  expect(loadOlder).not.toHaveBeenCalled()
-  await render([...page(), hidden(241)], true)
-  expect(loadOlder).toHaveBeenCalledTimes(1)
+it('does not read while not on screen, and reads when shown', async () => {
+  const fetchPage = vi.fn<FetchHistoryPage>().mockResolvedValue([drawn(150)])
+  const { show } = mount(fetchPage)
+  await show(false)
+  expect(fetchPage).not.toHaveBeenCalled()
+  await show(true)
+  expect(fetchPage).toHaveBeenCalledTimes(1)
+})
+
+it('failed, then hidden: a retry (retry clock, link back) does not read; coming back on screen tries once', async () => {
+  const fetchPage = vi.fn<FetchHistoryPage>().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([drawn(150)])
+  const { show, last } = mount(fetchPage)
+  await show(true)
+  expect(last().readBackError?.message).toBe('offline')
+  await show(false)
+  await act(async () => { await last().retryReadBack().catch(() => undefined) })
+  await act(async () => { await last().retryReadBack().catch(() => undefined) })
+  expect(fetchPage).toHaveBeenCalledTimes(1)
+  expect(last().readBackError?.message).toBe('offline')
+  await show(true)
+  expect(fetchPage).toHaveBeenCalledTimes(2)
+  expect(last().readBackError).toBeNull()
+})
+
+it('a retry while a read is in flight keeps the failure until the real result lands', async () => {
+  const pending = Promise.withResolvers<MessageItem[]>()
+  const fetchPage = vi.fn<FetchHistoryPage>().mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(pending.promise)
+  const { show, last } = mount(fetchPage)
+  await show(true)
+  let first!: Promise<void>
+  act(() => { first = last().retryReadBack() })
+  await act(async () => { await last().retryReadBack() })
+  expect(fetchPage).toHaveBeenCalledTimes(2)
+  expect(last().readBackError?.message).toBe('offline')
+  await act(async () => { pending.resolve([drawn(150)]); await first })
+  expect(last().readBackError).toBeNull()
 })
 
 it('asks once per cursor: a page that only changes row versions is not asked for again', async () => {
-  const loadOlder = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
-  const { render } = mount(loadOlder)
-  await render(page(0))
-  await render(page(1))
-  await render(page(2))
-  expect(loadOlder).toHaveBeenCalledTimes(1)
-  // The cursor moved (an older row arrived): the next page is asked for.
-  await render([hidden(150), ...page(2)])
-  expect(loadOlder).toHaveBeenCalledTimes(2)
+  const fetchPage = vi.fn<FetchHistoryPage>().mockImplementation(async () => newest(fetchPage.mock.calls.length))
+  const { show } = mount(fetchPage)
+  await show(true)
+  await frames()
+  expect(fetchPage).toHaveBeenCalledTimes(1)
 })

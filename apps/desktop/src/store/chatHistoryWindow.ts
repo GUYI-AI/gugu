@@ -17,6 +17,8 @@ export type HistoryWindow = {
   viewVersion: number
   newMessageCount: number
   latestSeen: number
+  /** The last older page failed (and none has landed since): the read-back to drawn history says so (@@@underfilled-edge). */
+  olderFailed: Error | null
 }
 export type FetchHistoryPage = (chatId: string, direction: Direction, cursor: number, limit: number) => Promise<MessageItem[]>
 
@@ -47,7 +49,7 @@ export class ChatHistoryWindow {
   constructor(readonly accountId: string | null = null) {}
   private state: HistoryWindow = {
     chatId: null, messages: [], firstItemIndex: HISTORY_START_INDEX, hasOlder: false,
-    hasNewer: false, loading: null, change: 'reset', navigation: 'reset', navigationVersion: 0, viewVersion: 0, newMessageCount: 0, latestSeen: 0,
+    hasNewer: false, loading: null, change: 'reset', navigation: 'reset', navigationVersion: 0, viewVersion: 0, newMessageCount: 0, latestSeen: 0, olderFailed: null,
   }
   private generation = 0
   private followingTail = true
@@ -76,7 +78,7 @@ export class ChatHistoryWindow {
     this.publish({ chatId, messages: bounded, firstItemIndex: HISTORY_START_INDEX,
       hasOlder: oldestSeq(bounded) > 1 && bounded.length > 0, hasNewer: false, loading: null,
       change: 'reset', navigation: 'reset', navigationVersion: this.state.navigationVersion + 1, viewVersion: this.state.viewVersion + 1, newMessageCount: 0,
-      latestSeen: Math.max(maxMainlineSeq(messages), chatId ? this.latestSeenByChat.get(chatId) ?? 0 : 0) })
+      latestSeen: Math.max(maxMainlineSeq(messages), chatId ? this.latestSeenByChat.get(chatId) ?? 0 : 0), olderFailed: null })
   }
 
   invalidate = (): void => {
@@ -235,14 +237,15 @@ export class ChatHistoryWindow {
       return true
     } catch (error) {
       if (!current()) return false
-      this.publish({ ...this.state, loading: null })
+      // Kept until an older page lands: a retry still in flight does not clear it (the request it would repeat is running).
+      this.publish({ ...this.state, loading: null, ...(direction === 'older' ? { olderFailed: error instanceof Error ? error : new Error(String(error)) } : {}) })
       throw error
     }
   }
 
   private commitPage(direction: Direction, page: MessageItem[], chatId: string, cold: boolean, beforeLatest: number): void {
     const live = this.state
-    const navigation = { change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null }
+    const navigation = { change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null, ...(direction === 'older' ? { olderFailed: null } : {}) }
     const pageTail = maxMainlineSeq(page)
     const latestSeen = Math.max(live.latestSeen, pageTail)
     if (direction === 'latest') {

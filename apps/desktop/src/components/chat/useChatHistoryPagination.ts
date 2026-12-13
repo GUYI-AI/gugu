@@ -39,13 +39,15 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
   // Every row of the window is one the list hides: no list is mounted for it (ChatAreaPanel shows its empty state).
   const nothingDrawn = messages.length > 0 && messages.every(isPendingDelivery)
   // A failed read-back with nothing drawn is said where the rows would be (MessageLoadFailure: its retry button, retry clock and
-  // link-back retry), ❌ "loading" with no read in flight, ❌ "no messages". It stands for this conversation until a read lands.
-  const [readBack, setReadBack] = useState<{ resetKey: string; error: Error } | null>(null)
-  const readBackError = readBack?.resetKey === resetKey ? readBack.error : null
-  const readBackOlder = useCallback(async () => {
-    try { await loadOlder() } catch (error) { setReadBack({ resetKey, error: error instanceof Error ? error : new Error(String(error)) }); throw error }
-    setReadBack(null)
-  }, [loadOlder, resetKey])
+  // link-back retry), ❌ "loading" with no read in flight, ❌ "no messages". The window owns it (olderFailed: set when an older
+  // page fails, cleared only when one lands — a retry still in flight does not clear it).
+  const readBackError = nothingDrawn ? window?.olderFailed ?? null : null
+  // A retry asked while the conversation is off screen (the panel's retry clock, the link coming back) does not read: the
+  // failure stands, and coming back on screen tries once (below).
+  const retryReadBack = useCallback(async () => {
+    if (!shown) throw readBackError ?? new Error('Not on screen')
+    await loadOlder()
+  }, [shown, readBackError, loadOlder])
   // The cursor an automatic fill last asked from (the window's oldest seq). A fill whose page does not move it — rows only changed
   // version — is not asked again from the same place: ❌ judged by the rows array, which changes on any update.
   const cursor = messages.reduce((oldest, row) => row.seq > 0 && row.seq < oldest ? row.seq : oldest, Number.POSITIVE_INFINITY)
@@ -60,7 +62,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
     }
     // @@@underfilled-edge with no list at all: the page above, with no layout to read and no row to hold.
     if (nothingDrawn) {
-      if (edges !== 'bottom' && !atBeginning && !window?.hasNewer && !readBackError && fill()) void readBackOlder().catch(() => undefined)
+      if (edges !== 'bottom' && !atBeginning && !window?.hasNewer && !readBackError && fill()) void loadOlder().catch(() => undefined)
       return
     }
     if (!scroller) return
@@ -94,7 +96,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
       // A failed fill may be asked again from the same cursor once the rows change.
       void request().catch((error: unknown) => { cancel(); if (underfilled) asked.current = null; if (onError) onError(error); else throw error })
     }
-  }, [enabled, shown, resetKey, cursor, scroller, nothingDrawn, readBackError, readBackOlder, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
+  }, [enabled, shown, resetKey, cursor, scroller, nothingDrawn, readBackError, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
   // The edge check waits for the paint; a re-render in between must not cancel it (see useConversationScrollMemory).
   const requestAtEdgeRef = useRef(requestAtEdge)
   requestAtEdgeRef.current = requestAtEdge
@@ -128,5 +130,12 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
   useEffect(() => {
     if (atBottom) requestAtEdge('bottom')
   }, [atBottom, requestAtEdge])
-  return { firstItemIndex: window?.firstItemIndex ?? position.index, readBackError, retryReadBack: readBackOlder }
+  // Back on screen with the read-back failed: one try now, as the panel's own retry would have.
+  const wasShown = useRef(shown)
+  useEffect(() => {
+    const back = shown && !wasShown.current
+    wasShown.current = shown
+    if (back && enabled && readBackError && !window?.loading) void loadOlder().catch(() => undefined)
+  }, [shown, enabled, readBackError, window?.loading, loadOlder])
+  return { firstItemIndex: window?.firstItemIndex ?? position.index, readBackError, retryReadBack }
 }

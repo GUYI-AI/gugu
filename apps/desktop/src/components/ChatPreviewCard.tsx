@@ -63,7 +63,8 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const rowProps = useMemo(() => readOnlyRowProps({ rows, messages: listedMessages, isRoomChat: isRoomChat(chat.kind), memberProfiles, topicAnchors }),
     [chat.kind, listedMessages, memberProfiles, rows, topicAnchors])
   if (line.messagesError && rows.length === 0) return <MessageLoadFailure error={line.messagesError} inline={false} onRetry={() => line.refreshMessages(chat.id)} />
-  if (rows.length === 0) return <p className="px-4 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{line.loadingMessages ? <AwaitingNetwork>{t('chatPreview.loading')}</AwaitingNetwork> : t('chatPreview.empty')}</p>
+  if (viewport.readBackError && rows.length === 0) return <MessageLoadFailure error={viewport.readBackError} inline={false} onRetry={viewport.retryReadBack} />
+  if (rows.length === 0) return <p className="px-4 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{line.loadingMessages || viewport.readingBack ? <AwaitingNetwork>{t('chatPreview.loading')}</AwaitingNetwork> : t('chatPreview.empty')}</p>
   return <MessageList readOnly rows={rows} rowProps={rowProps} resetKey={resetKey} listRef={listRef} scrollerRef={viewport.setScrollerRef}
     initialTopMostItemIndex={viewport.openLocation()} followTail={viewport.followTail} onAtBottomChange={viewport.onAtBottomChange} />
 }
