@@ -258,6 +258,7 @@ export class AcpChatStore {
   private _opening = 0;
   /** #980 停着时盯着运行时会话表的那一格:宿主把它拉起来(投递、定时、别的设备上发的那句)就挂上去。 */
   private _parkWatch: RunningSessionWatch | null = null;
+  private _parkReplacement: Promise<RunningSessionWatch> | 'retry' | null = null;
   /** 上一次失败出在「打开」那一步(读不到它在不在跑):再试一次 / 线回来时再打开一次,❌ 借机把它起起来。 */
   private _reopenOnRetry = false;
   /** @internal Also read by acp-chat-store-history.ts. */
@@ -1055,6 +1056,8 @@ export class AcpChatStore {
   }
 
   bootstrap(): void {
+    // Retained tabs do not open again. Retry only a refused replacement watch on activation, not the session.
+    if (this._parkReplacement === 'retry') this._replaceParkWatch();
     if (this._transcriptReleased) {
       this._reloadReleasedTranscript();
       return;
@@ -1586,6 +1589,7 @@ export class AcpChatStore {
     this._opening += 1;
     // 会话表那份是几页共用的:别的页订着时,这边还在等的这一刻它也会响 —— 那时还没有句柄,不理。
     let watch: RunningSessionWatch | null = null;
+    let gone = false;
     let historyFailed = false;
     try {
       // 两件事并行:时间线读到就地上屏(`_openHistory`),不等「在不在跑」。
@@ -1595,7 +1599,7 @@ export class AcpChatStore {
       );
       const opened = await watchRunningSession(this.runtimeSessionId, {
         onChange: () => { if (watch) this._onRunningChange(watch); },
-        onGone: () => { if (watch) this._onRunningGone(watch); },
+        onGone: () => { gone = true; if (watch) this._onRunningGone(watch); },
       });
       watch = opened;
       const storedFailure = await storedReady;
@@ -1605,12 +1609,12 @@ export class AcpChatStore {
         opened.dispose();
         return;
       }
-      if (opened.phase() === 'running') {
+      if (!gone && opened.phase() === 'running') {
         opened.dispose();
         void this._runBootstrap({ attachOnly: true });
         return;
       }
-      this._park(opened);
+      this._park(opened, gone);
     } catch (error) {
       watch?.dispose();
       if (this._disposed || generation !== this._historyGeneration) return;
@@ -1668,7 +1672,7 @@ export class AcpChatStore {
    *  · 时间线就是屏上那份,❌「正在启动 / 正在连接」、❌ 骨架、❌ 失败那一行;输入框照常能用,下一句经 custody 交给宿主,由宿主起它。
    *  · 宿主自己把它拉起来(投递、定时、别的设备上发的那句)⇒ 跟着运行时会话表挂上去(`_onRunningChange`),❌ 等人发一句。
    */
-  private _park(watch: RunningSessionWatch): void {
+  private _park(watch: RunningSessionWatch, gone: boolean): void {
     runInAction(() => {
       this._setParkWatch(watch);
       this._closedByHost = true;
@@ -1677,12 +1681,15 @@ export class AcpChatStore {
     });
     this._loadStoredQueue((error) => log.warn('stored queue of a parked session unavailable', { sessionId: this.sessionId, error }));
     // 读表与停下之间它可能已经起完了:那一下变化已经过去,这里补看一眼。
-    this._onRunningChange(watch);
+    // A list lost while the timeline was loading has only its last, stale phase.
+    if (gone) this._onRunningGone(watch);
+    else this._onRunningChange(watch);
   }
 
   private _setParkWatch(watch: RunningSessionWatch | null): void {
     const previous = this._parkWatch;
     this._parkWatch = watch;
+    this._parkReplacement = null;
     if (previous && previous !== watch) previous.dispose();
   }
 
@@ -1700,15 +1707,23 @@ export class AcpChatStore {
   /** 会话表那份副本没了:还停着就重新订一份,❌ 就此再也等不到宿主拉起它。 */
   private _onRunningGone(watch: RunningSessionWatch): void {
     if (this._disposed || this._parkWatch !== watch) return;
-    this._parkWatch = null;
-    watch.dispose();
+    this._setParkWatch(null);
+    this._replaceParkWatch();
+  }
+
+  private _replaceParkWatch(): void {
     let next: RunningSessionWatch | null = null;
-    void watchRunningSession(this.runtimeSessionId, {
+    let gone = false;
+    const pending = watchRunningSession(this.runtimeSessionId, {
       onChange: () => { if (next) this._onRunningChange(next); },
-      onGone: () => { if (next) this._onRunningGone(next); },
-    }).then(
+      onGone: () => { gone = true; if (next) this._onRunningGone(next); },
+    });
+    this._parkReplacement = pending;
+    void pending.then(
       (watched) => {
-        if (this._disposed || this.session || this._parkWatch !== null) {
+        // A replacement can itself disappear before its handle arrives. Wait for activation instead of looping.
+        if (gone && this._parkReplacement === pending) this._parkReplacement = 'retry';
+        if (this._parkReplacement !== pending) {
           watched.dispose();
           return;
         }
@@ -1716,7 +1731,11 @@ export class AcpChatStore {
         this._setParkWatch(watched);
         this._onRunningChange(watched);
       },
-      (error: unknown) => log.warn('ACP running-session list unavailable; a host start will show on the next open', { sessionId: this.sessionId, error })
+      (error: unknown) => {
+        if (this._parkReplacement !== pending) return;
+        this._parkReplacement = 'retry';
+        log.warn('ACP running-session list unavailable; retrying on activation', { sessionId: this.sessionId, error });
+      }
     );
   }
 
