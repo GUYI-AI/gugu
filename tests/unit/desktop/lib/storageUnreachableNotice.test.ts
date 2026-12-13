@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
  * the page reloads. The person is told once, with one button; the page is not reloaded under them.
  */
 const notify = vi.fn()
-vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify }))
+const dismissNotice = vi.fn()
+vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify, dismissNotice }))
 
 const lost = () => new DOMException('Connection to Indexed Database server lost. Refresh the page to try again', 'UnknownError')
 let handles: typeof import('../../../../apps/desktop/src/lib/platform/indexedDbHandle')
@@ -14,6 +15,7 @@ let i18n: typeof import('../../../../apps/desktop/src/i18n')['i18n']
 beforeEach(async () => {
   vi.resetModules()
   notify.mockClear()
+  dismissNotice.mockClear()
   handles = await import('../../../../apps/desktop/src/lib/platform/indexedDbHandle')
   install = await import('../../../../apps/desktop/src/lib/storageUnreachableNotice')
   await import('../../../../apps/desktop/src/i18n/registerMainCatalog')
@@ -51,4 +53,20 @@ it('an open that succeeds between two failures, or other open failures, are not 
   await expect(failing(() => new DOMException('Disk I/O error', 'UnknownError')).get()).rejects.toThrow('Disk')
   await expect(failing(() => new Error('indexedDB upgrade blocked')).get()).rejects.toThrow('blocked')
   expect(notify).not.toHaveBeenCalled()
+})
+
+const fakeDb = () => Object.assign(new EventTarget(), { close: vi.fn(), transaction: vi.fn() }) as unknown as IDBDatabase
+
+it('opens are counted in the order they finish: lost, opened, lost in one turn shows nothing', async () => {
+  stop = install.installStorageUnreachableNotice(vi.fn())
+  await Promise.allSettled([failing(lost).get(), handles.createIndexedDbHandle(async () => fakeDb()).get(), failing(lost).get()])
+  expect(notify).not.toHaveBeenCalled()
+})
+
+it('an open that succeeds after the card came takes the card back', async () => {
+  stop = install.installStorageUnreachableNotice(vi.fn())
+  await Promise.allSettled([failing(lost).get(), failing(lost).get()])
+  expect(notify).toHaveBeenCalledTimes(1)
+  await handles.createIndexedDbHandle(async () => fakeDb()).get()
+  expect(dismissNotice).toHaveBeenCalledExactlyOnceWith(install.STORAGE_UNREACHABLE_NOTICE)
 })

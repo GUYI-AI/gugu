@@ -132,3 +132,49 @@ it('a kick after a failed load loads the rows, and they go', async () => {
   await vi.waitFor(() => expect(sent).toEqual(['old']))
   expect(lists()).toBe(2)
 })
+
+const storageLost = () => new Error('Connection to Indexed Database server lost. Refresh the page to try again')
+
+it('a write the network did not take, whose "waiting" could not be saved, goes again on its own once storage is back', async () => {
+  vi.useFakeTimers()
+  try {
+    const storage = memoryStorage()
+    let tries = 0
+    box = createOutbox({ storage, account: fakeAccount('me') })
+    await box.loaded()
+    storage.beforeWrite = async (puts) => { if (puts.some((item) => item.state === 'waiting')) throw storageLost() }
+    box.register({ name: 'note', lane: () => 'notes', async send() { tries += 1; if (tries === 1) throw new TypeError('Failed to fetch') } })
+    await box.enqueue('note', {}, { id: 'n1' })
+    let settled = false
+    void box.settled('n1').then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tries).toBe(1)
+    storage.beforeWrite = undefined // the storage is back; nothing else happens
+    await vi.advanceTimersByTimeAsync(70_000)
+    expect(tries).toBe(2)
+    expect(settled).toBe(true)
+    expect(storage.rows.has('me/n1')).toBe(false)
+  } finally { vi.useRealTimers() }
+})
+
+it('a write the target took, whose removal could not be saved, settles at once and is taken off the disk once storage is back', async () => {
+  vi.useFakeTimers()
+  try {
+    const storage = memoryStorage()
+    const sent: string[] = []
+    box = createOutbox({ storage, account: fakeAccount('me') })
+    await box.loaded()
+    box.register({ name: 'note', lane: () => 'notes', async send(item) { sent.push(item.id) } })
+    storage.beforeWrite = async (_puts, removes) => { if (removes.length) throw storageLost() }
+    await box.enqueue('note', {}, { id: 'n1' })
+    let settled = false
+    void box.settled('n1').then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(settled).toBe(true)
+    expect(storage.rows.has('me/n1')).toBe(true)
+    storage.beforeWrite = undefined
+    await vi.advanceTimersByTimeAsync(70_000)
+    expect(storage.rows.has('me/n1')).toBe(false)
+    expect(sent).toEqual(['n1'])
+  } finally { vi.useRealTimers() }
+})

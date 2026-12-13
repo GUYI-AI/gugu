@@ -20,26 +20,43 @@ export function createLocalWrites(at: {
   const { table } = at
 
   // A read position read here but not yet handed to the one that keeps it (its queue could not be written: the phone's
-  // storage was gone). Seeing the same message again does not read it again, so it is handed over again on its own.
+  // storage was gone). It is handed over again on its own, and again when the same message is seen. Every hand-over
+  // belongs to this account's writer: once it stopped, nothing it began is handed over or tried again (the one that
+  // keeps reads is the current account's, @@@local-writes-owner).
   const unsent = new Map<string, number>()
+  /** The seq each conversation's hand-over in flight carries. */
+  const out = new Map<string, number>()
   const retry = createClock(() => true)
-  function send(id: string): void {
-    const seq = unsent.get(id)
-    if (seq === undefined) return
-    at.sendRead(id, seq).then(() => {
-      if (unsent.get(id) === seq) { unsent.delete(id); retry.done(id) }
+  let stopped = false
+  const handOver = (id: string, seq: number, answered?: boolean): Promise<unknown> => {
+    out.set(id, seq)
+    const landed = () => { if (out.get(id) === seq) out.delete(id) }
+    return at.sendRead(id, seq, answered).then(() => {
+      landed()
+      if (stopped) return
+      if (unsent.get(id) === seq) { unsent.delete(id); retry.done(id) } else send(id)
     }, (error: unknown) => {
+      landed()
       log.error({ chatId: id, error: String(error) }, 'my read position was not sent')
-      retry.failed(id, () => send(id))
+      if (!stopped) retry.failed(id, () => send(id))
+      throw error
     })
   }
+  function send(id: string): void {
+    const seq = unsent.get(id)
+    if (stopped || seq === undefined || out.get(id) === seq) return
+    void handOver(id, seq).catch(() => undefined)
+  }
+  const unsentTo = (id: string, seq: number) => unsent.set(id, Math.max(unsent.get(id) ?? 0, seq))
 
   /** What I read is a fact: it stays read here, whether or not the server could be told yet. */
   function read(id: string, seq: number): void {
     const c = table.get(id)
-    if (!c || seq <= readTo(c)) return
-    table.write([{ kind: 'read-here', id, seq }])
-    unsent.set(id, Math.max(unsent.get(id) ?? 0, seq))
+    if (!c) return
+    if (seq > readTo(c)) {
+      table.write([{ kind: 'read-here', id, seq }])
+      unsentTo(id, seq)
+    }
     send(id)
   }
   const readsWhole = (id: string): boolean => {
@@ -56,8 +73,10 @@ export function createLocalWrites(at: {
     readsWhole,
     /** Marked as read by hand, without being looked at; fails if the server did not say it took it (it is still read here, and told later). */
     async markRead(id: string, seq: number): Promise<void> {
+      if (stopped) throw new Error('The account that marked it read is gone')
       table.write([{ kind: 'read-here', id, seq }])
-      await at.sendRead(id, seq, true)
+      unsentTo(id, seq)
+      await handOver(id, unsent.get(id)!, true)
     },
     /**
      * I saw this message. A direct conversation is read to its end, any other as far as I saw; `toEnd`: I am looking at
@@ -67,6 +86,6 @@ export function createLocalWrites(at: {
       const c = table.get(id)
       if (c) read(id, toEnd ? Math.max(seq, lineOf(c).latest_seq) : seq)
     },
-    stop: retry.clear,
+    stop(): void { stopped = true; unsent.clear(); retry.clear() },
   }
 }

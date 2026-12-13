@@ -76,13 +76,39 @@ it('a read position whose hand-over failed is handed over again on its own, its 
     at.writes.saw('g', 2)
     expect(at.unread('g')).not.toBeNull()
     await vi.advanceTimersByTimeAsync(0)
-    // Seeing the same message again reads nothing new.
-    at.writes.saw('g', 2)
     expect(at.sendRead).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1_000)
     expect(at.sendRead.mock.calls.map(([id, seq]) => [id, seq])).toEqual([['g', 2], ['g', 2]])
     await vi.advanceTimersByTimeAsync(60_000)
+    // Handed over: seeing the same message again sends nothing.
+    at.writes.saw('g', 2)
     expect(at.sendRead).toHaveBeenCalledTimes(2)
     at.writes.stop()
   } finally { vi.useRealTimers() }
+})
+
+it('a hand-over that fails after the account stopped is not handed over again', async () => {
+  vi.useFakeTimers()
+  try {
+    const at = setup()
+    let fail!: (error: Error) => void
+    at.sendRead.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+    at.writes.saw('g', 2)
+    at.writes.stop()
+    fail(new Error('Connection to Indexed Database server lost. Refresh the page to try again'))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(at.sendRead).toHaveBeenCalledTimes(1)
+  } finally { vi.useRealTimers() }
+})
+
+it('a read marked by hand that could not be handed over goes again when the same message is seen', async () => {
+  const at = setup()
+  at.sendRead.mockRejectedValueOnce(new Error('Connection to Indexed Database server lost. Refresh the page to try again'))
+  await expect(at.writes.markRead('g', 3)).rejects.toThrow('server lost')
+  at.writes.saw('g', 3)
+  expect(at.sendRead.mock.calls.map(([id, seq]) => [id, seq])).toEqual([['g', 3], ['g', 3]])
+  await vi.waitFor(() => expect(at.sendRead).toHaveBeenCalledTimes(2))
+  at.writes.saw('g', 3)
+  expect(at.sendRead).toHaveBeenCalledTimes(2)
+  at.writes.stop()
 })

@@ -359,8 +359,8 @@ export function createOutbox(deps: {
   async function fail(item: OutboxItem, failure: OutboxFailure, gen: number): Promise<void> {
     if (!current(gen) || !items.has(item.id)) return
     const failed: OutboxItem = { ...item, state: 'failed', failure, retryAt: undefined }
-    await put(failed)
-    settle(item.id, { ok: false, error: new Error(failure.message) })
+    // Failed is what it is, written down or not: whoever waits on it hears so either way.
+    try { await put(failed) } finally { settle(item.id, { ok: false, error: new Error(failure.message) }) }
   }
 
   async function attempt(item: OutboxItem, kind: OutboxKind, gen: number): Promise<void> {
@@ -399,9 +399,12 @@ export function createOutbox(deps: {
       items.delete(item.id)
       backoff.done(item.id)
       publish()
-      await persist(item.accountId, [], [item.id])
+      // The target took it: that is settled whether or not its row could be taken off the disk yet. A removal that could
+      // not be written goes again on the clock; until it lands, a reload sends the row again under its own id, which the
+      // target takes once.
       settle(item.id, { ok: true, value: result })
       try { kind.onAck?.(sending, result) } catch (ackError) { log.error({ error: String(ackError), kind: item.kind }, 'outbox onAck failed') }
+      removeConfirmed(item.accountId, item.id, gen)
       pump() // what waited for it, in other lanes
       return
     }
@@ -420,13 +423,20 @@ export function createOutbox(deps: {
       return
     }
     if (attempts === 1) { backoff.done(item.id); served.delete(item.id) } // a first try (of a newer payload, too) starts over
-    await put({ ...live, state: 'waiting', attempts, failure, retryAt: undefined })
-    if (!current(gen)) return
+    // Its turn is set before the write: a write that fails (the storage was gone) leaves it waiting in memory, and its
+    // turn still comes.
     backoff.failed(item.id, () => {
       const waiting = items.get(item.id)
       if (waiting?.state !== 'waiting') return
       items.set(item.id, { ...waiting, retryAt: 0 })
       pump()
+    })
+    await put({ ...live, state: 'waiting', attempts, failure, retryAt: undefined })
+  }
+
+  function removeConfirmed(owner: string, id: string, gen: number): void {
+    persist(owner, [], [id]).then(() => backoff.done(`removed:${id}`), () => {
+      if (current(gen) && !items.has(id)) backoff.failed(`removed:${id}`, () => removeConfirmed(owner, id, gen))
     })
   }
 

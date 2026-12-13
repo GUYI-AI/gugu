@@ -426,8 +426,15 @@ export function readMyCopy(event: string, payload: unknown, viewerId: string): I
   return []
 }
 
+/**
+ * Copies the store would not take, in a row for one conversation, that each have it read again. After that the store is
+ * taken to be gone: the conversation is left be until the store takes a copy again, and is then read once more.
+ */
+export const COPY_REREADS = 3
+
 export function attachMyCopies(viewerId: string, listen: Channels['listen'],
   ingest: (writes: ImMessageWrite[]) => Promise<unknown>): () => void {
+  const lost = new Map<string, { count: number; error: unknown }>()
   const stops = (['call', 'sent'] as const).map(name => listen(userChannel(viewerId), name, (payload) => {
     let writes: ImMessageWrite[]
     try { writes = readMyCopy(name, payload, viewerId) } catch (error) {
@@ -439,11 +446,23 @@ export function attachMyCopies(viewerId: string, listen: Channels['listen'],
       return
     }
     // A copy the store could not take (its storage was gone) is not there either: the conversation it names is read again,
-    // as a refused copy's is.
-    if (writes.length) void ingest(writes).catch((error: unknown) => {
+    // as a refused copy's is — COPY_REREADS times in a row at most, so a store that keeps refusing is not read against
+    // forever. A copy it takes says it is back: what was given up is read again then.
+    if (!writes.length) return
+    const chatIds = [...new Set(writes.map(write => write.type === 'put' ? write.message.chat_id : (write as { chatId: string }).chatId))]
+    void ingest(writes).then(() => {
+      for (const [chatId, { count, error }] of [...lost]) {
+        const givenUp = count > COPY_REREADS
+        if (givenUp || chatIds.includes(chatId)) lost.delete(chatId)
+        if (givenUp) refuseConversation(viewerId, chatId, error)
+      }
+    }, (error: unknown) => {
       log.error({ event: name, error: String(error) }, 'user channel copy not stored')
-      for (const chatId of new Set(writes.map(write => write.type === 'put' ? write.message.chat_id : (write as { chatId: string }).chatId))) {
-        refuseConversation(viewerId, chatId, error)
+      for (const chatId of chatIds) {
+        const count = (lost.get(chatId)?.count ?? 0) + 1
+        lost.set(chatId, { count, error })
+        if (count <= COPY_REREADS) refuseConversation(viewerId, chatId, error)
+        else if (count === COPY_REREADS + 1) log.error({ chatId, error: String(error) }, 'user channel copy re-reads given up until the store takes a copy')
       }
     })
   }))
