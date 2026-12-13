@@ -65,7 +65,7 @@ async function open(width:number, count:number, second:number, race=false) {
     cleanups.push(watchLiveCalls(announced))
     const events = new Map<string,(data:unknown)=>void>()
     const failed=vi.fn()
-    const detach=attachChatLine({current:vi.fn(),userId:who,chatId:'group',threadRootId:()=>null,memberReadSeqsChatRef:{current:'group'},readMemberReadSeqs:()=>({}),setMemberReadSeqs:vi.fn(),rosterMoved:vi.fn(),setThreadMessages:vi.fn(),noteCommittedMessages:vi.fn(),failed,
+    const detach=attachChatLine({current:vi.fn(),userId:who,chatId:'group',threadRootId:()=>null,memberReadSeqsChatRef:{current:'group'},readMemberReadSeqs:()=>({}),setMemberReadSeqs:vi.fn(),setThreadMessages:vi.fn(),noteCommittedMessages:vi.fn(),failed,
       open:async()=>({ev:40,latestSeq:40,viewV:1,room:{roster:1,settings:1,tasks:1,announcements:1},reads:{}})},
       joinedChat(events))
     cleanups.push(detach)

@@ -25,8 +25,6 @@ type MemberReadSeqsStore = {
   memberReadSeqsChatRef: { current: string | null }
   /** Only an open (reader null, with the roster version it answered at) supplies the recipient set. A read names one member. */
   setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, reader: string | null, roster?: number) => void
-  /** Who sits in it changed (this roster version): the recipient set held is out of date until an open at it answers. */
-  rosterMoved: (v: number) => void
   /** 事件时刻读表的真值 —— 成员进出要问「这个人在不在分母里」,❌ 不能等下一次渲染。 */
   readMemberReadSeqs: () => Record<string, number>
 }
@@ -84,7 +82,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
     read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq), member),
     room: (kind: RoomKind, v: number) => {
       // Who sits in it decides whose read rings count, and how far a new one has read only the open says.
-      if (kind === 'roster') { line.rosterMoved(v); channel.reopen() }
+      if (kind === 'roster') channel.reopen()
       announceRoomChange(userId, chatId, kind, v)
     },
     failed: line.failed,

@@ -35,9 +35,11 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     const roster = this.seedRosters.get(chatId)
     return !!roster && roster.seen > roster.answered
   }
+  /** The conversation said its roster is at `v` (@@@room-changes); before any answer too, so a late older one stays outdated. */
   rosterMoved(chatId: string, v: number): void {
     const roster = this.seedRosters.get(chatId)
     if (roster) roster.seen = Math.max(roster.seen, v)
+    else this.seedRosters.set(chatId, { answered: -1, seen: v })
   }
   private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; receipts: Set<string>; peopleRead: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()

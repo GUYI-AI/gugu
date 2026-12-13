@@ -3,6 +3,7 @@ import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { AccountImRepository } from '../lib/imRepository'
 import { subscribeRosterChanges } from '../lib/rosterChanges'
+import { subscribeRoomChanges } from '../lib/roomChanges'
 import { chatService } from '../lib/chat'
 import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
@@ -35,7 +36,8 @@ export function useChatWindowCache(accountId: string | null, chats: { current: r
       // A conversation a line reads is opened again on its own roster change; its reads stay painted until it answers.
       if (viewer === accountId) for (const { chatId } of changes) if (!cache.isRead(chatId)) cache.forgetReadSeed(chatId)
     })
-    return () => { stop(); cache.clearReadSeeds() }
+    const stopRooms = subscribeRoomChanges((viewer, chatId, kind, v) => { if (viewer === accountId && kind === 'roster') cache.rosterMoved(chatId, v) })
+    return () => { stop(); stopRooms(); cache.clearReadSeeds() }
   }, [accountId, cache])
   return { cache, subscribeChatWindow: cache.subscribe }
 }

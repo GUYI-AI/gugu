@@ -676,7 +676,7 @@ describe('a message that cannot be read', () => {
     counts()
     const failed = vi.fn()
     const stop = attachChatLine({ userId: 'me', chatId: 'g2', open: () => openConversation('me', 'g2'), failed, current: vi.fn(), threadRootId: () => null, setThreadMessages: vi.fn(),
-      noteCommittedMessages: vi.fn(), memberReadSeqsChatRef: { current: null }, setMemberReadSeqs: vi.fn(), rosterMoved: vi.fn(), readMemberReadSeqs: () => ({}) })
+      noteCommittedMessages: vi.fn(), memberReadSeqsChatRef: { current: null }, setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) })
     const held = async (): Promise<string[]> => {
       let rows: string[] | null = null
       void readMessagePage('me', { chatId: 'g2', limit: 50 }).then(page => { rows = page.rows.map(row => `${row.id}${row.unreadable ? ' unreadable' : ''}`).sort((a, b) => parseInt(a.slice(1)) - parseInt(b.slice(1))) })
@@ -725,7 +725,7 @@ describe('a network that lets HTTP through and no socket (SPEC scenario 16)', ()
     const open = async (chatId: string) => {
       let done = false
       closing.push(attachChatLine({ userId: 'me', chatId, open: () => openConversation('me', chatId).then(opened => { done = true; return opened }), failed: vi.fn(), current: vi.fn(),
-        threadRootId: () => null, setThreadMessages: vi.fn(), noteCommittedMessages: vi.fn(), memberReadSeqsChatRef: { current: null }, setMemberReadSeqs: vi.fn(), rosterMoved: vi.fn(), readMemberReadSeqs: () => ({}) }))
+        threadRootId: () => null, setThreadMessages: vi.fn(), noteCommittedMessages: vi.fn(), memberReadSeqsChatRef: { current: null }, setMemberReadSeqs: vi.fn(), readMemberReadSeqs: () => ({}) }))
       await vi.waitFor(async () => { await wait(); expect(done).toBe(true) })
     }
     const held = async (chatId: string) => {
