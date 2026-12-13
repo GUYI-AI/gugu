@@ -252,7 +252,16 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
         layout="field"
         data-settings-span="full"
         title={<label htmlFor="settings-account-bio">{t('account.bio')}</label>}
-        control={(
+        control={mobile ? (
+          <textarea
+            id="settings-account-bio"
+            className="gg-settings-input window-no-drag-region"
+            value={bio}
+            onChange={e => updateDraft({ bio: e.target.value })}
+            placeholder={t('account.bioPlaceholder')}
+            rows={2}
+          />
+        ) : (
           <input
             id="settings-account-bio"
             className="gg-settings-input window-no-drag-region"

@@ -146,8 +146,17 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   background: var(--muted);
   padding-inline: 16px;
 }
-[data-settings-section='account'] .gg-settings-detail[data-mobile] input#settings-account-bio {
+[data-settings-section='account'] .gg-settings-detail[data-mobile] textarea#settings-account-bio {
+  width: 100%;
+  min-width: 0;
+  min-height: 80px;
+  resize: vertical;
+  border: 1px solid transparent;
   border-radius: var(--radius-xl);
+  background: var(--muted);
+  padding: 12px 16px;
+  color: var(--fg);
+  font: inherit;
 }
 [data-settings-section='account'] .gg-settings-detail[data-mobile] div.gg-settings-row[data-settings-layout='field'] .gg-settings-row-title {
   font-weight: var(--font-weight-semibold);
