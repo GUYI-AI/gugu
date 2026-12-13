@@ -73,6 +73,22 @@ describe('judge', () => {
     expect(judge({ pr: 1, zone: ['f.ts'], keep: [] }, read({ 'f.ts': BASE }), read({}))).toEqual({ unchanged: [], errors: [] })
   })
 
+  test('a comment added inside a block is not a rewrite', () => {
+    const head = HEAD.replace('return 2 + b', 'return 2').replace('{ return 2 }', '{\n    // Two, as before.\n    return 2 /* still */\n  }')
+    expect(check({ zone: ['f.ts#rewritten'], keep: [] }, head).unchanged).toEqual(['f.ts#rewritten'])
+  })
+
+  test('a block moved to a touched file, or renamed, is not a rewrite; one already there on the base is no evidence', () => {
+    const base = read({ 'f.ts': BASE, 'g.ts': 'function three() { return 3 }\n' })
+    const zone = { pr: 1, zone: ['f.ts#removed', 'f.ts#Holder.held'], keep: [] }
+    expect(judge(zone, base, read({ 'f.ts': HEAD, 'g.ts': 'function three() { return 3 }\n' }), ['f.ts', 'g.ts']))
+      .toEqual({ unchanged: [], errors: [] })
+    const moved = 'function three() { return 3 }\nexport function gone() {\n  return 3\n}\nclass Keeper { private stash = new Map<string, number>() }\n'
+    expect(judge(zone, base, read({ 'f.ts': HEAD, 'g.ts': moved }), ['f.ts', 'g.ts']).unchanged)
+      .toEqual(['f.ts#removed → g.ts#gone', 'f.ts#Holder.held → g.ts#Keeper.stash'])
+    expect(judge(zone, base, read({ 'f.ts': HEAD, 'g.ts': moved }), ['f.ts']).unchanged).toEqual([])
+  })
+
   test('a wrong manifest fails loudly', () => {
     expect(check({ zone: ['f.ts#nothing', 'g.ts'], keep: [
       { block: 'f.ts#missing', why: 'x' },
