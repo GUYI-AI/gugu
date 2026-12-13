@@ -168,6 +168,8 @@ function metadataRefusal(metadata: FileMetadata | undefined, error: Error | null
 }
 /** MediaError.MEDIA_ERR_NETWORK: a <video> whose ranges stopped coming. */
 const MEDIA_ERR_NETWORK = 2
+/** HTMLMediaElement.HAVE_METADATA: its duration and place are known. */
+const HAVE_METADATA = 1
 async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, progress?: FileProgress): Promise<PreviewRead> {
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
   // one only in the object store, from its signed link. One kept on another machine is read whole, with its progress.
@@ -382,7 +384,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const renewVideo = async (video: HTMLVideoElement) => {
     const current = read
     if (video.dataset.renewing) return
-    const returnsAtStart = linkReturns.current, stoppedAt = video.currentTime
+    // A video that stopped before its first frame's place was known (no metadata yet) is still where it was to start.
+    const returnsAtStart = linkReturns.current, stoppedAt = video.readyState < HAVE_METADATA ? videoStartAt?.at ?? video.currentTime : video.currentTime
     const fail = (error?: unknown) => {
       // A newer read replaced the one renewed: this renewal says nothing and restarts nothing.
       if (shownRead.current !== current) return
@@ -406,7 +409,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     // The lease's expiry is on the backend's clock (`@@@server-clock`).
     if (!current?.renew || serverNow() < (current.expiresAt ?? Infinity)) { fail(); return }
     video.dataset.renewing = 'true'
-    const time = video.currentTime, playing = !video.paused
+    const time = stoppedAt, playing = !video.paused
     try {
       const next = await current.renew()
       video.addEventListener('loadedmetadata', () => { video.currentTime = time; if (playing) void video.play().catch(fail) }, { once: true })

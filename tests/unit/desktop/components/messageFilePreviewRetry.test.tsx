@@ -14,7 +14,7 @@ vi.mock('react-i18next', async original => ({ ...await original<typeof import('r
 vi.mock('@/lib/attachmentBytes', async (original) => ({
   ...await original<object>(),
   attachmentBytes: vi.fn(async () => { read.calls++; const held = read.hold; read.hold = null; if (held) await held; throw read.error }),
-  videoAddress: vi.fn(async () => { read.videos++; return { videoUrl: `blob:video-${read.videos}`, expiresAt: Date.now() + 3_600_000, renew: async () => { throw new Error('unexpected renewal') } } }),
+  videoAddress: vi.fn(async () => { read.videos++; return { videoUrl: `blob:video-${read.videos}`, expiresAt: Date.now() + 3_600_000, renew: async () => { throw new Error('unexpected renewal') }, release: async () => {} } }),
 }))
 const unreadableHolder = vi.hoisted(() => vi.fn(async (_itemId: string) => null))
 vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, unreadableHolder }))
@@ -146,7 +146,7 @@ it('a streamed video the line stopped (its link still valid) is said as the line
 
 it('a streamed video whose expired link could not be renewed over a dropped line plays on from where it stopped', async () => {
   const { videoAddress } = await import('@/lib/attachmentBytes')
-  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew: async () => { throw Object.assign(new Error('fetch failed'), { code: 'NETWORK_ERROR' }) } } })
+  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew: async () => { throw Object.assign(new Error('fetch failed'), { code: 'NETWORK_ERROR' }) }, release: async () => {} } })
   await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v2' } })
   const video = harness.container.querySelector('video')!
   Object.defineProperty(video, 'error', { value: { code: 2 }, configurable: true })
@@ -160,4 +160,24 @@ it('a streamed video whose expired link could not be renewed over a dropped line
   Object.defineProperty(again, 'currentTime', { value: 0, writable: true, configurable: true })
   await act(async () => { again.dispatchEvent(new Event('loadedmetadata')) })
   expect(again.currentTime).toBe(9)
+})
+
+it('a video that stops again before it knew its place keeps the place it was to start from, not 0', async () => {
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v3' } })
+  const stop = async (video: HTMLVideoElement, at: number) => {
+    Object.defineProperty(video, 'error', { value: { code: 2 }, configurable: true })
+    Object.defineProperty(video, 'currentTime', { value: at, writable: true, configurable: true })
+    await act(async () => { video.dispatchEvent(new Event('error')) })
+    await settle()
+    await act(async () => { link.os(false); link.os(true) })
+    await settle()
+  }
+  await stop(harness.container.querySelector('video')!, 7)
+  // No metadata yet (readyState 0): it stops at 0 as the element counts, but it was to start at 7.
+  await stop(harness.container.querySelector('video')!, 0)
+  expect(read.videos).toBe(3)
+  const last = harness.container.querySelector('video')!
+  Object.defineProperty(last, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { last.dispatchEvent(new Event('loadedmetadata')) })
+  expect(last.currentTime).toBe(7)
 })
