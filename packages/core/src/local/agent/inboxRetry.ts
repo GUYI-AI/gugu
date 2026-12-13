@@ -44,21 +44,21 @@ export function retryInboxFailure(agentUserId: string, error: unknown, pull: () 
 const RECEIPT_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000]
 /** A spent debt is remembered this long: far longer than any request stays in flight, far shorter than for good. */
 const SPENT_DEBT_KEPT_MS = 10 * 60_000
-const receiptRetries = new Map<string, Retry & { spentAt?: number }>()
+const receiptRetries = new Map<string, Retry>()
 /** The sign-in these debts belong to. A reply that left under an earlier one is no longer anybody's (`era`). */
 let receiptEra = 0
 export const inboxReceiptEra = (): number => receiptEra
 
 export function retryInboxReceipt(key: string, error: unknown, again: () => void, era: number = receiptEra): void {
   if (era !== receiptEra) return
-  const now = Date.now()
-  for (const [spent, { spentAt }] of receiptRetries) if (spentAt !== undefined && now - spentAt > SPENT_DEBT_KEPT_MS) receiptRetries.delete(spent)
   const retry = receiptRetries.get(key) ?? { attempts: 0 }
-  if (retry.timer || retry.spentAt !== undefined) return
+  // Waiting for its next round, or spent (the timer of a spent debt is the one that forgets it).
+  if (retry.timer) return
   const delayMs = RECEIPT_RETRY_DELAYS_MS.at(retry.attempts)
   const err = error instanceof Error ? error.message : String(error)
   if (delayMs === undefined) {
-    retry.spentAt = now
+    retry.timer = setTimeout(() => { if (receiptRetries.get(key) === retry) receiptRetries.delete(key) }, SPENT_DEBT_KEPT_MS)
+    retry.timer.unref()
     log.error({ key, attempts: retry.attempts, err }, 'agent inbox receipt still failing; not said again until the next start')
     return
   }

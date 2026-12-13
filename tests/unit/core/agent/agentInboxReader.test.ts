@@ -395,16 +395,20 @@ describe('an enqueuing host (session-life)', () => {
         let said = 0
         const { deps, delivered, pulls } = host(cloud, async () => { said += 1; throw failing(503) })
         await pullAgentInbox(AGENT, deps)
-        await vi.advanceTimersByTimeAsync(10 * 60_000)
+        await vi.advanceTimersByTimeAsync(60_000)
         // The first time, then once per backoff round (1, 2, 4, 8, 16 s), then nothing more.
         expect(said).toBe(1 + 5)
-        await vi.advanceTimersByTimeAsync(10 * 60_000)
-        expect(said).toBe(1 + 5)
         expect(pulls()).toBe(1)
-        // Reported once more after it ran out (a duplicate of the same row, a late answer): said that once, no new budget.
-        await markInboxRowsRead(AGENT, [{ row: row(1) }] as never, deps, () => { throw new Error('a spent debt was given a new budget') }).catch(() => undefined)
+        // Reported once more while it is spent (a duplicate of the same row, a late answer): that once, no new budget.
+        let again = 0
+        await markInboxRowsRead(AGENT, [{ row: row(1) }] as never, deps, () => { again += 1 }).catch(() => undefined)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect([said, again]).toEqual([1 + 5 + 1, 0])
+        // A spent debt is forgotten after ten minutes, with nothing else happening: reported then, it is retried again.
         await vi.advanceTimersByTimeAsync(10 * 60_000)
-        expect(said).toBe(1 + 5 + 1)
+        await markInboxRowsRead(AGENT, [{ row: row(1) }] as never, deps, () => { again += 1 }).catch(() => undefined)
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(again).toBe(1)
         expect(delivered).toEqual([row(1).id])
       } finally { vi.useRealTimers() }
     })
