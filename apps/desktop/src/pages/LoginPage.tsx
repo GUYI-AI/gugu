@@ -6,6 +6,7 @@ import { authService } from '../lib/auth'
 import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { googleLogin } from '../lib/googleLogin'
 import { Button } from '@/components/ui/Button'
+import { Illustration } from '@/components/ui/Illustration'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
@@ -26,6 +27,11 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAuth } from '@/store/auth'
 
 const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
+function LoginBrandMark({ mobile, label }: { mobile: boolean; label: string }) {
+  if (mobile) return <Illustration name="new-task" className="gugu-auth-phone-illustration" />
+  return <img className="gugu-auth-logo" src={APP_LOGO_URL} alt={label} draggable={false} />
+}
+
 function stepMotion(reduceMotion: boolean, enterFrom: number) {
   return { initial: reduceMotion ? false as const : { opacity: 0, x: enterFrom }, animate: { opacity: 1, x: 0 },
     transition: reduceMotion ? { duration: 0 } : { duration: 0.15, ease: 'easeOut' as const } }
@@ -177,7 +183,7 @@ export function LoginPage() {
   }
   const loginCard = () => <div className="gugu-auth-login">
     <header className="gugu-auth-heading">
-      <img className="gugu-auth-logo" src={APP_LOGO_URL} alt={t('brand.name')} draggable={false} />
+      <LoginBrandMark mobile={mobile} label={t('brand.name')} />
       <h1 id="gugu-auth-title">{t('auth.welcome')}</h1>
       <p>{t('auth.subtitle')}</p>
     </header>

@@ -58,6 +58,8 @@ it('retains the desktop login layout at the same wide size', async () => {
   root.render(<LoginPage />)
   await until('the desktop login form is ready', () => !!host.querySelector('input[type="email"]'))
   expect(host.querySelector('.gugu-auth-brand')!.getBoundingClientRect().width).toBeGreaterThan(500)
+  expect(host.querySelector<HTMLImageElement>('img.gugu-auth-logo')!.getAttribute('src')).toContain('gugu-icon-512.png')
+  expect(host.querySelector('[data-illustration="new-task"]')).toBeNull()
   expect(host.querySelector('input')!.getBoundingClientRect().height).toBe(40)
 })
 
@@ -75,9 +77,36 @@ it('shows an expired personal login at the F69 viewport and keeps the team login
   await expect.element(page.getByRole('alert')).toHaveTextContent(i18n.t('auth.sessionExpired'))
   expect(rootPage.element().querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe('')
   expect(rootPage.element().querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+  const form = host.querySelector<HTMLElement>('.gugu-auth-login')!
+  const illustration = form.querySelector('[data-illustration="new-task"]')!
+  const title = form.querySelector('h1')!
+  const subtitle = form.querySelector('.gugu-auth-heading p')!
+  const label = form.querySelector('label')!
+  const submit = form.querySelector('button[type="submit"]')!
+  const accountLink = form.querySelector('.gugu-auth-account-link')!
+  const typography = (el: Element) => {
+    const { fontSize, lineHeight } = getComputedStyle(el)
+    return [fontSize, lineHeight]
+  }
+  expect(illustration.getBoundingClientRect().width).toBe(48)
+  expect(form.getBoundingClientRect().left).toBe(24)
+  expect(form.getBoundingClientRect().top).toBe(32)
+  expect(typography(title)).toEqual(['15px', '20px'])
+  expect(typography(subtitle)).toEqual(['12px', '16px'])
+  expect(typography(label)).toEqual(['15px', '20px'])
+  expect(typography(submit)).toEqual(['12px', '16px'])
+  const ink = getComputedStyle(title).color
+  for (const link of form.querySelectorAll('.gugu-auth-legal a')) {
+    const { color, fontWeight, textDecorationLine } = getComputedStyle(link)
+    expect([color, fontWeight, textDecorationLine]).toEqual([ink, '500', 'underline'])
+  }
+  const { x, width: linkWidth } = accountLink.getBoundingClientRect()
+  expect(x + linkWidth / 2).toBeCloseTo(window.innerWidth / 2, 0)
+  expect(getComputedStyle(accountLink).color).toBe(ink)
+  expect(getComputedStyle(accountLink).fontWeight).toBe('500')
   if (import.meta.env.VITE_PHONE_2694_D_CAPTURE) {
     await document.fonts.ready
-    expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
     await page.screenshot({ path: '__screenshots__/phone-2694-D/F69.png', animations: 'disabled' })
   }
   await page.getByRole('button', { name: i18n.t('loginEntry', { ns: 'team' }) }).click()
