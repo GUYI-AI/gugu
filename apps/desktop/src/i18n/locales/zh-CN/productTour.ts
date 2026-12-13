@@ -37,7 +37,7 @@ export default {
   "create": {
     "installing": "{{name}} 还在安装，装好后发送键会自动亮起",
     "sendingTitle": "正在建智能体",
-    "sendingBody": "建好后它会出现在左边并开始干活",
+    "sendingBody": "建好后，智能体会出现在左侧，开始执行任务。",
     "failedTitle": "没建成",
     "waitingForHost": "等 {{device}} 连上",
     "retryWhenConnected": "连上后点重试",
@@ -47,8 +47,8 @@ export default {
   },
   "firstAgent": {
     "offline": {"title": "等电脑上线", "body": "运行它的电脑离线了。电脑开机、打开咕咕后，它会自动接着做。"},
-    "task": {"title": "发出去，就建好一个智能体", "body": "任务已经替你写好。在上面选一个文件夹，再点发送。发出去就建好一个智能体，它会照这句话去做。"},
-    "working": {"title": "智能体建好了，正在干活", "body": "这是你刚建的智能体，正在照你那句话做。做完会在群里回你。"},
+    "task": {"title": "发送任务，新建智能体", "body": "选择文件夹，确认任务内容后点击发送按钮。"},
+    "working": {"title": "等待智能体回复", "body": "智能体已建好，完成任务后会在群里回复。"},
     "result": {"title": "结果到了", "body": "结果就在这条回复里。还有事，在群里 @ {{name}}。", "fileBody": "{{file}} 就在这条回复里，点开就能看。还有事，在群里 @ {{name}}。"},
     "failure": {"title": "还没做成", "body": "原因写在卡片下面。处理好后，在群里 @ {{name}} 就能接着做。"}
   },
