@@ -74,7 +74,12 @@ export function journalLineId(turn: Pick<TranscriptTurn, 'id' | 'startedAt'>): s
 const queued = keyedSerialQueue();
 
 /** The journal exists (empty if nothing was written yet), so a reader can tail it from the start. */
-export async function ensureJournal(sessionId: string): Promise<void> {
+export function ensureJournal(sessionId: string): Promise<void> {
+  return queued(sessionId, () => createJournalFile(sessionId));
+}
+
+/** Inside the session's queue (a delete's `dropJournal` is in it too): the empty journal, unless the session was deleted. */
+async function createJournalFile(sessionId: string): Promise<void> {
   if (journalClosed(sessionId)) return;
   await mkdir(root(), { recursive: true });
   await (await open(fileOf(sessionId), 'a')).close();
@@ -162,7 +167,7 @@ async function rewrite(sessionId: string, lines: Iterable<JournalLine>): Promise
 export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: string, pages: AsyncIterable<readonly TranscriptTurn[]>): Promise<void> {
   return queued(sessionId, async () => {
     if (journalClosed(sessionId)) return;
-    await ensureJournal(sessionId);
+    await createJournalFile(sessionId);
     const file = fileOf(sessionId);
     const tmp = `${file}.restart.tmp`;
     const boundaryId = `restart@${providerSessionId}`;

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { db, type AppDb } from '@main/db/client';
-import { kv } from '@main/db/schema';
+import { kv, sessions } from '@main/db/schema';
 
 /**
  * A permanently deleted session (已归档 → 永久删除) leaves a tombstone row per id it had (its own id and its engine's):
@@ -17,7 +17,11 @@ export function tombstoneDeletedSession(providerSessionIds: Array<string | null 
     .onConflictDoNothing().run();
 }
 
-/** This session id was permanently deleted on this machine (its tombstone row is there). */
+/**
+ * This session was permanently deleted on this machine: its tombstone is there and its row is not. A tombstone beside a
+ * live row is one a build before the row-transaction tombstone left when its local delete failed: that session is alive.
+ */
 export function sessionWasPermanentlyDeleted(sessionId: string): boolean {
-  return !!db.select({ key: kv.key }).from(kv).where(eq(kv.key, `${TOMBSTONE_PREFIX}${sessionId}`)).get();
+  if (!db.select({ key: kv.key }).from(kv).where(eq(kv.key, `${TOMBSTONE_PREFIX}${sessionId}`)).get()) return false;
+  return !db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get();
 }

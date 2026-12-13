@@ -92,3 +92,18 @@ it('one copy that cannot be read is reported and kept for the next sweep; the ot
   expect(mocks.errors[0]).toEqual(['sessionJournal: a running turn copy was not committed; kept for the next sweep', expect.objectContaining({ sessionId: 'broken' })]);
   expect(existsSync(bad)).toBe(true);
 });
+
+it('a tombstone beside a live row (an older build\'s delete that failed) does not close that session', async () => {
+  fixture.sqlite.prepare("INSERT INTO kv (key, value, updated_at) VALUES ('fork-capture-tombstone:kept', '1', 0)").run();
+  await journal.keepRunningTurn('kept', 'codex', turn('t-kept'));
+  expect(await journal.commitLeftRunningTurns()).toEqual(['kept']);
+  expect((await journal.journalTurns('kept')).map(one => one.id)).toEqual(['t-kept']);
+  expect(receipts('kept')).toBe(1);
+});
+
+it('a journal opened while the session is being deleted is not left behind', async () => {
+  const opening = journal.ensureJournal('gone');
+  deleteRow('gone');
+  await Promise.all([opening, journal.dropJournal('gone'), journal.ensureJournal('gone')]);
+  expect(existsSync(journalFile('gone'))).toBe(false);
+});

@@ -101,7 +101,8 @@ const LEGACY_PROMPT_RECEIPTS = [
  * @@@legacy-receipts - Prompt receipts were kv keys until 0071 moved them to `session_prompt_receipts`, which goes with
  * the session row. A failed version switch runs the previous build on this same database (0043 @@@rollback-title), and
  * that build writes them as kv keys again. So every start adopts whatever kv receipts it finds: a session that still
- * exists gets them in the table (the later write wins), a deleted session's are dropped. The previous build reads none of
+ * exists gets them in the table (a value: the later write wins; the turns a prompt was sent in: both lists, merged), a
+ * deleted session's are dropped. The previous build reads none of
  * the moved ones; it falls back to the agent's own text for those prompts. A start with none to adopt costs four index
  * range reads. What stays in kv is rebuilt into a fresh table rather than deleted row by row (~140k rows on a
  * long-lived host: seconds against a fraction of one). Retire this with rollback to builds before 0071.
@@ -113,6 +114,7 @@ function adoptLegacyPromptReceipts(connection: BetterSqlite3.Database): void {
   if (legacy === 0) return;
   const before = databaseSpace(connection);
   connection.transaction(() => {
+    mergeLegacyPromptTurns(connection, ranges.find(({ kind }) => kind === 'turns')!);
     const adopt = connection.prepare(`INSERT OR REPLACE INTO session_prompt_receipts (session_id, kind, key, value)
       SELECT substr(rest, 1, instr(rest, ':') - 1), ?, substr(rest, instr(rest, ':') + 1), value
       FROM (SELECT substr(key, ?) AS rest, value FROM kv WHERE key >= ? AND key < ?)
@@ -125,6 +127,27 @@ function adoptLegacyPromptReceipts(connection: BetterSqlite3.Database): void {
     connection.exec('DROP TABLE kv; ALTER TABLE __new_kv RENAME TO kv; CREATE UNIQUE INDEX idx_kv_key ON kv (key);');
   })();
   recordDatabaseSpaceChange(connection, 'legacy prompt receipts adopted', before);
+}
+
+/**
+ * The turns a prompt was sent in are a list (`PromptTurn[]`, first kept first), not one value: when both this build and a
+ * previous one kept a list for the same prompt, the table's links stay first and the previous build's links it lacks follow,
+ * by (turn, opened). ❌ The later list replacing the other: two turns of the same prompt would fold into one.
+ */
+function mergeLegacyPromptTurns(connection: BetterSqlite3.Database, { prefix, end }: { prefix: string; end: string }): void {
+  const both = connection.prepare(`SELECT kv.key AS key, kv.value AS legacy, t.value AS kept FROM kv
+    JOIN session_prompt_receipts t ON t.kind = 'turns'
+      AND t.session_id = substr(kv.key, ?, instr(substr(kv.key, ?), ':') - 1)
+      AND t.key = substr(kv.key, ? + instr(substr(kv.key, ?), ':'))
+    WHERE kv.key >= ? AND kv.key < ?`).all(prefix.length + 1, prefix.length + 1, prefix.length + 1, prefix.length + 1, prefix, end) as Array<{ key: string; legacy: string; kept: string }>;
+  const update = connection.prepare('UPDATE kv SET value = ? WHERE key = ?');
+  for (const { key, legacy, kept } of both) {
+    const merged = JSON.parse(kept) as Array<{ turn: string; opened: boolean }>;
+    for (const link of JSON.parse(legacy) as Array<{ turn: string; opened: boolean }>) {
+      if (!merged.some(one => one.turn === link.turn && one.opened === link.opened)) merged.push(link);
+    }
+    update.run(JSON.stringify(merged), key);
+  }
 }
 
 const SEARCH_INDEX_VERSION = '11';
