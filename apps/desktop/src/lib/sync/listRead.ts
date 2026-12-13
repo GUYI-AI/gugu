@@ -18,7 +18,7 @@ import { rendererLogger } from '../log'
 import { announceRoomChange } from '../roomChanges'
 import { cacheFate } from './access'
 import type { CellTable, Change } from './cells'
-import { isListed, type Conversation, type ListRow, type NewMessage } from './conversation'
+import { isListed, type Conversation, type NewMessage } from './conversation'
 import { aliasKey, readMyList, readPeople } from './listAnswers'
 import { doubtOf, readHeadEvent, readUserEvent, type ListEvent } from './listEvents'
 
@@ -52,8 +52,6 @@ export type ListReadPorts = {
   people: (rows: Identity[], sent?: number) => Promise<void>
   /** Named without their person (@@@unnamed). */
   unnamed: (ids: readonly string[]) => void
-  /** The original rows after applying the answer, before publishing a locally read list. */
-  listed?: (rows: readonly ListRow[]) => void
   /** The whole list is being read, came (with the account log's number it is as of), or could not be read. */
   whole: (state: 'reading' | 'failed' | { revision: string }) => void
   /** Messages to announce: only what a channel brought, once each. */
@@ -109,7 +107,6 @@ export function createListRead(at: ListReadPorts) {
     const first = !asked && startedEmpty && !wholeTaken, before = first ? new Set(heads.keys()) : null
     table.write([{ kind: 'read', asked, rows, sent },
       ...aliases.map((alias): Change => ({ kind: 'fact', key: aliasKey(alias), value: alias.alias, sent }))])
-    at.listed?.(rows)
     at.unnamed(unnamed)
     if (before) {
       const brought = [...heads.keys()].filter(group => !before.has(group))

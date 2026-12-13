@@ -52,8 +52,14 @@ const chunks: FileChunkCache = {
   async clear(id) { const cache = await attachmentCache(); await Promise.all((await cache.keys()).filter(request => request.url.startsWith(`${attachmentCacheOrigin}/chunks/${id}/`)).map(request => cache.delete(request))) },
 }
 const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal))
-const native = (op: string, context: FileContext, args = {}): Promise<unknown> => window.electronAPI
-  ? window.electronAPI.invoke('files:read', { op, actor: context.actor, ref: context.ref, ...(context.reader && { reader: context.reader }), ...args }) : Promise.resolve(null)
+/** A failure main hands back as a value (`fileReadFailure`) is the same error here (`fileReadError`): its kind survives IPC. */
+const native = async (op: string, context: FileContext, args = {}): Promise<unknown> => {
+  if (!window.electronAPI) return null
+  const answer = await window.electronAPI.invoke('files:read', { op, actor: context.actor, ref: context.ref, ...(context.reader && { reader: context.reader }), ...args })
+  const failed = answer && typeof answer === 'object' && !(answer instanceof Uint8Array) ? (answer as { failed?: FileReadFailure }).failed : undefined
+  if (failed) throw fileReadError(failed)
+  return answer
+}
 /** A read whose bytes the main process carries (this computer's copy, or one over the SSH link): how far it has come, while it runs. */
 async function nativeWithProgress(op: 'open' | 'ssh' | 'cloud', context: FileContext, args: Record<string, unknown>): Promise<unknown> {
   const electron = window.electronAPI
@@ -103,9 +109,7 @@ async function mainRead(op: 'cloud' | 'cloud-preview' | 'cloud-expired-preview' 
   const read = crypto.randomUUID(), cancel = () => { void native('cancel', context, { read }) }
   context.signal?.addEventListener('abort', cancel, { once: true })
   try {
-    const answer = await (op === 'cloud' ? nativeWithProgress(op, context, { ...args, read }) : native(op, context, { ...args, read })) as { failed?: FileReadFailure } & Record<string, unknown>
-    if (answer.failed) throw fileReadError(answer.failed)
-    return answer
+    return await (op === 'cloud' ? nativeWithProgress(op, context, { ...args, read }) : native(op, context, { ...args, read })) as Record<string, unknown>
   } finally { context.signal?.removeEventListener('abort', cancel) }
 }
 function mainCloudProviders(): CloudProviders {
@@ -113,7 +117,7 @@ function mainCloudProviders(): CloudProviders {
     const file = await mainRead('cloud', context, { revision }) as { id: string; size: number; url?: string; ack?: true }
     const bytes = file.url ? servedBytes(context, file as ServedFile) : nativeBytes(context, file)
     if (!file.ack) return bytes
-    const acknowledged = (native('ack', context, { id: file.id }) as Promise<{ failed?: FileReadFailure } | null>).then(answer => { if (answer?.failed) throw fileReadError(answer.failed) })
+    const acknowledged = native('ack', context, { id: file.id }).then(() => undefined)
     acknowledged.catch(() => undefined)
     return { ...bytes, acknowledged }
   }

@@ -38,7 +38,7 @@ vi.mock('@/lib/sync/listRead', async original => {
     const myList = async () => ({ complete: true, personal_state_observed_revision: '0', people: [], rows: [{
       id: 'group', kind: 'group', name: 'Group', status: 'active', created_at: '2026-11-19T08:00:00Z',
       list_v: '1', head_seq: account.latest, latest_seq: account.latest, first_unread: first,
-      calls: account.latest === 20 ? 1 : 2, first_call: first, last_read_seq: 0, version: 3,
+      calls: account.latest === 20 ? 1 : 2, first_call: first, last_read_seq: first.seq - 1, version: 3,
       notification_level: 'all', settings_version: 0, native_personal_activity_revision: '0',
     }] })
     return actual.createListRead({ ...at, clock: createClock(() => true), server: { ...at.server, myList } })

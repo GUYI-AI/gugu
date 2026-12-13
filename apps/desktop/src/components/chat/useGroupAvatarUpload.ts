@@ -1,3 +1,4 @@
+import { groupPanelError } from './groupPanelError'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { chatService } from '../../lib/chat'
@@ -28,7 +29,7 @@ export function useGroupAvatarUpload({ chatId, viewerIsManager, setAvatarUrl, se
       setAvatarUrl(await chatService.uploadGroupAvatar(chatId, file))
       toast(t('group.settings.avatarUpdated'), 'success')
     } catch (err) {
-      setActionError(t('group.settings.avatarUploadFailed', { reason: String((err as Error)?.message ?? err) }))
+      setActionError(t('group.settings.avatarUploadFailed', { reason: groupPanelError(err, 'chat/group-avatar') }))
     } finally {
       setAvatarUploading(false)
     }
