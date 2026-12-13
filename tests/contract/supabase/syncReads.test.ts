@@ -55,7 +55,7 @@ it('delivers both joined and row with the entire versioned my_list row the viewe
     }
   }))
 
-it('reads the same message through my_list, sync_since and open_chat, and the same roster through list_rosters', () =>
+it('reads the same message through my_list and open_chat, none through sync_since, and the same roster through list_rosters', () =>
   inGroup(async (db, group, owner, peer) => {
     const id = randomUUID()
     await db.query("INSERT INTO chat.messages(id,chat_id,sender_user_id,content) VALUES ($1,$2,$3,'hello')", [id, group, peer])
@@ -64,10 +64,10 @@ it('reads the same message through my_list, sync_since and open_chat, and the sa
     expect(list.rows).toMatchObject([{ id: group, latest_seq: 1, preview: { id, seq: 1 } }])
     const since = async (cursor: string) => (await db.query(
       'SELECT chat.sync_since(p_after_revision => $1, p_limit => 100) AS data', [cursor])).rows[0]!.data
-    expect(await since('0')).toMatchObject({ has_more: false, operations: expect.arrayContaining([
-      expect.objectContaining({ event: 'message_created', revision: expect.stringMatching(/^\d+$/),
-        payload: expect.objectContaining({ chat_id: group, message: expect.objectContaining({ id, seq: 1, sender_user_id: peer, content: 'hello' }) }) }),
-    ]) })
+    // gugu-supabase #664: a message reaches its members on the conversation's channel only, not on the account log.
+    const { operations } = await since('0') as { operations: Array<{ event: string; payload: { chat_id?: string } }> }
+    const gone = ['message_created', 'message_deleted', 'member_read_changed', 'delivery_changed', 'reaction_changed']
+    expect(operations.filter(op => op.payload.chat_id === group && gone.includes(op.event))).toEqual([])
     expect(await since(list.revision)).toEqual({ has_more: false, operations: [] })
     const roster = readRosters((await db.query('SELECT chat.list_rosters(p_chat_ids => ARRAY[$1]) AS data', [group])).rows[0]!.data)
     expect(roster.rooms).toMatchObject([{ chat_id: group, v: expect.any(Number) }])

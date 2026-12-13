@@ -59,7 +59,7 @@ export function mergeMessageState(existing: MessageItem | undefined, incoming: M
   return {
     ...incoming,
     content: settledCardContent(existing, incoming),
-    // Body-only rows (page reads, message_created revisions) carry no overlay snapshot.
+    // Body-only rows (page reads) carry no overlay snapshot.
     reactions: incoming.reactions ?? existing.reactions,
     delivery_blocks: incoming.delivery_blocks ?? existing.delivery_blocks,
     delivered: existing.delivered || incoming.delivered || deliveryStatus !== null,
@@ -72,8 +72,8 @@ export function mergeMessageState(existing: MessageItem | undefined, incoming: M
   }
 }
 
-// @@@1529 member read watermark is monotonic — the server only ever advances last_read_seq. Apply a realtime
-// member_read_changed delta as a non-downgrading merge (mirrors the readers UNION above) so a stale/out-of-order
+// @@@1529 member read watermark is monotonic — the server only ever advances last_read_seq. Apply a conversation
+// channel's read event as a non-downgrading merge (mirrors the readers UNION above) so a stale/out-of-order
 // event can never revert 已读 back to 未读 (the initial DM row's 已读→未读 flicker). Returns the SAME reference
 // when no advance happens, so a React state setter skips a needless re-render.
 export function advanceMemberReadSeq(
