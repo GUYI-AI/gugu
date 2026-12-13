@@ -84,6 +84,7 @@ button.gg-team-sky-item { cursor: pointer; }
 .gg-team-sky[data-branch] .gg-team-sky-projection > .gg-team-sky-scene { position: relative; }
 .gg-team-sky[data-phone][data-branch] > .gg-team-canvas-legend { position: relative; inset: auto; align-self: flex-start; flex: none; margin: 6px 16px 26px; }
 .gg-team-sky[data-branch] .gg-team-sky-row > .gg-team-sky-word { grid-template-columns: minmax(0, 1fr); line-height: max(14px, 1.1em); overflow-wrap: anywhere; }
+.gg-team-sky[data-branch] .gg-team-sky-row > .gg-team-sky-word > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: max(16px, 1.2em); }
 .gg-team-sky[data-branch] .gg-team-sky-focus { line-height: max(14px, 1.1em); }
 .gg-team-sky[data-branch] .gg-team-sky-focus small { line-height: max(18px, 1em); }
 .gg-team-sky[data-branch] :is(.gg-team-sky-word, .gg-team-sky-focus) strong { line-height: max(16px, 1.1em); }

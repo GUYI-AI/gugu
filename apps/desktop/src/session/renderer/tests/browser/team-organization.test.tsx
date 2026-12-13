@@ -405,8 +405,8 @@ it('keeps the remaining people inside the phone sky below the last member at 150
   } finally { style.setProperty('--text-scale', previous) }
 })
 
-it.each([[323, 1.5], [533, 1.5], [300, 2], [200, 2]])('separates seven department counts on a 320 × %i phone sky at scale %s', async (height, scale) => {
-  await page.viewport(320, 778)
+it.each([[320, 323, 1.5], [320, 533, 1.5], [320, 533, 2], [320, 300, 2], [320, 200, 2], [360, 300, 2]])('separates seven department counts on a %i × %i phone sky at scale %s', async (width, height, scale) => {
+  await page.viewport(width, 778)
   await i18n.changeLanguage('en')
   const base = spied(), tree = await base.departments(), style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
   const parent = tree.nodes.find(node => node.id === 'unit-dev')!
@@ -427,7 +427,7 @@ it.each([[323, 1.5], [533, 1.5], [300, 2], [200, 2]])('separates seven departmen
     await userEvent.click(word('研发部'))
     await until('seven remainders are visible', () => sky().querySelectorAll('[data-rest]').length === 7 && !sky().querySelector('[data-flying]'))
     const canvas = sky(), stage = canvas.getBoundingClientRect()
-    expect([canvas.clientWidth, canvas.clientHeight]).toEqual([320, height])
+    expect([canvas.clientWidth, canvas.clientHeight]).toEqual([width, height])
     const buttons = [...canvas.querySelectorAll<HTMLElement>('.gg-team-sky-row > .gg-team-sky-word')]
     const labels = [...canvas.querySelectorAll<HTMLElement>('[data-rest]')]
     expect(buttons).toHaveLength(7)
@@ -446,8 +446,19 @@ it.each([[323, 1.5], [533, 1.5], [300, 2], [200, 2]])('separates seven departmen
     for (const [i, box] of boxes.entries()) for (const other of boxes.slice(i + 1)) {
       expect(box.right <= other.left || other.right <= box.left || box.bottom <= other.top || other.bottom <= box.top).toBe(true)
     }
-    for (const button of buttons) {
+    for (const [i, button] of buttons.entries()) {
       button.scrollIntoView({ block: 'center' })
+      const name = button.querySelector('strong')!, bounds = name.getBoundingClientRect()
+      const digit = document.createRange()
+      digit.selectNodeContents(name)
+      digit.setStart(name.firstChild!, 'Team '.length)
+      expect(digit.toString()).toBe(String(i))
+      const ink = digit.getBoundingClientRect()
+      expect(ink.width).toBeGreaterThan(0)
+      expect(ink.left).toBeGreaterThanOrEqual(bounds.left)
+      expect(ink.right).toBeLessThanOrEqual(bounds.right)
+      expect(ink.top).toBeGreaterThanOrEqual(bounds.top)
+      expect(ink.bottom).toBeLessThanOrEqual(bounds.bottom)
       const box = button.getBoundingClientRect(), x = box.left + box.width / 2
       for (const y of [box.top + 1, box.bottom - 1]) expect(document.elementFromPoint(x, y)?.closest('button')).toBe(button)
     }
