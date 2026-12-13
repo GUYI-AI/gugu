@@ -132,7 +132,7 @@ export interface Outbox {
   enqueue<P>(kind: string, payload: P, options?: OutboxEnqueueOptions): Promise<OutboxItem<P>>
   /** A queued or failed write's payload (not one in flight). */
   edit<P>(id: string, payload: P): Promise<OutboxItem<P> | null>
-  /** failed → queued with a fresh attempt budget. */
+  /** failed → queued with a fresh attempt budget; one going again in the background meanwhile is this send (its lane sends one at a time). */
   retry(id: string): Promise<void>
   discard(id: string): Promise<void>
   /** A kind fails one of its own writes (its bytes could not go up). */
@@ -376,15 +376,17 @@ export function createOutbox(deps: {
       return
     }
     const failure = kind.failure ? kind.failure(error) : failureOf(error)
+    // The person sent it again while it went in the background (`retry`): from here it is their send, with its budget.
+    const quiet = background && live.state === 'failed'
     const attempts = live.attempts + 1
     log.warn({ kind: item.kind, id: item.id, attempts, reason: failure.reason, error: failure.message }, 'outbox write not confirmed')
     // The link came back while it was out: it went with the old connection, and what goes on a return goes now. No try counted.
     if (failure.reason === 'unreachable' && begunAt !== returns) {
       backoff.done(item.id)
-      await put({ ...live, retryAt: 0, failure, ...(background ? {} : { state: 'waiting' as const }) })
+      await put({ ...live, retryAt: 0, failure, ...(quiet ? {} : { state: 'waiting' as const }) })
       return
     }
-    if (failure.reason !== 'unreachable' || background || attempts >= OUTBOX_MAX_ATTEMPTS) {
+    if (failure.reason !== 'unreachable' || quiet || attempts >= OUTBOX_MAX_ATTEMPTS) {
       await fail({ ...live, attempts }, failure, gen)
       pump() // what waited for it fails with it
       return

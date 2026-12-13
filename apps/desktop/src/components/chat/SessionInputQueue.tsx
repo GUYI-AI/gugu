@@ -13,7 +13,7 @@ import { nativeMessageKey } from '@gugu/session-core/session-record/native-read'
 
 /**
  * This sender's inputs its host does not hold yet; once held, the transcript draws them. One of three looks
- * (`inputSendLook`): sending (a ring, its reason in the tooltip) or failed with its resend in place.
+ * (`inputSendLook`): sending (a ring, its reason in the tooltip) or failed with its resend in place (none when its files must be chosen again).
  */
 export function SessionInputQueue({ sessionId, waitingForConnection, inTranscript = [] }: {
   sessionId: string; waitingForConnection: boolean
@@ -42,7 +42,7 @@ export function SessionInputQueue({ sessionId, waitingForConnection, inTranscrip
         </div>
         {inputSendLook(delivery) === 'failed' ? <div className="flex items-center gap-2 text-xs text-[var(--danger-fg)]" role="alert" data-send-state="failed">
           <span>{t('message.sendStatus.failed')}{delivery.reason ? ` : ${delivery.reason}` : ''}</span>
-          <Button type="button" variant="ghost" size="sm" className="shrink-0 text-[var(--danger-fg)]" onClick={() => retry(input.id)}>{translateSessionMessage('transcript.retrySend')}</Button>
+          {delivery.retryable ? <Button type="button" variant="ghost" size="sm" className="shrink-0 text-[var(--danger-fg)]" onClick={() => retry(input.id)}>{translateSessionMessage('transcript.retrySend')}</Button> : null}
         </div> : null}
       </div>
     })}

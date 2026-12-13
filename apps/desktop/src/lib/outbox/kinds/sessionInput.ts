@@ -3,7 +3,8 @@
 //   · it goes to its host at once, also while the agent works: the host holds the waiting ones (the queue above the composer);
 //   · the id is the input's clientMessageId: the host takes it once ([conversationId, clientMessageId] and session_pending);
 //   · a host that refuses an input (its admission) fails it for the person to retry, edit or discard; one that does not
-//     answer is tried again, shown undelivered after three retries, and sent again when hosts or the network come back;
+//     answer is tried again, shown not sent (with its resend) after three retries, and sent again on its own when hosts
+//     or the network come back;
 //   · its files are this device's until it goes, as a chat's are (`holdTurnFile`, sentFileCopies): its copy draws them
 //     from here at once, and its send puts them in the agent's folder first; bytes gone with a restart are chosen again
 //     (needs-file), never sent as a dead link.
@@ -30,7 +31,8 @@ export type SessionSend = Omit<SessionInput, 'id' | 'accountId' | 'failure' | 'a
 
 const CODES = new Set(['host-offline', 'host-not-ready', 'phone-unconfirmed', 'no-acknowledgement'])
 function failureOf(failure: OutboxFailure): SessionInputFailure {
-  return failure.code && CODES.has(failure.code) ? { code: failure.code } as SessionInputFailure : { code: 'send-failed', message: failure.message }
+  return failure.code && CODES.has(failure.code) ? { code: failure.code } as SessionInputFailure
+    : { code: 'send-failed', message: failure.message, ...(failure.reason === 'needs-file' ? { needsFile: true as const } : {}) }
 }
 
 // ── its files ─────────────────────────────────────────────────────────────────────────────────────────────────────
