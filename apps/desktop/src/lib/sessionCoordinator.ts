@@ -128,10 +128,13 @@ export class SessionCoordinator {
   private refreshTimer: ReturnType<typeof setTimeout> | null = null
   private readonly recoveredAccessTokens = new Set<string>()
   /**
-   * Who I am, numbered by each read as it starts and by each local write of a read user (a saved profile): only the latest
-   * may land, fail or retry. An earlier read answering late neither shows its answer nor settles the latest one's retry.
+   * Reads of who I am, numbered as they start: only the latest may land, fail or retry (an earlier one answering late
+   * neither shows its answer nor settles the latest one's retry). Someone else signed in, or nobody, moves the number on.
    */
-  private whoIAm = 0
+  private identityReads = 0
+  /** Fields of who I am saved here, each with the read that was latest when it was saved: a read that went out before
+   *  the save answers with what the server held then, so the saved field stays on top of its answer. */
+  private savedFields: Array<{ read: number; fields: Partial<AuthUser> }> = []
   private refreshFlight: { accessToken: string; settled: Promise<void> } | null = null
   /** A session being stored before it is handed out (acceptSession); the last one started hands out the sign-in. */
   private accepting: Promise<void> | null = null
@@ -174,11 +177,15 @@ export class SessionCoordinator {
     void this.restore()
     return () => this.stop()
   }
-  updateUser = (user: AuthUser): void => {
-    if (this.snapshot.session?.user.id !== user.id) return
-    // A placeholder written to (an avatar chosen before who I am is read) is still to be read: the read in flight stays the latest.
-    if (!user.identityPending) this.whoIAm += 1
-    this.setSnapshot({ ...this.snapshot, user })
+  /**
+   * These fields of `userId` were saved. They go onto who I am now (❌ a copy taken before the save was awaited: it can be
+   * the placeholder of a profile that has landed since), and stay on top of any read that went out before the save.
+   */
+  updateUser = (userId: string, fields: Partial<AuthUser>): void => {
+    const user = this.snapshot.user
+    if (this.snapshot.session?.user.id !== userId || user?.id !== userId) return
+    this.savedFields.push({ read: this.identityReads, fields })
+    this.setSnapshot({ ...this.snapshot, user: { ...user, ...fields } })
   }
   getAccessToken(): string | null { return this.snapshot.session?.access_token ?? null }
   /**
@@ -567,13 +574,13 @@ export class SessionCoordinator {
    * the same person's pass (a new generation) does not drop it (❌ my name stayed empty in my menu for the whole run). The
    * read lands on the current session; only someone else signed in, or nobody, ends it. A pass renewed meanwhile makes the
    * old pass's refusal moot: the read goes again on the validate clock with the current one (❌ recover the old pass).
-   * Only the latest read (`whoIAm`) acts on its answer, whichever answers first.
+   * Only the latest read (`identityReads`) acts on its answer, whichever answers first; fields saved after it went out stay.
    */
   private async runValidation(session: Session, work: Work): Promise<void> {
     const own = () => this.workIsCurrent(work)
-    const read = ++this.whoIAm
+    const read = ++this.identityReads
     /** The session to land on while this is still the latest read of the same person signed in; null otherwise. */
-    const latest = () => read === this.whoIAm ? this.samePersonSignedIn(session) : null
+    const latest = () => read === this.identityReads ? this.samePersonSignedIn(session) : null
     const retry = (error: Error) => { this.degrade(error); this.retryIdentityRead(session) }
     try {
       const { data, error } = await this.deps.getUser(session.access_token)
@@ -595,7 +602,10 @@ export class SessionCoordinator {
       if (!current) return
       if (!user) { retry(new Error('Canonical identity profile is unavailable')); return }
       this.resetRetry('validate')
-      this.setSnapshot({ status: this.deps.getPersistedSessionState().warning ? 'degraded' : 'authenticated', session: current, user, error: this.deps.getPersistedSessionState().warning })
+      // Saved before this read went out: in its answer. Saved since: stays on top of it.
+      this.savedFields = this.savedFields.filter(saved => saved.read >= read)
+      const landed = this.savedFields.reduce((merged, saved) => ({ ...merged, ...saved.fields }), user)
+      this.setSnapshot({ status: this.deps.getPersistedSessionState().warning ? 'degraded' : 'authenticated', session: current, user: landed, error: this.deps.getPersistedSessionState().warning })
     } catch (error) {
       if (!latest()) return
       retry(errorOf(error, 'User hydration failed'))
@@ -729,6 +739,8 @@ export class SessionCoordinator {
     this.generation += 1; this.terminalFlight = null; this.recoveryFlight = null; this.validationFlight = null
     this.local.clear()
     for (const purpose of [...NETWORK_RETRIES, 'due']) if (!(samePerson && purpose === 'validate')) requests.done(`auth ${purpose}`)
+    // Someone else, or nobody: reads of who I was are over, saves with them (moved on, ❌ reset: a number could come back).
+    if (!samePerson) { this.identityReads += 1; this.savedFields = [] }
     if (this.refreshTimer) clearTimeout(this.refreshTimer); this.refreshTimer = null
     return this.generation
   }

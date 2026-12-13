@@ -23,11 +23,13 @@ function session(serial: number, id = 'a') {
  * `refusals`: identity checks refused before one is answered; `misses`: identity reads that find no row before one does;
  * `renewalMs`, `checkMs`, `readMs`: how long a renewal, an identity check and an identity read take; `answers`: per read, in
  * the order they go out, how long it takes and whether it finds no row. A read answers with the name the server holds
- * (`profile.name`) when it goes out.
+ * (`profile.name`) when it goes out, and the number it holds. `mirror.ms`: how long storing the signed-in session for the
+ * host takes, from when a case sets it.
  */
 function start({ refusals = 0, misses = 0, renewalMs = 0, checkMs = 0, readMs = 0, answers = [] as Array<{ ms?: number; miss?: boolean }> }) {
   const count = { renewals: 0, checks: 0, reads: 0 }
   const profile = { name: 'A' }
+  const mirror = { ms: 0 }
   const first = session(0)
   const coordinator = new SessionCoordinator({
     getSession: async () => ({ data: { session: first }, error: null }),
@@ -51,11 +53,11 @@ function start({ refusals = 0, misses = 0, renewalMs = 0, checkMs = 0, readMs = 
       const nickname = profile.name
       const ms = answer.ms ?? readMs
       if (ms) await new Promise(resolve => setTimeout(resolve, ms))
-      return (answer.miss ?? read <= misses) ? null : { id: user.id, email: user.email ?? '', nickname, bio: null }
+      return (answer.miss ?? read <= misses) ? null : { id: user.id, email: user.email ?? '', nickname, bio: null, gugu_number: 137 }
     },
     signOut: async () => ({ error: null }),
     publishSession: () => {},
-    writeMirror: async () => {},
+    writeMirror: async () => { if (mirror.ms) await new Promise(resolve => setTimeout(resolve, mirror.ms)) },
     clearMirror: async () => {},
     loadPersistedSession: async () => {},
     getPersistedSessionState: () => ({ bootCandidate: first, warning: null }) as never,
@@ -63,7 +65,7 @@ function start({ refusals = 0, misses = 0, renewalMs = 0, checkMs = 0, readMs = 
     clearPersistedSession: async () => {},
   })
   stop = coordinator.start()
-  return { coordinator, count, profile }
+  return { coordinator, count, profile, mirror }
 }
 
 /** The same person signs in again (a new sign-in, not a renewal): who they are is read again. */
@@ -171,7 +173,7 @@ it('a profile saved while an earlier read is out: the save stays, the read answe
   await vi.advanceTimersByTimeAsync(10)
   void signInAgain(coordinator, 5)
   await vi.advanceTimersByTimeAsync(140)
-  coordinator.updateUser({ ...coordinator.getSnapshot().user!, nickname: 'Saved' })
+  coordinator.updateUser('a', { nickname: 'Saved' })
   await vi.advanceTimersByTimeAsync(5_000)
   expect(coordinator.getSnapshot().user?.nickname).toBe('Saved')
 })
@@ -185,11 +187,36 @@ it('an earlier read finds no row after a later one landed: nothing degrades, no 
     .toEqual({ status: 'authenticated', nickname: 'A', reads: 2 })
 })
 
-it('an avatar chosen before who I am is read: the read still lands', async () => {
+it('first run: a name and an avatar saved while the first read is out stay once it lands, and the number arrives', async () => {
   const { coordinator } = start({ readMs: 3_000 })
-  await vi.advanceTimersByTimeAsync(100)
-  coordinator.updateUser({ ...coordinator.getSnapshot().user!, avatarUrl: 'chosen.png' })
+  await vi.advanceTimersByTimeAsync(1_210)
+  coordinator.updateUser('a', { avatarUrl: 'chosen.png' })
+  coordinator.updateUser('a', { nickname: 'Saved' })
   await vi.advanceTimersByTimeAsync(5_000)
   const user = coordinator.getSnapshot().user
-  expect({ nickname: user?.nickname, pending: user?.identityPending ?? false }).toEqual({ nickname: 'A', pending: false })
+  expect({ nickname: user?.nickname, avatar: user?.avatarUrl, number: user?.gugu_number, pending: user?.identityPending ?? false })
+    .toEqual({ nickname: 'Saved', avatar: 'chosen.png', number: 137, pending: false })
+})
+
+it('a save that finishes after who I am landed goes onto the landed profile, not onto the placeholder it started from', async () => {
+  const { coordinator } = start({})
+  await vi.advanceTimersByTimeAsync(100)
+  coordinator.updateUser('a', { avatarUrl: 'chosen.png' })
+  const user = coordinator.getSnapshot().user
+  expect({ nickname: user?.nickname, avatar: user?.avatarUrl, number: user?.gugu_number }).toEqual({ nickname: 'A', avatar: 'chosen.png', number: 137 })
+})
+
+it('signed out while who I am is read, back as the same person: the old answer does not show before the new read', async () => {
+  const { coordinator, profile, mirror } = start({ answers: [{ ms: 2_000 }] })
+  await vi.advanceTimersByTimeAsync(100)
+  await coordinator.logout()
+  expect(coordinator.getSnapshot().user).toBe(null)
+  await vi.advanceTimersByTimeAsync(1_700)
+  profile.name = 'B'
+  mirror.ms = 800
+  void signInAgain(coordinator, 5)
+  await vi.advanceTimersByTimeAsync(250)
+  expect(coordinator.getSnapshot().user?.nickname).not.toBe('A')
+  await vi.advanceTimersByTimeAsync(2_000)
+  expect(coordinator.getSnapshot().user?.nickname).toBe('B')
 })
