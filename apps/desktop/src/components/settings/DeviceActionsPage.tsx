@@ -442,9 +442,8 @@ function ActionRow({ action, english, disabled, save }: { action: DeviceActionsA
           {action.unsupported && <Chip tone="warn">{t('devices.deviceActions.statusUnsupported')}</Chip>}
         </span>
       )}
-      description={action.unsupported
-        ? action.unsupported
-        : <span title={action.description}>{action.description.length > 140 ? `${action.description.slice(0, 140)}…` : action.description}</span>}
+      // The person decides by the title and the group's description; an action's own description is written for agents.
+      description={action.unsupported}
       control={(
         <span className={disabled ? 'pointer-events-none opacity-40' : undefined}>
           <Toggle

@@ -22,8 +22,6 @@ export interface DeviceActionsActionView {
   name: string
   title: string
   titleEn: string
-  /** 给 agent 看的英文说明(详情页里折叠显示)。 */
-  description: string
   risk: 'low' | 'medium' | 'high'
   confirm: 'never' | 'always' | 'on_conflict'
   /** 没被单独关掉。 */

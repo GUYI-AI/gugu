@@ -166,7 +166,6 @@ export function createDeviceActionsRuntime(input: {
         name: a.name,
         title: a.title,
         titleEn: a.titleEn,
-        description: a.description,
         risk: a.risk,
         confirm: a.confirm,
         enabled: !denied.has(a.name),
