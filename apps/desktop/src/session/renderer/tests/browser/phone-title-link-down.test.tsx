@@ -12,7 +12,7 @@ import { link } from '@/lib/connection/link'
 import { NeedsYouHost } from '@/components/needsYou/NeedsYouHost'
 import { readEntries, unreadCount, upsertEntry } from '@/lib/notification-center'
 import { setSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge'
-import { chat, createReactHarness, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
+import { chat, displayIdentity, createReactHarness, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
 import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
@@ -29,10 +29,15 @@ vi.mock('@/platform', async () => {
   return { platform: { ...platform, capabilities: { ...platform.capabilities, barcodeScan: true } } }
 })
 vi.mock('@/lib/chat', () => import('../../../../../../../tests/support/contactsChatServiceTestDouble'))
-vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'))
+const presence = vi.hoisted(() => ({ working: false }))
+vi.mock('@/hooks/useAgentDisplayStatus', async () => ({
+  ...await import('../../../../../../../tests/support/agentDisplayStatusTestDouble'),
+  useAgentDisplayStatuses: () => presence.working ? { 'narrow-worker': 'working' } : {},
+}))
 
 let harness: ReturnType<typeof createReactHarness>
-afterEach(async () => { await act(async () => { link.os(true); setSidebarNotificationsOpen(false) }); harness.cleanup(); document.documentElement.removeAttribute('data-phone-shell'); document.documentElement.removeAttribute('data-phone-root') })
+const defaultTextScale = document.documentElement.style.getPropertyValue('--text-scale')
+afterEach(async () => { presence.working = false; document.documentElement.style.setProperty('--text-scale', defaultTextScale); await act(async () => { link.os(true); setSidebarNotificationsOpen(false) }); harness.cleanup(); document.documentElement.removeAttribute('data-phone-shell'); document.documentElement.removeAttribute('data-phone-root') })
 
 /** The box of a text's glyph line, and where its baseline is: the bottom edge of an empty inline-block put after it. */
 function baselineOf(element: Element): number {
@@ -69,13 +74,54 @@ it.each([['zh-CN', 'light', 348], ['zh-CN', 'dark', 375], ['en-US', 'light', 375
   expect(Math.ceil(dot!.right)).toBeLessThanOrEqual(button.getBoundingClientRect().left)
   if (words!.top >= box.bottom - 1) { // out of sight, whole: only where they do not fit (English in the fonts of this machine)
     expect(locale).toBe('en-US')
-    expect(dot!.right + words!.width).toBeGreaterThan(title.getBoundingClientRect().right)
+    const gap = Number.parseFloat(getComputedStyle(said).columnGap)
+    expect(dot!.right + gap + words!.width).toBeGreaterThan(box.right)
     return
   }
   expect(words!.right).toBeLessThanOrEqual(title.getBoundingClientRect().right + 0.5)
   expect(Math.abs(dot!.top + dot!.height / 2 - (words!.top + words!.height / 2))).toBeLessThanOrEqual(0.5)
   expect(Math.abs(baselineOf(said.children[1]!) - baselineOf(name))).toBeLessThanOrEqual(0.5)
   expect(words!.right).toBeLessThanOrEqual(button.getBoundingClientRect().left)
+})
+
+
+it.each([320, 348])('keeps the running filter reachable after going offline at %i px / 150%', async (width) => {
+  await page.viewport(width, 694)
+  setLocalePreference('en-US')
+  document.documentElement.dataset.theme = 'light'
+  document.documentElement.setAttribute('data-phone-shell', '')
+  document.documentElement.style.setProperty('--text-scale', '1.5')
+  presence.working = true
+  harness = createReactHarness()
+  Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', background: 'var(--bg)' })
+  const group = chat({ id: 'narrow-room', name: 'Planning', kind: 'group' })
+  const agent = chat({ id: 'narrow-dm', kind: 'dm', peer_user_id: 'narrow-worker', last_message_at: '2026-06-05T00:00:00Z' })
+  await renderWithAppProviders(harness, <LocalizationProvider>
+    <ChatListPanel mobile onOpenSessionCreate={() => {}} /><NeedsYouHost />
+  </LocalizationProvider>, { chat: { chats: [group, agent], identitiesById: { 'narrow-worker': displayIdentity('narrow-worker', { type: 'agent', display_name: 'Worker' }) } } })
+  await expect.element(page.getByTestId('notification-toggle')).toBeVisible()
+  expect(harness.container.querySelectorAll('.gg-pane-actions button')).toHaveLength(4)
+  const running = page.getByTestId('phone-running-only')
+  await expect.element(running).toBeVisible()
+  await running.click()
+  await expect.element(running).toHaveAttribute('aria-pressed', 'true')
+  expect(harness.container.querySelector('[data-chat-row="narrow-room"]')).toBeNull()
+  await act(async () => link.os(false))
+  await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="link-down"]')).not.toBeNull(), { timeout: 3_000 })
+
+  const toggle = harness.container.querySelector<HTMLElement>('[data-testid="phone-running-only"]')!
+  const bounds = toggle.getBoundingClientRect()
+  expect(toggle.closest('[data-testid="phone-inbox-filters"]')).not.toBeNull()
+  expect(bounds.width).toBeGreaterThanOrEqual(44)
+  expect(toggle.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2))).toBe(true)
+  const offline = harness.container.querySelector<HTMLElement>('[data-testid="link-down"]')!
+  const dot = offline.firstElementChild!.firstElementChild!.getBoundingClientRect()
+  expect(dot.width).toBeGreaterThan(0)
+  expect(dot.height).toBeGreaterThan(0)
+  expect(dot.right).toBeLessThanOrEqual(offline.getBoundingClientRect().right)
+  await running.click()
+  await expect.element(running).not.toBeInTheDocument()
+  await vi.waitFor(() => expect(harness.container.querySelector('[data-chat-row="narrow-room"]')).not.toBeNull())
 })
 
 

@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { Fragment, type ReactNode, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ListTree, X } from '@/lib/icons'
 import { Button } from '@/components/ui/Button'
@@ -9,25 +9,43 @@ import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, toggleSidebarFilte
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { CLISpinner } from '@renderer/lib/components/cliSpinner'
 
-export function PhoneInboxTitle({ count, pressed, onToggle }: { count: number; pressed: boolean; onToggle: () => void }) {
+function subscribePhoneInboxWidth(notify: () => void) {
+  window.addEventListener('resize', notify)
+  return () => window.removeEventListener('resize', notify)
+}
+
+export function useCompactPhoneInbox(mobile: boolean) {
+  return useSyncExternalStore(
+    subscribePhoneInboxWidth,
+    () => mobile && window.innerWidth <= 350,
+    () => false,
+  )
+}
+
+export function PhoneInboxTitle({ runningFilter }: { runningFilter?: ReactNode }) {
   const { t } = useTranslation('main')
-  const { translate } = useSessionMessages()
-  const online = useNetworkOnline()
   return (
     <span className="gg-phone-inbox-title">
       <span>{t('shell.messagesMobile')}</span>
       <NotConnected />
-      {(online || pressed) && (count > 0 || pressed) && (
-        <Button variant="ghost" data-testid="phone-running-only" aria-pressed={pressed}
-          aria-label={translate('palette.activeSessions') + ' ' + count} onClick={onToggle}>
-          <span><CLISpinner className="text-current" /><b>{count}</b></span>
-        </Button>
-      )}
+      {runningFilter}
     </span>
   )
 }
 
-export function PhoneInboxFilters() {
+export function PhoneRunningFilter({ count, pressed, onToggle }: { count: number; pressed: boolean; onToggle: () => void }) {
+  const { translate } = useSessionMessages()
+  const online = useNetworkOnline()
+  if ((!online || count === 0) && !pressed) return null
+  return (
+    <Button variant="ghost" data-testid="phone-running-only" aria-pressed={pressed}
+      aria-label={translate('palette.activeSessions') + ' ' + count} onClick={onToggle}>
+      <span><CLISpinner className="text-current" /><b>{count}</b></span>
+    </Button>
+  )
+}
+
+export function PhoneInboxFilters({ runningFilter }: { runningFilter?: ReactNode }) {
   const { translate } = useSessionMessages()
   const filters = useSidebarFilters()
   const label = translate('sidebar.filterTypes')
@@ -56,6 +74,7 @@ export function PhoneInboxFilters() {
           ))}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
+      {runningFilter}
       {groups.map(group => group.options.map(({ key, label: name }) => filters.includes(key) && (
         <Button key={key} variant="ghost" data-filter={key} onClick={() => toggleSidebarFilter(key)}
           aria-label={translate('sidebar.removeFilter', { name })}>{name}<X /></Button>

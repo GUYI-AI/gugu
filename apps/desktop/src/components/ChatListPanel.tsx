@@ -25,7 +25,7 @@ import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { agentConversationOf, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
-import { PhoneInboxFilters, PhoneInboxTitle } from '@/mobile/PhoneInboxControls'
+import { PhoneInboxFilters, PhoneInboxTitle, PhoneRunningFilter, useCompactPhoneInbox } from '@/mobile/PhoneInboxControls'
 import { phoneRunningRows } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
@@ -166,6 +166,7 @@ export function ChatListPanel({
   const oneList = inSidebar && !mobile && sidebarView.oneList === true
   const filters = useSidebarFilters()
   const [runningOnly, setRunningOnly] = useState(false)
+  const compactInbox = useCompactPhoneInbox(mobile)
   const filtering = (oneList || mobile) && filters.length > 0
   const explicitCalls = useMemo(() => chatLinesWithExplicitCalls(chats), [chats])
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
@@ -620,10 +621,11 @@ export function ChatListPanel({
   )
   if (inSidebar) return <>{list}{dialogs}</>
 
+  const runningFilter = mobile ? <PhoneRunningFilter count={running?.count ?? 0} pressed={runningOnly} onToggle={() => setRunningOnly(value => !value)} /> : null
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
       <PaneHeader
-        title={mobile ? <PhoneInboxTitle count={running?.count ?? 0} pressed={runningOnly} onToggle={() => setRunningOnly(value => !value)} /> : tMain('shell.chats')}
+        title={mobile ? <PhoneInboxTitle runningFilter={compactInbox ? null : runningFilter} /> : tMain('shell.chats')}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}
         style={mobile ? undefined : NAV_HEADER_STYLE}
@@ -679,7 +681,7 @@ export function ChatListPanel({
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <NotificationListSwap active={chatsShown && !hidden}>
-          {mobile && <PhoneInboxFilters />}
+          {mobile && <PhoneInboxFilters runningFilter={compactInbox ? runningFilter : null} />}
           {!mobile && (
             <SearchField
               ref={searchInputRef}
