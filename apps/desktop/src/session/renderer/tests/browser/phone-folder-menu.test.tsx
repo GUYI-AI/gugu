@@ -134,7 +134,7 @@ it('folders used before come first, each with its computer; another folder is on
   ] })
   await openMenu()
   expect(rows('phone-task-folder').map(row => row.textContent)).toEqual([
-    'workbuild-host-east-1', 'workbuild-host-east-2', `${long}desk-left`, 'workmini · ~', 'workmini · ~/old', 'codetowerDevice offline'])
+    'workbuild-host-east-1', 'workbuild-host-east-2', `${long}desk-left`, 'workmini · ~', 'workmini · ~/old', 'codetower · Device offline'])
   expect(rows('phone-task-folder').at(-1)!.disabled).toBe(true)
   // Its end is still on the row: that is what tells two long names apart.
   const end = [...rows('phone-task-folder')[2]!.querySelectorAll('span')].find(one => one.textContent === '-300e606')!

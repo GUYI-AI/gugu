@@ -4,7 +4,7 @@
 [data-phone-expanded] .gg-phone-composer-controls,
 [data-phone-panel-open] .gg-phone-composer-controls { display: none; }
 /* The expanded editor covers the hidden session row; its Send and Expand keys keep their compact bottom edge. */
-[data-phone-expanded]:has(.gg-phone-composer-controls:not([hidden])) { --gg-phone-expanded-session-row: 40px; }
+.gg-aw-create-host [data-phone-expanded]:has(.gg-phone-composer-controls:not([hidden])) { --gg-phone-expanded-session-row: 40px; }
 .gg-phone-composer-controls-items {
   display: flex; align-items: center; justify-content: space-evenly;
   width: 100%; height: 40px; min-height: 0; gap: 0;
@@ -86,7 +86,8 @@
 
 /* New-agent pickers use the signed bottom sheet; Settings and anchored Work keep their own layout. */
 .gg-phone-task-picker {
-  border: 1px solid var(--border-strong); border-radius: 32px; background: var(--bg);
+  border-radius: 32px; background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--border-strong), var(--shadow-menu);
 }
 .gg-phone-task-picker .gg-phone-composer-sheet-handle {
   width: 36px; margin-top: 11px; background: var(--border-strong);
@@ -100,7 +101,7 @@
 .gg-phone-task-picker .gg-phone-composer-sheet-close::before { display: none; }
 .gg-phone-task-picker .gg-phone-composer-sheet-close > svg { width: 20px; height: 20px; }
 .gg-phone-task-picker .gg-phone-composer-sheet-list { padding-inline: 12px; }
-.gg-phone-task-picker .gg-phone-composer-choice { min-height: 48px; }
+.gg-phone-task-picker:not(.gg-phone-place-browse) .gg-phone-composer-choice { min-height: 48px; }
 .gg-phone-task-picker .gg-phone-composer-sheet-footer { border-top: 0; padding-inline: 12px; }
 .gg-phone-place-detail {
   display: inline-flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; max-width: 42%;
@@ -115,5 +116,6 @@
 .gg-phone-place-sheet .gg-phone-composer-choice { padding-block: 4px; }
 .gg-phone-place-sheet .gg-phone-composer-search { padding-inline: 8px; }
 .gg-phone-place-browse { height: var(--phone-control-max-height, 500px); }
-.gg-phone-place-browse .gg-phone-composer-sheet-list { display: flex; flex-direction: column; overflow: hidden; }
+.gg-phone-place-browse .gg-phone-composer-sheet-handle { margin-top: 8px; }
+.gg-phone-place-browse .gg-phone-composer-sheet-list { display: flex; flex-direction: column; overflow: hidden; padding-inline: 8px; }
 .gg-phone-place-browse ul button { gap: 10px; }
