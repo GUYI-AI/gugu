@@ -38,6 +38,7 @@ import { useStructurallyShared } from '@/hooks/useStructurallyShared'
 import { useLongPress } from '@/hooks/useLongPress'
 import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
 import { MessageAlbumContext } from './MessageAlbumContext'
+import { useLinkHome } from './messageLink'
 import { MessageQuoteSourceContext } from './messageQuoteSource'
 
 // #1163 perf — 在父层为单条消息预算「发送/已读态」(primitive 字符串)，下传给 memo 化的 MessageBubble，
@@ -507,6 +508,7 @@ export function MessageList({
 }): ReactNode {
   const accountId = useAuth().user?.id
   const scope = JSON.stringify([accountId, resetKey])
+  useLinkHome()
   const shown = useContext(SurfaceShownContext)
   // #2581 Files sent at once are drawn as one message: the rows of a send collapse into its first.
   const { rows: drawnRows, albums: freshAlbums } = useMemo(() => collapseSendGroups(allRows), [allRows])

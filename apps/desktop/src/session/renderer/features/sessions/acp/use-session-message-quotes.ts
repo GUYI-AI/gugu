@@ -4,6 +4,7 @@ import type { ChatAttachment, ChatCommands, TranscriptTurn } from '@gugu/session
 import { pathAttachmentTarget } from '@gugu/session-chat-ui/markdown-attachment-mentions';
 import type { PromptEditorRef } from '@gugu/session-ui/react/components';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
+import { resolveAttachmentMimeType } from '@gugu/core/shared/imageMime.mjs';
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
 import { showRendererContentMenu, showRendererMessageMenu } from '@/lib/contentContextMenu';
 import { chatMenuFile, messageFileActions, useMessageFileHandlers, type MenuFile } from '@/components/chat/messageFileActions';
@@ -19,7 +20,7 @@ import { sessionForwardPieces } from './session-message-forward';
 import { openForward } from '@/components/chat/forwardToChats';
 import { bindMessageQuoteTouchMenu } from './message-quote-touch-menu';
 import { openCommentLine } from '../annotations/selection-line';
-import { messageLinkActions } from '@/components/chat/messageLink';
+import { messageLinkActions, useLinkHome } from '@/components/chat/messageLink';
 import { dropPressSelection, menuAbout, messageMenuTarget, pressedSelection, type PressedSelection } from '@/components/chat/messageMenuTarget';
 import { sessionFilePlace } from '../stores/open-file-in-file-editor';
 import { isDom } from '@shared/dom-realm';
@@ -45,12 +46,14 @@ type SessionMessageActions = {
 /**
  * A task's own attachment as a menu's file (@@@message-menu-file): its bytes are read where its thumbnail reads them
  * (`resolveAttachment`). A path attachment is read only as a picture: a file there has nothing to read, so no Download.
+ * Its name is the label its author wrote, so its type is its path's, or its inline bytes'.
  */
 function attachmentMenuFile(attachment: ChatAttachment | undefined, commands: ChatCommands | undefined): MenuFile | null {
   if (!attachment) return null;
-  const resolve = commands?.resolveAttachment;
-  const readable = resolve && (attachment.kind !== 'file' || !pathAttachmentTarget(attachment.id));
-  return { fileName: attachment.name, ...(readable ? { read: async () => {
+  const resolve = commands?.resolveAttachment, path = pathAttachmentTarget(attachment.id);
+  const readable = resolve && (attachment.kind !== 'file' || !path);
+  const mimeType = resolveAttachmentMimeType(path ?? '', /^data:([^;,]+)/.exec(attachment.dataUrl ?? '')?.[1]);
+  return { fileName: attachment.name, mimeType, ...(readable ? { read: async () => {
     const url = attachment.dataUrl ?? await resolve(attachment);
     if (!url) throw new Error('The attachment cannot be read');
     return (await fetch(url)).blob();
@@ -70,6 +73,7 @@ type TranscriptReader = { chatState: { transcript: { state: { committedTurns: re
 export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' | 'setDraftText'> & Partial<Pick<AcpChatStore, 'projectId'>> & TranscriptReader) | null | undefined, editor: MutableRefObject<PromptEditorRef | null>, actions: SessionMessageActions) {
   const { translate } = useSessionMessages();
   const fileHandlers = useMessageFileHandlers();
+  useLinkHome();
   const latest = useRef({ store, translate, actions, fileHandlers });
   latest.current = { store, translate, actions, fileHandlers };
   const alive = useRef(true);

@@ -5,6 +5,7 @@ import { openPathWithFailureToast, revealPathWithFailureToast } from '@renderer/
 import { platform } from '@/platform'
 import { allDirectoryRows, deviceSessionsOf, directoryDevices, liveDeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
 import { homeDirectory } from '@renderer/lib/machine-paths'
+import { useReplica } from '@/lib/replica'
 import { expandHomeTilde, isAbsolutePath, isPathInsideWorkspace, resolveWorkspacePath } from '@renderer/features/sessions/stores/workspace-path'
 import type { MessageActionTarget } from './messageActionItems'
 
@@ -24,9 +25,13 @@ export type LinkFilePlace = {
  * working copy. A row past its bound could only fail, so it is not offered. A path that cannot be read keeps the words it
  * was written with. Attachment card and link menu alike.
  */
+/** Holds this computer's home folder while messages show, so the first menu on a local file already knows it. */
+export function useLinkHome(): void {
+  useReplica(homeDirectory, platform.kind === 'electron' ? [] : null)
+}
+
 export function placedFile(place: LinkFilePlace | null, named: string): { path: string; reveal: boolean; openWithApp: boolean } {
   const home = place?.local ? homeDirectory.peekValue() : undefined
-  if (place?.local && home === undefined) void homeDirectory.prefetch()
   const path = named.startsWith('~/') ? (home ? expandHomeTilde(named, home) : named) : place ? resolveWorkspacePath(place.root, named) : named
   const reveal = !!home && isAbsolutePath(path) && isPathInsideWorkspace(home, path)
   const inWorkingCopy = !!place?.local && !!place.workspace && !!place.root && isAbsolutePath(path) && isPathInsideWorkspace(place.root, path)
