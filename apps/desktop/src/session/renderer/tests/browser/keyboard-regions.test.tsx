@@ -594,6 +594,17 @@ describe('back to the message box', () => {
       expect(at()).toBe('m7');
       expect(composer().textContent).toBe('');
     });
+
+    it('a click back on the message the keyboard left gives typing back to the box', async () => {
+      composer().focus();
+      await press('{Escape}', 'k');
+      expect(at()).toBe('m7');
+      await userEvent.click($('[data-msg-id="m8"] [data-message-bubble]'));
+      await new Promise((done) => setTimeout(done, 50));
+      expect(screen.querySelector('[data-keyboard-row]')).toBeNull();
+      await press('xk');
+      expect(composer().textContent).toBe('xk');
+    });
   });
 
   it('Escape in it goes to the newest message', async () => {
