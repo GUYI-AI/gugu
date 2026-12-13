@@ -25,14 +25,14 @@ export type DirectoryEntry =
       symlink: FileSymlinkInfo;
     });
 
-export type DirectoryReadOptions = {
+type DirectoryReadOptions = {
   includeDevIno?: boolean;
   softFail?: boolean;
   sort?: boolean;
   exclude?: FileExclusionPredicate;
 };
 
-export type DirectoryReadResult =
+type DirectoryReadResult =
   | { kind: 'entries'; entries: DirectoryEntry[] }
   | { kind: 'unreadable' };
 
