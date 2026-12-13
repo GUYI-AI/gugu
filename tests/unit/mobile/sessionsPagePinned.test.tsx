@@ -263,6 +263,7 @@ describe('ProjectsPage — 所有机器一页', () => {
   const heading = (el: Element) => {
     const toggle = el.querySelector('[data-testid="agent-watch-session-group-toggle"]')?.cloneNode(true) as Element | undefined
     toggle?.querySelector('[data-testid="agent-watch-machine-state"]')?.remove()
+    toggle?.querySelector('.gg-aw-group-count')?.remove()
     return toggle?.textContent
   }
   const machineState = (root: ParentNode) => root.querySelector('[data-testid="agent-watch-machine-state"]')
@@ -395,6 +396,7 @@ describe('ProjectsPage — 所有机器一页', () => {
     const [offlineGroup, macGroup] = groups()
     expect(heading(offlineGroup)).toBe('Repo')
     const toggle = offlineGroup.querySelector('[data-testid="agent-watch-session-group-toggle"]')!
+    expect(toggle.querySelector('.gg-aw-group-count')?.textContent).toBe('1')
     expect(machineState(toggle)?.getAttribute('data-state')).toBe('device_offline')
     expect(machineState(toggle)?.textContent).toBe('')
     expect(harness.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('ThinkPad')
@@ -404,6 +406,7 @@ describe('ProjectsPage — 所有机器一页', () => {
     expect(harness.container.textContent).not.toContain('未连接')
     await act(async () => (toggle as HTMLElement).click())
     expect(machineState(groups()[0])).toBeNull()
+    expect(groups()[0]?.querySelector('.gg-aw-group-count')?.textContent).toBe('1')
   })
 
   describe('在线却此刻读不到那台机器:保留摘要并集中说明', () => {

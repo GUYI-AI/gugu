@@ -71,7 +71,7 @@ export const AgentContactRow = memo(function AgentContactRow({
         leading={
           <>
             {selectionMode ? <SelectionCheckbox checked={multiSelected} /> : null}
-            <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={mobile ? 'md' : 'sm'} isAgent agentStatus={tone ?? undefined} />
+            <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={mobile ? 32 : 'sm'} isAgent agentStatus={tone ?? undefined} />
           </>
         }
         title={shownName}

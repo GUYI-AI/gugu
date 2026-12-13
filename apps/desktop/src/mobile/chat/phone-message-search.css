@@ -7,3 +7,88 @@
 
 [data-phone-message-search] [data-search-close] { display: block; }
 [data-phone-message-search] [data-search-keyboard-hints] { display: none; }
+
+[data-phone-message-search] [data-testid='global-search'] > :first-child {
+  padding: 4px 8px 4px 16px;
+  height: auto;
+  min-height: 52px;
+  gap: 4px;
+}
+[data-phone-message-search] [data-testid='global-search'] > :first-child > div {
+  height: 40px;
+  gap: 4px;
+  padding-inline: 12px;
+  background: var(--muted);
+  border-radius: 20px;
+}
+[data-phone-message-search] [data-testid='global-search-input'] {
+  min-width: 36px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-message-search] [data-search-close] {
+  margin: 0;
+  padding: 0 8px;
+  min-height: 44px;
+  font-size: var(--phone-label);
+  font-weight: 500;
+}
+[data-phone-message-search] [data-testid='global-search'] > [role='listbox'] {
+  padding: 8px 20px max(32px, env(safe-area-inset-bottom));
+  overflow-x: hidden;
+}
+[data-phone-message-search] [data-testid='global-search-quick'] {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border: 0;
+  gap: 0;
+}
+[data-phone-message-search] [data-quick] {
+  min-height: 48px;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  color: var(--fg);
+}
+[data-phone-message-search] [data-quick] > span {
+  width: 20px;
+  height: 20px;
+  background: transparent;
+}
+[data-phone-message-search] [data-quick] svg { width: 20px; height: 20px; }
+[data-phone-message-search] [data-testid='global-search-recent'] {
+  display: flex;
+  flex-wrap: wrap;
+  padding-inline: 0;
+  gap: 4px 8px;
+}
+[data-phone-message-search] [data-testid='global-search-recent'] > div {
+  flex: 0 0 100%;
+  padding: 0;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  color: var(--muted-fg);
+}
+[data-phone-message-search] [data-testid='global-search-recent-clear'] {
+  min-height: 44px;
+  margin: 0;
+  color: var(--fg);
+  font-weight: 500;
+}
+[data-phone-message-search] [data-testid='global-search-recent'] > button {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 12px;
+  min-height: 36px;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  color: var(--fg);
+  background: var(--muted);
+  border-radius: 100px;
+  overflow-wrap: anywhere;
+}
+[data-phone-message-search] [data-testid='global-search-recent'] > button svg { display: none; }

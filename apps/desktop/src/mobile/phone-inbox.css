@@ -1,0 +1,186 @@
+/* Geometry shared by the two list roots. Detail headers, composer and desktop keep their own rulers. */
+[data-phone-shell] [data-phone-root-list] .gg-pane-header[data-mobile] {
+  min-height: 52px;
+  height: auto;
+  padding: 4px 8px;
+  gap: 0;
+}
+[data-phone-shell] [data-phone-root-list] .gg-pane-header .gg-pane-heading-title[data-title-level='page'] {
+  padding-inline-start: 8px;
+  font-size: var(--phone-name);
+  font-weight: 600;
+  line-height: var(--phone-name-line);
+  letter-spacing: normal;
+}
+[data-phone-shell] [data-phone-root-list='chats'] .gg-pane-header[data-mobile] {
+  min-height: 48px;
+  padding-bottom: 0;
+}
+[data-phone-shell] .gg-phone-inbox-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+[data-phone-shell] .gg-phone-inbox-title > :first-child { flex: none; }
+[data-phone-shell] [data-testid='link-down'] {
+  font-size: var(--phone-meta);
+  line-height: var(--phone-label-line);
+  height: var(--phone-label-line);
+  color: var(--muted-fg);
+}
+[data-phone-shell] [data-testid='phone-running-only'] {
+  background: transparent;
+  color: var(--fg);
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+}
+[data-phone-shell] [data-testid='phone-running-only'] > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  gap: 4px;
+  border-radius: 100px;
+  padding: 0 8px;
+  background: var(--muted);
+  font-size: var(--phone-label);
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] [data-testid='phone-running-only'][aria-pressed='true'] > span { background: var(--fg); color: var(--bg); }
+[data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions { gap: 0; }
+[data-phone-shell] [data-phone-root-list='chats'] .gg-pane-actions .gg-icon-btn {
+  position: relative;
+  isolation: isolate;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 100%;
+  color: var(--fg);
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+[data-phone-shell] [data-phone-root-list] .gg-pane-actions .gg-icon-btn svg { width: 20px; height: 20px; }
+[data-phone-shell] [data-phone-root-list] .gg-pane-actions .gg-icon-btn::before,
+[data-phone-shell] .gg-phone-filters button::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  border-radius: 100px;
+  background: var(--phone-glass);
+  box-shadow: var(--phone-glass-shadow);
+  -webkit-backdrop-filter: var(--phone-blur);
+  backdrop-filter: var(--phone-blur);
+  pointer-events: none;
+}
+[data-phone-shell] [data-phone-root-list] .gg-pane-actions .gg-icon-btn:is([data-on], [aria-expanded='true'])::before,
+[data-phone-shell] .gg-phone-filters button:is([data-filter], [aria-expanded='true'])::before {
+  background: linear-gradient(var(--phone-select), var(--phone-select)), var(--phone-glass);
+}
+[data-phone-shell] .gg-phone-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  flex: none;
+  padding: 0 16px 4px;
+}
+[data-phone-shell] .gg-phone-filters button {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  isolation: isolate;
+  gap: 4px;
+  padding: 0 12px 8px;
+  min-height: 40px;
+  height: auto;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  font-weight: 500;
+  background: transparent;
+  color: var(--fg);
+  border: 0;
+  box-shadow: none;
+}
+[data-phone-shell] .gg-phone-filters button::before { inset: 0 0 8px; }
+[data-phone-shell] .gg-phone-filters button[data-filter] { font-weight: 600; padding-inline-end: 8px; }
+[data-phone-shell] .gg-phone-filters button svg { width: 16px; height: 16px; }
+[data-phone-shell] [data-phone-root-list='chats'] .gg-list-row[data-mobile] {
+  min-height: 64px;
+  padding: 8px 16px;
+  gap: 12px;
+  border-radius: 0;
+}
+[data-phone-shell] [data-phone-root-list='chats'] [data-notification-scroll] .gg-list-row[data-mobile] {
+  padding-inline: 8px;
+  border-radius: 12px;
+}
+[data-phone-shell] [data-phone-root-list] .gg-list-row[data-mobile] .gg-list-row-title {
+  font-weight: 500;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] [data-phone-root-list] .gg-list-row[data-mobile] .gg-list-row-subtitle {
+  color: var(--muted-fg);
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] [data-phone-root-list] .gg-list-row[data-mobile] .gg-list-row-meta {
+  font-size: var(--phone-meta);
+  line-height: var(--phone-meta-line);
+  color: var(--muted-fg);
+  font-weight: 400;
+}
+[data-phone-shell] [data-notification-slot='toggle'] .gg-chip[data-shape='count'],
+[data-phone-shell] [data-phone-root-list='contacts'] .gg-chip[data-shape='count'] {
+  min-width: 16px;
+  height: 16px;
+  padding-inline: 4px;
+  border-radius: 100px;
+  color: white;
+  background: var(--phone-alarm);
+  font-size: var(--phone-meta);
+  line-height: var(--phone-meta-line);
+  font-weight: 600;
+}
+[data-phone-shell] [data-notification-slot='toggle'] .gg-chip[data-shape='count'] {
+  right: 0;
+  top: 0;
+  box-shadow: 0 0 0 1px var(--bg);
+}
+[data-phone-shell] [data-notification-slot='list'] > :first-child { padding: 0 12px; gap: 8px; }
+[data-phone-shell] [data-notification-slot='list'] > :first-child button {
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 4px;
+  gap: 4px;
+  border-radius: 16px;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] [data-notification-scroll] { padding-bottom: var(--phone-nav-clearance); }
+:root[data-phone-root] :is([data-testid='phone-plus-menu'], [data-testid='phone-filter-menu']) {
+  padding: 8px;
+  border-radius: 24px;
+  background: var(--card);
+  box-shadow: var(--shadow-lift);
+}
+:root[data-phone-root] [data-testid='phone-plus-menu'] [role='menuitem'] {
+  min-height: 48px;
+  gap: 8px;
+  padding-inline: 12px;
+  border-radius: 16px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-phone-shell] :is(.gg-phone-filters button, .gg-phone-nav-item, [data-phone-root-list] .gg-pane-actions button):active { transform: scale(.96); }
+}
+[data-phone-shell] [data-notification-scroll] [data-read] .gg-list-row-title { color: var(--muted-fg); }
+[data-phone-shell] [data-notification-original-list] [data-chat-row].gg-list-row > .gg-list-row-leading {
+  width: 40px;
+  height: 40px;
+}

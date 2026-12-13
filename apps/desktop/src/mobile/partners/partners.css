@@ -1,89 +1,118 @@
-/* 手机「伙伴」:首页(项目 / 朋友)、项目通讯录、新项目(OpenDCAI/gugu#446,v7.12 稿)。
- *
- * ⚠️ 选择器都挂在 .gg-partners 之下:tokens.css 有一条未分层的全局重置把单类选择器的 margin/padding 平掉
- * (同 agent-watch.css 开头那条说明)。
- * 刻度只用 4 / 8 / 16 / 24:页边 16 = 列表容器 8 + 行 8,头像到字 16。
- */
-
 .gg-partners {
   display: flex;
-  flex-direction: column;
   flex: 1 1 auto;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--bg);
 }
 
 .gg-partners .gg-partners-scroll {
-  flex: 1 1 auto;
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  -webkit-overflow-scrolling: touch;
-  padding-bottom: max(var(--spacing-2xl), env(safe-area-inset-bottom));
+  padding-inline: 16px;
 }
 
-.gg-partners .gg-partners-list {
-  display: flex;
-  flex-direction: column;
-  padding: 0 var(--spacing-sm);
-}
-
-.gg-partners .gg-partners-list > * {
-  flex-shrink: 0;
-}
-
-.gg-partners .gg-partners-list .gg-list-row[data-mobile] {
-  padding: var(--spacing-sm);
-  gap: var(--spacing-lg);
-}
-
-.gg-partners .gg-partners-list .gg-section-label {
-  padding: var(--spacing-lg) var(--spacing-sm) var(--spacing-xs);
-}
-
-/* 入口行:ContactsPanel NavButton 的几何(44 高、20 图标、16 字、计数、尾部 ›)。 */
-.gg-partners .gg-partners-navrows {
-  padding: 0 var(--spacing-sm) var(--spacing-sm);
-}
-
+.gg-partners .gg-partners-navrows { padding-bottom: 8px; }
 .gg-partners .gg-partners-navrow {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: var(--spacing-lg);
+  gap: 12px;
   width: 100%;
-  min-height: var(--control-h-touch);
-  padding: 0 var(--spacing-sm);
+  min-height: 44px;
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-control);
-  font-size: var(--font-title);
-  font-weight: normal;
-  line-height: var(--lh-title);
   color: var(--fg);
   text-align: left;
   white-space: nowrap;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
 }
-
-.gg-partners .gg-partners-navrow-icon {
-  display: flex;
-  flex: none;
-  color: var(--muted-fg);
-}
-
 .gg-partners .gg-partners-navrow-label {
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-
-.gg-partners .gg-partners-navrow-chevron {
-  flex: none;
-  color: var(--faint-fg);
+.gg-partners .gg-partners-navrow-icon,
+.gg-partners .gg-partners-navrow-chevron { display: flex; flex: none; color: var(--muted-fg); }
+.gg-partners .gg-partners-list .gg-section-label {
+  padding: 12px 0 4px;
+  min-height: 0;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  font-weight: 600;
+  color: var(--muted-fg);
 }
+.gg-partners .gg-partners-list .gg-list-row[data-mobile] {
+  position: relative;
+  padding: 8px 0;
+  min-height: 48px;
+  gap: 12px;
+}
+.gg-partners .gg-partners-list .gg-list-row-leading { width: 32px; height: 32px; flex: none; }
+.gg-partners :is(.gg-partners-navrow:not(:last-child), .gg-row-host:not(:last-child), .gg-list-row:has(+ .gg-list-row))::after {
+  content: '';
+  position: absolute;
+  left: 44px;
+  right: -16px;
+  height: 1px;
+  bottom: 0;
+  background: var(--border);
+  transform: scaleY(.5);
+  pointer-events: none;
+}
+.gg-partners .gg-partners-navrow:not(:last-child)::after { left: 32px; }
+.gg-partners .gg-partners-list .gg-row-host:has(+ .gg-section-label)::after { display: none; }
 
-.gg-partners .gg-partners-navrow:disabled {
-  cursor: default;
+[data-phone-shell] .gg-partner-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+[data-phone-shell] .gg-partner-page .gg-pane-header[data-mobile] {
+  min-height: 52px;
+  height: auto;
+  padding: 4px 8px;
+  gap: 12px;
+}
+[data-phone-shell] .gg-partner-page .gg-pane-header[data-mobile] .gg-pane-title {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 600;
+}
+[data-phone-shell] .gg-partner-page .nfp-reqtabs { margin: 4px 16px 12px; }
+[data-phone-shell] .gg-partner-page .nfp-reqtabs [role='tab'] {
+  min-height: 44px;
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+}
+[data-phone-shell] .gg-partner-page :is(.nfp-reqbody, [data-slot='search-field']) {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] .gg-partner-page [data-slot='search-field'] {
+  min-height: 44px;
+  border-radius: 100px;
+  box-shadow: none;
+  background: var(--muted);
+  padding-inline: 12px;
+}
+[data-phone-shell] .gg-partner-page .gg-list-row .gg-list-row-title {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
+}
+[data-phone-shell] .gg-partner-page .gg-list-row .gg-list-row-subtitle {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  color: var(--muted-fg);
 }

@@ -117,7 +117,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
             name={shownName}
             avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
             seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
-            size={mobile ? 48 : oneList ? ONE_LIST_AVATAR_PX : 'sm'}
+            size={mobile || oneList ? ONE_LIST_AVATAR_PX : 'sm'}
             isAgent={isAgentChat}
             agentStatus={agentStatus}
             variant={isRoom ? 'group' : 'default'}
@@ -129,6 +129,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
             {shownName}
           </>
         }
+        accessory={mobile && chat.is_muted ? <BellOff size={14} aria-label={t('chatList.muted')} /> : undefined}
         // 界面减法 #66: the one list shows no time; a row pinned to it keeps the menu item's sidebar glyph.
         meta={pinnedSessionId !== undefined ? <PanelLeft size={13} strokeWidth={1.8} aria-hidden="true" /> : oneList ? undefined : formatCalendarDay(chatActivityAt(chat))}
         subtitle={
@@ -141,7 +142,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           ) : pinnedHome !== undefined ? [pinnedHome, preview].filter(Boolean).join(' · ') : preview
         }
         // owner 10-28:agent 行不再标它在哪台机器上(「本机」/ 设备名);机器只在悬停卡与对话标题栏里说。未读在头像右上(AvatarUnread)。
-        trailing={chat.is_muted ? (
+        trailing={!mobile && chat.is_muted ? (
           <span className="gg-chat-row-muted" aria-label={t('chatList.muted')} title={t('chatList.muted')} style={{ color: 'var(--faint-fg)' }}>
             <BellOff size={13} strokeWidth={1.8} aria-hidden="true" />
           </span>

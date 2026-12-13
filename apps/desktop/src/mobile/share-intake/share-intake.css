@@ -81,3 +81,27 @@
   color: var(--danger-fg);
 }
 
+
+:root[data-phone-root] [data-testid='share-intake-sheet'] h3 {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 600;
+}
+:root[data-phone-root] [data-testid='share-intake-sheet'] .gg-si-preview {
+  padding: 12px;
+  border-radius: 16px;
+  border: 0;
+  background: var(--muted);
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+:root[data-phone-root] [data-testid='share-intake-sheet'] [data-slot='search-field'] {
+  min-height: 44px;
+  background: var(--muted);
+  border-radius: 20px;
+}
+:root[data-phone-root] [data-testid='share-intake-sheet'] [role='option'] {
+  min-height: 48px;
+  padding-block: 8px;
+  gap: 12px;
+}

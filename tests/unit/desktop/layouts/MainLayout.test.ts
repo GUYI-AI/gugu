@@ -258,7 +258,7 @@ vi.mock('../../../../apps/desktop/src/components/SettingsPanel', async () => {
       const section = controlled ?? local
       const setSection = onSectionChange ?? setLocal
       return React.createElement('div', { role: 'dialog', 'data-testid': 'mock-settings-panel', 'data-section': section },
-        React.createElement('button', { type: 'button', 'data-testid': 'mock-settings-pick-about', onClick: () => setSection('about') }, 'about'),
+        React.createElement('button', { type: 'button', 'data-testid': 'mock-settings-pick-about', onClick: () => { setSection('about'); onPaneChange?.('detail') } }, 'about'),
         React.createElement('button', { type: 'button', 'data-testid': 'mock-close-settings', onClick: onClose }, 'close settings')
       )
     }
@@ -932,36 +932,71 @@ describe('MainLayout', () => {
     expect(chatOnScreen(), 'back on the chats tab, but on the list').toBeNull()
     expect(chatArea().getAttribute('data-hidden')).toBe('true')
   })
-  // #6730 横滑分页器:页的顺序与底部 tab 栏同一份(MOBILE_TABS「消息 / 伙伴」,owner 10-26 #446),只有当前页可交互。
   it('lays the mobile tab pages out in the tab bar order, with only the active page interactive', async () => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
     await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
     const pages = [...harness.container.querySelectorAll<HTMLElement>('[data-mobile-tab-pager] > [data-mobile-tab-page]')]
     expect(pages.map((page) => page.dataset.mobileTabPage)).toEqual(MOBILE_TABS)
-    const navIds = [AUTOMATION_TEST_IDS.mobileMessagesNav, AUTOMATION_TEST_IDS.mobileContactsNav, 'phone-list-search']
+    const navIds = [AUTOMATION_TEST_IDS.mobileMessagesNav, AUTOMATION_TEST_IDS.mobileContactsNav, AUTOMATION_TEST_IDS.mobileProfileNav]
     const buttons = [...harness.container.querySelectorAll<HTMLElement>('nav button')]
     expect(buttons.map((button) => button.dataset.testid)).toEqual(navIds)
     expect(pages.filter((page) => !page.hasAttribute('inert')).map((page) => page.dataset.mobileTabPage)).toEqual(['chats'])
     expect(harness.container.querySelector('[data-testid="mock-phone-partners"]'), 'a neighbour page is mounted so a drag can reveal it').toBeTruthy()
     expect(buttons[0].textContent).toContain('消息')
     expect(buttons[1].textContent).toContain('伙伴')
+    expect(buttons[2].textContent).toContain('我的')
+    expect(MOBILE_TABS).toEqual(['chats', 'contacts', 'settings'])
   })
-  // 「我的」不占底栏一格(owner 10-26):「消息」页头左上角自己的头像推进来,没有底栏;返回回到列表首页。
-  it('opens 我的 from the header avatar as a pushed layer without the tab bar', async () => {
+  it('keeps a single settings page in the pager and locks it only while viewing a detail', async () => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
     await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
-    expect(harness.container.querySelector(`nav [data-testid="${AUTOMATION_TEST_IDS.mobileProfileNav}"]`), 'not a tab bar cell').toBeNull()
-    await clickElement(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.mobileProfileNav}"]`) as HTMLElement)
-    expect(layerOpen('mobile-settings-layer')).toBe(true)
-    expect(harness.container.querySelector('nav')).toBeNull()
-    const pages = [...harness.container.querySelectorAll<HTMLElement>('[data-mobile-tab-pager] > [data-mobile-tab-page]')]
-    expect(pages.every((page) => page.hasAttribute('inert')), 'the list underneath is covered').toBe(true)
+    const pager = harness.container.querySelector('[data-mobile-tab-pager]') as HTMLElement
+    const nav = () => harness.container.querySelector('[data-phone-tabbar]')
+    const settings = () => pager.querySelector('[data-mobile-tab-page="settings"]:not([inert]) [data-testid="mock-settings-panel"]')
+    const cell = nav()?.querySelector('[data-testid="' + AUTOMATION_TEST_IDS.mobileProfileNav + '"]')
+    expect(cell).toBeTruthy()
+    await clickElement(cell as HTMLElement)
+    const panel = settings()
+    expect(panel).toBeTruthy()
+    expect(harness.container.querySelectorAll('[data-testid="mock-settings-panel"]')).toHaveLength(1)
+    expect(nav()).toBeTruthy()
+    expect(pager.style.overflowX).toBe('auto')
+    await clickElement(panel?.querySelector('[data-testid="mock-settings-pick-about"]') as HTMLElement)
+    expect(nav()).toBeNull()
+    expect(pager.style.overflowX).toBe('hidden')
     await nativeBack()
-    expect(layerOpen('mobile-settings-layer')).toBe(false)
-    expect(harness.container.querySelector('nav')).not.toBeNull()
-    expect(pages.filter((page) => !page.hasAttribute('inert')).map((page) => page.dataset.mobileTabPage)).toEqual(['chats'])
+    expect(nav()).toBeTruthy()
+    expect(settings()).toBe(panel)
+    expect(pager.style.overflowX).toBe('auto')
+  })
+  it('restores a conversation when leaving a settings deep link, then returns to its list', async () => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    chatStoreMock.chats = [{ id: 'chat-1' }]
+    chatStoreMock.activeChatId = 'chat-1'
+    await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
+    await clickElement(harness.container.querySelector('[data-testid="mock-chat-row"]') as HTMLElement)
+    const area = () => harness.container.querySelector('[data-testid="mock-chat-area"]')
+    expect(area()?.getAttribute('data-hidden')).toBe('false')
+    await act(async () => { window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'devices' } })) })
+    expect(harness.container.querySelector('[data-mobile-tab-page="settings"]:not([inert])')).toBeTruthy()
+    expect(area()?.getAttribute('data-hidden')).toBe('true')
+    await nativeBack()
+    expect(area()?.getAttribute('data-hidden')).toBe('false')
+    await nativeBack()
+    expect(harness.container.querySelector('[data-mobile-tab-page="chats"]:not([inert])')).toBeTruthy()
+  })
+  it('returns from linked phone settings to the partner tab without showing the settings index', async () => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
+    await clickElement(harness.container.querySelector('[data-testid="' + AUTOMATION_TEST_IDS.mobileContactsNav + '"]') as HTMLElement)
+    await act(async () => { window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'devices' } })) })
+    expect(harness.container.querySelector('[data-phone-tabbar]')).toBeNull()
+    await nativeBack()
+    expect(harness.container.querySelector('[data-mobile-tab-page="contacts"]:not([inert])')).toBeTruthy()
   })
   // Owner 11-12「设置里面不应该有咕咕设置吧?」: on a computer an old route to its 资料 / 连接应用 never opens Settings (it goes to
   // its chat: retiredAssistant.test.ts `openRetiredAssistantPage`); any other section still does.
@@ -1071,6 +1106,9 @@ describe('MainLayout', () => {
     expect(page('contacts').hasAttribute('inert')).toBe(false)
     expect(page('chats').hasAttribute('inert')).toBe(true)
     expect(position()).toBe('1')
+    await scrollTo(780)
+    expect(page('settings').hasAttribute('inert')).toBe(false)
+    expect(position()).toBe('2')
     await clickElement(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.mobileMessagesNav}"]`) as HTMLElement)
     expect(scrollLeft, 'a tab tap jumps the pager to that page').toBe(0)
     expect(page('chats').hasAttribute('inert')).toBe(false)

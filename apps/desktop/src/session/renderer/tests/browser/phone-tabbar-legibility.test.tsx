@@ -1,12 +1,13 @@
 /**
  * owner 10-28 手机试用:底部菜单没选中的那格看不清,图标和字没上下居中,切换时一点动静都没有。
- * 真 Chromium、真 tokens / 咕咕页渐变 / 手机壳样式,挂产品同一个 PhoneTabBar,390 宽。
+ * 真 Chromium、真 tokens / 咕咕页渐变 / 手机壳样式,挂产品同一个 PhoneTabBar,347 宽。
  */
 import { createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterAll, afterEach, expect, it } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
+import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { PhoneTabBar } from '@/mobile/PhoneTabBar'
 import { commandRegistry } from '@renderer/lib/commands/registry'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -31,10 +32,10 @@ afterEach(() => {
 })
 
 const VIEWPORT = { viewportHeight: 844, viewportOffsetTop: 0, inputFocused: false, keyboardVisible: null }
-const TABS = ['chats', 'contacts'] as const
+const TABS = ['chats', 'contacts', 'settings'] as const
 
 async function mountBar(theme: 'dark' | 'light', activeTab: (typeof TABS)[number] = 'chats') {
-  await page.viewport(390, 844)
+  await page.viewport(347, 844)
   setLocalePreference('zh-CN')
   if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light')
   const shell = document.body.appendChild(document.createElement('div'))
@@ -45,11 +46,12 @@ async function mountBar(theme: 'dark' | 'light', activeTab: (typeof TABS)[number
   const barRef = createRef<HTMLElement>()
   const render = (tab: (typeof TABS)[number]): void => root!.render(
     <LocalizationProvider>
+      <PhoneSearchButton />
       <PhoneTabBar activeTab={tab} onTabChange={(next) => render(next as (typeof TABS)[number])} pendingContactsCount={0} barRef={barRef} tabs={TABS} viewport={VIEWPORT} />
     </LocalizationProvider>,
   )
   render(activeTab)
-  await until('the tab bar has mounted', () => document.querySelectorAll('.gg-phone-nav-item').length === 2)
+  await until('the tab bar has mounted', () => document.querySelectorAll('.gg-phone-nav-item').length === TABS.length)
   return { shell, render, barRef, items: [...document.querySelectorAll<HTMLElement>('.gg-phone-nav-item')] }
 }
 
@@ -126,24 +128,24 @@ it('icon and label sit in the vertical middle of each tab', async () => {
   await page.screenshot({ path: 'phone-tabbar-chats.png' })
 })
 
-// owner 11-22:点按切换要立刻生效,❌ 胶囊像水一样流过去(#3310 的液态动画已删)。点下去的同一帧,胶囊已停在目标格、
-// 两格颜色已到位,栏上没有任何在跑的动画或过渡。
-it('tapping a tab switches the capsule and colours at once, with nothing animating', async () => {
+it('commits the destination immediately and settles the glass at the tapped button, including a second tap', async () => {
   const { items } = await mountBar('dark')
   const nav = document.querySelector<HTMLElement>('.gg-phone-nav-destinations')!
-  const pillLeft = () => {
-    const pill = getComputedStyle(nav, '::before')
-    return new DOMMatrixReadOnly(pill.transform).m41 + Number.parseFloat(pill.insetInlineStart)
-  }
-  const restLeft = pillLeft()
+  expect(nav.getBoundingClientRect().width).toBe(307)
+  expect(nav.getBoundingClientRect().height).toBe(52)
   const settledColor = getComputedStyle(items[0]!).color
-  for (const [to, from] of [[1, 0], [0, 1]] as const) {
+  items[1]!.click()
+  await until('the middle tab is selected', () => items[1]!.getAttribute('aria-current') === 'page')
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) expect(nav.hasAttribute('data-liquid')).toBe(true)
+  for (const to of [2, 0]) {
     items[to]!.click()
     await until('the tapped tab is current', () => items[to]!.getAttribute('aria-current') === 'page')
-    expect(document.getAnimations().filter((a) => nav.closest('nav')!.contains((a.effect as KeyframeEffect | null)?.target ?? null)).map((a) => `${(a as CSSTransition).transitionProperty} on ${((a.effect as KeyframeEffect).target as Element).className}`), 'nothing animates on the bar').toEqual([])
-    expect(pillLeft() - restLeft).toBeCloseTo(to * items[0]!.getBoundingClientRect().width, 0)
+    await until('the glass has settled', () => !nav.hasAttribute('data-liquid'))
+    const pill = getComputedStyle(nav, '::before')
+    const x = new DOMMatrixReadOnly(pill.transform).m41 + Number.parseFloat(pill.insetInlineStart)
+    expect(x).toBeCloseTo(items[to]!.getBoundingClientRect().left - nav.getBoundingClientRect().left, 0)
     expect(getComputedStyle(items[to]!).color).toBe(settledColor)
-    expect(getComputedStyle(items[from]!).color).not.toBe(settledColor)
+    expect(getComputedStyle(items[1]!).color).not.toBe(settledColor)
   }
 })
 

@@ -234,7 +234,7 @@ export function livingActivity(
 export function useAgentHomes(
   chats: readonly Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>[],
   pins: readonly Pick<SidebarPinnedAgent, 'agentUserId'>[],
-): AgentHomes {
+): AgentHomes & Pick<AgentSessionHomes, 'bornIn'> {
   const devices = useDirectoryDevices()
   const directory = useLiveDeviceSessions()
   // A group read as dissolved is gone before the chat list drops it (archivedGroupsRead): its agents get their own row.
@@ -245,6 +245,7 @@ export function useAgentHomes(
   )
   return useMemo(
     () => ({
+      bornIn: sessions.bornIn,
       withRowSession: sessions.withRowSession,
       onlyNested: sessions.onlyNested,
       inGroups: agentsInGroups(chats, sessions.bornIn, archivedGroups),

@@ -5,8 +5,8 @@ import { MOBILE_TABS, type SidebarTab } from '@gugu/core/shared/enums/sidebarTab
 // outside React state: a switch must cost O(1) renders. A surface asks only "am I shown?" (useShellTabIs),
 // so flipping tabs re-renders the two surfaces whose answer changed, never the hidden trees behind them.
 // ❌ Thread the tab down as a prop again: every prop change re-renders the whole retained surface.
-// @@@phone-chat-layer — on the phone a conversation is a page pushed over the root tab (消息 / 伙伴) it was opened from;
-// 咕咕 / 项目 / 我的 are layers pushed over either. The store keeps the root and the chat page's origin, never a separate
+// @@@phone-chat-layer — on the phone a conversation is a page pushed over the root tab (消息 / 伙伴 / 我的) it was opened from;
+// 咕咕 / 项目 are layers pushed over either. The store keeps the root and the chat page's origin, never a separate
 // "chat page is open" flag: the chat page is up only while its origin is the current root and the conversation is still
 // in the chat list, read from the chat store itself. Leaving, being removed or a deleted conversation therefore shows
 // the origin's root page in that same frame; nothing has to remember to close it.
@@ -20,12 +20,15 @@ type ChatUnder = { chatId: string } | { search: true }
 type ShellTabStore = {
   /** The surface on screen: a pushed layer, else 'chats' while the phone chat page is up, else the root tab. */
   get(): SidebarTab
-  /** The root tab (消息 / 伙伴) under the chat page and any pushed layer. */
+  /** The root tab (消息 / 伙伴 / 我的) under the chat page and any pushed layer. */
   root(): SidebarTab
   /** What a pushed layer returns to: the layer or root tab as set, with the chat page (if any) still over its root. */
   under(): SidebarTab
   chatShown(): boolean
   set(tab: SidebarTab): void
+  /** A link opens a settings detail without selecting a new root or losing the current conversation trail. */
+  linkSettings(): void
+  leaveSettingsLink(): void
   /** Push the phone chat page from root tab `from`, or close it (null). Either starts its trail empty. */
   setChatFrom(from: SidebarTab | null): void
   /** A conversation is entered from root tab `from`. With the chat page already up, `onPage` (the conversation shown there,
@@ -48,22 +51,34 @@ export type ShellChatList = {
 
 export function createShellTabStore(initial: SidebarTab, chatList?: ShellChatList): ShellTabStore {
   let tab = initial
+  let settingsLink = false
   let root: SidebarTab = MOBILE_TABS.includes(initial) ? initial : 'chats'
   let chatFrom: SidebarTab | null = null
   let trail: ChatUnder[] = []
   let searchPending = false
   const listeners = new Set<() => void>()
   const notify = () => { for (const listener of listeners) listener() }
-  const chatShown = () => chatFrom === root && !!chatList?.activeId()
+  const chatShown = () => !settingsLink && chatFrom === root && !!chatList?.activeId()
   const gone = (entry: ChatUnder) => 'chatId' in entry && (entry.chatId === chatList?.activeId() || !chatList?.listed(entry.chatId))
   chatList?.subscribe(() => { trail = trail.filter((entry) => !('chatId' in entry) || chatList.listed(entry.chatId)) })
   return {
-    get: () => tab === root && chatShown() ? 'chats' : tab,
+    get: () => settingsLink ? 'settings' : tab === root && chatShown() ? 'chats' : tab,
+    linkSettings() {
+      if (settingsLink) return
+      settingsLink = true
+      notify()
+    },
+    leaveSettingsLink() {
+      if (!settingsLink) return
+      settingsLink = false
+      notify()
+    },
     root: () => root,
     under: () => tab,
     chatShown,
     set(next) {
-      if (next === tab) return
+      if (next === tab && !settingsLink) return
+      settingsLink = false
       tab = next
       if (MOBILE_TABS.includes(next)) {
         // Another root tab is another place: the chat page pushed over the old one is not kept for later.

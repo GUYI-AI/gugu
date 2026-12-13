@@ -201,6 +201,7 @@ test('main renderer search fields share one visual contract', async ({ page }, t
   const partners = page.getByTestId('phone-partners')
   await expect(partners).toBeVisible()
   await expect(partners.locator('[data-header-search-open]')).toHaveCount(0)
+  await page.getByTestId('mobile-messages-nav').click()
   const phoneSearchButton = page.getByTestId('phone-list-search')
   await expect(phoneSearchButton).toBeVisible()
   expect((await phoneSearchButton.boundingBox())?.height).toBeGreaterThanOrEqual(44)

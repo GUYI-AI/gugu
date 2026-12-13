@@ -1,0 +1,69 @@
+/* The sheets and menus are portalled outside the pager. Only the phone's entry points opt in. */
+:root[data-phone-root] .gg-menu:has([data-testid='conversation-row-pin']) {
+  padding: 8px;
+  border-radius: 24px;
+  background: var(--card);
+  box-shadow: var(--shadow-lift);
+}
+:root[data-phone-root] .gg-menu [data-testid^='conversation-row-'] {
+  padding-inline: 12px;
+  min-height: 48px;
+  border-radius: 16px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
+:root[data-phone-root] :is([data-testid='create-group-modal'], [data-testid='camera-permission-sheet'], [data-testid='group-join-confirm-dialog']) {
+  --font-title: var(--phone-name);
+  --lh-title: var(--phone-name-line);
+  --font-body: var(--phone-name);
+  --lh-body: var(--phone-name-line);
+  --font-caption: var(--phone-label);
+  --lh-caption: var(--phone-label-line);
+}
+:root[data-phone-root] [data-testid='create-group-modal'] [data-slot='field-input'] {
+  min-height: 44px;
+  background: var(--muted);
+  border-radius: 20px;
+  font-size: var(--phone-name);
+}
+:root[data-phone-root] [data-testid='create-group-modal'] [role='option'] {
+  min-height: 48px;
+  gap: 12px;
+  padding-block: 8px;
+}
+:root[data-phone-root] :is([data-testid='create-group-modal'], [data-testid='share-intake-sheet']) .gg-list-row-title {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
+}
+[data-phone-shell] [data-testid='agent-watch-projects'] .gg-pane-header[data-mobile] {
+  padding: 4px 8px;
+  min-height: 52px;
+  height: auto;
+  gap: 12px;
+}
+[data-phone-shell] [data-testid='agent-watch-projects'] .gg-pane-header .gg-pane-title[data-title-level] {
+  font-size: var(--phone-name);
+  font-weight: 600;
+  line-height: var(--phone-name-line);
+}
+[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-body {
+  padding: 8px 20px max(32px, env(safe-area-inset-bottom));
+}
+[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-list { padding: 0; margin: 0; }
+[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-list > [data-slot='section-label'],
+[data-phone-shell] [data-testid='agent-watch-projects'] .gg-aw-item {
+  min-height: 48px;
+  padding: 8px 0;
+  gap: 12px;
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+  font-weight: 500;
+  color: var(--fg);
+}
+[data-phone-shell] [data-testid='agent-watch-projects'] :is(.gg-aw-group-count, .gg-aw-item-meta) {
+  font-size: var(--phone-label);
+  line-height: var(--phone-label-line);
+  color: var(--muted-fg);
+  font-weight: 400;
+}

@@ -214,3 +214,33 @@ it.each([false, true])('lists a resolved empty human DM in place before the firs
   expect(ids()).toEqual(['later-group', friend.id, 'earlier-group'])
   expect(friendRow()?.textContent).toContain('第一句')
 })
+
+it('presents search, notifications, new agent and the add menu once in that order in the phone header', async () => {
+  await renderWithAppProviders(h, createNode(ChatListPanel, { mobile: true, onOpenSessionCreate: vi.fn() }), { chat: { chats: [source] }, contacts: {} })
+  const actions = h.container.querySelector('[data-phone-root-list="chats"] .gg-pane-actions')!
+  expect([...actions.children].map(el => el.getAttribute('data-testid') ?? el.getAttribute('data-notification-slot'))).toEqual([
+    'phone-list-search', 'toggle', 'mobile-session-create-action', 'chat-list-plus-button',
+  ])
+  expect(h.container.querySelectorAll('[data-testid="phone-list-search"]')).toHaveLength(1)
+  expect(h.container.querySelector('[data-testid="phone-inbox-filters"]')).toBeTruthy()
+})
+
+it('keeps the running filter reversible when the last visible agent goes idle', async () => {
+  const dm = chat({ id: 'live-chat', kind: 'dm', peer_user_id: 'worker', last_message_at: '2026-06-05T00:00:00Z' })
+  const draw = () => renderWithAppProviders(h, createNode(ChatListPanel, { mobile: true }), {
+    chat: { chats: [source, dm], identitiesById: { worker: displayIdentity('worker', { type: 'agent', display_name: 'Worker' }) } },
+    contacts: {},
+  })
+  state.statuses = { worker: 'working' }
+  await draw()
+  const filter = () => h.container.querySelector<HTMLButtonElement>('[data-testid="phone-running-only"]')
+  expect(filter()?.textContent).toContain('1')
+  await clickElement(filter()!)
+  expect(h.container.querySelector('[data-chat-row="group"]')).toBeNull()
+  state.statuses = { worker: 'idle' }
+  await draw()
+  expect(filter()?.getAttribute('aria-pressed')).toBe('true')
+  await clickElement(filter()!)
+  expect(h.container.querySelector('[data-chat-row="group"]')).toBeTruthy()
+  expect(filter()).toBeNull()
+})

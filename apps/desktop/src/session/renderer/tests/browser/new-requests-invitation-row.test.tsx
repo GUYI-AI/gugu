@@ -62,6 +62,6 @@ it('opens the same Requests page in the phone Partners stack', async () => {
   await page.viewport(390, 844);
   const user = { id: 'user-1', email: 'user@example.test', nickname: 'User' };
   harness = createReactHarness();
-  await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onOpenMe={vi.fn()} onPushedChange={vi.fn()} scanSeed={{ route: { nav: 'new_requests' }, token: 1 }} />, { contacts: {} });
+  await renderWithAppProviders(harness, <PhonePartnersPage user={user} active onPushedChange={vi.fn()} scanSeed={{ route: { nav: 'new_requests' }, token: 1 }} />, { contacts: {} });
   await expect.element(page.getByRole('tab', { name: i18n.t('contacts:friendRequests.groupTab'), selected: true })).toBeInTheDocument();
 });

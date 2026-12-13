@@ -330,8 +330,10 @@ export const ProjectsPage = observer(function ProjectsPage({
               aria-expanded={!isCollapsed}
               data-testid="agent-watch-session-group-toggle"
               leading={isCollapsed ? <ChevronRight /> : <ChevronDown />}
-              trailing={isCollapsed ? <span className="gg-aw-group-count">{section.count}</span>
-                : noteDevice ? <MachineState device={noteDevice} error={errorOf.get(noteDevice.device_id)} /> : null}
+              trailing={<>
+                {!isCollapsed && noteDevice && <MachineState device={noteDevice} error={errorOf.get(noteDevice.device_id)} />}
+                <span className="gg-aw-group-count">{section.count}</span>
+              </>}
               onClick={() => toggleCollapsed(key)}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleCollapsed(key) } }}
             >
