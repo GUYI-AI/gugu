@@ -594,6 +594,10 @@ export class SessionCell {
     this.replayingHistory = false;
     this.replayedEvents = [];
     const previousRunningAgentCount = this.lastRunningAgentCount;
+    // Live configuration bypassed replay buffering. It belongs to the missing native ID, not its replacement.
+    this.latestConfigTable = 0;
+    this.modeSelection = undefined;
+    this.transcript.pushEvent({ kind: 'config', options: [] }, at);
     this.transcript.endReplay(at);
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
     this.applyEvent({ type: 'ReplayAbandoned' });

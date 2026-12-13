@@ -317,3 +317,85 @@ it.each(boundaries)('registration: $path $trial', async ({ trial, path }) => {
     await rt.dispose();
   }
 });
+
+// The missing target and its replacement share one process and cell. No real tool is run.
+it.each([
+  ['load', 'silent'], ['resume', 'silent'], ['fork', 'silent'],
+  ['load', 'early'], ['resume', 'early'], ['load', 'reply'], ['load', 'modes'],
+])('never-ran %s: same-attempt replacement (%s)', async (path, replacement) => {
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const prompts: unknown[] = [];
+  const sent = Promise.withResolvers<void>();
+  const methods: string[] = [];
+  let client!: AcpClient;
+  stdin.on('data', (data: Buffer) => {
+    const { method, id, params } = JSON.parse(data.toString()) as { method: string; id: number; params: { sessionId: string; prompt: unknown } };
+    methods.push(method);
+    const reply = (result: object) => line({ id, result });
+    if (method === 'initialize') {
+      stdout.write(reply({ protocolVersion: 1, agentCapabilities: {
+        loadSession: path !== 'resume', sessionCapabilities: { resume: {}, fork: {} },
+      } }));
+    } else if (method === 'session/' + path) {
+      stdout.write(update({ sessionUpdate: 'config_option_update', configOptions: options(true, 'build') }, 'old')
+        + update({ sessionUpdate: 'current_mode_update', currentModeId: 'full-access' }, 'old')
+        + line({ id, error: { code: -32002, message: 'Resource not found' } }));
+    } else if (method === 'session/new') {
+      const early = replacement === 'early' ? update({ sessionUpdate: 'config_option_update', configOptions: options(false) }) : '';
+      const modes = { currentModeId: 'build', availableModes: [{ id: 'build', name: 'Build' }] };
+      stdout.write(early + reply({
+        sessionId: native,
+        ...(replacement === 'reply' && { configOptions: options(true) }),
+        ...(replacement === 'modes' && { modes }),
+      }));
+    } else if (method === 'session/set_config_option') {
+      stdout.write(reply({ configOptions: options(false) }));
+    } else if (method === 'session/prompt') {
+      prompts.push([params.sessionId, params.prompt]);
+      stdout.write(reply({ stopReason: 'end_turn' }));
+      sent.resolve();
+    } else stdout.write(reply({}));
+  });
+  const h = makeAcpHarness({
+    liveSettings: pluginRegistry.get('opencode')!.capabilities.acp.liveSettings,
+    providerId: 'opencode',
+    autoApproveModes: { 'read-only': { id: 'build' }, 'full-access': { id: 'full-access' } },
+    acpBehavior: {
+      buildSpawn: () => ({ command: 'fixture', args: [], env: {} }),
+      connect: (_io, toClient) => connectStdioAcp({ stdin, stdout }, agent => {
+        client = toClient(agent);
+        return client;
+      }),
+    },
+  });
+  const rt = new AcpRuntime(h.deps);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const opened = await rt.startSession(makeStartInput({
+      sessionId, providerId: 'opencode', providerSessionId: 'old', freshIfProviderSessionMissing: true,
+      permissionMode: 'full-access', initialQueue: [{ text: 'queued once', origin: 'manual' }],
+      ...(path === 'fork' ? { forkFromProviderSessionId: 'old', forkKeepsAgent: true } : {}),
+    }));
+    expect(opened).toMatchObject({ success: true, data: { providerSessionId: native } });
+    expect(methods).not.toContain('session/set_config_option');
+    await sent.promise;
+    vi.runOnlyPendingTimers();
+    expect(methods).toEqual(['initialize', 'session/' + path, 'session/new', 'session/prompt']);
+    expect(prompts).toEqual([[native, [{ type: 'text', text: 'queued once' }]]]);
+    expect(rt.getSessionState(sessionId).queuedPrompts).toEqual([]);
+    const config = rt.sessionLiveModels(sessionId)!.states.config.snapshot().data;
+    const full = replacement === 'reply';
+    if (replacement === 'silent') expect.soft(config.modeOptions).toBeNull();
+    else expect.soft(config.modeOptions?.selected).toBe(full ? 'full-access' : 'build');
+    if (replacement === 'silent' || replacement === 'modes') expect.soft(config.modelOptions).toBeNull();
+    else expect.soft(config.modelOptions?.selected).toBe(full ? 'mini' : 'pro');
+    expect.soft(JSON.stringify(rt.getChatHistory(sessionId)).includes('full-access-unavailable')).toBe(!full);
+    await checkDecision(rt, client, full);
+  } finally {
+    vi.useRealTimers();
+    await rt.dispose();
+    stdout.end();
+    stdin.end();
+  }
+});

@@ -876,6 +876,7 @@ export class SessionManager implements InboundRouter {
       { sessionId: input.sessionId, cause: toSerializedError(e) }
     );
     opening.neverRanMissing = e;
+    this.providerRoutes.unregister(acquired.value);
     record.cell.abandonReplay(Date.now());
     record.childProviderSessionIds.clear();
     return null;
