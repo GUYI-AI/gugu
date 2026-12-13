@@ -62,7 +62,7 @@ it('a file\'s selection menu (its labels are kept for the selection)', async () 
   document.getSelection()?.addRange(range)
   document.dispatchEvent(new Event('selectionchange'))
   const labels = () => [...document.querySelectorAll<HTMLElement>('.gugu-selection-menu button')].map((button) => button.textContent).join('|')
-  await followsTheLanguage(labels, (locale) => selectionMenu({ kind: 'chat', chatId: 'g-1' }, true, false, locale).map((item) => item.label).join('|'))
+  await followsTheLanguage(labels, (locale) => selectionMenu({ kind: 'chat', chatId: 'g-1' }, true, false, locale, true).map((item) => item.label).join('|'))
 })
 
 it('a chat\'s date divider (a memoized row)', async () => {

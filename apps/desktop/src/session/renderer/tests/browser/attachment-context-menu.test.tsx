@@ -77,7 +77,6 @@ const menu = () => document.querySelector<HTMLElement>('[data-testid="message-ac
 const action = (key: string) => page.getByTestId(`message-action-${key}`);
 const order = () => [...menu()!.querySelectorAll<HTMLElement>('[data-testid^="message-action-"]')].map(row => row.dataset.testid!.slice(15));
 const LIST = ['reply', 'forward', 'copy', 'download', 'saveSticker'];
-const LAST = ['star', 'openTopic', 'select', 'delete'];
 
 async function at(target: HTMLElement | null, phone = false) {
   expect(target, 'the real press target is mounted').not.toBeNull();
@@ -196,7 +195,8 @@ it.each([
 });
 
 it.each([
-  ['captioned', CAPTION, LIST], ['image-only', undefined, [...LIST, ...LAST]],
+  // The phone draws cells: the folded rows (multi-select, delete) wait behind 更多.
+  ['captioned', CAPTION, LIST], ['image-only', undefined, [...LIST, 'star', 'openTopic', 'more']],
 ] as const)('long-presses the %s phone photo with the correct action list', async (_kind, caption, expected) => {
   const host = await mount([image('image', caption)], true);
   const target = () => host.querySelector<HTMLElement>('img[alt="harbor.png"]');
@@ -215,6 +215,9 @@ it.each([
   } else {
     let accept!: (choice: boolean) => void;
     media.confirmDelete.mockReturnValue(new Promise(resolve => { accept = resolve; }));
+    await action('more').click();
+    await until('更多 shows the folded rows', () => order().includes('delete'));
+    expect(order()).toEqual(['more-back', 'select', 'delete']);
     await action('delete').click();
     expect(media.confirmDelete).toHaveBeenCalledOnce();
     expect(remove).not.toHaveBeenCalled();

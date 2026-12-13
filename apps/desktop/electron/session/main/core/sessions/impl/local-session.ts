@@ -1446,9 +1446,9 @@ export class LocalSessionProvider implements SessionProvider {
     if (!current()) return false;
     if (owner?.home === 'tmux') {
       // Missing target and refused kill have the same exit code. A failed listing is not absence.
-      const stopped = await killTmuxSession(this.ctx, makeTmuxSessionName(ptySessionId));
+      const stopError = await killTmuxSession(this.ctx, makeTmuxSessionName(ptySessionId));
       if (!current()) return false;
-      if (!stopped) {
+      if (stopError) {
         const live = sessionsAliveInTmux(await listTmuxSessionNames(this.ctx));
         if (!current()) return false;
         if (live.has(sessionId)) throw new Error('Could not confirm terminal exit');

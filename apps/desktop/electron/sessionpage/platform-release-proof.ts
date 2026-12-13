@@ -80,7 +80,7 @@ export class PlatformClosureReleaseProofs {
 }
 
 interface HeldRelease {
-  accessSessionId: string; surface: string; renewTimer?: ReturnType<typeof setTimeout> | null
+  accessSessionId: string; surface: string; keepAliveTimer?: ReturnType<typeof setTimeout> | null
   settingsPath?: string | null; credentialConfigPath?: string | null; helperPath?: string | null
 }
 interface ReleasePorts {
@@ -99,7 +99,7 @@ export async function performPlatformRelease(proofs: PlatformClosureReleaseProof
   proofs.sealAdmission(sessionId, held.accessSessionId)
   try {
     ports.log.info({ sessionId, accessSessionId: held.accessSessionId, surface: held.surface, guarded }, '平台令牌结清:撤销这条会话手里那一份')
-    if (held.renewTimer) clearTimeout(held.renewTimer)
+    if (held.keepAliveTimer) clearTimeout(held.keepAliveTimer)
     ports.detachLive()
     if (held.settingsPath) await rm(held.settingsPath, { force: true }).catch((error: unknown) => {
       proof.fail(); ports.log.error({ sessionId, file: held.settingsPath, err: error }, '删除会话 platform settings 文件失败')
