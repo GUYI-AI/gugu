@@ -35,7 +35,7 @@ export function useChatWindowCache(accountId: string | null, chats: { current: r
     id => accountId ? conversationRoster(accountId, id) : null, (id) => {
       if (!accountId) return { known: -1 }
       const held = heldRoster(accountId, id)
-      return { known: rosterVersion(accountId, id), ...(held ? { held: { v: held.v, ids: held.seats.map(seat => seat.user_id) } } : {}) }
+      return { known: rosterVersion(accountId, id), ...(held ? { held } : {}) }
     }), [accountId, chats])
   useEffect(() => {
     const stops = [

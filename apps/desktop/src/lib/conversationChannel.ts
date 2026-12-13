@@ -141,6 +141,8 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   let stopped = false
   let held: number | null = null
   let rooms: RoomVersions | null = null
+  /** The roster version the members drawn are as of: an answer taken, then each seat event applied on it (@@@seed-seat). */
+  let seated: number | null = null
   /** @@@current. The read that will make it so while that is out. */
   let current: boolean | Promise<void> = false
   const pending = new Map<number, NumberedEvent>()
@@ -226,6 +228,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       void reopen()
     } else {
       ports.take?.()
+      seated = rooms.roster
       for (const [i, one] of said.entries()) {
         if (answering) { early = said.slice(i); break } // a roster it could not carry on from after all: the rest waits
         if ('read' in one) ports.read(...one.read)
@@ -306,6 +309,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     if (v <= rooms[room]) return
     if (room === 'roster' && (!seats || v !== rooms.roster + 1)) { answering = true; lacking = Math.max(lacking, v); ports.room(room, v, undefined); void reopen(); return }
     rooms[room] = v
+    if (room === 'roster') seated = v
     ports.room(room, v, seats)
   }
 
@@ -368,7 +372,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   const refused = (error: unknown) => { void serial(() => Promise.reject(error)) }
   const key = `${viewerId}:${chatId}`
   const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused,
-    roster: () => rooms?.roster ?? null, reopen: () => at.stands(topic)
+    roster: () => seated, reopen: () => at.stands(topic)
     ? opened.then(() => held === null ? read().then(() => true) : false) : undefined }
   attached.set(key, entry)
   const stops = [

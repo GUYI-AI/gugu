@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
-const { SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationOpened, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+const { SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationOpened, conversationRoster, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 const { createClock } = await import('../../../../apps/desktop/src/lib/connection/clock')
 type Connection = Parameters<typeof attachConversationChannel>[2]
 type Ports = Parameters<typeof attachConversationChannel>[3]
@@ -265,6 +265,22 @@ describe('falling behind again while an answer replays (@@@roster-delta)', () =>
     await answer(3)
     r.emit('read', { user_id: A, last_read_seq: 1_002 })
     expect(r.ports.read.mock.calls).toEqual([[A, 1_002]])
+  })
+
+  // Q1320 round 3: what a closed window's seed is labelled with. An answer not taken (past the bound) must not relabel it.
+  it('the roster the members drawn are as of moves only with an answer taken or seats applied', async () => {
+    const { r, answer } = held()
+    r.subscribed(); await settle()
+    await answer(3)
+    expect(conversationRoster(B, CHAT)).toBe(3)
+    r.emit('room', { kind: 'roster', v: 4, seats: [came(A)] }); await settle()
+    expect(conversationRoster(B, CHAT)).toBe(4)
+    r.reopen(); await settle()
+    for (let seq = 1; seq <= 1_001; seq++) r.emit('read', { user_id: A, last_read_seq: seq })
+    await answer(6)
+    expect(conversationRoster(B, CHAT)).toBe(4)
+    await answer(6)
+    expect(conversationRoster(B, CHAT)).toBe(6)
   })
 
   it('a numbered gap filled by events_since also learns the roster moved', async () => {

@@ -1438,12 +1438,14 @@ describe('roster deltas keep the rings current with no read', () => {
   // mac1 on 8c351332: the reopened window drew its seed (nothing known yet), then a whole read of the roster landed with
   // the leave while open_chat was still out; the old count stayed 5.6 s. The drawn seed follows the roster cell now: who
   // left goes at once; someone who came (a whole read has no read or join point for them) leaves it undrawn.
-  it.each(['a leave', 'a join'])('a whole read lands with %s after a reopened window drew its seed: it follows before the answer', async mode => {
+  // Q1320 round 3: a whole read does not say who left and came back; a seat taken again (another joined_at) is someone new,
+  // whose read and join point it does not carry: not drawn (@@@seed-seat), never the old seat's read on old messages.
+  it.each(['a leave', 'a join', 'a left and came back, b left'])('a whole read lands with %s after a reopened window drew its seed: it follows before the answer', async mode => {
     const { bindRosters, announceRosterCells } = await import('../../../../apps/desktop/src/lib/rosterChanges')
     const { deriveReadReceipt } = await import('@gugu/core/shared/ui/messageState')
-    let known = 0, held: string[] = ['user1', 'a', 'b']
+    let known = 0, held: Array<[string, string]> = [['user1', 'T0'], ['a', 'T0'], ['b', 'T0']]
     const unbind = bindRosters('user1', { failed: () => false, look: () => () => undefined, read: async () => null, stop: () => undefined, version: () => known,
-      get: chatId => ({ chat_id: chatId, v: known, seats: held.map(user_id => ({ user_id, role: 'member' as const, type: 'human', listen_mode: null })) }) })
+      get: chatId => ({ chat_id: chatId, v: known, seats: held.map(([user_id, joined_at]) => ({ user_id, role: 'member' as const, type: 'human', listen_mode: null, joined_at })) }) })
     const id = 'q-seed-follows-' + mode.split(' ')[1]
     const g = await opened(id, [mine('m2', id, 2), mine('m3', id, 3)], { a: 3, b: 1 })
     const answer = deferred<Record<string, number>>()
@@ -1457,13 +1459,39 @@ describe('roster deltas keep the rings current with no read', () => {
       readSeqs.mockReset().mockImplementation(async chatId => chatId === id ? answer.promise : {})
       await act(async () => { select(id) })
       expect(ring()).toBe('1/2')
-      known = 1; held = mode === 'a leave' ? ['user1', 'b'] : ['user1', 'a', 'b', 'c']
+      known = 1
+      held = mode === 'a leave' ? [['user1', 'T0'], ['b', 'T0']] : mode === 'a join' ? [...held, ['c', 'T1']] : [['user1', 'T0'], ['a', 'T1']]
       await act(async () => { announceRosterCells('user1', [id]) })
       expect(ring()).toBe(mode === 'a leave' ? '0/1' : 'none')
       rosterV.current = 1
-      await act(async () => { answer.resolve(mode === 'a leave' ? { b: 1 } : { a: 3, b: 1, c: 0 }); await conversationOpened('user1', id) })
-      await vi.waitFor(() => expect(g.ring('m3')).toBe(mode === 'a leave' ? '0/1' : '1/3'), WAIT)
+      if (mode.startsWith('a left')) joinSeqs.mockReset().mockImplementation((chatId): Record<string, number> => chatId === id ? { a: 3 } : {})
+      await act(async () => { answer.resolve(mode === 'a leave' ? { b: 1 } : mode === 'a join' ? { a: 3, b: 1, c: 0 } : { a: 0 }); await conversationOpened('user1', id) })
+      await vi.waitFor(() => expect(g.ring('m3')).toBe(mode === 'a leave' ? '0/1' : mode === 'a join' ? '1/3' : '0/0'), WAIT)
     } finally { answer.resolve({}); unbind(); g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  // Q1320 round 3: a seat taken again while the window is closed is a new seat in its seed: the event's read and join point,
+  // never the old seat's (@@@seed-seat). Each first frame exact; none ever full on an old message.
+  it.each([
+    ['a left, came back, then read', [[1, [gone('a')]], [2, [came('a', 0, 3)]]], { b: 1, a: 0 }, { a: 3 }],
+    ['c came, left, came again', [[1, [came('c', 0, 3)]], [2, [gone('c')]], [3, [came('c', 0, 4)]]], { a: 3, b: 1, c: 0 }, { c: 4 }],
+    ['a and b crossed', [[1, [gone('a')]], [2, [gone('b'), came('a', 0, 3)]]], { a: 0 }, { a: 3 }],
+    ['past the bound, then a seat taken again', [[1, undefined], [2, [came('a', 0, 3)]]], null, null],
+  ] as const)('closed: %s', async (_name, events, reads, joins) => {
+    const { announceRoomChange } = await import('../../../../apps/desktop/src/lib/roomChanges')
+    const id = 'q-seed-seat-' + _name.split(' ')[0] + _name.length
+    const g = await opened(id, [mine('m2', id, 2), mine('m3', id, 3)], { a: 3, b: 1 })
+    try {
+      await act(async () => { select(null) })
+      for (const [v, seats] of events) await act(async () => { announceRoomChange('user1', id, 'roster', v, seats as never) })
+      readSeqs.mockReset().mockImplementation(async () => new Promise<Record<string, number>>(() => {}))
+      frames.length = 0
+      await act(async () => { select(id) })
+      const first = framesOf(id).find(frame => frame.messages.some(m => m.id === 'm3'))!
+      expect(first.memberReadSeqs).toEqual(reads ?? {})
+      expect(first.memberJoinSeqs).toEqual(joins ?? {})
+      expect(g.drawn('m3').filter(ring => ring.endsWith('read'))).toEqual([])
+    } finally { g.harness.cleanup(); readSeqs.mockReset() }
   })
 
   it('a window opened again draws its last rings at once, newcomers still out of old messages', async () => {

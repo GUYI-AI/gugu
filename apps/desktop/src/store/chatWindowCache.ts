@@ -28,12 +28,20 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
    */
   constructor(private readonly accountId: string | null = null, private readonly isGroup: (id: string) => boolean = () => false,
     private readonly rosterOf: (id: string) => number | null = () => null,
-    private readonly account: (id: string) => { known: number; held?: { v: number; ids: readonly string[] } } = () => ({ known: -1 })) { super() }
+    private readonly account: (id: string) => { known: number; held?: { v: number; seats: readonly { user_id: string; joined_at?: string | null }[] } } = () => ({ known: -1 })) { super() }
   // Display only. Never feed a prior opening's reads into the new opening's monotone merge.
   private readonly readSeeds = new Map<string, Pick<ConversationSnapshot, 'memberReadSeqs' | 'memberJoinSeqs'>>()
   /** The roster version a closed window's seed is as of: its line's when it closed. */
   private readonly seedRosters = new Map<string, number>()
-  clearReadSeeds(): void { this.readSeeds.clear(); this.seedRosters.clear() }
+  /**
+   * @@@seed-seat - a seed's member is one seat: its join time (the roster's joined_at at the seed's version) with its read
+   * and join point. Whatever writes the seed takes a member's entry from that same seat only: a seat taken again (another
+   * joined_at) is someone new, never carried on from the old entry; a seat whose join time is not known here cannot be
+   * told apart, and the seed is not drawn. Kept when the account held the roster at the seed's version.
+   */
+  private readonly seedJoined = new Map<string, Record<string, string | null>>()
+  private forgetSeed(chatId: string): void { this.readSeeds.delete(chatId); this.seedRosters.delete(chatId); this.seedJoined.delete(chatId) }
+  clearReadSeeds(): void { this.readSeeds.clear(); this.seedRosters.clear(); this.seedJoined.clear() }
   /**
    * A room's roster event (@@@roster-delta). A closed window's seed moves with its seats, so it opens again drawn with who
    * sits there now (their reads as of the event, never more); one it cannot carry on from (no seats, a skipped version)
@@ -43,12 +51,16 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     const seed = this.readSeeds.get(chatId), at = this.seedRosters.get(chatId)
     if (!seed || this.histories.get(chatId)?.stopReading || (at !== undefined && v <= at)) return
     const moved = (prev: Record<string, number>, value: (seat: RosterSeat) => number | null) => moveSeats(prev, seats!, this.accountId, seat => seat.left ? null : value(seat))
-    if (seats && at === v - 1) this.readSeeds.set(chatId, { memberReadSeqs: moved(seed.memberReadSeqs, seat => seat.last_read_seq), memberJoinSeqs: moved(seed.memberJoinSeqs, seat => seat.joined_seq) })
-    else this.readSeeds.delete(chatId)
+    // Every seat the event carries takes its read and join point from the event: a seat taken again starts over (@@@seed-seat).
+    if (seats && at === v - 1) {
+      this.readSeeds.set(chatId, { memberReadSeqs: moved(seed.memberReadSeqs, seat => seat.last_read_seq), memberJoinSeqs: moved(seed.memberJoinSeqs, seat => seat.joined_seq) })
+      const joined = this.seedJoined.get(chatId)
+      if (joined) this.seedJoined.set(chatId, Object.fromEntries([...Object.entries(joined).filter(([id]) => !seats.some(seat => seat.user_id === id)),
+        ...seats.flatMap(seat => seat.left ? [] : [[seat.user_id, seat.joined_at ?? joined[seat.user_id] ?? null] as const])]))
+    } else { this.readSeeds.delete(chatId); this.seedJoined.delete(chatId) }
     this.seedRosters.set(chatId, v)
     this.publish(chatId)
   }
-  /** `written`: this opening's line has written its reads. */
   /**
    * The account's roster of a room moved (a whole read, a head event). A seed behind it that this opening's line has not
    * replaced follows who sits there now: those who left go at once; one it cannot follow (someone came, whose read and
@@ -59,14 +71,18 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     if (!seed || at === undefined || this.histories.get(chatId)?.written) return
     const { known, held } = this.account(chatId)
     if (at >= known) return
-    const sits = held?.v === known ? new Set(held.ids) : null
-    if (sits && [...sits].every(id => id === this.accountId || id in seed.memberReadSeqs)) {
-      const kept = (map: Record<string, number>) => Object.fromEntries(Object.entries(map).filter(([id]) => sits.has(id)))
+    // Each who sits must be the same seat the seed has (@@@seed-seat): a whole read does not say who left and came back.
+    const joined = this.seedJoined.get(chatId), seats = held?.v === known ? held.seats.filter(seat => seat.user_id !== this.accountId) : null
+    if (joined && seats?.every(seat => seat.user_id in seed.memberReadSeqs && seat.user_id in joined && joined[seat.user_id] === (seat.joined_at ?? null))) {
+      const sits = new Set(seats.map(seat => seat.user_id))
+      const kept = <T>(map: Record<string, T>) => Object.fromEntries(Object.entries(map).filter(([id]) => sits.has(id)))
       this.readSeeds.set(chatId, { memberReadSeqs: kept(seed.memberReadSeqs), memberJoinSeqs: kept(seed.memberJoinSeqs) })
+      this.seedJoined.set(chatId, kept(joined))
       this.seedRosters.set(chatId, known)
     }
     this.publish(chatId)
   }
+  /** `written`: this opening's line has written its reads. */
   private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; written?: boolean; receipts: Set<string>; peopleRead: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()
   override set(chatId: string, rows: MessageItem[]): this {
@@ -99,7 +115,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     this.getHistory(chatId)?.reset(chatId)
     for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.reset(chatId)
     this.patchView(chatId, { activeThreadRootId: null, threadMessages: [], loadingThread: false, memberReadSeqs: {} })
-    this.readSeeds.delete(chatId); this.seedRosters.delete(chatId)
+    this.forgetSeed(chatId)
     const deleted = super.delete(chatId)
     if (deleted) this.publish(chatId)
     return deleted
@@ -192,13 +208,19 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
       if (listeners.size === 0) {
         this.listeners.delete(chatId)
         const history = this.histories.get(chatId)
-        // The seed keeps the version its reads are as of, to move with the room's roster events while closed: its line's, or
-        // the one it was kept with if this opening's line had not answered (nothing was written to it then).
-        const roster = this.rosterOf(chatId) ?? this.seedRosters.get(chatId) ?? null
+        // The seed keeps the version its reads are as of, to move with the room's roster events while closed: its line's if
+        // this opening's line wrote it, otherwise the one it was kept with (@@@seed-seat: a version moves only with the seats).
+        const roster = (history?.written ? this.rosterOf(chatId) : this.seedRosters.get(chatId)) ?? null
         history?.stopReading?.(); history?.window.invalidate(); history?.stop(); this.histories.delete(chatId)
         const rows = this.get(chatId)
-        if (!rows?.length || !this.isGroup(chatId)) { this.readSeeds.delete(chatId); this.seedRosters.delete(chatId) }
-        else if (roster !== null) this.seedRosters.set(chatId, roster)
+        if (!rows?.length || !this.isGroup(chatId)) this.forgetSeed(chatId)
+        else if (roster !== null) {
+          // Who sits as of that version, with their join times, when the account holds the roster at it (@@@seed-seat).
+          const held = this.account(chatId).held
+          if (held?.v === roster) this.seedJoined.set(chatId, Object.fromEntries(held.seats.map(seat => [seat.user_id, seat.joined_at ?? null])))
+          else if (this.seedRosters.get(chatId) !== roster) this.seedJoined.delete(chatId)
+          this.seedRosters.set(chatId, roster)
+        }
         if (rows) super.set(chatId, trimToMessageWindow(rows))
       }
     }
