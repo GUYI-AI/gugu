@@ -208,3 +208,20 @@ it.each([
   expect(menu.onForward).toBeUndefined();
   strip.remove();
 });
+
+it("offers a task's uploaded document only its download, on a phone too: no copy of words it has none of", async () => {
+  const strip = document.createElement('div');
+  const chip = document.createElement('button');
+  chip.dataset.messageFile = 'attachment-3';
+  strip.append(chip);
+  document.body.append(strip);
+  const withFile: ChatMessage = { ...message, text: '', attachments: [{ id: 'attachment-3', name: 'notes.txt', kind: 'file' }] };
+  target = { ...target, files: strip, message: () => withFile, commands: () => ({ resolveAttachment: async () => 'data:text/plain;base64,AA==' }) };
+  await mount(store('files'), { phone: true });
+  const menu = contextMenu(chip);
+  expect(menu).toMatchObject({ onDownload: expect.any(Function) });
+  expect(menu.onCopy).toBeUndefined();
+  expect(menu.onQuoteToComposer).toBeUndefined();
+  expect(menu.onForward).toBeUndefined();
+  strip.remove();
+});

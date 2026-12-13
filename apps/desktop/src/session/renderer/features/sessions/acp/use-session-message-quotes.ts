@@ -64,7 +64,8 @@ function attachmentMenuFile(attachment: ChatAttachment | undefined, commands: Ch
 
 /**
  * A file's rows are a chat file's rows (`messageFileActions`): a file the task sent, or one of its own attachments. Quote and
- * forward carry the message's words and the files it sent, never its own upload: an upload has only its bytes' rows.
+ * forward carry the message's words and the files it sent, never its own upload: an upload has only its bytes' rows (a
+ * picture's copy, a download), no row it could not do.
  */
 function fileTargetRows(file: string, message: ReturnType<Target['message']>, sessionId: string, commands: ChatCommands | undefined,
   options: Omit<Parameters<typeof messageFileActions>[1], 'hasWords' | 'close'>) {
@@ -72,7 +73,7 @@ function fileTargetRows(file: string, message: ReturnType<Target['message']>, se
   const carried = chatMenuFile(sent, file, false);
   const own = carried ? null : attachmentMenuFile(message.attachments?.find(one => one.id === file), commands);
   const rows = messageFileActions(carried ?? own, { hasWords: !!message.text.trim(), close: () => {}, ...options });
-  return own ? { ...rows, onQuoteToComposer: undefined, onForward: undefined } : rows;
+  return own ? { ...rows, onCopy: rows.copyAttachment, onQuoteToComposer: undefined, onForward: undefined } : rows;
 }
 
 type TranscriptReader = { chatState: { transcript: { state: { committedTurns: readonly TranscriptTurn[]; activeTurnSnapshot?: TranscriptTurn | null } } } };
