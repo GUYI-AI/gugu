@@ -2,7 +2,7 @@
 //
 // 话题是一条真的 chat,点它就把主会话换成它(和点群、点私聊同一条路:openLinkTarget → openChatTarget)。
 // ❌ 不另开分栏/右栏 —— 纠正清单 #62「点话题 = 换主会话,不开在右侧栏」。
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import type { ChatItem, MessageItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { topicService } from '@/lib/topics'
@@ -26,10 +26,7 @@ export function openTopicChat(chatId: string): void {
 type UseTopicSurfaceArgs = {
   /** 当前打开的那条线。它自己是话题时,读的是来源线的话题清单(手机的话题条、追更都要),但不长锚点卡。 */
   chat: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'> | null | undefined
-  messages: readonly Pick<MessageItem, 'id' | 'content' | 'content_type' | 'seq' | 'created_at'>[]
-  /** The open line has nothing newer to page in: only then is its tail its server tail. */
-  lineSettled: boolean
-  refreshLine: (chatId: string) => Promise<unknown>
+  messages: readonly Pick<MessageItem, 'id' | 'content' | 'content_type'>[]
   /** 开不出话题时叫一声(必填:静默失败比报错难查)。 */
   onCreateFailed: (error: unknown) => void
 }
@@ -46,7 +43,7 @@ type TopicSurface = {
   openTopicFromMessage: (sourceMessageId: string) => Promise<void>
 }
 
-export function useTopicSurface({ chat, messages, lineSettled, refreshLine, onCreateFailed }: UseTopicSurfaceArgs): TopicSurface {
+export function useTopicSurface({ chat, messages, onCreateFailed }: UseTopicSurfaceArgs): TopicSurface {
   const { createTopic } = useChatStore('createTopic')
   const chatId = chat?.id ?? null
   const topicChatId = chat?.kind === 'topic' ? chat.id : null
@@ -60,16 +57,8 @@ export function useTopicSurface({ chat, messages, lineSettled, refreshLine, onCr
   )
   const topics = useMemo(() => read ?? [], [read])
 
-  // The topic list follows the group's head channel for every member of the group (@@@topic-lines).
-  // The open topic catches up whenever its summary is newer than the line's tail, for every reader.
-  const summaryAt = Date.parse(topics.find((summary) => summary.chat_id === topicChatId)?.last_message_at ?? '')
-  // Unsent rows sit at their send-time slot or last (orderMessages), so the last confirmed row is the line's server tail.
-  const tail = messages.findLast((row) => row.seq > 0)
-  const lineAt = tail ? Date.parse(tail.created_at) : -Infinity
-  useEffect(() => {
-    if (!topicChatId || !lineSettled || !(summaryAt > lineAt)) return
-    refreshLine(topicChatId).catch((error: unknown) => topicSurfaceLog.error({ error, topicChatId }, 'topic catch-up failed'))
-  }, [topicChatId, summaryAt, lineAt, lineSettled, refreshLine])
+  // The topic list follows the group's head channel for every member of the group (@@@topic-lines). The open topic's
+  // messages come on its own channel, which every reader of it joins, seat or not (its catch-up is the channel's).
 
   const openTopicFromMessage = useCallback(
     async (sourceMessageId: string) => {

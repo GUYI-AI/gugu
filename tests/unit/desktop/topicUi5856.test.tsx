@@ -394,72 +394,35 @@ describe('useTopicsOfChat', () => {
   })
 })
 
-// #62 a topic is a main conversation: the open topic catches up to its own summary for every reader. Its list follows the
-// group's head channel, which every member of the group is on (@@@topic-lines), whether or not they spoke in the topic.
-describe('an open topic follows its summary for every reader, member or not', () => {
+// #62 a topic is a main conversation: its list follows the group's head channel (@@@topic-lines); its messages come on its
+// own channel, which every reader joins, seat or not, so the surface reads nothing for the line.
+describe('an open topic surface', () => {
   beforeEach(() => followRendererSession('SIGNED_IN', 'user-1'))
-  async function emit(groupId: string, topicId: string) {
-    await act(async () => {
-      announceTopicLineChange('user-1', groupId, { kind: 'row', topicId })
-      await Promise.resolve()
-    })
-  }
-  const refreshLine = vi.fn<(chatId: string) => Promise<unknown>>()
   const createTopic = vi.fn(async () => null)
   const onCreateFailed = vi.fn()
   let lineMessages: MessageItem[]
   let surface: ReturnType<typeof useTopicSurface> | null
   type Chat = Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>
-  function Probe({ chat, lineSettled }: { chat: Chat; lineSettled: boolean }) {
-    surface = useTopicSurface({ chat, messages: lineMessages, lineSettled, refreshLine, onCreateFailed })
+  function Probe({ chat }: { chat: Chat }) {
+    surface = useTopicSurface({ chat, messages: lineMessages, onCreateFailed })
     return null
   }
-  async function mount(chat: Chat, lineSettled = true) {
-    await renderWithAppProviders(harness, createNode(Probe, { chat, lineSettled }), { chat: { ...chatWindowStub(), createTopic } })
+  async function mount(chat: Chat) {
+    await renderWithAppProviders(harness, createNode(Probe, { chat }), { chat: { ...chatWindowStub(), createTopic } })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
   }
   beforeEach(() => {
     lineMessages = []
     surface = null
-    refreshLine.mockReset().mockResolvedValue(undefined)
     createTopic.mockClear()
     onCreateFailed.mockClear()
   })
 
-  it('refreshes the open topic once for a newer summary, however often the source line repeats it', async () => {
-    const first = message({ id: 't1', chat_id: 'topic-1', seq: 1, created_at: '2026-09-18T00:00:00.000Z' })
-    listTopicsOfChat.mockResolvedValue([topic({ is_participant: false, last_message_at: first.created_at })])
-    lineMessages = [first]
+  it('reads the source line\'s topics for an open topic, and draws no anchors of its own', async () => {
+    listTopicsOfChat.mockResolvedValue([topic({ is_participant: false, last_message_at: '2026-09-18T00:01:00.000Z' })])
     await mount({ id: 'topic-1', kind: 'topic', source_chat_id: 'chat-A' })
     expect(listTopicsOfChat).toHaveBeenCalledWith('chat-A')
     expect(surface?.anchorsByMessageId).toBeNull()
-    await emit('chat-A', 'topic-1')
-    expect(refreshLine).not.toHaveBeenCalled()
-    listTopicsOfChat.mockResolvedValue([topic({ is_participant: false, last_message_at: '2026-09-18T00:01:00.000Z', message_count: 2 })])
-    for (let i = 0; i < 3; i++) await emit('chat-A', 'topic-1')
-    expect(refreshLine).toHaveBeenCalledExactlyOnceWith('topic-1')
-  })
-
-  it('a group line never refreshes itself from its topics\' summaries', async () => {
-    listTopicsOfChat.mockResolvedValue([topic({ last_message_at: '2026-09-18T00:05:00.000Z' })])
-    await mount({ id: 'chat-A', kind: 'group', source_chat_id: null })
-    await emit('chat-A', 'topic-1')
-    expect(refreshLine).not.toHaveBeenCalled()
-  })
-
-  it('waits for the topic line to settle and compares only confirmed messages', async () => {
-    const chat: Chat = { id: 'topic-1', kind: 'topic', source_chat_id: 'chat-A' }
-    lineMessages = [
-      message({ id: 'confirmed', seq: 1, created_at: '2026-09-18T00:00:00.000Z' }),
-      message({ id: 'pending', seq: 0, created_at: '2026-09-18T00:02:00.000Z' }),
-    ]
-    listTopicsOfChat.mockResolvedValue([topic({ last_message_at: '2026-09-18T00:01:00.000Z' })])
-
-    await mount(chat, false)
-    expect(refreshLine).not.toHaveBeenCalled()
-    await mount(chat)
-
-    expect(refreshLine).toHaveBeenCalledExactlyOnceWith('topic-1')
   })
 
   it('reports a missing source and passes the current text to topic creation', async () => {

@@ -55,5 +55,12 @@ export async function writeRead(target: ReadTarget, options: { answered?: boolea
     await api.sessionVisible({ conversationId: target.conversationId, itemIds: [...target.itemIds] })
     return
   }
+  // A read position is a seat's: one who reads a topic without a seat in it (an observer from its group) has none to
+  // move, and the server refuses it (chat member not found). It is not sent, where it would retry for ever.
+  if (target.kind !== 'receipt' && seated && !seated(target.chatId)) return
   await enqueueRead(target, options.answered)
 }
+
+let seated: ((chatId: string) => boolean) | null = null
+/** The signed-in account says where it holds a seat (its list's rows); null on sign-out. */
+export function followReadSeats(holds: ((chatId: string) => boolean) | null): void { seated = holds }

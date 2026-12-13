@@ -202,7 +202,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   const topicSurface = useTopicSurface({
     chat: activeChat, messages,
-    lineSettled: !loadingMessages && !messageWindow?.hasNewer, refreshLine: refreshMessages,
     onCreateFailed: (error) => toast(t('topic.openFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error))),
   })
   const agentFlood = useAgentFloodNotice(activeChatId, messages)
