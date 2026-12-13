@@ -250,6 +250,10 @@ it.each([
   const sheet = page.getByTestId('agent-watch-create-controls-sheet')
   await expect.element(sheet).toBeVisible()
   await waitForEntranceSettled(sheet.element())
+  const bodyRow = sheet.element().querySelector<HTMLElement>('[data-testid="agent-watch-create-readonly"]')!
+  expect(bodyRow, 'Work has a real summary row in the phone shell').not.toBeNull()
+  const { fontSize, lineHeight } = getComputedStyle(bodyRow)
+  expect([fontSize, lineHeight]).toEqual(['15px', '20px'])
  }
  if (capture) await page.screenshot({ path: `__screenshots__/phone-chat-actions/${capture}/C-${frame}-348x694.png` })
 })

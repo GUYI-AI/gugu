@@ -323,6 +323,10 @@ it('C F45–46: new-agent sheets use the measured phone viewport and existing ch
     await waitForEntranceSettled(panel)
     const box = panel.getBoundingClientRect()
     expect([box.left, window.innerWidth - box.right, window.innerHeight - box.bottom]).toEqual([8, 8, 8])
+    const bodyRow = panel.querySelector<HTMLElement>('.gg-phone-composer-choice')!
+    expect(bodyRow, 'a real body row is mounted inside the phone sheet').not.toBeNull()
+    const { fontSize, lineHeight } = getComputedStyle(bodyRow)
+    expect([fontSize, lineHeight], 'the actual phone shell and portal must not restore 16/24').toEqual(['15px', '20px'])
     const stage = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE
     if (stage) await page.screenshot({ path: `__screenshots__/phone-chat-actions/${stage}/C-${ref}-348x694.png` })
     await page.getByTestId(sheet + '-close').click()
