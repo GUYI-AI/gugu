@@ -628,6 +628,29 @@ it('keeps all remaining mentions when the 40-row history window grows to 69 betw
   expect(pill()).toBeNull()
 })
 
+// A press commits its count once: from the press until it lands and every remaining stop has reported, each frame shows
+// the count before the press or the new one, never a value in between (a press here stepped 19 → 18 → 15).
+it('a press shows the count before it until it settles, then the new count',async()=>{
+  shownMentions.clear()
+  await openPagedMentions()
+  const count=()=>Number(pill()?.textContent?.match(/(\d+) mentions? of you/)?.[1] ?? 0)
+  // Only presses inside the 40-row window: the fixture holds the newer page until a test releases it.
+  let press=0
+  for(; press<3 && (noteShown()[0] ?? Infinity)<=40; press++){
+    const before=count(), drawn:number[]=[]
+    let sampling=true
+    const sample=()=>{if(!sampling)return;const now=count();if(drawn.at(-1)!==now)drawn.push(now);requestAnimationFrame(sample)}
+    requestAnimationFrame(sample)
+    await pressNextMention()
+    await settled()
+    sampling=false
+    const after=noteShown().length
+    expect(after).toBeLessThan(before)
+    expect(drawn.filter(value=>value!==before),'counts drawn during press '+(press+1)).toEqual([after])
+  }
+  expect(press).toBeGreaterThan(0)
+})
+
 // A reveal of a message outside the loaded window waits for its window: the rows on screen stay drawn meanwhile. Only a
 // list's first landing waits hidden (a jump to a mention not loaded blanked the list for 4–9 frames).
 it.each([1100,375])('keeps the list drawn while a reveal waits for its message at %i', async width=>{
