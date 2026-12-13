@@ -8,6 +8,7 @@ import {
   type AppConsentRequester,
 } from '../../session/shared/extensions/host-actions'
 import { useChatStore } from '../../store/chatContext'
+import { useMobileShell } from '../../hooks/useMobileShell'
 import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
@@ -66,6 +67,7 @@ export function AppConsentSheet() {
 }
 
 function InstallConsentSheet() {
+  const mobile = useMobileShell()
   const { t } = useTranslation('messaging')
   /** Every ask not yet answered, oldest first: a second one waits its turn, ❌ drawn over the first and leaving it unanswered. */
   const [asks, setAsks] = useState<Ask[]>([])
@@ -127,8 +129,8 @@ function InstallConsentSheet() {
   }
   return (
     // The visible title names the sheet (`titleId`): without it the sheet adds a hidden copy, and the title is read twice.
-    <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" testId="app-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
-      <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
+    <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" mobileFitContent={mobile} testId="app-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
+      <div className={mobile ? "flex min-h-0 flex-1 flex-col gap-3 !px-5 !pt-5 !pb-[max(20px,env(safe-area-inset-bottom))]" : "flex min-h-0 flex-1 flex-col gap-3 !p-5"}>
         <div className="flex items-center gap-2">
           {ask.requester ? <RequesterFace requester={ask.requester} /> : null}
           <div id={titleId} className="min-w-0 text-[length:var(--font-title)] font-semibold text-[var(--fg)]">
@@ -150,11 +152,11 @@ function InstallConsentSheet() {
           ) : null}
           {ask.given ? <div data-testid="app-consent-grant" className={`!mt-2 ${ask.alsoOn?.length ? 'px-2' : ''} text-[length:var(--font-caption)] leading-normal text-[var(--text-secondary)]`}>{ask.given.first ? t('chatArea.appEnable.devicesHint') : t('chatArea.appEnable.addsChat', { name: ask.given.chat.name })}</div> : null}
         </div>
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" data-testid="app-consent-cancel" onClick={() => answer('declined')}>
+        <div className={mobile ? "flex flex-col gap-2" : "flex justify-end gap-2"}>
+          <Button variant="ghost" className={mobile ? "w-full justify-start" : undefined} data-testid="app-consent-cancel" onClick={() => answer('declined')}>
             {ask.cancelLabel ?? (ask.requester ? t('chatArea.appEnable.decline') : t('common.cancel'))}
           </Button>
-          <Button data-testid="app-consent-confirm" onClick={() => answer('confirmed')}>
+          <Button className={mobile ? "w-full justify-start rounded-full" : undefined} data-testid="app-consent-confirm" onClick={() => answer('confirmed')}>
             {ask.confirmLabel}
           </Button>
         </div>

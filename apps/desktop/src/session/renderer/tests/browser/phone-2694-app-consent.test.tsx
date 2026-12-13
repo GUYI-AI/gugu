@@ -1,0 +1,65 @@
+import { act } from 'react'
+import { expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { AppConsentSheet } from '@/components/appBundle/AppConsentSheet'
+import { APP_CONSENT_ANSWER_EVENT, APP_CONSENT_EVENT, type AppConsentEventDetail } from '@/session/shared/extensions/host-actions'
+import { i18n } from '@/i18n'
+import '@/i18n/registerMessagingCatalog'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
+import '@/styles/tokens.css'
+import '@renderer/lib/stores/app-state'
+
+vi.mock('@/platform', async original => {
+  const actual = await original<typeof import('@/platform')>()
+  return { ...actual, platform: { ...actual.platform, kind: 'web' } }
+})
+
+it.each([{ width: 347, height: 754 }, { width: 1100, height: 800 }])('renders the same synthetic F68 ask at $width px', async ({ width, height }) => {
+  await page.viewport(width, height)
+  await i18n.changeLanguage('zh-CN')
+  const previousTheme = document.documentElement.dataset.theme
+  document.documentElement.dataset.theme = 'light'
+  const harness = createReactHarness()
+  const response = vi.fn()
+  window.addEventListener(APP_CONSENT_ANSWER_EVENT, response)
+  try {
+    await renderWithAppProviders(harness, <AppConsentSheet />)
+    const ask: AppConsentEventDetail = {
+      type: 'ask', requestId: 'phone-2694-f68-fixture', shown: false,
+      title: '交互设计验收请求安装 DataFlow',
+      description: '来自咕咕市场\n\n读取你所在的所有对话中的文件，以及 Mac Studio 上各个智能体的文件',
+      details: { label: '详情', caption: '合成的权限说明', lines: ['fixture:read'] },
+      requester: { name: '交互设计验收', agentUserId: null },
+      confirmLabel: '安装', cancelLabel: '不安装',
+    }
+    await act(async () => window.dispatchEvent(new CustomEvent(APP_CONSENT_EVENT, { detail: ask })))
+    expect(ask.shown).toBe(true)
+    const sheet = page.getByTestId('app-consent-sheet')
+    await expect.element(sheet).toBeVisible()
+    const confirm = page.getByTestId('app-consent-confirm').element()
+    const cancel = page.getByTestId('app-consent-cancel').element()
+    if (width === 347) {
+      expect(confirm.getBoundingClientRect().top).toBeGreaterThan(cancel.getBoundingClientRect().bottom)
+    } else {
+      expect(confirm.getBoundingClientRect().left).toBeGreaterThan(cancel.getBoundingClientRect().right)
+      expect(confirm.getBoundingClientRect().top).toBeCloseTo(cancel.getBoundingClientRect().top)
+    }
+    const capture = import.meta.env.VITE_PHONE_2694_D_CAPTURE
+    if (capture) {
+      await document.fonts.ready
+      console.info('phone-2694-D', { id: 'F68', innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio })
+      await page.screenshot({ path: `__screenshots__/phone-2694-D/F68-${width}-${capture}.png`, animations: 'disabled' })
+    }
+    await page.getByTestId('app-consent-cancel').click()
+    expect(response).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ detail: {
+      requestId: ask.requestId, outcome: 'declined',
+    } }))
+  } finally {
+    window.removeEventListener(APP_CONSENT_ANSWER_EVENT, response)
+    harness.cleanup()
+    if (previousTheme === undefined) delete document.documentElement.dataset.theme
+    else document.documentElement.dataset.theme = previousTheme
+  }
+})
