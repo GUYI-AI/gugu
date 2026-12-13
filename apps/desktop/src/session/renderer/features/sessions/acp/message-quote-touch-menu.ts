@@ -33,7 +33,6 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
     host.addEventListener('touchend', gesture.touchEnd, { passive: false });
   }
   bubble.ownerDocument.addEventListener('scroll', gesture.clear, true);
-  bubble.ownerDocument.addEventListener('keydown', gesture.cancel, true);
   return () => {
     gesture.clear();
     for (const host of hosts) {
@@ -47,6 +46,5 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
       host.removeEventListener('touchend', gesture.touchEnd);
     }
     bubble.ownerDocument.removeEventListener('scroll', gesture.clear, true);
-    bubble.ownerDocument.removeEventListener('keydown', gesture.cancel, true);
   };
 }

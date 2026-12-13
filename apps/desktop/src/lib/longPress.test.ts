@@ -92,3 +92,11 @@ it('leaves nothing to claim once a fired hold is cancelled', () => {
   gesture.cancel() // pointercancel, touchcancel, or a key
   expect(gesture.claim(document.body)).toBe(false)
 })
+
+it("ends a fired hold's claim at a key: the keyboard's own menu (Escape, then the menu key) is the keyboard's", () => {
+  const gesture = longPressGesture(vi.fn())
+  gesture.down(touch())
+  vi.advanceTimersByTime(500)
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  expect(gesture.claim(document.body)).toBe(false)
+})
