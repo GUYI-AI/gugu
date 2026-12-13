@@ -28,6 +28,7 @@ const shell = vi.hoisted(() => ({
   stages: new Map<string, Map<string, Uint8Array>>(),
   data: new Map<string, string>(),
   index: null as string | null,
+  beforeWrite: vi.fn<() => Promise<void>>(),
   /** The forget pages opened (forget-entry.ts, one per origin), and whether they answer. */
   forgotten: [] as string[],
   forgetAnswers: true,
@@ -91,6 +92,7 @@ vi.mock('@capacitor/core', () => ({
       return { base64: Buffer.from(bytes).toString('base64') }
     },
     async writeIndex({ json }: { json: string }) {
+      await shell.beforeWrite()
       shell.index = json
     },
     async dataRead({ app, path }: { app: string; path: string }) {
@@ -202,6 +204,7 @@ beforeEach(() => {
   shell.stages.clear()
   shell.data.clear()
   shell.index = null
+  shell.beforeWrite.mockReset()
   shell.forgotten = []
   shell.forgetAnswers = true
   shell.dataRemoved = []
@@ -382,6 +385,68 @@ describe('U3 the phone App store: install, update, uninstall, re-tag', () => {
     // forget page per account that opened it, here two.
     expect(shell.forgotten).toEqual([`${appOrigin('vote')}${APP_RUNTIME_FORGET_PAGE}`])
     expect(lastList().extensions.map((app) => app.id)).toEqual(['workspace'])
+  })
+
+  it('keeps a failed uninstall retryable without reopening the phone store', async () => {
+    const apps = await start()
+    await apps.installAttachment({ messageId: await publish('vote', '1.0.0') })
+    await apps.setEnabled('vote', false)
+    const stored = shell.index
+    shell.beforeWrite.mockRejectedValueOnce(new Error('Index write failed'))
+    expect(await apps.uninstall('vote')).toEqual({ success: false, error: 'Index write failed' })
+    expect(shell.index).toBe(stored)
+    expect(shell.versions.has('vote@1.0.0')).toBe(true)
+    expect(shell.dataRemoved).toEqual([])
+    expect.soft(apps.installRecord('vote')).toMatchObject({ enabled: false })
+    expect(await apps.uninstall('vote')).toEqual({ success: true, data: null })
+    expect(index().installed.vote).toBeUndefined()
+    expect(shell.versions.size).toBe(0)
+    expect(shell.dataRemoved).toEqual(['vote'])
+  })
+
+  it('a concurrent switch cannot persist a rejected uninstall', async () => {
+    const apps = await start()
+    for (const id of ['vote', 'notes']) await apps.installAttachment({ messageId: await publish(id, '1.0.0') })
+    const writing = Promise.withResolvers<void>()
+    const pending = Promise.withResolvers<void>()
+    shell.beforeWrite.mockImplementationOnce(() => { writing.resolve(); return pending.promise })
+    const removing = apps.uninstall('vote')
+    await writing.promise
+    const switching = apps.setEnabled('notes', false)
+    pending.reject(new Error('Index write failed'))
+    expect(await removing).toEqual({ success: false, error: 'Index write failed' })
+    expect(await switching).toEqual({ success: true, data: null })
+    expect(lastList().disabled).toEqual(['notes'])
+    expect(index().installed.vote).toBeDefined()
+    expect(index().serve.vote).toBeDefined()
+    const reopened = await start()
+    await reopened.ready()
+    expect(reopened.installRecord('vote')).toMatchObject({ enabled: true })
+    expect(reopened.installRecord('notes')).toMatchObject({ enabled: false })
+  })
+
+  it('a delayed uninstall never removes the replacement installed while the origin was forgetting', async () => {
+    const apps = await start()
+    await apps.installAttachment({ messageId: await publish('vote', '1.0.0') })
+    const ready = Promise.withResolvers<HTMLIFrameElement>()
+    vi.spyOn(document.body, 'append').mockImplementationOnce((frame) => ready.resolve(frame as HTMLIFrameElement))
+    const removing = apps.uninstall('vote')
+    const frame = await ready.promise
+    await apps.installAttachment({ messageId: await publish('vote', '2.0.0') })
+    window.dispatchEvent(Object.assign(new Event('message'), { source: frame.contentWindow, origin: new URL(frame.src).origin }))
+    expect(await removing).toMatchObject({ success: false })
+    expect(index().installed.vote?.dir).toBe('vote@2.0.0')
+    expect(index().serve.vote?.root).toBe('file:vote@2.0.0')
+    expect(shell.dataRemoved).toEqual([])
+  })
+
+  it('a failed local mirror does not undo or misreport a committed native uninstall', async () => {
+    const apps = await start()
+    await apps.installAttachment({ messageId: await publish('vote', '1.0.0') })
+    vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => { throw new Error('Quota exceeded') })
+    expect(await apps.uninstall('vote')).toEqual({ success: true, data: null })
+    expect(lastList().extensions.map((app) => app.id)).toEqual(['workspace'])
+    expect(shell.dataRemoved).toEqual(['vote'])
   })
 
   it('switched off and on, as the desktop (161 10-16): the list the store reads, kept across a restart; the 群文件夹 and an App not here have no switch; uninstalling takes it off', async () => {
