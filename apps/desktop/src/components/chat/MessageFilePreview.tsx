@@ -7,7 +7,7 @@ import { readOnce, refreshFailure, useReplica, useReplicaFetching, valueOf } fro
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { bindFileViewerMenu } from '../preview/file-viewer-menu'
 import { quoteChatFile, selectedTextQuote } from '../preview/quote-preview-file'
-import { isTransientFileReadError } from '@gugu/core/cloud/fileDownloadRetry'
+import { isDownloadConnectionError, isTransientFileReadError } from '@gugu/core/cloud/fileDownloadRetry'
 import { formatAttachmentSize, isMpegTsVideo, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -271,6 +271,11 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   useHolderBack(waitingFor, () => { setWaitingFor(null); setBesideOffline(null); setAttempt((n) => n + 1) })
   /** A failure the line caused is said (the read's, or a shown video's renewal): the link's next return reads again. */
   const waitingOnLine = useRef(false)
+  /** How many times the link came back during this read: a renewal compares it with its start (`@@@link-back`). */
+  const linkReturns = useRef(0)
+  /** The read on screen, for a renewal that ends after a newer read replaced the one it renewed. */
+  const shownRead = useRef(read)
+  shownRead.current = read
   const itemId = file.source.kind === 'item' ? file.source.itemId : null
   const at = useFilePlace(itemId)
   const hostedHtml = file.source.kind === 'hosted' ? file.source.registerHtml : undefined
@@ -304,7 +309,11 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     let backWhileReading = false
     waitingOnLine.current = false
     const stopBack = source.kind === 'hosted' ? () => undefined
-      : link.onReadAgain(() => { if (!live) return; if (waitingOnLine.current) { waitingOnLine.current = false; setAttempt((n) => n + 1) } else backWhileReading = true })
+      : link.onReadAgain(() => {
+        if (!live) return
+        linkReturns.current += 1
+        if (waitingOnLine.current) { waitingOnLine.current = false; setAttempt((n) => n + 1) } else backWhileReading = true
+      })
     // A read that lands after the preview closed is released below; a failure then is not read again.
     if (refusal) { void shownRelease.current?.(); shownRelease.current = undefined; setRead(previewFailure(refusal, t)) }
     else if (readingKind !== 'unsupported' || readsUnknown) void readOnce(async () => {
@@ -316,8 +325,10 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         }).finally(() => { reading = false })
       } catch (error) {
         if (!live) throw error
-        // Offline, the resolver answers at once (OFFLINE): asking it where the file is costs no second wait on the line.
-        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId) : null
+        // Where the file is kept is the backend's answer: a line to it not proven up (this computer offline, or the socket fell
+        // and nothing answered since) would only spend a second retry budget asking, so the line's failure is said as it is.
+        const lineDown = isDownloadConnectionError(error) && link.state() !== 'up'
+        const holder = source.kind === 'item' && !lineDown ? await unreadableHolder(source.itemId) : null
         if (holder) throw new OfflinePreviewRead(holder, error)
         throw error
       }
@@ -366,10 +377,17 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const renewVideo = async (video: HTMLVideoElement) => {
     const current = read
     if (video.dataset.renewing) return
+    const returnsAtStart = linkReturns.current
     const fail = (error?: unknown) => {
+      // A newer read replaced the one renewed: this renewal says nothing and restarts nothing.
+      if (shownRead.current !== current) return
       const failure = previewFailure(error, t)
-      // A renewal the line failed is read again on the link's return, as a read the line failed is (`@@@link-back`).
-      if (failure.transient && file.source.kind !== 'hosted') waitingOnLine.current = true
+      // A renewal the line failed is read again on the link's return, as a read the line failed is (`@@@link-back`); one
+      // that came back while the renewal still ran is not heard again, so the read starts now.
+      if (failure.transient && file.source.kind !== 'hosted') {
+        if (linkReturns.current !== returnsAtStart && link.state() === 'up') { setAttempt((n) => n + 1); return }
+        waitingOnLine.current = true
+      }
       setRead(row => row === current ? { ...row, ...failure } : row)
     }
     // The lease's expiry is on the backend's clock (`@@@server-clock`).
