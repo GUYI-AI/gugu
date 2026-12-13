@@ -108,6 +108,12 @@ function userFromSession(session: Session): AuthUser {
   const user = session.user
   return { id: user.id, email: user.email ?? '', nickname: '', identityPending: true, accountKind: accountKindFromMetadata(user.app_metadata) }
 }
+/** The same person in the same identity generation and account kind: who they are, as read, carries over. */
+function sameIdentity(current: SessionCoordinatorSnapshot, next: Session): boolean {
+  return current.user?.id === next.user.id
+    && (current.session?.user.app_metadata?.gugu_identity_generation ?? 0) === (next.user.app_metadata?.gugu_identity_generation ?? 0)
+    && (current.session?.user.app_metadata?.gugu_account_kind ?? 'personal') === (next.user.app_metadata?.gugu_account_kind ?? 'personal')
+}
 function expired(session: Session): boolean { return (session.expires_at ?? Infinity) * 1_000 <= Date.now() }
 function sessionWork(generation: number, session: Session): Work {
   return { generation, userId: session.user.id, accessToken: session.access_token, refreshToken: session.refresh_token }
@@ -508,10 +514,7 @@ export class SessionCoordinator {
       try { await this.deps.commitPersistedSession(session, this.generationAbort.signal) }
       catch (error) { if (this.generationIsCurrent(generation)) this.degrade(errorOf(error, 'Session persistence failed')); throw error }
       if (!this.generationIsCurrent(generation)) return
-      const sameIdentity = this.snapshot.user?.id === session.user.id
-        && (this.snapshot.session?.user.app_metadata?.gugu_identity_generation ?? 0) === (session.user.app_metadata?.gugu_identity_generation ?? 0)
-        && (this.snapshot.session?.user.app_metadata?.gugu_account_kind ?? 'personal') === (session.user.app_metadata?.gugu_account_kind ?? 'personal')
-      const previous = sameIdentity ? this.snapshot.user : null
+      const previous = sameIdentity(this.snapshot, session) ? this.snapshot.user : null
       // #7408 Same-owner refresh keeps the generation boundary of existing data requests.
       if (previous) keepAuthSessionBoundary()
       else resetAuthSessionBoundary()
