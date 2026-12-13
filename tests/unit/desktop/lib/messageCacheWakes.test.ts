@@ -13,10 +13,19 @@ import { openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { createReactHarness, message } from '../../../support/testHarness'
 
 const rpc = vi.hoisted(() => ({ asked: [] as Array<{ table: string; ids: string[] }> }))
-vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: { from: (table: string) => ({ select: () => ({ in: async (_column: string, ids: string[]) => {
-  rpc.asked.push({ table, ids })
-  return { data: table === 'message_agent_wakes' ? ids.filter(id => id === 'woke').map(id => ({ message_id: id, agent_user_id: 'agent-1' })) : [], error: null }
-} }) }) } }))
+vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: { from: (table: string) => {
+  let ids: string[] = []
+  const query = {
+    select: () => query, order: () => query,
+    in: (_column: string, list: string[]) => { ids = list; rpc.asked.push({ table, ids }); return query },
+    then: (resolve: (value: unknown) => unknown) => resolve({ data: [], error: null }),
+    range: async () => {
+      const data = ids.filter(id => id === 'woke').map(id => ({ message_id: id, agent_user_id: 'agent-1' }))
+      return { data, error: null, count: data.length }
+    },
+  }
+  return query
+} } }))
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', async (original) => ({ ...await original<object>(), ingestMessages: async () => [] }))
 const { loadMessageOverlays } = await import('../../../../apps/desktop/src/lib/chatMessageRevalidation')
 const { useMessageDelivery } = await import('../../../../apps/desktop/src/hooks/useMessageDelivery')

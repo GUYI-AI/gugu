@@ -55,7 +55,7 @@ export interface MessageOverlayRows {
 const OVERLAY_IN_CHUNK = 64
 
 async function fetchOverlayRows<T>(
-  table: 'message_reactions' | 'message_deliveries' | 'message_agent_wakes' | 'message_agent_delivery_blocks',
+  table: 'message_reactions' | 'message_deliveries' | 'message_agent_delivery_blocks',
   columns: string,
   messageIds: string[],
   /** Set for facts the caller cannot do without: a failed read throws with this message instead of coming back short. */
@@ -76,6 +76,31 @@ async function fetchOverlayRows<T>(
   }
   return rows
 }
+
+/**
+ * Every wake row of these messages. A message missing from the answer is stored as waking none ([]), so the answer must be
+ * whole: the server caps the rows of one reply, and a chunk of ids can have more (many agents each), so each chunk is
+ * read on in pages until it holds as many rows as the server counted.
+ */
+async function fetchWakeRows(messageIds: readonly string[]): Promise<{ message_id: string; agent_user_id: string }[]> {
+  const rows: { message_id: string; agent_user_id: string }[] = []
+  for (let i = 0; i < messageIds.length; i += OVERLAY_IN_CHUNK) {
+    const chunk = messageIds.slice(i, i + OVERLAY_IN_CHUNK)
+    for (let read = 0, total = Infinity; read < total;) {
+      const { data, error, count } = await chatDb.from('message_agent_wakes').select('message_id, agent_user_id', { count: 'exact' })
+        .in('message_id', chunk).order('message_id').order('agent_user_id').range(read, read + WAKE_PAGE - 1)
+      if (error) throw new Error(`Message recipients are unavailable: ${error.message}`)
+      const page = (data ?? []) as { message_id: string; agent_user_id: string }[]
+      if (count === null || (page.length === 0 && read < count)) throw new Error('Message recipients are unavailable: the answer was not whole')
+      rows.push(...page)
+      read += page.length
+      total = count
+    }
+  }
+  return rows
+}
+/** One page of wake rows asked for: the server may answer fewer (its own cap), and the read goes on from there. */
+const WAKE_PAGE = 1000
 
 /** Overlay facts patch the stored rows where they arrive. */
 export async function loadMessageOverlays(messages: readonly (Pick<MessageItem, 'id' | 'chat_id'> & Partial<Pick<MessageItem, 'is_mine' | 'seq' | 'retracted_at' | 'wakes'>>)[], userId: string): Promise<Map<string, MessageOverlay>> {
@@ -116,9 +141,7 @@ async function readMessageOverlays(messageIds: string[], userId: string, wakesOf
       'message_agent_delivery_blocks', 'message_id, agent_user_id, reason', messageIds, 'Message refusal status is unavailable',
     ),
     // None of mine to ask for: no request.
-    wakesOf.length ? fetchOverlayRows<{ message_id: string; agent_user_id: string }>(
-      'message_agent_wakes', 'message_id, agent_user_id', [...wakesOf], 'Message recipients are unavailable',
-    ) : [],
+    wakesOf.length ? fetchWakeRows(wakesOf) : [],
   ])
   return foldMessageOverlays(messageIds, userId, { reactions, deliveries, delivery_blocks: blocks, wakes: { asked: wakesOf, rows: wakes } })
 }
