@@ -33,33 +33,37 @@ export function retryInboxFailure(agentUserId: string, error: unknown, pull: () 
 }
 
 /**
- * A read receipt the host writes after acceptance failed (a network error or a 5xx): re-pull with backoff — the
- * re-pulled row is already accepted, so the host only writes its receipt again. Its own count, cleared only when a
- * receipt lands: a pull succeeding says nothing about the receipt, which the host writes without waiting. Bounded;
- * after the last round the next ordinary trigger settles it.
+ * Something the host owes the cloud about a row it holds failed (a network error or a 5xx): the read receipt of a row
+ * its agent accepted, or the close of a row that will never arrive. It is said again with backoff, by the row's owner
+ * (`again`), NOT BY PULLING: a closed row is never pulled again, so a retry that waited for a pull would wait forever.
+ * Its own count, cleared only when one lands. Bounded; after the last round the host's next start says it.
  */
 const RECEIPT_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000]
-const receiptRetries = new Map<string, Retry>()
+const receiptRetries = new Map<string, Retry & { again: Set<() => void> }>()
 
-export function retryInboxReceipt(agentUserId: string, error: unknown, pull: () => void): void {
-  const retry = receiptRetries.get(agentUserId) ?? { attempts: 0 }
+export function retryInboxReceipt(agentUserId: string, error: unknown, again: () => void): void {
+  const retry = receiptRetries.get(agentUserId) ?? { attempts: 0, again: new Set() }
   receiptRetries.set(agentUserId, retry)
-  // Several rows failing in one round schedule one re-pull.
+  retry.again.add(again)
+  // Several rows failing in one round share one timer.
   if (retry.timer) return
   const delayMs = RECEIPT_RETRY_DELAYS_MS.at(retry.attempts)
   const err = error instanceof Error ? error.message : String(error)
   if (delayMs === undefined) {
-    log.error({ agentUserId, attempts: retry.attempts, err }, 'agent read receipt still failing; no more re-pulls until the next trigger')
+    retry.again.clear()
+    log.error({ agentUserId, attempts: retry.attempts, err }, 'agent inbox receipt still failing; not said again until the next start')
     return
   }
   retry.attempts += 1
   retry.timer = setTimeout(() => {
     if (receiptRetries.get(agentUserId) !== retry) return
     retry.timer = undefined
-    pull()
+    const owed = [...retry.again]
+    retry.again.clear()
+    for (const say of owed) say()
   }, delayMs)
   retry.timer.unref()
-  log.warn({ agentUserId, attempt: retry.attempts, delayMs, err }, 'agent read receipt failed; re-pull scheduled')
+  log.warn({ agentUserId, attempt: retry.attempts, delayMs, err }, 'agent inbox receipt failed; said again after a delay')
 }
 
 export function clearInboxReceiptRetry(agentUserId: string): void {

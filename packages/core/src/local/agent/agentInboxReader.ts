@@ -251,7 +251,8 @@ async function identityRpc(name: string, body: Record<string, unknown>, accessTo
     },
     body: JSON.stringify(body),
   })
-  if (!response.ok) throw new Error(`${name} failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
+  // The HTTP status travels with the error: only a network failure or a 5xx is said again.
+  if (!response.ok) throw Object.assign(new Error(`${name} failed: HTTP ${response.status} ${await response.text().catch(() => '')}`), { status: response.status })
   return response.json()
 }
 
@@ -1185,20 +1186,22 @@ async function settleAccepted(agentUserId: string, sources: readonly AgentInboxS
   }
 }
 
+const transient = (error: unknown): boolean => {
+  const status = (error as { status?: unknown } | null)?.status
+  return (typeof status === 'number' && status >= 500) || isTransientNetworkError(error)
+}
+
 /**
  * An enqueuing host's agent accepted these rows: settle them exactly as an accepted injection does. This runs outside
- * any pull, so a receipt that failed on the network or a 5xx schedules its own bounded re-pull (`retryInboxReceipt`)
- * — ❌ waiting for the next message to re-pull it. Any other refusal is not retried.
+ * any pull, so a receipt that failed on the network or a 5xx is said again by its owner (`again`, bounded:
+ * `retryInboxReceipt`). Any other refusal is not retried.
  */
-export async function markInboxRowsRead(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps): Promise<void> {
+export async function markInboxRowsRead(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps, again: () => void): Promise<void> {
   try {
     await settleAccepted(agentUserId, sources, deps)
     clearInboxReceiptRetry(agentUserId)
   } catch (error) {
-    const status = (error as { status?: unknown } | null)?.status
-    if ((typeof status === 'number' && status >= 500) || isTransientNetworkError(error)) {
-      retryInboxReceipt(agentUserId, error, () => kickAgentInboxPull(agentUserId, deps, 'receipt-retry'))
-    }
+    if (transient(error)) retryInboxReceipt(agentUserId, error, again)
     throw error
   }
 }
@@ -1221,12 +1224,15 @@ export async function discloseInboxRowsFailed(agentUserId: string, sources: read
     return discloseBatchFailure(agentUserId, sources, deps, outcome.cause, agentFailureReason(errorText(outcome.cause)) ?? 'deliveryRejected', true)
   }
   // Handed over, never resent, outcome unknown: said truthfully, then closed. A close that cannot land (an identity
-  // removed by the archive may not mark its inbox) was logged and must not stop the unit from settling.
+  // removed by the archive may not mark its inbox) was logged and must not stop the unit from settling; one that failed
+  // on the network or a 5xx is said again (bounded), since no pull will ever bring the chance back.
   const said = await discloseBatchFailure(agentUserId, sources, deps, undefined, 'outcomeUnknown')
-  await closeInboxRows(agentUserId, sources, deps, 'unknown').catch((error: unknown) => {
+  const close = (): Promise<void> => closeInboxRows(agentUserId, sources, deps, 'unknown').then(() => clearInboxReceiptRetry(agentUserId), (error: unknown) => {
     if (isSqliteBusy(error)) throw error
     log.error({ agentUserId, err: error instanceof Error ? error.message : String(error) }, 'inbox rows with an unknown outcome could not be closed')
+    if (transient(error)) retryInboxReceipt(agentUserId, error, () => void close())
   })
+  await close()
   return said
 }
 

@@ -341,12 +341,12 @@ describe('an enqueuing host (session-life)', () => {
     expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ pulled: 2, injected: 2, verdict: 'enqueued' })
     expect(handed.flatMap((input) => (input.sources ?? []).map((source) => source.row.id))).toEqual([row(1).id, row(2).id])
     expect(cloud.markReadCalls).toEqual([])
-    await markInboxRowsRead(AGENT, handed.flatMap((input) => input.sources ?? []), deps)
+    await markInboxRowsRead(AGENT, handed.flatMap((input) => input.sources ?? []), deps, () => {})
     expect(cloud.markReadCalls).toEqual([{ chatId: chat, messageId: row(1).id }, { chatId: chat, messageId: row(2).id }])
   })
 
   // A read receipt the host writes after acceptance runs outside any pull, and the real host (session-life) does not wait
-  // for it. A network error or 5xx schedules a bounded re-pull of its own; a pull succeeding does not reset it.
+  // for it. A network error or 5xx is said again by the row's owner, a bounded number of times, without any pull.
   describe('a failed host read receipt', () => {
     const host = (cloud: FakeCloud, markRead: AgentInboxReaderDeps['markRead']) => {
       const accepted = new Set<string>()
@@ -359,7 +359,8 @@ describe('an enqueuing host (session-life)', () => {
         inject: async (input) => {
           const sources = input.sources ?? []
           for (const source of sources) if (!accepted.has(source.row.id)) { accepted.add(source.row.id); delivered.push(source.row.id) }
-          void markInboxRowsRead(AGENT, sources, deps).catch(() => undefined)
+          const mark = (): void => void markInboxRowsRead(AGENT, sources, deps, mark).catch(() => undefined)
+          mark()
           return 'enqueued'
         },
       })
@@ -367,12 +368,12 @@ describe('an enqueuing host (session-life)', () => {
     }
     const failing = (status: number | 'network') => Object.assign(status === 'network' ? new TypeError('fetch failed') : new Error('mark_read_on_deliver failed'), status === 'network' ? {} : { status })
 
-    it('is written by a re-pull without another message, and the row is delivered once', async () => {
+    it('is written again without another message or another pull, and the row is delivered once', async () => {
       vi.useFakeTimers()
       try {
         const cloud = cloudWith(1)
         let failNext = true
-        const { deps, delivered } = host(cloud, async (input) => {
+        const { deps, delivered, pulls } = host(cloud, async (input) => {
           if (failNext) { failNext = false; throw failing('network') }
           await cloud.markRead(input)
         })
@@ -382,20 +383,23 @@ describe('an enqueuing host (session-life)', () => {
         await vi.advanceTimersByTimeAsync(1_000)
         await vi.waitFor(() => expect(cloud.readRows.has(`${row(1).id}:${AGENT}`)).toBe(true))
         expect(delivered).toEqual([row(1).id])
+        expect(pulls()).toBe(1)
       } finally { vi.useRealTimers() }
     })
 
-    it('a receipt that keeps failing with a 5xx re-pulls a bounded number of times, even though every pull succeeds', async () => {
+    it('a receipt that keeps failing with a 5xx is said again a bounded number of times', async () => {
       vi.useFakeTimers()
       try {
         const cloud = cloudWith(1)
-        const { deps, delivered, pulls } = host(cloud, async () => { throw failing(503) })
+        let said = 0
+        const { deps, delivered, pulls } = host(cloud, async () => { said += 1; throw failing(503) })
         await pullAgentInbox(AGENT, deps)
         await vi.advanceTimersByTimeAsync(10 * 60_000)
-        // The first pull, then one re-pull per backoff round (1, 2, 4, 8, 16 s), then nothing more.
-        expect(pulls()).toBe(1 + 5)
+        // The first time, then once per backoff round (1, 2, 4, 8, 16 s), then nothing more.
+        expect(said).toBe(1 + 5)
         await vi.advanceTimersByTimeAsync(10 * 60_000)
-        expect(pulls()).toBe(1 + 5)
+        expect(said).toBe(1 + 5)
+        expect(pulls()).toBe(1)
         expect(delivered).toEqual([row(1).id])
       } finally { vi.useRealTimers() }
     })
@@ -446,6 +450,23 @@ describe('an enqueuing host (session-life)', () => {
     expect(said.map((entry) => entry.reason)).toEqual(['outcomeUnknown', 'notAdmitted'])
     expect(marked).toEqual([])
     expect(closed).toEqual([{ agentUserId: AGENT, messageIds: [row(1).id], reason: 'unknown' }])
+  })
+
+  it('a close that failed on a 5xx is said again without a pull: a closed row would never be pulled back', async () => {
+    vi.useFakeTimers()
+    try {
+      const cloud = cloudWith(1)
+      const closed: string[] = []
+      let fail = true
+      const { deps } = makeDeps(cloud, { postDisclosure: async () => {}, closeRows: async ({ messageIds }) => {
+        if (fail) { fail = false; throw Object.assign(new Error('agent_inbox_mark failed'), { status: 503 }) }
+        closed.push(...messageIds)
+      } })
+      await discloseInboxRowsFailed(AGENT, [{ row: row(1) } as never], deps, { kind: 'unknown' })
+      expect(closed).toEqual([])
+      await vi.advanceTimersByTimeAsync(1_000)
+      await vi.waitFor(() => expect(closed).toEqual([row(1).id]))
+    } finally { vi.useRealTimers() }
   })
 
   // A desktop session agent's rows are read once it accepts them; the turn it then ran failing is that turn's failure.

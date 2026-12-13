@@ -61,7 +61,7 @@ describe('session-life source wiring', () => {
     expect(f.emdashAgentRegistry.setBridge).toHaveBeenCalledExactlyOnceWith(f.emdash)
     await f.host.markRead(accepted)
     expect(f.emdashAgentRegistry.settleInbox).toHaveBeenCalledExactlyOnceWith([accepted])
-    expect(f.markInboxRowsRead).toHaveBeenCalledExactlyOnceWith('a', accepted.sources, f.deps)
+    expect(f.markInboxRowsRead).toHaveBeenCalledExactlyOnceWith('a', accepted.sources, f.deps, expect.any(Function))
     expect(f.emdashAgentRegistry.settleInbox.mock.invocationCallOrder[0]).toBeLessThan(f.markInboxRowsRead.mock.invocationCallOrder[0])
   })
 

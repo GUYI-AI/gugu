@@ -53,7 +53,7 @@ it('persists one rejected item, discloses a terminal failure, and admits the fol
   expect(postDisclosure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ key: expect.stringMatching(/^delivery-rejected:/), reason: 'deliveryRejected' }));
   expect(read.size).toBe(0); // Failed is never falsely acknowledged as an agent read.
   lifeStore.commit('s', [{ e: 'write-receipt', seq: pending[1]!.seq, receipt: { state: 'accepted', nativeReceiptId: 'native-good' } }]);
-  await markInboxRowsRead(AGENT, pending[1]!.sources, deps);
+  await markInboxRowsRead(AGENT, pending[1]!.sources, deps, () => {});
   expect(lifeStore.pending('s').queued).toEqual([]);
   expect([...read]).toEqual([cloudRows[1]!.id]);
   resetAgentInboxReaderStateForTests(); // A reader restart uses the persisted failed source, not a process-local skip.
