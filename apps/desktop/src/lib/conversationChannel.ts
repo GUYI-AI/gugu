@@ -34,9 +34,10 @@ type ConversationEvent = NumberedEvent
 export const SEND_HOLD_MS = 300
 /**
  * @@@behind - how long a conversation whose list knows a newer message than it landed waits for that message on its own
- * channel before reading what it missed (events_since from the number it holds). The list hears it on another channel (a
- * group's head, my user channel), usually in the same moment and at most ~200 ms apart (measured): only a message the
- * conversation's channel lost waits this long, and the ordinary path reads nothing more.
+ * channel before asking once what it missed (events_since from the number it holds). The list hears it on another
+ * channel (a group's head, my user channel); on mac1 the two came in the same moment (median 0 ms), at times 170–215 ms
+ * apart. That is no bound on how late a device's channel may be: past the grace it only asks, and an answer with nothing
+ * new is no error.
  */
 export const BEHIND_GRACE_MS = 1_000
 /** The message seq a numbered event carries (@@@behind). */
@@ -153,8 +154,8 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   ports: ConversationPorts): { stop: () => void; reopen: () => void } {
   let stopped = false
   let held: number | null = null
-  /** The newest message seq its reads and events brought (@@@behind), and the newest its list knows of and it waits for. */
-  let landedSeq = -1, wanted = -1
+  /** @@@behind: the newest message seq its reads and events brought, the newest its list knows of, the one its wait is for. */
+  let landedSeq = -1, wanted = -1, armedFor = -1
   let behindTimer: ReturnType<typeof setTimeout> | null = null
   let rooms: RoomVersions | null = null
   /** The roster version the members drawn are as of: an answer taken, then each seat event applied on it (@@@seed-seat). */
@@ -229,7 +230,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     if (stopped) return
     if (opened.room.roster < atLeast) throw new OlderAnswer(`${opened.room.roster} < ${atLeast}`)
     held = opened.ev
-    landedSeq = Math.max(landedSeq, latestOf(opened))
+    landed(latestOf(opened))
     rooms = { ...opened.room }
     answering = false
     for (const ev of [...pending.keys()]) if (ev <= opened.ev) pending.delete(ev)
@@ -302,7 +303,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
         for (const event of run) pending.delete(event.ev)
         await ports.land({ from, to, events: run })
         held = to
-        landedSeq = Math.max(landedSeq, ...run.map(seqOf))
+        landed(Math.max(...run.map(seqOf)))
         filled = false
         if (holding) return
         continue
@@ -379,24 +380,38 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       if (current !== run) return
       current = true
       ports.current()
+      arm()
     })
     next = run
     current = at.stands(topic) && run
     return run
   }
   const reopen = () => { anew = true; return read() }
-  // @@@behind - its list knows a newer message than it landed. One not current is being read already (catchUp); a current
-  // one waits BEHIND_GRACE_MS for it on its own channel, then reads from the number it holds. Whatever that read brings,
-  // the seq asked about counts as answered: a message the list counts and this channel never carries is not asked again.
-  const behind = (seq: number) => {
-    if (stopped || current !== true || seq <= Math.max(landedSeq, wanted)) return
-    wanted = seq
-    behindTimer ??= setTimeout(() => {
+  // @@@behind - its list knows a newer message than it landed. A current line waits BEHIND_GRACE_MS for it on its own
+  // channel, then reads from the number it holds. A newer hint does not move the deadline (a silent channel is still
+  // asked); landing the seq that started the wait retires it, and one still missing starts the next. One not current
+  // keeps the newest hint and compares it once it is current. Whatever the read brings, the seq asked about counts as
+  // answered: a message the list counts and this channel never carries is not asked again.
+  function arm() {
+    if (behindTimer !== null) clearTimeout(behindTimer)
+    behindTimer = null
+    if (stopped || current !== true || wanted <= landedSeq) return
+    armedFor = wanted
+    behindTimer = setTimeout(() => {
       behindTimer = null
       if (stopped || current !== true || wanted <= landedSeq) return
       const asked = wanted
-      void serial(async () => { await catchUp(); landedSeq = Math.max(landedSeq, asked) })
+      void serial(async () => { await catchUp(); landed(asked) })
     }, BEHIND_GRACE_MS)
+  }
+  function landed(seq: number) {
+    landedSeq = Math.max(landedSeq, seq)
+    if (behindTimer !== null && landedSeq >= armedFor) arm()
+  }
+  const behind = (seq: number) => {
+    if (stopped || seq <= Math.max(landedSeq, wanted)) return
+    wanted = seq
+    if (behindTimer === null) arm()
   }
   // @@@refused-event — what it carried is not in the store: the number held no longer says it is current. As a failed
   // read: the number is dropped and the conversation is opened again on the clock.

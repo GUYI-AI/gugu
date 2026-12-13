@@ -564,6 +564,40 @@ describe('a message its list knows of and its own channel lost (@@@behind)', () 
     expect(r.ports.eventsSince.mock.calls).toEqual([[6]])
   }))
 
+  it('two messages its own channel brings 200 ms after the list, 900 ms apart: the first landing retires its wait, nothing is read', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(200)
+    r.emit('message', message(4, 6))
+    await vi.advanceTimersByTimeAsync(700)
+    conversationBehind(B, CHAT, 5)
+    await vi.advanceTimersByTimeAsync(200)
+    r.emit('message', message(5, 7))
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.landed.at(-1)).toEqual({ from: 6, to: 7, evs: [7] })
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+  }))
+
+  it('hints every 900 ms on a silent channel: the first hint\'s deadline still holds, and one read asks for the newest', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(900)
+    conversationBehind(B, CHAT, 5)
+    await vi.advanceTimersByTimeAsync(99)
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince).toHaveBeenCalledTimes(1)
+  }))
+
+  it('a hint newer than what the read that makes it current brings is compared once it is current, and read', () => run(async (r) => {
+    r.join() // fell and stood again: not current
+    conversationBehind(B, CHAT, 5)
+    r.answer(`chat:${CHAT}`); await vi.advanceTimersByTimeAsync(0) // its read brings seq 4 and it is current
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5], [6]])
+  }))
+
   it('not current (its channel fell and stands again unread): left to the read already owed, not asked twice', () => run(async (r) => {
     r.join() // fell and stood again: not current until its wave is answered and it is read
     conversationBehind(B, CHAT, 4)
