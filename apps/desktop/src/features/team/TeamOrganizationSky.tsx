@@ -81,7 +81,8 @@ function DepartmentScene({ branch, scene, phone, loading, onOpen, openPerson, op
           <i>{item.kind === 'department' ? t('departmentPeople', { count: item.branch.counts.member_count }) : memberCount(item.seat)}</i></ButtonPrimitive>)}
       {child.rest && <span className="gg-team-sky-item" data-rest={child.kind === 'department' && !child.rest.departments ? 'people' : ''}
         style={vars({ '--x': child.rest.x, '--y': child.rest.y, '--width': child.rest.width })}>
-        {child.kind === 'department' ? left(child.rest) : child.groups ? t('skyMoreGroups', { count: child.rest.count }) : t('organizationMoreAgents', { number: number(child.rest.count) })}</span>}
+        {child.rest.compactSize ? <span role="img" aria-label={left(child.rest)} style={vars({ '--room': child.rest.compactSize })}>+{number(child.rest.count)}</span>
+          : child.kind === 'department' ? left(child.rest) : child.groups ? t('skyMoreGroups', { count: child.rest.count }) : t('organizationMoreAgents', { number: number(child.rest.count) })}</span>}
     </div>)}
     {more && <ButtonPrimitive className="gg-team-sky-word" data-anchor="start" data-single="" style={placed(more.word)} onClick={press(() => openMore(branch.key === UNASSIGNED_KEY ? null : branch.key))}>
       <strong>{left(more)}</strong>{more.agents !== null && <span>{size.agents(more.agents)}</span>}</ButtonPrimitive>}

@@ -82,6 +82,7 @@ button.gg-team-sky-item { cursor: pointer; }
 .gg-team-sky[data-phone] .gg-team-sky-item { gap: 6px; }
 .gg-team-sky[data-phone] .gg-team-sky-item:is([data-member], [data-rest=people]) { line-height: max(16px, 1em); transform: translate(var(--x), calc(var(--y) - 50%)); }
 .gg-team-sky[data-phone] .gg-team-sky-item[data-member] { flex-wrap: wrap; row-gap: 0; }
+.gg-team-sky[data-phone] .gg-team-sky-item[data-rest=people] > span { font-size: min(1em, var(--room)); }
 .gg-team-sky[data-phone] .gg-team-sky-item[data-rest=people],
 .gg-team-sky[data-phone] .gg-team-sky-item[data-member] > i { white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
 /* Keep room for one full-width character and the ellipsis before sharing the line with a count. */

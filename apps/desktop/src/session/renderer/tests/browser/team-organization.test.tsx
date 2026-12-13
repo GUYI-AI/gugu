@@ -405,6 +405,45 @@ it('keeps the remaining people inside the phone sky below the last member at 150
   } finally { style.setProperty('--text-scale', previous) }
 })
 
+it.each([[323, 1.5], [533, 1.5], [300, 2]])('separates seven department counts on a 320 × %i phone sky at scale %s', async (height, scale) => {
+  await page.viewport(320, 778)
+  await i18n.changeLanguage('en')
+  const base = spied(), tree = await base.departments(), style = document.documentElement.style, previous = style.getPropertyValue('--text-scale')
+  const parent = tree.nodes.find(node => node.id === 'unit-dev')!
+  const children = Array.from({ length: 7 }, (_, i) => ({
+    ...parent, id: 'child-' + i, name: 'Team ' + i, parent_id: parent.id, member_count: 6, direct_member_count: 6,
+  }))
+  const nodes = [{ ...parent, member_count: 42, direct_member_count: 0 }, ...children]
+  const roster: TeamApi['roster'] = async input => {
+    const data = await base.roster({ ...input, filter: { unit_ids: ['unit-mobile'] } })
+    const rows = Array.from({ length: 6 }, (_, i) => ({ ...data.rows[0], id: input.filter.unit_ids![0] + i }))
+    return { ...data, rows, total_count: rows.length }
+  }
+  style.setProperty('--text-scale', String(scale))
+  try {
+    await mount({ ...base, roster, departments: async () => ({ ...tree, nodes }) },
+      <div style={{ display: 'flex', height: 778 }}><TeamMobilePage /></div>)
+    sky().style.flex = '0 0 ' + height + 'px'
+    await userEvent.click(word('研发部'))
+    await until('seven remainders are visible', () => sky().querySelectorAll('[data-rest]').length === 7 && !sky().querySelector('[data-flying]'))
+    expect([sky().clientWidth, sky().clientHeight]).toEqual([320, height])
+    const labels = [...sky().querySelectorAll<HTMLElement>('[data-rest]')]
+    const bounds = labels.map(label => {
+      const text = document.createRange()
+      text.selectNodeContents(label)
+      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
+      const box = text.getBoundingClientRect()
+      expect(box.right).toBeLessThanOrEqual(sky().getBoundingClientRect().right)
+      return box
+    })
+    for (const [i, box] of bounds.entries()) if (i) expect(box.top).toBeGreaterThan(bounds[i - 1].bottom)
+    for (const label of labels) {
+      expect(label.textContent).toBe('+6')
+      expect(label.querySelector('[aria-label]')?.getAttribute('aria-label')).toBe('6 more people')
+    }
+  } finally { style.setProperty('--text-scale', previous) }
+})
+
 it('draws the same sky on the phone under its own switch, without the path', async () => {
   await page.viewport(390, 844)
   await mount(spied(), <div className="gg-settings-body" data-team-settings style={{ display: 'flex', height: 844 }}><TeamMobilePage /></div>)

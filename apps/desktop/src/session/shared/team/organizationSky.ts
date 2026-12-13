@@ -116,7 +116,7 @@ function overviewWords(angles: number[], { x, y, r }: { x: number; y: number; r:
   return words
 }
 
-export type SkyChild = { key: string; y: number; height: number; star: SkyStar; preview: SkyPreview[]; groups?: boolean; /** Where the line for what is left over goes. */ rest: { x: number; y: number; width: number; count: number; departments: number } | null }
+export type SkyChild = { key: string; y: number; height: number; star: SkyStar; preview: SkyPreview[]; groups?: boolean; /** Where the line for what is left over goes. */ rest: { x: number; y: number; width: number; count: number; departments: number; compactSize?: number } | null }
   & ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat })
 export type SkyPreview = { star: SkyStar; word: SkyWord } & ({ kind: 'department'; branch: SkyBranch } | { kind: 'person'; seat: ActiveSeat } | { kind: 'agent'; agent: AgentPreview } | { kind: 'group'; group: BirthGroup; owner: ActiveSeat })
 export type SkyEdge = { key: string; end: string; path: string; length: number; small: boolean; dashed: boolean }
@@ -222,7 +222,10 @@ export function skyDepartment(branch: SkyBranch, { width, height, phone }: SkySi
       stars.push(dot); edges.push(skyCurve(star, dot, true))
       return { ...item, star: dot, word: { x: far + dot.r + 9, y: dot.y, anchor: 'start', width: Math.max(40, width - far - dot.r - 13) } }
     })
-    return { ...row, key, y, height: tall, star, preview, groups: inside[index].groups, rest: count + hidden > 0 ? { x: far - 4, y: first + (lines - 1) * step, width: Math.max(40, width - far), count, departments: hidden } : null }
+    // When the remainder has the only slot, keep the signed count inside that branch even at the largest text scale.
+    const compactSize = members && !hidden && lines === 1 ? Math.max(16, tall - PHONE_MEMBER_GAP) : undefined
+    return { ...row, key, y, height: tall, star, preview, groups: inside[index].groups, rest: count + hidden > 0
+      ? { x: far - 4, y: first + (lines - 1) * step, width: Math.max(40, width - far), count, departments: hidden, compactSize } : null }
   })
   if (!rest) return { focus, children, more: null, edges, stars }
   const star: SkyStar = { key: `${branch.key}/more`, x: column, y: Math.min(bottom, Math.max(cursor + unit * 1.2, (children.at(-1)?.y ?? top) + (phone ? 62 : 72))), r: 6, glow: 0, from: focus.key, tone: 'more' }
