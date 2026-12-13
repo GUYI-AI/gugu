@@ -230,8 +230,8 @@ it('keeps the star visible while the read receipt stays in the dev row slot', as
   expect(ringSlot()).toEqual(['100%', '0px', 'absolute'])
 })
 
-// Item 26 is the phone's: a desktop keeps a bubble's own time on a line of its own where it was, at the left.
-it.each([[390, true], [1100, false]])('at %ipx (phone: %s) my own photo\'s time ends at its bubble\'s right on a phone only; a received one stays at the left', async (width, phone) => {
+// A time on a line of its own ends at its bubble's right on a phone and a desktop alike, mine or received.
+it.each([[390, true], [1100, false]])('at %ipx (phone: %s) a photo\'s time ends at its bubble\'s right, mine or received', async (width, phone) => {
   await page.viewport(width, 800)
   // As in the app, <html> says phone (@@@phone-root); a desktop never sets it.
   document.documentElement.toggleAttribute('data-phone-root', phone)
@@ -263,9 +263,10 @@ it.each([[390, true], [1100, false]])('at %ipx (phone: %s) my own photo\'s time 
   }
   const sent = geometry('sent-photo')
   expect(sent.row.width, 'the time row spans the bubble').toBeGreaterThan(sent.text.width + sent.slot.width + 40)
-  // A phone hides an empty star slot (no room kept for a star): the time itself ends the row there.
-  if (phone) expect(Math.abs((sent.slot.width ? sent.slot.right : sent.text.right) - sent.row.right), 'my time ends at the right').toBeLessThan(1)
-  else expect(Math.abs(sent.text.left - sent.row.left), 'a desktop keeps my time at the left').toBeLessThan(1)
+  // Under a photo the time ends the row at the right, as it ends a text bubble, mine or received. A phone hides an empty
+  // star slot (no room kept for a star): the time itself ends the row there.
+  const end = (at: typeof sent) => (at.slot.width ? at.slot.right : at.text.right) - at.row.right
+  expect(Math.abs(end(sent)), 'my time ends at the right').toBeLessThan(1)
   const got = geometry('received-photo')
-  expect(Math.abs(got.text.left - got.row.left), 'a received time stays at the left').toBeLessThan(1)
+  expect(Math.abs(end(got)), 'a received time ends at the right').toBeLessThan(1)
 })
