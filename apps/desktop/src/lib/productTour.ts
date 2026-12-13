@@ -8,7 +8,7 @@ export const SIDEBAR_TOUR_STEPS = ['chats', 'resizeSidebar', 'contacts', 'apps',
 type SidebarTourStep = (typeof SIDEBAR_TOUR_STEPS)[number]
 export const FIRST_AGENT_STEPS = [...GROUP_BUILD_STEPS, 'task', 'working', 'result'] as const
 export const INTERFACE_TOUR_STEPS = ['interfaceChats', 'interfaceResize', 'interfaceSplit', 'interfaceAvatar'] as const
-export type InterfaceTourStep = (typeof INTERFACE_TOUR_STEPS)[number]
+type InterfaceTourStep = (typeof INTERFACE_TOUR_STEPS)[number]
 export const TOUR_STEPS = [...FIRST_AGENT_STEPS, ...INTERFACE_TOUR_STEPS] as const
 
 export function interfaceTourStep(step: TourStepId): step is InterfaceTourStep {
