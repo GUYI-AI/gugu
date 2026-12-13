@@ -2007,7 +2007,7 @@ describe('session timeline service', () => {
       state.rows = [row()];
       const healthy = vi.fn();
       let writerClosed = true;
-      const flaky = vi.fn((event: { full?: unknown }) => {
+      const flaky = vi.fn((event: object) => {
         if (writerClosed && !('full' in event)) throw new Error('writer closed');
       });
       expect(await service.subscribeSessions('subs-healthy', healthy)).toMatchObject({ ok: true });
