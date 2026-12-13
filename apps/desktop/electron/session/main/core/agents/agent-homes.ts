@@ -40,7 +40,7 @@ function hasOldSessions(providerId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, providerId)).limit(1).all().length > 0;
 }
 
-const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean>; carriedFromHarnessHome: string[] }>('agent-home-upgrade');
+const upgradeState = new KV<{ providers: string[]; inventory: Record<string, boolean>; carried: string[]; carriedFromHarnessHome: string[] }>('agent-home-upgrade');
 let upgradeProfile: boolean | undefined;
 let firstInstallProfile = false;
 let upgradeStartedAt = 0;
@@ -172,12 +172,16 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
  * `historyClosure`) are carried once from the person's root into Gugu's: earlier versions ran a harness in either root
  * depending on its import marker (regressed in #4365). Per session, by its primary file: missing or identical is added,
  * Gugu's copy that the person's append-only transcript extends is brought up to date, any other difference keeps
- * Gugu's copy. The person's root is never written. The record key changed once (`carried` → `carriedFromHarnessHome`) when
- * the person's root began to follow the harness's own home rule (`harnessOsHome`): a carry that looked in USERPROFILE on
- * Windows found nothing and was recorded, so it runs again from the right root; the per-session rules keep it idempotent.
+ * Gugu's copy. The person's root is never written. Since the person's root follows the harness's own home rule
+ * (`harnessOsHome`) the record is `carriedFromHarnessHome`; an older `carried` record counts only where that root did
+ * not move. Where it did (Codex on Windows when USERPROFILE is not the profile folder) the old carry looked in the wrong
+ * folder and found nothing, so it runs once more; the per-session rules keep that idempotent.
  */
 async function carryGuguChats(home: AgentHome): Promise<void> {
   if (!home.historySession || (await upgradeState.get('carriedFromHarnessHome'))?.includes(home.providerId)) return;
+  // A carry recorded before `harnessOsHome` stands where the person's root did not move; where it did, it looked in
+  // the wrong place and runs once more.
+  if (home.legacyUserConfigRoot === home.userConfigRoot && (await upgradeState.get('carried'))?.includes(home.providerId)) return;
   const recorded = db.select({ id: sessions.providerSessionId }).from(sessions).where(eq(sessions.provider, home.providerId)).all()
     .flatMap(({ id }) => id ? [id] : []);
   if (recorded.length) {

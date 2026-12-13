@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import {
   packParsedLogFile,
   parseLogFile,
@@ -40,9 +41,13 @@ export function configRootsFor(
   agentHome: { root: string; env: Record<string, string> }
 ): string[] {
   const processEnv = process.env;
+  // `root` is the home Gugu runs this harness with (its shadow home when managed), laid out as is: it is not the
+  // person's OS home, so it does not go through the harness's home rule (`nativeHomeRoots`).
   const roots = [
     agentHome.env[nativeHome.envVar],
-    ...nativeHomeRoots(nativeHome, processEnv, agentHome.root || homedir()),
+    ...(agentHome.root
+      ? [processEnv[nativeHome.envVar]?.trim(), join(agentHome.root, nativeHome.userPath)]
+      : nativeHomeRoots(nativeHome, processEnv, homedir())),
   ].filter((root): root is string => typeof root === 'string' && root.trim().length > 0);
   return [...new Set(roots)];
 }

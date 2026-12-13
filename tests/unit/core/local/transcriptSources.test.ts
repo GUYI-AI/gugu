@@ -18,10 +18,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const profileHome = vi.hoisted(() => ({ dir: '' }))
 vi.mock('node:os', async (importOriginal) => {
   const os = await importOriginal<typeof import('node:os')>()
-  const userInfo = ((options?: Parameters<typeof os.userInfo>[0]) => {
-    const info = os.userInfo(options)
+  const userInfo = (() => {
+    const info = os.userInfo()
     return profileHome.dir ? { ...info, homedir: profileHome.dir } : info
-  }) as typeof os.userInfo
+  }) as unknown as typeof os.userInfo
   return { ...os, default: { ...os, userInfo }, userInfo }
 })
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'

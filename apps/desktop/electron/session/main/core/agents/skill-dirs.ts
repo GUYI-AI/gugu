@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionBundleDescriptor } from '@gugu/session-core/agents/plugins';
-import { nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { harnessOsHome, nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { loginShellEnv } from '@main/utils/userEnv';
 import { readSkillFolders, type SkillFolder } from './skill-folders';
@@ -42,7 +42,9 @@ export function harnessSkillDirsOf(
   const add = (dir: string, scope: HarnessSkillDir['scope']) => { if (!dirs.some((row) => row.dir === dir)) dirs.push({ dir, scope }); };
   if (input.projectDir) for (const path of skills.project) add(join(input.projectDir, path), 'project');
   if (configRoot) for (const path of skills.configRoot ?? []) add(join(configRoot, path), 'config');
-  for (const path of skills.home ?? []) add(join(osHome, path), 'home');
+  // The shared home folders hang off the same OS home as the harness's own root (Codex: `dirs::home_dir`).
+  const skillHome = harnessOsHome(bundle.nativeHome ?? bundle.configRoot ?? {}, osHome);
+  for (const path of skills.home ?? []) add(join(skillHome, path), 'home');
   return { dirs, builtIn: configRoot ? (skills.builtIn ?? []).map((path) => join(configRoot, path)) : [] };
 }
 

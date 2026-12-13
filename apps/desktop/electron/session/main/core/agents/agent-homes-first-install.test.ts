@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
-  root: '', oldSessions: false, kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
+  root: '', oldSessions: false, rootMoved: false, kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
   missingProviders: new Set<string>(), planHistory: vi.fn(), append: vi.fn(), recorded: [] as string[],
   importHome: vi.fn(), reference: vi.fn(), signedIn: vi.fn(), diff: vi.fn(), reimport: vi.fn(), probe: vi.fn(), report: vi.fn(), prepare: undefined as undefined | ((id: string) => Promise<void>),
 }));
@@ -19,6 +19,7 @@ vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
   AGENT_HISTORY_LIMIT: 4 * 1024 ** 3,
   resolveAgentHome: ({ providerId }: { providerId: string }) => ({
     providerId, userConfigRoot: join(state.root, '.' + providerId), configRoot: join(state.root, 'managed', providerId),
+    legacyUserConfigRoot: state.rootMoved ? join(state.root, 'userprofile', '.' + providerId) : join(state.root, '.' + providerId),
     ...(providerId === 'kimi' ? { signIn: { link: ['credentials/'] } } : {}),
     importGroups: [{ id: 'settings', paths: ['config'] }],
     historySession: (path: string) => ({ id: path.split('/')[0], primary: path.endsWith('record.jsonl') }),
@@ -59,7 +60,7 @@ vi.mock('./codex-native-history', () => ({
 }));
 
 beforeEach(async () => {
-  vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldSessions = false; vi.clearAllMocks();
+  vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldSessions = false; state.rootMoved = false; vi.clearAllMocks();
   state.missingProviders.clear(); state.recorded = [];
   state.planHistory.mockResolvedValue({ paths: [], issues: [], skipped: [], sessions: 0, sessionBytes: 0 });
   state.probe.mockResolvedValue(undefined); state.signedIn.mockResolvedValue(true);
@@ -176,7 +177,18 @@ it('carries Gugu\'s own chats once, by their recorded ids, after an import that 
   expect(state.append).toHaveBeenCalledTimes(2);
 });
 
+it('keeps a carry recorded under the old key where the person\'s root did not move', async () => {
+  state.kv.set('inventory', { codex: false, claude: false });
+  state.kv.set('carried', ['codex']);
+  state.recorded = ['Thread-A'];
+  const api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(true);
+  await state.prepare!('codex');
+  expect(state.append).not.toHaveBeenCalled();
+});
+
 it('carries again for a profile recorded under the old key, whose carry looked in USERPROFILE', async () => {
+  state.rootMoved = true;
   state.kv.set('inventory', { codex: false, claude: false });
   state.kv.set('carried', ['codex']);
   state.recorded = ['Thread-A'];

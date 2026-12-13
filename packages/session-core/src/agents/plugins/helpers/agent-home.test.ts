@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { createAgentHomeProvisioner, harnessOsHome, nativeHomeRoots, resolveAgentHome } from './agent-home';
@@ -43,12 +43,22 @@ it('finds a profile harness\'s default root in the Windows profile folder, not U
   expect(harnessOsHome({}, 'D:\\moved', 'win32', profile)).toBe('D:\\moved');
 });
 
-it('takes the profile rule in both readers of a harness\'s own root, and an exported variable still wins', () => {
+it('takes the profile rule in both readers of a harness\'s own root on Windows, and an exported variable still wins', () => {
   const codexLike = { ...spec, osHome: 'profile' as const };
-  const osHomeDir = join(tmpdir(), 'home-from-env');
-  const expected = join(harnessOsHome(codexLike, osHomeDir), '.test');
-  expect(nativeHomeRoots(codexLike, {}, osHomeDir)).toEqual([expected]);
-  expect(resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root', configRoot: codexLike,
-    guguHome: join(tmpdir(), 'gugu'), osHomeDir, sourceEnv: {} })!.userConfigRoot).toBe(expected);
-  expect(nativeHomeRoots(codexLike, { TEST_HOME: '/moved' }, osHomeDir)[0]).toBe('/moved');
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  try {
+    const osHomeDir = 'D:\\moved-userprofile';
+    const profile = join(userInfo().homedir, '.test');
+    expect(profile.startsWith(osHomeDir)).toBe(false);
+    expect(nativeHomeRoots(codexLike, {}, osHomeDir)).toEqual([profile]);
+    const home = resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root', configRoot: codexLike,
+      guguHome: join(tmpdir(), 'gugu'), osHomeDir, sourceEnv: {} })!;
+    expect([home.userConfigRoot, home.legacyUserConfigRoot]).toEqual([profile, join(osHomeDir, '.test')]);
+    expect(nativeHomeRoots(codexLike, { TEST_HOME: '/moved' }, osHomeDir)[0]).toBe('/moved');
+    // A harness that does not declare the rule keeps USERPROFILE.
+    expect(nativeHomeRoots(spec, {}, osHomeDir)).toEqual([join(osHomeDir, '.test')]);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+  }
 });

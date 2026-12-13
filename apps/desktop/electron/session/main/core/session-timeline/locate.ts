@@ -4,6 +4,7 @@ import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import type { SessionRecordHarness, SessionRecordLocator } from '@gugu/session-core/session-record';
 import { piAgentDir } from '@gugu/session-plugins/agents/pi-agent-dir';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
+import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
 import { codexRolloutPath, codexRolloutRoot } from '@gugu/core/local/codex-rollout-path';
 
 /**
@@ -56,8 +57,8 @@ function opencodeRow(app: string, prefix: string, extra: { homeEnv?: string; age
 
 /** 记录在这一家原生配置根(插件声明的 `nativeHome`)下面的一行。 */
 function nativeHomeRow(providerId: string, format: SessionRecordHarness, sub: string): RecordFormatRow {
-  const { envVar, userPath } = requireNativeHome(providerId);
-  return { format, envs: [envVar], defaults: ({ home }) => [join(home, userPath)], sub };
+  const nativeHome = requireNativeHome(providerId);
+  return { format, envs: [nativeHome.envVar], defaults: ({ home }) => nativeHomeRoots(nativeHome, {}, home), sub };
 }
 
 /**

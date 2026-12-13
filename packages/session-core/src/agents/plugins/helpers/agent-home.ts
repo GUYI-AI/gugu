@@ -52,9 +52,15 @@ export function harnessOsHome(
   spec: { osHome?: NativeOsHome },
   osHomeDir: string,
   platform: NodeJS.Platform = process.platform,
-  profileDir: () => string = () => userInfo().homedir
+  profileDir: () => string = accountProfileDir
 ): string {
   return spec.osHome === 'profile' && platform === 'win32' ? profileDir() : osHomeDir;
+}
+
+let profileDirCache: string | undefined;
+/** The account's profile folder; throws loudly when the account has none (e.g. a service account without a loaded profile). */
+function accountProfileDir(): string {
+  return profileDirCache ??= userInfo().homedir;
 }
 
 /**
@@ -132,6 +138,7 @@ export function resolveAgentHome(input: {
     shadowHome,
     configRoot: join(input.guguHome, ...segments),
     userConfigRoot: moved || join(harnessOsHome(spec, input.osHomeDir), spec.userPath),
+    legacyUserConfigRoot: moved || join(input.osHomeDir, spec.userPath),
     osHomeDir: input.osHomeDir,
     carryExclusions: spec.carryExclusions.map((entry) => entry.path),
     importGroups: spec.importGroups.map((group) => ({ ...group, paths: group.paths.map((entry) => {

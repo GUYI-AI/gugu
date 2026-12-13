@@ -48,6 +48,11 @@ export type ResolvedAgentHome = {
   configRoot: string;
   /** 用户那一份 —— 仅供显式导入、重新导入与以前会话读取。 */
   userConfigRoot: string;
+  /**
+   * Where versions before `harnessOsHome` looked for the person's root (`os.homedir()`, i.e. USERPROFILE on Windows).
+   * Only the chat carry reads it, to tell whether a carry it recorded then looked in the right place.
+   */
+  legacyUserConfigRoot: string;
   /** The OS home used to resolve the native configuration and credential stores. */
   osHomeDir: string;
   /**
