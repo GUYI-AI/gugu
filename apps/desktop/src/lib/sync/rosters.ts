@@ -21,7 +21,7 @@ import type { Link } from '../connection/link'
 import { rendererLogger } from '../log'
 import type { CellTable } from './cells'
 import { isListed } from './conversation'
-import { readRosters, type Roster, type RosterSeat } from './listAnswers'
+import { readRosters, type Roster, type RosterSeat, type StoredRoster } from './listAnswers'
 import { rosterKey } from './listEvents'
 
 /** One seat of a room that came, left, or changed role or listen mode; `memberId` null: the room moved and who is not known. */
@@ -30,6 +30,8 @@ export type RosterChange = { chatId: string; memberId: string | null; left: bool
 const PREFIX = rosterKey('')
 /** chat.list_rosters answers at most this many rooms. */
 const BATCH = 200
+/** Rosters whose write to disk failed are written again on the clock under this key, this many times in a row at most. */
+const STORE = 'rosters:store', STORE_TRIES = 5
 const log = rendererLogger('sync/rosters')
 
 /** The seats that differ between two whole reads of a room. */
@@ -42,6 +44,17 @@ function seatsMoved(chatId: string, before: readonly RosterSeat[], after: readon
     if (!old || old.role !== seat.role || old.type !== seat.type || old.listen_mode !== seat.listen_mode) changes.push({ chatId, memberId: seat.user_id, left: false })
   }
   return [...changes, ...[...held.keys()].map(memberId => ({ chatId, memberId, left: true }))]
+}
+
+/**
+ * @@@roster-floor-kept - the newest roster version this account knows of a room only goes up, whatever said it (an event, a
+ * whole read, the disk): the table's owed version keeps it past what is held, and every roster key the table writes goes
+ * to disk from there, the owed version with it. A room never read keeps only that version (no seats are made up).
+ */
+export function restoredRoster(stored: StoredRoster): { value: Roster | undefined; v?: string; owed?: string } {
+  const owed = stored.owed === undefined ? {} : { owed: String(stored.owed) }
+  if (!('seats' in stored)) return { value: undefined, ...owed }
+  return { value: { chat_id: stored.chat_id, v: stored.v, seats: stored.seats }, v: String(stored.v), ...owed }
 }
 
 export type Rosters = ReturnType<typeof createRosters>
@@ -62,8 +75,8 @@ export function createRosters(at: {
   /** Rooms looked at whose seats were read. */
   changed: (ids: readonly string[]) => void
   moved: (changes: readonly RosterChange[]) => void
-  /** To disk, or off it (null). */
-  store: (rooms: ReadonlyMap<string, Roster | null>) => void
+  /** To disk, or off it (null); a failure is said by the caller and tried again here. */
+  store: (rooms: ReadonlyMap<string, StoredRoster | null>) => Promise<void>
 }) {
   const { table, clock } = at
   /** Who is looked at: by how many, and since when a room without a standing head channel is to have been read. */
@@ -73,6 +86,9 @@ export function createRosters(at: {
   let soon = false
   /** Reads of a group's seats, until the channels were answered. */
   const waiting: Array<() => void> = []
+  /** Rooms whose last write to disk failed, and how many times in a row: tried again on the clock, at most STORE_TRIES. */
+  const unstored = new Set<string>()
+  let storeFailures = 0
 
   const get = (id: string): Roster | null | undefined => table.fact(rosterKey(id)) as Roster | null | undefined
   const isGroup = (id: string): boolean => { const c = table.get(id); return !!c && isListed(c) && c.chat?.value.kind === 'group' }
@@ -91,16 +107,10 @@ export function createRosters(at: {
     if (stopped) return
     at.unnamed(unnamed)
     const answered = new Map(rooms.map(room => [room.chat_id, room]))
-    const moved: RosterChange[] = [], store = new Map<string, Roster | null>()
-    for (const id of ids) {
-      const before = get(id), room = answered.get(id) ?? null
-      // `null`: the room was asked for and not answered, I have no seat in it.
-      table.write([{ kind: 'fact', key: rosterKey(id), value: room, ...(room ? { v: String(room.v) } : {}), sent }])
-      const now = get(id) ?? null
-      store.set(id, now)
-      if (before && now && now !== before) moved.push(...seatsMoved(id, before.seats, now.seats))
-    }
-    at.store(store)
+    const before = new Map(ids.map(id => [id, get(id)]))
+    // `null`: the room was asked for and not answered, I have no seat in it.
+    table.write(ids.map(id => { const room = answered.get(id) ?? null; return { kind: 'fact', key: rosterKey(id), value: room, ...(room ? { v: String(room.v) } : {}), sent } }))
+    const moved = ids.flatMap(id => { const was = before.get(id), now = get(id); return was && now && now !== was ? seatsMoved(id, was.seats, now.seats) : [] })
     const drawn = ids.filter(id => looked.has(id))
     for (const id of drawn) looked.get(id)!.failed = false
     if (drawn.length) at.changed(drawn)
@@ -137,6 +147,25 @@ export function createRosters(at: {
     return run
   }
 
+  /** The one way to disk (@@@roster-floor-kept): what is held, with the version owed past it. */
+  function store(ids: readonly string[]): void {
+    const rooms = new Map<string, StoredRoster | null>()
+    for (const chatId of ids) {
+      const held = get(chatId), owed = Number(table.owedVersion(rosterKey(chatId)) ?? -1)
+      if (held === null) rooms.set(chatId, null)
+      else if (held || owed >= 0) rooms.set(chatId, { ...held ?? { chat_id: chatId }, ...(owed > (held?.v ?? -1) ? { owed } : {}) } as StoredRoster)
+    }
+    if (!rooms.size) return
+    at.store(rooms).then(() => {
+      for (const chatId of rooms.keys()) unstored.delete(chatId)
+      if (!unstored.size) { storeFailures = 0; clock.done(STORE) }
+    }, () => {
+      for (const chatId of rooms.keys()) unstored.add(chatId)
+      if (stopped || ++storeFailures >= STORE_TRIES) return
+      clock.failed(STORE, () => { const again = [...unstored]; unstored.clear(); store(again) })
+    })
+  }
+
   function pay(): void {
     if (stopped) return
     const ids = [...looked.keys()].filter(id => !isCurrent(id) && !reading.has(id) && !clock.waiting(rosterKey(id))
@@ -157,12 +186,14 @@ export function createRosters(at: {
 
   const stops = [
     table.subscribe((keys) => {
-      const unseen: RosterChange[] = []
+      const unseen: RosterChange[] = [], ids: string[] = []
       for (const key of keys) {
         if (!key.startsWith(PREFIX)) continue
         const chatId = key.slice(PREFIX.length)
+        ids.push(chatId)
         if (!looked.has(chatId) && !table.factIsCurrent(key, 0) && !reading.has(chatId)) unseen.push({ chatId, memberId: null, left: false })
       }
+      store(ids)
       if (unseen.length) at.moved(unseen)
       if (looked.size) later()
     }),
@@ -200,7 +231,6 @@ export function createRosters(at: {
       if (people.length) void at.people(people, sent)
       const room = { ...held, v, seats: next }
       table.write([{ kind: 'fact', key: rosterKey(id), value: room, v: String(v), sent }])
-      at.store(new Map([[id, room]]))
       if (looked.has(id)) at.changed([id])
       at.moved(seats.map(seat => ({ chatId: id, memberId: seat.user_id, left: seat.left })))
       return true
@@ -241,9 +271,12 @@ export function createRosters(at: {
       return get(id) ?? null
     },
     stop(): void {
+      // A write that failed and waits for its turn is tried once more now: the account may not start again soon.
+      if (unstored.size) store([...unstored])
       stopped = true
       for (const stop of stops) stop()
       for (const id of looked.keys()) clock.done(rosterKey(id))
+      clock.done(STORE)
       for (const go of waiting.splice(0)) go()
     },
   }
