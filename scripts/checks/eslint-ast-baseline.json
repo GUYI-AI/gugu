@@ -526,11 +526,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/sessionpage/sessionpage-platform-search.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/sessionpage/transcript-prefix-metadata.ts",
     "count": 1
   },
@@ -707,11 +702,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/components/chat/useChatHistoryPagination.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/components/chat/useComposerNotification.ts",
     "count": 1
   },
   {
@@ -916,18 +906,8 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/lib/listChannels.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/lib/localSyncDb.ts",
     "count": 2
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/lib/messages/chatProjection.ts",
-    "count": 1
   },
   {
     "rule": "complexity",
@@ -1077,7 +1057,7 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/live-window/model.ts",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "complexity",
@@ -1262,7 +1242,7 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/shared/core/im-message-store.ts",
-    "count": 3
+    "count": 1
   },
   {
     "rule": "complexity",
@@ -1631,11 +1611,6 @@
   },
   {
     "rule": "complexity",
-    "file": "tests/unit/desktop/mcp/guguGuide6614.test.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "tests/unit/desktop/mcp/guguImMcp.test.ts",
     "count": 1
   },
@@ -1888,11 +1863,6 @@
     "rule": "test-tmp-path",
     "file": "apps/desktop/src/session/renderer/features/sessions/stores/open-file-in-file-editor.test.ts",
     "count": 14
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/features/sessions/stores/project-sessions-store.test.ts",
-    "count": 6
   },
   {
     "rule": "test-tmp-path",

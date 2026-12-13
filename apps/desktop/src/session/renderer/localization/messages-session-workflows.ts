@@ -301,6 +301,7 @@ export const enUSSessionWorkflowMessages = {
   'pr.commits': 'Commits',
   'pr.checks': 'Checks',
   'pr.comments': 'Comments',
+  'pr.refreshComments': 'Refresh comments',
   'pr.openCheckDetails': 'Open {name} check details',
   'pr.noChecks': 'No checks available',
   'pr.noChecksOrComments': 'No checks or comments',
@@ -737,7 +738,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
 
   // ── 会话历史(spec session-page「会话历史」,#6083)────────────────────────────
   'sessionHistory.title': '智能体历史',
-  'sessionHistory.searchPlaceholder': '搜索智能体或 session id',
+  'sessionHistory.searchPlaceholder': '搜索智能体或会话 ID',
   'sessionHistory.searchLabel': '搜索智能体历史',
   'sessionHistory.sourceAll': '全部来源',
   'sessionHistory.sourceGugu': '咕咕',
@@ -757,7 +758,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionHistory.untitled': '无标题智能体',
   'sessionHistory.importingCount_one': '已导入 {count} 条…',
   'sessionHistory.importingCount_other': '已导入 {count} 条…',
-  'sessionHistory.detailSessionId': 'Session id',
+  'sessionHistory.detailSessionId': '会话 ID',
   'sessionHistory.noDirectory': '未关联目录',
   'sessionHistory.taskHomeSection': '咕咕独立智能体',
   'sessionHistory.totalDirectories_one': '共 {count} 个目录',
@@ -935,6 +936,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'pr.commits': '提交',
   'pr.checks': '检查',
   'pr.comments': '评论',
+  'pr.refreshComments': '刷新评论',
   'pr.openCheckDetails': '查看 {name} 的检查详情',
   'pr.noChecks': '没有可用的检查',
   'pr.noChecksOrComments': '没有检查也没有评论',

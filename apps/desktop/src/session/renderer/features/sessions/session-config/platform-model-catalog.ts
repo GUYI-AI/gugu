@@ -188,6 +188,7 @@ export async function fetchPlatformModelCatalog(
 export const sessionPlatformSelection = replica({
   name: 'sessionPlatformSelection',
   scope: 'account',
+  networkMode: 'always',
   read: async (_owner, sessionId: string, providerId: string, surface: SessionpageSessionSurface, machine: string | null) => {
     const { agentDefault, sessionSelection } = await fetchPlatformModelCatalog(providerId, surface, sessionId, machine);
     return { agentDefault, sessionSelection };

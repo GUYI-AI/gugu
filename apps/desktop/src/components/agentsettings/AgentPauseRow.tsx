@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import type { ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { useContactsStore } from '../../store/contactsContext'
 import { rendererLogger } from '../../lib/log'
 import { commitManualAgentDesiredStatus } from '../../lib/manualAgentDesiredStatus'
@@ -8,7 +8,7 @@ import { SettingsRow } from '../settings/SettingsPrimitives'
 import { Switch } from '../ui/Switch'
 import './AgentManageRow.css'
 
-export function AgentPauseRow({ agent }: { agent: ContactUser }) {
+export function AgentPauseRow({ agent }: { agent: ContactWithProfile }) {
   const { t } = useTranslation('agents')
   const { setAgentDesiredStatus } = useContactsStore()
   const [busy, setBusy] = useState(false)

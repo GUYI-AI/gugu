@@ -2,7 +2,7 @@ import { useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { SectionLabel } from '../ui/SectionLabel'
-import { sectionCount, type ContactsSection } from './contactsSections'
+import type { ContactsSection } from './contactsSections'
 import { useContactRowRenderers, type ContactsRowHandlers } from './ContactRows'
 import { agentFamiliesUnnest, buildAgentForest, useAgentParents } from './contactsAgentTree'
 import { AgentFamilies } from './AgentFamilies'
@@ -35,13 +35,13 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
   // 身份稳定:agent 节点是 memo 的(@@@map-node-memo),换了函数身份等于每次重画所有节点。
   const onSelectAgent = useStableHandler(rows.onSelectContact)
   const agentMenu = useStableHandler(render.agentMenu)
-  const empty = sectionCount(section) === 0
+  const empty = section.agents.length + section.groups.length + section.people.length === 0
   const theme = useSyncExternalStore(subscribeToHostTheme, readEffectiveHostTheme)
   return (
     <ContactsPageFrame
       testId="contacts-section-pane"
       title={section.title}
-      subtitle={t('sectionPane.count', { count: sectionCount(section) })}
+      subtitle={section.count === undefined ? undefined : t('sectionPane.count', { count: section.count })}
       actions={section.primary ? <ContactsCreateAgentButton className={addClass} onCreate={onCreateAgent} /> : undefined}
       drawer={detail}
       onCloseDrawer={onCloseDetail}

@@ -6,6 +6,8 @@ import { useContactsStore } from '../store/contactsContext'
 import { useAuth } from '../store/auth'
 import { useChatStore } from '../store/chatContext'
 import { useMobileShell } from '../hooks/useMobileShell'
+import { useContact } from '../hooks/useContact'
+import { useReadShownProfiles } from '../hooks/useReadShownProfiles'
 import { Popover } from './ui/Popover'
 import { Sheet } from './ui/Sheet'
 import { useAgentCardMention } from './chat/agentCardMention'
@@ -89,16 +91,21 @@ export function MemberProfilePopover({
 }) {
   const { t } = useTranslation('contacts')
   const { user } = useAuth()
-  const { identitiesById } = useChatStore('identitiesById')
+  const { identitiesById, profilesById } = useChatStore('identitiesById', 'profilesById')
+  const memberId = profile.member.id
+  useReadShownProfiles([memberId])
   const width = 284
   const gap = 10
-  const { contacts, updateContactAlias } = useContactsStore()
-  const contact = contacts.find((item) => item.id === profile.member.id)
-  const aliasControls = contact
-    ? { alias: contact.alias ?? null, onSave: (alias: string) => updateContactAlias(contact.id, alias) }
+  const { updateContactAlias } = useContactsStore()
+  const contact = useContact(profile.member.id)
+  // Once my name for them is known (null = none): ❌ an empty box over a name not read yet.
+  const aliasControls = contact && contact.alias !== undefined
+    ? { alias: contact.alias, onSave: (alias: string) => updateContactAlias(contact.id, alias) }
     : undefined
   const isSelf = user?.id === profile.member.id
-  const bio = profile.member.bio ?? (isSelf ? user.bio : contact?.bio) ?? null
+  // A profile that was read says whether there is a bio: an empty one is no bio. My own, until read, is the signed-in one.
+  const held = profilesById[memberId]
+  const bio = held ? held.bio : isSelf ? user.bio ?? null : null
   const email = profile.member.email ?? (isSelf ? user.email : null)
   const displayName = identitiesById[profile.member.id]?.display_name ?? profile.member.displayName
   const enrichedMember = bio !== profile.member.bio || email !== profile.member.email || displayName !== profile.member.displayName

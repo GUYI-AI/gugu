@@ -4,7 +4,7 @@ import { normalizeAgentType } from '@gugu/core/agentTypes';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import type { SessionHostClient } from '@shared/lib/ipc/session-host-client';
 import type { MachineLinkState } from '@renderer/lib/machine-clients';
-import type { DisplayIdentity } from '@/lib/displayIdentity';
+import type { Identity, Profile } from '@/lib/displayIdentity';
 import { pickableWorkDevices, remoteHostReachable, type CloudComputerWakeFailure, type RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { serverUpdateStaleMs } from '@gugu/core/cloud/serverMachineHealth';
 import type { DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
@@ -69,12 +69,12 @@ export function machineListMissing(hosts: Iterable<Pick<RemoteHostState, 'synced
 }
 
 /** 会话目录里一条有咕咕身份的会话 → 名册(session_peers)那一行(RemoteHostsStore.directoryPeers)。 */
-export function directoryPeerOf(session: SessionpageSessionSummary, id: string, identity: DisplayIdentity) {
+export function directoryPeerOf(session: SessionpageSessionSummary, id: string, identity: Identity, profile: Profile) {
   return {
     sessionId: session.conversationId,
     title: session.title,
     identity: { users: { id, display_name: identity.display_name, gugu_number: identity.gugu_number,
-      ...(identity.session_archived_at != null ? { session_archived_at: identity.session_archived_at } : {}) } },
+      ...(profile.session_archived_at != null ? { session_archived_at: profile.session_archived_at } : {}) } },
     engine: engineOf(session.harness),
     last_active_at: session.lastInteractedAt,
   };
