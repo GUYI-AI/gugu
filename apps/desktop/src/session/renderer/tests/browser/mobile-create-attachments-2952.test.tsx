@@ -34,7 +34,7 @@ import '@/mobile/phone-look.css'
 // Real page, Thread and input. Only account/device, the host, the folder placement and the input outbox are isolated.
 // These captures establish renderer behavior, not native picker, cloud upload or a real host admission.
 const fixture = vi.hoisted(() => ({
-  owner: 'attachment-page-owner', empty: false, offline: false, mount: vi.fn(), registerProject: vi.fn(), inspectProject: vi.fn(),
+  owner: 'attachment-page-owner', empty: false, offline: false, photos: false, photo: vi.fn(), mount: vi.fn(), registerProject: vi.fn(), inspectProject: vi.fn(),
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
   create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
@@ -76,6 +76,12 @@ vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: 
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue,
   holdTurnFile: (file: File, where: { folderChatId: string }) => fixture.place(file, { chatId: where.folderChatId, owner: fixture.owner }) }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))
+// The phone's recent photos, only where a case shows them: one photo, and each pick reads a fresh file of it.
+vi.mock('@/mobile/phone-device/recentPhotos', () => ({
+  recentPhotosAvailable: () => fixture.photos, askForRecentPhotosOnce: async () => {}, readRecentPhotoThumbnail: async () => null,
+  readRecentPhotos: async () => fixture.photos ? [{ id: 'recent-1', version: '1', name: 'recent.png', mime_type: 'image/png' }] : [],
+  readRecentPhotoFile: fixture.photo,
+}))
 vi.mock('@/lib/voice/voice-models', async original => ({
   ...(await original<typeof import('@/lib/voice/voice-models')>()),
   createGatewayVoiceAccess: () => ({
@@ -121,7 +127,9 @@ const originalModels = {
 }
 beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
-  fixture.empty = false; fixture.offline = false; fixture.mount.mockReset().mockResolvedValue(undefined)
+  fixture.empty = false; fixture.offline = false; fixture.photos = false
+  fixture.photo.mockReset().mockImplementation(async () => new File(['recent photo bytes'], 'recent.png', { type: 'image/png' }))
+  fixture.mount.mockReset().mockResolvedValue(undefined)
   for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
   fixture.inspectProject.mockReset().mockImplementation(async ({ path }) => ({
     isDirectory: true, isGitRepo: false,
@@ -324,6 +332,31 @@ it.each([false, true])('New agent (in a group: %s): Send and Expand do not move 
     expect(composer.hasAttribute('data-phone-expanded'), step).toBe(step === 'expand')
   }
   expect(Math.round(jump * 10) / 10).toBe(0)
+})
+// A recent photo is ticked exactly while the draft holds the file it became: untick, the chip's ×, a fresh pick and the
+// first turn's send all agree with the draft.
+it('a recent photo on the New agent page is ticked exactly while its file is in the draft', async () => {
+  fixture.photos = true
+  await mount('dark')
+  await page.getByTestId('chat-composer-attach-menu').click()
+  const photo = () => host!.querySelector<HTMLButtonElement>('.gg-phone-recent-photo')
+  await until('the recent photo in the tray', () => !!photo())
+  const chips = () => host!.querySelectorAll('[data-slot="composer-attachment"]').length
+  const draft = () => composerDrafts.forKey(mobileCreationDraftKey(fixture.owner)).pending.map(item => item.file)
+  const ticked = (on: boolean, count: number, why: string) => until(why, () => photo()?.getAttribute('aria-pressed') === String(on) && chips() === count)
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked: ticked and in the draft')
+  await page.elementLocator(photo()!).click(); await ticked(false, 0, 'unticked: out of the draft')
+  expect(draft()).toEqual([])
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked again')
+  await page.elementLocator(host!.querySelector<HTMLElement>('[data-slot="composer-attachment-remove"]')!).click()
+  await ticked(false, 0, 'its chip removed: the tick goes with it')
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'a fresh pick of the same photo')
+  const sent = draft()[0]!
+  expect(sent).toBe(await fixture.photo.mock.results.at(-1)!.value)
+  await send()
+  await until('the first turn is sent', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.place).toHaveBeenCalledExactlyOnceWith(sent, expect.anything())
+  expect(fixture.photo).toHaveBeenCalledTimes(3)
 })
 it.each(['light', 'dark'] as const)('%s: New task opens its picker without a draft, retains a File and removes it without creating', async theme => {
   await mount(theme)

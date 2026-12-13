@@ -1,5 +1,6 @@
 import { act, createRef, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { readRecentPhotoFile } from '@/mobile/phone-device/recentPhotos'
 import { cdp, page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
@@ -351,6 +352,31 @@ it.each(['im', 'agent'] as const)('desktop/%s: leaves the original composer DOM 
     await capture('desktop-' + surface + '-one')
     await page.screenshot({ element: u.get('[data-slot="composer"]'), path: '__screenshots__/phone-chat-actions/' + captureStage + '/desktop-' + surface + '-composer-one.png' })
   }
+})
+
+// A recent photo is ticked exactly while the session's draft holds the file it became: untick, the chip's ×, a fresh
+// pick and the send all agree with the draft.
+it('agent: a recent photo is ticked exactly while its file is in the draft', async () => {
+  const read = vi.mocked(readRecentPhotoFile).mockImplementation(async () => new File(['recent photo bytes'], 'photo-1.png', { type: 'image/png' }))
+  const { root, onAgentSend } = await mount('agent', 'light', true)
+  const u = view(root)
+  await page.elementLocator(u.attach()).click()
+  const photo = () => root.querySelector<HTMLButtonElement>('.gg-phone-recent-photo')
+  await until('the recent photo in the tray', () => !!photo())
+  const chips = () => root.querySelectorAll('[data-slot="composer-attachment"]').length
+  const ticked = (on: boolean, count: number, why: string) => until(why, () => photo()?.getAttribute('aria-pressed') === String(on) && chips() === count)
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked: ticked and in the draft')
+  await page.elementLocator(photo()!).click(); await ticked(false, 0, 'unticked: out of the draft')
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked again')
+  await page.elementLocator(root.querySelector<HTMLElement>('[data-slot="composer-attachment-remove"]')!).click()
+  await ticked(false, 0, 'its chip removed: the tick goes with it')
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'a fresh pick of the same photo')
+  await until('the photo is uploaded and Send is ready', () => !!root.querySelector('[data-slot="composer-attachment"][data-state="done"]') && u.send()?.disabled === false)
+  await page.elementLocator(u.send()).click()
+  await vi.waitFor(() => expect(onAgentSend).toHaveBeenCalledOnce())
+  await ticked(false, 0, 'sent: the draft and the tick are empty')
+  expect(read).toHaveBeenCalledTimes(3)
+  read.mockReset()
 })
 
 it('the independent send action sends accepted files or text once without removing the paperclip', async () => {

@@ -174,7 +174,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const { addFiles, changeAttachments } = sessionAttachmentActions(attachmentState, uploads, mobile)
   const phoneTray = useSessionPhoneTray({ mobile, enabled: mobile && visibility.shown && !sending && !stopping && !quotes.composer.queuedPromptEdit,
     shown: visibility.shown, session: JSON.stringify([deviceId, sessionId]), editor, fileInput: input, addFiles,
-    draft: { holds: file => attachments.some(item => item.id === pickedIds.get(file)), remove: file => changeAttachments(attachments.filter(item => item.id !== pickedIds.get(file))) } })
+    draft: { files: attachments.flatMap(item => uploads.draftFile(item.id) ?? []), remove: file => changeAttachments(attachments.filter(item => uploads.draftFile(item.id) !== file)) } })
   useConversationComposerHandoff(sessionId, visibility.shown, editor, { addFiles, setDraftText, draftText })
   const send = sessionSubmit({ deviceId, sessionId, onSend, onBeforeSend, sending, stopping },
     { inFlight, submissionFailures, sendTarget, composerDraft, attachmentState, uploads, annotationDraft, quotes, resolvedLocale, view, slash })
@@ -311,15 +311,11 @@ function useSessionAttachmentUploads(
   return { uploads, draftPreview }
 }
 
-/** The draft attachment each picked file became, so the phone tray can tick and take back its recent photos. */
-const pickedIds = new WeakMap<File, string>()
-
 function sessionAttachmentActions({ attachmentsRef, fileSelection, setAttachments }: AttachmentState,
   uploads: SessionUploads, mobile: boolean,
 ) {
   const addFiles = (files: File[], source?: 'paste' | 'drop') => {
     for (const { id, file } of fileSelection.choose(files)) {
-      pickedIds.set(file, id)
       if (sendsCompressed('agent', source)) registerPastedScreenshot(file)
       void uploads.add({ id, name: file.name, kind: file.type.startsWith('image/') ? 'image' : 'file', mimeType: file.type, hasLocalPreview: mobile }, file)
     }

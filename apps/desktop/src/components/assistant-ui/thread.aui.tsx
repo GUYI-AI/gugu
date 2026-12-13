@@ -332,11 +332,11 @@ const ThreadSuggestionItem: FC = () => {
 function useThreadPhoneTray({ mobile, disabled, attachable, editor, picker, addFiles, files, remove }: {
   mobile: boolean; disabled: boolean; attachable: boolean
   editor: RefObject<PromptEditorRef | null>; picker: RefObject<HTMLInputElement | null>
-  addFiles: (files: File[]) => void; files: (File | undefined)[]; remove: (file: File) => void
+  addFiles: (files: File[]) => void; files: File[]; remove: (file: File) => void
 }) {
   const slot = useComposerPhoneTray();
   const tray = useSessionPhoneTray({ mobile, enabled: mobile && !disabled && (slot?.enabled ?? true), shown: true,
-    session: slot?.scope ?? 'thread', editor, fileInput: picker, addFiles, draft: { holds: (file) => files.includes(file), remove } });
+    session: slot?.scope ?? 'thread', editor, fileInput: picker, addFiles, draft: { files, remove } });
   const actions = mobile ? { expressions: tray.actions.expressions, attachment: attachable ? tray.actions.attachment : undefined } : undefined;
   return { ...tray, actions };
 }
@@ -400,7 +400,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
   });
   const dropFiles = capabilities.attachments ? addFiles : undefined;
   const phoneTray = useThreadPhoneTray({ mobile, disabled: isDisabled, attachable: capabilities.attachments, editor, picker, addFiles,
-    files: attachments.map((attachment) => attachment.file), remove: (file) => {
+    files: attachments.flatMap((attachment) => attachment.file ?? []), remove: (file) => {
       for (const attachment of attachments) if (attachment.file === file) void composer.attachment({ id: attachment.id }).remove();
     } });
   const { dataDropTypes, onDataDropped } = useSessionMentionDrop({ provider: mentionProvider, editorApiRef: editor, attachFiles: dropFiles });
