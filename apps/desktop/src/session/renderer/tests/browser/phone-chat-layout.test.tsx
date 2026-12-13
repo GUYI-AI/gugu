@@ -58,7 +58,10 @@ vi.mock('@renderer/features/sidebar/inner-sidebar-scope', async original => ({ .
 vi.mock('@/components/appSlot/hereHost', async original => ({ ...await original<object>(), HERE_HOST: 'phone' }))
 vi.mock('@renderer/features/apps/installed-apps', async original => {
   const real = await original<typeof import('@renderer/features/apps/installed-apps')>()
-  const inventory = new real.InstalledApps({ extensions: [], invalid: [] }, 'zh-CN')
+  const inventory = new real.InstalledApps({
+    extensions: [], invalid: [], icons: {}, appIcons: {}, dock: [], hiddenTabs: {},
+    disabled: [], autoUpdateOff: [], quit: [], disclosure: {}, origins: {}, openWith: {}, publishers: {},
+  }, 'zh-CN')
   inventory.appsIn = () => [
     { extensionId: 'notes-fixture', name: '排版笔记', kind: 'notes-fixture.panel', iconDataUrl: null },
     { extensionId: 'files-fixture', name: '示例文件', kind: 'files-fixture.panel', iconDataUrl: null },
