@@ -143,7 +143,10 @@ async function openFileTarget(
       throw isCurrent() && link.state() === 'down' ? new OpenOffline(error) : error
     })
     if (!isCurrent()) throw new OpenSuperseded()
-    if ((!found.success || !found.data) && link.state() === 'down') throw new OpenOffline(found)
+    // A definite answer (not there, not yours, …) is that answer even if the line dropped as it came: only a failure that
+    // names nothing (`failed`, `unavailable`, no code) is the line's.
+    const answered = 'code' in found && typeof found.code === 'string' && found.code !== 'failed' && found.code !== 'unavailable'
+    if ((!found.success || !found.data) && !answered && link.state() === 'down') throw new OpenOffline(found)
     if (!found.success || !found.data) throw Object.assign(new Error(found.error || 'File reference is unavailable'), 'code' in found && found.code ? { code: found.code } : {})
     // Access is resolved against the file's own chat; it shows where it was asked when that conversation shows the same
     // folder (`folderChatOf`) — a conversation not listed here yet is read first, never taken for another group's.

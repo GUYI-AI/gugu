@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   fileLookup: vi.fn(),
   fileLookupPending: null as Promise<void> | null,
   fileLookupFails: null as Error | null,
+  fileLookupAnswer: null as unknown,
   metadata: new Map<string, unknown>(),
 }));
 vi.mock('@/lib/fileMetadataReplica', () => ({ chatFileMetadata: { peekValue: (itemId: string) => state.metadata.get(itemId) } }));
@@ -33,6 +34,7 @@ vi.mock('@/components/appSlot/appsHere', () => ({
       state.fileLookup(request);
       if (state.fileLookupPending) await state.fileLookupPending;
       if (state.fileLookupFails) throw state.fileLookupFails;
+      if (state.fileLookupAnswer) return state.fileLookupAnswer;
       return {
         success: true,
         data: { chatId: state.fileChat, itemId: request.itemId, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png' }, choice: { kind: 'none' } },
@@ -321,6 +323,22 @@ describe('opening links in the chat shell', () => {
       link.os(true);
       await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } })).rejects.not.toBeInstanceOf(OpenOffline); });
     } finally { state.fileLookupFails = null; state.fileLookupPending = null; link.os(true); }
+  });
+
+  it('keeps a definite answer (not found) as that answer when the line drops as it comes', async () => {
+    const pending = Promise.withResolvers<void>();
+    state.fileLookupPending = pending.promise;
+    state.fileLookupAnswer = { success: false, error: 'File reference is unavailable', code: 'not-found' };
+    try {
+      await act(async () => {
+        const asking = openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } });
+        const answered = expect(asking).rejects.toSatisfy((error: unknown) => !(error instanceof OpenOffline) && !(error instanceof OpenSuperseded));
+        await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalled());
+        link.os(false);
+        pending.resolve();
+        await answered;
+      });
+    } finally { state.fileLookupAnswer = null; state.fileLookupPending = null; link.os(true); }
   });
 
   it('opens a sender inside the source group or beside the current layout when requested', async () => {
