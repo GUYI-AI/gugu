@@ -53,6 +53,9 @@ function loadFileWiring() {
     getSupabaseAnonKey: () => 'anon',
     getSupabaseUrl: () => 'https://example.test',
     subscribeBackendRecovered,
+    // @@@offline-now: main's file reads ask the system, through the egress, whether it is offline.
+    setFileReadsOffline: vi.fn(),
+    systemOnline: () => true,
     createNativeFileHost: createNativeFiles,
     registerNativeFileIpc,
     ipcMain,
