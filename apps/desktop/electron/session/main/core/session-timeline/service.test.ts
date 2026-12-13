@@ -1613,8 +1613,9 @@ describe('session timeline service', () => {
       return { file, write, events, statuses, read, turnsNow, done };
     };
 
-    it('a new session whose rollout is not written yet: the snapshot is the empty timeline, and the record arrives as batches after its cursor', async () => {
+    it('a new session whose rollout is not written yet: the snapshot is the empty timeline, and the record arrives as batches after its cursor', { timeout: 30_000 }, async ({ onTestFinished, signal }) => {
       const { write, events, statuses, read, turnsNow, done } = await codex();
+      onTestFinished(done, 10_000);
       state.rows = [row({ provider: 'codex', providerSessionId: THREAD })];
       const first = await read();
       expect(first.turns).toEqual([]);
@@ -1622,13 +1623,16 @@ describe('session timeline service', () => {
       expect(events, 'nothing came after the cursor yet').toEqual([]);
 
       await write('known');
-      await awaitFact('the record was pushed', async () => ((await turnsNow()).length > 0 && events.length > 0) || undefined);
+      // A stranded subscription must fail this case, not wait for the job or poll into the next case.
+      await awaitFact('the record was pushed', async () => {
+        signal.throwIfAborted();
+        return ((await turnsNow()).length > 0 && events.length > 0) || undefined;
+      });
       // Every push continues the snapshot: same epoch, no reset, and together they name every turn the host now holds.
       expect(events.every((result) => result.ok && result.batch.cursor.epoch === first.cursor.epoch)).toBe(true);
       const pushed = new Set(events.flatMap((result) => (result.ok ? result.batch.turns.map((turn) => turn.id) : [])));
       expect([...pushed].sort()).toEqual((await turnsNow()).sort());
       expect(statuses).toEqual([]);
-      await done();
     });
 
     it('an old session whose rollout is in a store the desktop does not know: the subscription follows the location its agent reports on resume', async () => {

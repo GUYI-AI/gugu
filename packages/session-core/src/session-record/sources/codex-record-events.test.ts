@@ -170,8 +170,46 @@ describe('a Codex record not written yet', () => {
     }
     expect(notified).toBeGreaterThan(0);
     await shows('the record read after its file was created', [['Say hello.', '文件事件']]);
-    // The timeline's own housekeeping interval aside, nothing here runs on a clock.
+    // No polling loop: a missing record has only bounded startup checks.
     expect(poll.mock.calls.filter(([, ms]) => ms !== 60_000)).toEqual([]);
+  });
+
+  it('reads the first rollout without a directory notification or a later runtime update', { timeout: 30_000 }, async ({ signal }) => {
+    directoryDelivery.enabled = false;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const s = await setup(true);
+    const { timeline, published, onError } = await awaitingTimeline(s, 'codex-quiet-first');
+    const first = timeline.getSnapshot();
+    expect(first.turns).toEqual([]);
+    await vi.advanceTimersByTimeAsync(500);
+    await s.create(meta + turnLines('turn', 'Say hello.', 'Hello.'));
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    await vi.advanceTimersByTimeAsync(500);
+    vi.useRealTimers();
+    const expected = [['Say hello.', 'Hello.']];
+    await awaitFact('first rollout delivered after startup', () => {
+      signal.throwIfAborted();
+      return published.length || undefined;
+    });
+    expect(texts(timeline.getSnapshot().turns)).toEqual(expected);
+    expect(published).toContainEqual(expected);
+    expect(timeline.getSnapshot().cursor.epoch).toBe(first.cursor.epoch);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('stops checking for a missing rollout after startup or disposal', { timeout: 30_000 }, async () => {
+    directoryDelivery.enabled = false;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const s = await setup(true);
+    const { timeline, published } = await awaitingTimeline(s, 'codex-no-record');
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(published).toEqual([]);
+    timeline.dispose();
+    const next = await awaitingTimeline(s, 'codex-disposed');
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    next.timeline.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('shows the runtime turn at once and the journaled turn in its place, with every directory notification lost', async () => {
