@@ -138,7 +138,15 @@ const watched = new WeakSet<Document>();
 function watch(doc: Document): void {
   if (watched.has(doc)) return;
   watched.add(doc);
-  doc.addEventListener('pointerdown', () => { if (lit.get()) light(null); }, true);
+  // @@@press-keeps-ring — the pointer takes over only where it moves focus. A press that leaves it on the lit row (a
+  // panel's resize handle, a scrollbar) keeps the ring: without it the next j/k would type into the message box.
+  doc.addEventListener('pointerdown', () => {
+    const before = lit.get();
+    if (!before) return;
+    doc.defaultView!.setTimeout(() => {
+      if (lit.get() === before && (!before.row || focused(doc) !== before.row)) light(null);
+    });
+  }, true);
   doc.addEventListener('focusin', (event) => {
     const now = lit.get();
     const target = event.composedPath()[0];

@@ -568,6 +568,34 @@ describe('back to the message box', () => {
     expect(screen.querySelector('.gg-region-edge')).toBeNull();
   });
 
+  describe('a press that leaves focus on the lit message', () => {
+    /** A sidebar's resize handle: as PanelResizeHandle, its drag starts on pointerdown, which keeps focus where it was. */
+    const resizeHandle = () => {
+      const handle = $('[data-region="inner-sidebar"]').appendChild(document.createElement('div'));
+      handle.dataset.panelResizeHandle = '';
+      handle.tabIndex = 0;
+      handle.style.cssText = 'height:40px;width:4px';
+      handle.addEventListener('pointerdown', (event) => event.preventDefault());
+      return handle;
+    };
+
+    it.each([
+      ['on a sidebar\'s resize handle', async () => { await userEvent.click(resizeHandle()); }],
+      ['on another list\'s scrollbar', async () => onAgentScrollbar()],
+    ])('%s keeps its ring: k walks on and types nothing', async (_, pressIt) => {
+      composer().focus();
+      await press('{Escape}');
+      expect(at()).toBe('m8');
+      await pressIt();
+      await new Promise((done) => setTimeout(done, 50));
+      expect(at()).toBe('m8');
+      expect(screen.querySelector('[data-keyboard-row]')).not.toBeNull();
+      await press('k');
+      expect(at()).toBe('m7');
+      expect(composer().textContent).toBe('');
+    });
+  });
+
   it('Escape in it goes to the newest message', async () => {
     composer().focus();
     await press('{Escape}');
