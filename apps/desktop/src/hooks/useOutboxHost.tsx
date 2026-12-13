@@ -1,4 +1,4 @@
-import { state, changed, EMPTY, publishRows, sessionInputKind, setSessionInputEnqueueCheck, SESSION_INPUT } from '@/lib/outbox/kinds/sessionInput'
+import { state, changed, EMPTY, publishRows, sessionInputKind, type SessionSend, setSessionInputEnqueueCheck, SESSION_INPUT } from '@/lib/outbox/kinds/sessionInput'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { NativeConversationReadHost } from '@/components/chat/NativeConversationReadHost'
 import { ChatSummariesHost } from '@/components/chat/ChatSummariesHost'
@@ -42,6 +42,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
   useLocalSessionDirectory(accountId, devices.find(device => device.is_current_device)?.device_id)
   const hosts = useRef<Device[]>([])
   hosts.current = [...devices, ...(phones ?? [])]
+  const checkHosts = useRef(() => {})
   useEffect(() => {
     let active = true
     const own = state()
@@ -52,6 +53,23 @@ export function OutboxHost({ accountId }: { accountId: string }) {
       return directory[deviceId]?.sessions.find(row => row.conversationId === sessionId)?.nativeInputVersion
     }
     const box = outbox()
+    let priorDevices = hosts.current, priorDirectory = liveDeviceSessions()
+    checkHosts.current = () => {
+      const directory = liveDeviceSessions()
+      // A digest, a token refresh or somebody else's host coming online is not a recovery of this lane.
+      box.kick(SESSION_INPUT, item => {
+        const { deviceId, sessionId } = item.payload as SessionSend
+        if (!deviceId) return false
+        const online = (list: Device[]) => list.some(row => row.device_id === deviceId && row.is_online)
+        const connected = (entries: typeof directory) => entries[deviceId]?.connected === true
+        const advertised = (entries: typeof directory) => entries[deviceId]?.sessions.some(row =>
+          row.conversationId === sessionId && (row.nativeInputVersion === 1 || row.nativeInputVersion === 2))
+        return online(hosts.current) && !online(priorDevices) || connected(directory) && !connected(priorDirectory)
+          || item.failure?.code === 'host-not-ready' && !!advertised(directory) && !advertised(priorDirectory)
+      })
+      priorDevices = hosts.current
+      priorDirectory = directory
+    }
     const failures = new Map<string, { description: string | null; notice: ReturnType<typeof nativeInputFailureNotice> }>()
     const clearFailure = (id: string) => {
       failures.get(id)?.notice.discard()
@@ -65,6 +83,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           if (!own.valid() || input.accountId !== accountId) return
           const previous = failures.get(input.id)
           if (status === 'queued' && previous) previous.description = null
+          if (input.retrying && previous) previous.notice.discard()
           if (status !== 'failed' || !input.failure) return
           const description = sessionInputFailureText(input.failure)
           if (previous?.description === description) return
@@ -72,7 +91,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           const notice = previous?.notice ?? nativeInputFailureNotice(accountId, sessionId, id, deviceId)
           failures.set(id, { description, notice })
           notice.begin().failed({ title: translateSessionMessage('acpFailure.sendMessage'), description, tier: 'error',
-            action: { label: translateSessionMessage('transcript.retrySend'), onClick: () => {
+            action: input.failure.code === 'send-failed' && input.failure.needsFile ? undefined : { label: translateSessionMessage('transcript.retrySend'), onClick: () => {
               if (own.valid()) void runNativeInputAction(sessionId, id, deviceId, () => box.retry(id))
             } },
           })
@@ -119,7 +138,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
         }
       }),
       box.subscribe(publishRows),
-      subscribeDeviceSessions(() => box.kick(SESSION_INPUT)),
+      subscribeDeviceSessions(checkHosts.current),
     ]
     void importLegacyWrites(accountId).then(publishRows, error =>
       rendererLogger('session/input-outbox').error({ error: String(error) }, 'Writes queued by the previous build could not be moved'))
@@ -131,6 +150,6 @@ export function OutboxHost({ accountId }: { accountId: string }) {
       if (own.accountId === accountId) { own.accountId = null; own.rows = EMPTY; changed() }
     }
   }, [accountId])
-  useEffect(() => { outbox().kick(SESSION_INPUT) }, [devices, phones])
+  useEffect(() => { checkHosts.current() }, [devices, phones])
   return <><ChatSummariesHost /><NativeConversationReadHost /></>
 }

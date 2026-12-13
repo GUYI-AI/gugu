@@ -15,6 +15,7 @@ import type { Clock } from '../connection/clock'
 import type { Link } from '../connection/link'
 import { askPeople, type Identity } from '../account/displayIdentity'
 import { rendererLogger } from '../log'
+import { announceRoomChange } from '../roomChanges'
 import { cacheFate } from './access'
 import type { CellTable, Change } from './cells'
 import { isListed, type Conversation, type NewMessage } from './conversation'
@@ -51,8 +52,6 @@ export type ListReadPorts = {
   people: (rows: Identity[], sent?: number) => Promise<void>
   /** Named without their person (@@@unnamed). */
   unnamed: (ids: readonly string[]) => void
-  /** A group's roster event with its seats: true when they were applied, so no read of the roster is owed. */
-  seated?: (group: string, roster: NonNullable<ListEvent['roster']>) => boolean
   /** The whole list is being read, came (with the account log's number it is as of), or could not be read. */
   whole: (state: 'reading' | 'failed' | { revision: string }) => void
   /** Messages to announce: only what a channel brought, once each. */
@@ -241,8 +240,9 @@ export function createListRead(at: ListReadPorts) {
     }
     const { people, unnamed } = readPeople(said.people, said.changes.map(change => change.kind === 'row' ? change.row.peer_user_id : null))
     if (people.length) void at.people(people).catch((error: unknown) => log.error({ error: String(error) }, 'the people of an event could not be stored'))
-    const changes = group !== null && said.roster && at.seated?.(group, said.roster) ? said.changes.filter(change => change.kind !== 'fact-owed') : said.changes
-    const firsts = new Set(table.write(changes).map(({ message }) => message))
+    // A group's roster is said as its conversation's channel says one: the rosters, an open line and a warm window hear it.
+    if (group !== null && said.roster) announceRoomChange(viewerId, group, 'roster', said.roster.v, said.roster.seats)
+    const firsts = new Set(table.write(said.changes).map(({ message }) => message))
     at.unnamed(unnamed)
     // A topic's messages reach every member of its group: one I do not list announces nothing.
     at.announce(said.changes.flatMap(change => change.kind === 'message' && isListed(table.get(change.id))

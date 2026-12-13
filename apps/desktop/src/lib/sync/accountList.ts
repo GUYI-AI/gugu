@@ -44,7 +44,7 @@ import { rosterKey } from './listEvents'
 import { createListRead, type Announced, type ListNotice } from './listRead'
 import { createListView } from './listView'
 import { createLocalWrites } from './localWrites'
-import { createRosters } from './rosters'
+import { createRosters, restoredRoster } from './rosters'
 import { optionalText, text } from './wire'
 
 const log = rendererLogger('sync/account')
@@ -233,7 +233,6 @@ export function createAccountList(at: {
 
   const list = createListRead({
     viewerId, table, connection: channels, link, clock: requests, people, unnamed, announce, told, behind,
-    seated: (group, { v, seats }) => rosters.seated(group, v, seats),
     server: {
       myList: ids => ask(chatDb.rpc('my_list', ids ? { p_chat_ids: [...ids] } : {})),
       isMember: async id => await ask(chatDb.rpc('is_member', { p_chat_id: id })) === true,
@@ -268,7 +267,7 @@ export function createAccountList(at: {
     read: ids => ask(chatDb.rpc('list_rosters', { p_chat_ids: [...ids] })),
     changed: ids => announceRosterCells(viewerId, ids),
     moved: changes => announceRosterChanges(viewerId, changes),
-    store: rooms => void storeRosters(repository, rooms).catch(failed('rosters could not be stored')),
+    store: rooms => storeRosters(repository, rooms).catch((error: unknown) => { failed('rosters could not be stored')(error); throw error }),
   })
 
   const accountLog = createAccountLog({
@@ -313,9 +312,9 @@ export function createAccountList(at: {
   const onPush = (): void => accountLog.wake(null)
 
   const stored = repository.snapshot()
-  table.restore(stored.chat.map(row => row.value), new Map<string, unknown>([
-    ...stored.roster.map(row => [rosterKey(row.id), row.value] as const),
-    ...stored.chat.flatMap(({ id, value, alias }) => alias === null ? [] : [[aliasKey({ chat_id: id, peer_user_id: value.peer_user_id }), alias] as const]),
+  table.restore(stored.chat.map(row => row.value), new Map<string, { value: unknown; v?: string; owed?: string }>([
+    ...stored.roster.map(({ id, value }) => [rosterKey(id), restoredRoster(value)] as const),
+    ...stored.chat.flatMap(({ id, value, alias }) => alias === null ? [] : [[aliasKey({ chat_id: id, peer_user_id: value.peer_user_id }), { value: alias }] as const]),
   ]))
   const stops = [
     table.subscribe((keys) => { leaving(keys); for (const key of keys) if (table.get(key)) inView(key) }),

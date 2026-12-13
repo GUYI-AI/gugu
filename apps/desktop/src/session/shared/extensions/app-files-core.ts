@@ -644,16 +644,13 @@ async function asListed(token: string, row: ItemRow, actor: string): Promise<Ite
  * from macOS, an emoji, an invisible character), so a path means one thing whoever asks. `actor` = the agent, or the person
  * themselves. The rows it lists carry no epoch, so each is read again by its id.
  */
-async function itemsByPath(token: string, chatId: string, path: string, actor: string): Promise<ItemRow[]> {
+async function itemsByPath(token: string, chatId: string, path: string, actor: string, preview?: PreviewFolders): Promise<ItemRow[]> {
   const parts = path.split('/').map((part) => part.trim()).filter(Boolean);
   const named = parts.pop();
   if (named === undefined) return [];
-  return itemsNamed(token, chatId, named, actor, parts.join('/'));
-}
-
-/** The chat's items named `name` (by the database's own rule, `p_exact`): in `folder` (a path, '' the top), or anywhere in the chat when it is not given. */
-async function itemsNamed(token: string, chatId: string, name: string, actor: string, folder?: string): Promise<ItemRow[]> {
-  const found = await agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: name, ...(folder !== undefined ? { p_folder: folder } : {}), p_exact: true }).catch(
+  const folder = parts.join('/');
+  const list = () => agentRows(token, 'workspace_list_as', { p_chat_id: chatId, p_as_user_id: actor, p_name: named, p_folder: folder, p_exact: true });
+  const found = await (preview && folder ? previewList(preview, actor, folder, list) : list()).catch(
     (error: unknown) => {
       if (error instanceof AppFileError && error.code === 'not-found') return [];
       throw error;
@@ -764,6 +761,7 @@ async function agentRows(token: string, name: string, args: Record<string, unkno
   const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc(name, args);
   // Its doors say not-a-member and not-found in one sentence each, on purpose (a chat it is not in is not there); the
   // folder's (子文件夹, gugu-supabase 20261016012659) say their code in hint — deleting what someone else made among them.
+  if (error?.hint === 'workspace_folder_not_found') throw new MissingFolder('not-found', error.message);
   if (error) throw new AppFileError(codeOf(error), error.message,
     error.hint === 'file_upload_needed' ? { reason: 'upload-needed' } : folderRuleDetail(error.hint, error.details));
   return (Array.isArray(data) ? data : data ? [data] : []) as ItemRow[];
@@ -1326,18 +1324,24 @@ async function openAppInChat(this: { groupFile(chatId: string | undefined, itemI
   if (!candidate) throw new AppFileError('invalid', `${manifest.id}.${tab.name} does not open ${name} in a chat`);
   const { token, userId } = await platform.account();
   const folder = appDataFolder(manifest.id);
-  const inFolder = () => itemsByPath(token, chatId, `${folder}/${name}`, userId);
-  const found = (await inFolder()).find((item) => item.kind !== 'folder') ?? await legacyAppFile(runtime, token, chatId, manifest.id, name, userId, existingOnly);
-  if (existingOnly) return { files: found ? [{ itemId: found.id, name: found.filename, displayName: found.filename }] : [] };
-  const row = found ?? await madeOnce(token, name, userId, inFolder, async () => insertDocument(token, { chatId, name,
-      content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId: await folderIdFor(token, chatId, folder, userId) }, userId));
+  let row = await appDataFile(runtime, token, chatId, manifest.id, name, userId, existingOnly);
+  if (existingOnly) return { files: row ? [{ itemId: row.id, name: row.filename, displayName: row.filename }] : [] };
+  if (!row) {
+    const parentId = await folderIdFor(token, chatId, folder, userId);
+    row = await madeOnce(token, name, userId, () => itemsByPath(token, chatId, `${folder}/${name}`, userId),
+      () => insertDocument(token, { chatId, name, content: contentTypeOf(name) === 'application/json' ? '{}' : '', sourceMessageIds: [], parentId }, userId));
+  }
   return { open: { ...(await this.groupFile(chatId, row.id)), choice: { kind: 'one', candidate } } };
 }
 
-/** A chat's App data file from before `.appdata`, by its name anywhere: the first one made, moved into the App's folder only on an explicit App open. */
-async function legacyAppFile(runtime: AppFileRuntime, token: string, chatId: string, appId: string, name: string, actor: string, existingOnly: boolean): Promise<ItemRow | null> {
-  // Another App's `.appdata` folder keeps its own file of that name.
-  const [first, ...others] = (await itemsNamed(token, chatId, name, actor)).filter((item) => item.kind !== 'folder' && !String(item.path ?? '').startsWith('.appdata/'))
+// A chat that has never opened this App has no data folder to list. Ask once by exact name across the chat
+// (including legacy copies). Only a file directly in this App's folder takes precedence over the oldest legacy one.
+async function appDataFile(runtime: AppFileRuntime, token: string, chatId: string, appId: string, name: string, actor: string, existingOnly: boolean): Promise<ItemRow | null> {
+  const matches = (await listedRows(token, { p_chat_id: chatId, p_as_user_id: actor, p_name: name, p_exact: true })).filter((item) => item.kind !== 'folder');
+  const folder = appDataFolder(appId).toLowerCase();
+  const own = matches.find((item) => item.path.toLowerCase() === `${folder}/${item.filename.toLowerCase()}`);
+  if (own) return own;
+  const [first, ...others] = matches.filter((item) => !item.path.toLowerCase().startsWith('.appdata/'))
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || a.id.localeCompare(b.id));
   if (!first || existingOnly) return first ?? null;
   runtime.platform.warn('App data file moved into its .appdata folder', { app: appId, chat: chatId, name, moved: first.id, from: first.path ?? null, others: others.map((item) => item.id) });
@@ -1653,16 +1657,38 @@ async function appFileDocumentPlace(runtime: AppFileRuntime, itemId: string): Pr
   return row && row.kind !== 'folder' ? { chatId: row.chat_id, path: row.path } : null;
 }
 
+class MissingFolder extends AppFileError {}
+export type PreviewFolders = Map<string, number | Promise<boolean>>;
+
+// A page may request many different files of one absent directory. Share the first *listing*, not the file:
+// other names still get their own answer if the folder exists. A new document or registration starts afresh.
+async function previewList(scope: PreviewFolders, actor: string, folder: string, list: () => Promise<ItemRow[]>): Promise<ItemRow[]> {
+  const key = actor + '/' + folder;
+  const prior = scope.get(key);
+  if (prior instanceof Promise) return await prior ? list() : [];
+  if (prior !== undefined && prior > Date.now()) return [];
+  const rows = list();
+  const present = rows.then(() => true, (error: unknown) => !(error instanceof MissingFolder));
+  scope.set(key, present);
+  if (scope.size > 64) scope.delete(scope.keys().next().value!);
+  const exists = await present;
+  if (scope.get(key) === present) {
+    if (exists) scope.delete(key);
+    else scope.set(key, Date.now() + 60_000);
+  }
+  return rows;
+}
+
 /**
  * A file a document's page names beside it (`<img src="shots/a.png">`), by its path from the top of the same chat's
  * folder, read as the signed-in person: the database finds it only for a member (`workspace_list_as`), and its bytes
  * come through the one resolver an opened file's do (in the cloud, or fetched from the machine that keeps it). Null:
  * no such file. A file kept on a machine that is off is said as such, before any byte is asked for.
  */
-async function readBesideAppDocument(runtime: AppFileRuntime, chatId: string, path: string): Promise<BesideDocument | null> {
+async function readBesideAppDocument(runtime: AppFileRuntime, chatId: string, path: string, preview: PreviewFolders): Promise<BesideDocument | null> {
   const { platform } = runtime;
   const { token, userId } = await platform.account();
-  const rows = (await itemsByPath(token, chatId, path, userId)).filter((row) => row.kind !== 'folder');
+  const rows = (await itemsByPath(token, chatId, path, userId, preview)).filter((row) => row.kind !== 'folder');
   if (rows.length === 0) return null;
   if (rows.length > 1) throw new AppFileError('ambiguous', `More than one file is at ${path}`);
   const row = rows[0]!;

@@ -323,8 +323,8 @@ export default {
     "terminalTitle": "终端",
     "terminalSub": "习惯用命令行操作 Claude Code 或 Codex？开启后可以继续在终端里使用。",
     "terminalToggle": "启用终端",
-    "tourChoiceTitle": "建第一个智能体",
-    "tourChoiceSub": "带你建一个群，在群里说一件事，智能体就建好并开始干活。",
+    "tourChoiceTitle": "新建第一个智能体",
+    "tourChoiceSub": "先新建群聊，再在群里描述任务。咕咕会为你新建智能体并启动任务。",
     "tourChoiceStart": "开始",
     "tourChoiceSkip": "跳过导览",
     "skip": "跳过",
@@ -384,9 +384,9 @@ export default {
       "noMachines": "此账号下暂无机器。在电脑上安装咕咕并登录同一账号后，其中的文件夹将显示在此处。"
     },
     "machines": {
-      "loading": "正在读取机器…",
-      "empty": "此账号下暂无机器。在电脑上安装咕咕并登录同一账号后，该机器将显示在此处。",
-      "loadFailed": "读取机器列表失败",
+      "loading": "正在读取设备列表…",
+      "empty": "此账号下暂无设备。在电脑上安装咕咕并登录同一账号后，该设备将显示在此处。",
+      "loadFailed": "读取设备列表失败",
       "sessionCount": "{{count}} 个智能体",
       "online": "在线",
       "offline": "离线"
@@ -467,11 +467,11 @@ export default {
       "byMobile": "手机端"
     },
     "create": {
-      "pickMachine": "选择机器",
+      "pickMachine": "选择设备",
       "welcome": "在 {{machine}} 上新建智能体",
       "placeholder": "输入任务内容",
       "project": "文件夹",
-      "harness": "Harness",
+      "harness": "引擎",
       "model": "模型",
       "permission": {
         "plan": { "name": "只出方案", "desc": "仅生成方案，不执行工具" },
@@ -483,7 +483,7 @@ export default {
       },
       "effort": "推理档",
       "permissionLabel": "权限档",
-      "lastUsedDropped": "上次使用的{{items}}在此机器上不可用，已恢复默认。",
+      "lastUsedDropped": "所选设备无法使用上次的{{items}}，已恢复默认。",
       "lastUsedJoiner": "、",
       "modelDefault": "默认",
       "modelDefaultHint": "未指定时使用该 harness 的默认模型",
@@ -493,11 +493,11 @@ export default {
       "modelGuguAllHidden": "咕咕模型已在设置中全部关闭",
       "modelHarnessState": {
         "ready": "此组暂无可选项",
-        "auth-required": "该 harness 在该设备上尚未登录，请在电脑上登录后重试",
-        "not-installed": "该设备未安装此 harness",
-        "unsupported": "此 harness 不支持读取模型列表",
+        "auth-required": "此设备上的引擎尚未登录，请在电脑上登录后重试",
+        "not-installed": "该设备未安装此引擎",
+        "unsupported": "此引擎不支持读取模型列表",
         "unknown": "该设备尚未完成检测，请稍后重试",
-        "unavailable": "此 harness 无法在该设备上启动"
+        "unavailable": "此引擎无法在该设备上启动"
       },
       "harnessStatus": {
         "not-detected": "未安装",
@@ -506,7 +506,7 @@ export default {
       },
       "blocked": {
         "loading": "正在读取此机器上的文件夹…",
-        "no_usable_harness": "此机器上没有可用的 harness。",
+        "no_usable_harness": "所选设备上没有可用的引擎。",
         "pick_harness": "请先选择可用的 harness。"
       },
       "creating": "正在该设备上创建智能体",

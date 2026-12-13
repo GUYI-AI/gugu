@@ -107,6 +107,9 @@ import {
 
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
+// The first roster read is immediate. Each miss, including the last, consumes one delay.
+const ROSTER_BINDING_ATTEMPTS = 20;
+const ROSTER_BINDING_POLL_MS = 100;
 const autonomyDebugLogger = log.child({ scope: 'autonomy-debug' });
 
 class LocalSessionGenerationStaleError extends Error {
@@ -1364,7 +1367,7 @@ export class LocalSessionProvider implements SessionProvider {
     pty: Pty,
     admission: LocalSessionAdmission,
   ): Promise<void> {
-    for (let attempt = 0; attempt < 20; attempt += 1) {
+    for (let attempt = 0; attempt < ROSTER_BINDING_ATTEMPTS; attempt += 1) {
       if (this.ptysBySession.get(ptySessionId) !== pty) {
         throw new LocalSessionGenerationStaleError(
           `session-page local-session PTY became stale before identity binding for ${session.id}`,
@@ -1390,9 +1393,10 @@ export class LocalSessionProvider implements SessionProvider {
         });
         return;
       }
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, ROSTER_BINDING_POLL_MS));
     }
-    throw new Error(`session-page agent roster binding not found for ${session.id} after 2 seconds`);
+    const waitSeconds = ROSTER_BINDING_ATTEMPTS * ROSTER_BINDING_POLL_MS / 1_000;
+    throw new Error(`session-page agent roster binding not found for ${session.id} after ${waitSeconds} seconds`);
   }
 
   private detachPty(ptySessionId: string): void {

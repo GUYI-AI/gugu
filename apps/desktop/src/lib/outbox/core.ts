@@ -92,7 +92,9 @@ export interface OutboxKind<P = unknown, R = unknown> {
    * Runs before each attempt, outside its deadline ("can it start" is not "did it answer"): the item to send this time
    * (a recipient resolved, a session made ready). Throwing fails the attempt like send.
    */
-  prepare?(item: OutboxItem<P>): Promise<OutboxItem<P>>
+  prepare?(item: OutboxItem<P>, signal: AbortSignal): Promise<OutboxItem<P>>
+  /** Show a recovery in flight instead of its last failure; the durable failed row still has one try per return. */
+  showRetry?: boolean
   /** What a write whose dependency failed says (default: the dependency's own words). */
   blocked?(item: OutboxItem<P>, dependency: OutboxItem): string
   /** The target cannot take writes now (its host is offline): the lane waits for kick(kind) without spending an attempt. */
@@ -148,7 +150,7 @@ export interface Outbox {
    */
   answered(id: string): Promise<void>
   /** A kind's target became ready: drain its lanes and send its unreachable failures again. */
-  kick(kind?: string): void
+  kick(kind?: string, matches?: (item: OutboxItem) => boolean): void
   /** The account whose rows are loaded, once they are. */
   loaded(): Promise<string | null>
   accountId(): string | null
@@ -230,7 +232,7 @@ export function createOutbox(deps: {
     const restarted: OutboxItem[] = []
     for (const row of rows) {
       // A write that died in flight is sent again: the id makes the replay harmless. A start is itself a sign the target
-      // may be back, so an unreachable failure from the last run goes again too (still shown failed until confirmed).
+      // may be back, so an unreachable failure from the last run gets one more attempt.
       // A write held by a queue this build no longer has (a composer queue before its host held it) goes now: its host waits it.
       const item = row.state === 'sending' || (row.state as string) === 'held' ? { ...row, state: 'queued' as const }
         : (row.state === 'waiting' || row.state === 'failed' && row.failure?.reason === 'unreachable') && row.retryAt !== 0 ? { ...row, retryAt: 0 } : row
@@ -336,16 +338,17 @@ export function createOutbox(deps: {
 
   async function attempt(item: OutboxItem, kind: OutboxKind, gen: number): Promise<void> {
     const background = item.state === 'failed'
-    // A failed write being sent again in the background keeps showing failed until it is confirmed.
-    const sending: OutboxItem = background ? { ...item, retryAt: undefined } : { ...item, state: 'sending', retryAt: undefined }
-    if (background) { items.set(item.id, sending); publish() } else await put(sending)
+    // Do not start a new on-disk retry budget for one recovery event.
+    const sending: OutboxItem = { ...item, state: background && !kind.showRetry ? 'failed' : 'sending', retryAt: undefined }
+    if (background) { items.set(item.id, sending); publish(); if (kind.showRetry) notify(sending) } else await put(sending)
+    if (!current(gen) || discarding.has(item.id) || !items.has(item.id)) return
     const controller = new AbortController(), begunAt = returns
     inflight.set(item.id, controller)
     const aborted = new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }))
     aborted.catch(() => undefined)
     let timer: ReturnType<typeof setTimeout> | undefined, result: unknown, error: unknown, ok = false
     try {
-      const prepared = kind.prepare ? await Promise.race([kind.prepare(sending), aborted]) : sending
+      const prepared = kind.prepare ? await Promise.race([kind.prepare(sending, controller.signal), aborted]) : sending
       const timeoutMs = typeof kind.timeoutMs === 'function' ? kind.timeoutMs(prepared) : kind.timeoutMs === undefined ? OUTBOX_TIMEOUT_MS : kind.timeoutMs
       if (timeoutMs !== null) timer = setTimeout(() => controller.abort(new OutboxTimeout(timeoutMs / 1000)), timeoutMs)
       result = await Promise.race([Promise.resolve().then(() => kind.send(prepared, controller.signal)), aborted])
@@ -381,7 +384,7 @@ export function createOutbox(deps: {
     // The link came back while it was out: it went with the old connection, and what goes on a return goes now. No try counted.
     if (failure.reason === 'unreachable' && begunAt !== returns) {
       backoff.done(item.id)
-      await put({ ...live, retryAt: 0, failure, ...(background ? {} : { state: 'waiting' as const }) })
+      await put({ ...live, retryAt: 0, failure, state: background ? 'failed' : 'waiting' })
       return
     }
     if (failure.reason !== 'unreachable' || background || attempts >= OUTBOX_MAX_ATTEMPTS) {
@@ -404,11 +407,11 @@ export function createOutbox(deps: {
   let returns = 0
 
   /** Recovery: everything waiting goes now, every unreachable failure goes again. */
-  function recover(kind?: string): void {
+  function recover(kind?: string, matches?: (item: OutboxItem) => boolean): void {
     if (!account) return
     const due: OutboxItem[] = []
     for (const item of items.values()) {
-      if (kind && item.kind !== kind) continue
+      if (kind && item.kind !== kind || matches && !matches(item)) continue
       if (item.state === 'waiting' || item.state === 'failed' && item.failure?.reason === 'unreachable' && item.retryAt !== 0) {
         backoff.done(item.id)
         served.delete(item.id)
@@ -518,7 +521,7 @@ export function createOutbox(deps: {
     async retry(id) {
       const item = items.get(id)
       if (!item || item.state !== 'failed' || discarding.has(id)) return
-      await put({ ...item, state: 'queued', attempts: 0, failure: undefined, retryAt: undefined })
+      await put({ ...item, state: 'queued', attempts: 0, failure: kindOf(item)?.showRetry ? item.failure : undefined, retryAt: undefined })
       link.acted()
       pump()
     },
@@ -573,7 +576,7 @@ export function createOutbox(deps: {
         check()
       })
     },
-    kick: (kind) => recover(kind),
+    kick: recover,
     loaded: () => loading,
     accountId: () => account,
     dispose() {
