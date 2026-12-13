@@ -3,6 +3,7 @@ import type { ILink } from '@xterm/xterm';
 // Lookbehind on `:` keeps URLs (`https://...`) with WebLinksAddon.
 const FILE_PATH_PATTERN =
   '(?<![\\w\\-./@:])(~/|/|\\.{1,2}/)?(?:[\\w\\-.@]+/)+[\\w\\-.@]+\\.[a-zA-Z][a-zA-Z0-9]{0,9}\\b';
+const COMPLETE_FILE_PATH = new RegExp(`^${FILE_PATH_PATTERN}$`);
 const URL_PROTOCOL_PATTERN = /[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 const MAX_WRAPPED_LINE_LENGTH = 4096;
 
@@ -156,7 +157,8 @@ function expandHardLineBreakPathContinuations(
 
 function endsWithPathContinuation(text: string): boolean {
   const fragment = trailingToken(text);
-  return fragment.includes('/') && !isEmbeddedInUrl(text, text.length - fragment.length);
+  // A hard newline between file names (for example, git diff --name-only) is not a wrap.
+  return fragment.includes('/') && !COMPLETE_FILE_PATH.test(fragment) && !isEmbeddedInUrl(text, text.length - fragment.length);
 }
 
 function startsWithPathContinuation(text: string): boolean {
