@@ -4,7 +4,7 @@ import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { AccountImRepository } from '../lib/imRepository'
 import { subscribeRoomChanges } from '../lib/roomChanges'
 import { conversationRoster } from '../lib/conversationChannel'
-import { rosterVersion } from '../lib/rosterChanges'
+import { heldRoster, onRosterCells, rosterVersion, subscribeRosterChanges } from '../lib/rosterChanges'
 import { chatService } from '../lib/chat'
 import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
@@ -32,10 +32,19 @@ export async function refreshConversationWindow(options: {
 
 export function useChatWindowCache(accountId: string | null, chats: { current: readonly ChatItem[] }) {
   const cache = useMemo(() => new ChatWindowCache(accountId, id => chats.current.find(row => row.id === id)?.kind === 'group',
-    id => accountId ? conversationRoster(accountId, id) : null, id => accountId ? rosterVersion(accountId, id) : -1), [accountId, chats])
+    id => accountId ? conversationRoster(accountId, id) : null, (id) => {
+      if (!accountId) return { known: -1 }
+      const held = heldRoster(accountId, id)
+      return { known: rosterVersion(accountId, id), ...(held ? { held: { v: held.v, ids: held.seats.map(seat => seat.user_id) } } : {}) }
+    }), [accountId, chats])
   useEffect(() => {
-    const stop = subscribeRoomChanges((viewer, chatId, kind, v, seats) => { if (viewer === accountId && kind === 'roster') cache.rosterSaid(chatId, v, seats) })
-    return () => { stop(); cache.clearReadSeeds() }
+    const stops = [
+      subscribeRoomChanges((viewer, chatId, kind, v, seats) => { if (viewer === accountId && kind === 'roster') cache.rosterSaid(chatId, v, seats) }),
+      // The roster cell moved some other way (a whole read): seeds behind it follow, or are not drawn.
+      subscribeRosterChanges((viewer, changes) => { if (viewer === accountId) for (const chatId of new Set(changes.map(change => change.chatId))) cache.rosterMoved(chatId) }),
+      onRosterCells((viewer, chatIds) => { if (viewer === accountId) for (const chatId of chatIds) cache.rosterMoved(chatId) }),
+    ]
+    return () => { for (const stop of stops) stop(); cache.clearReadSeeds() }
   }, [accountId, cache])
   return { cache, subscribeChatWindow: cache.subscribe }
 }

@@ -1,6 +1,6 @@
 import { displayIdentityFromRow, identityFromRow, profileFromRow } from './displayIdentity'
 import { isStoredConversation } from './sync/conversation'
-import { isStoredRoster } from './sync/listAnswers'
+import { isStoredRoster, mergeStoredRoster, type StoredRoster } from './sync/listAnswers'
 import { takeOver } from './sync/olderList'
 import { createIndexedDbHandle, requestResult, transactionDone, type IndexedDbHandle } from './indexedDbHandle'
 import { rendererLogger } from './log'
@@ -274,6 +274,9 @@ function cloneMemoryStores(source: MemoryStores): MemoryStores {
   return Object.fromEntries(IM_STORE_NAMES.map((name) => [name, new Map(source[name])])) as MemoryStores
 }
 
+/** A roster row written over the one stored (@@@roster-row-merge). */
+const mergedRoster = (stored: LocalImRow | undefined, row: LocalImRow): LocalImRow => ({ ...row, value: mergeStoredRoster(stored?.value, row.value as StoredRoster) })
+
 function applyMemoryOperations(stores: MemoryStores, operations: readonly LocalImDbOperation[]): void {
   for (const operation of operations) {
     if (operation.type === 'clearAccount') {
@@ -285,7 +288,8 @@ function applyMemoryOperations(stores: MemoryStores, operations: readonly LocalI
     }
     if (operation.type === 'put') {
       assertId(operation.value.accountId, 'row.accountId')
-      stores[operation.store].set(serializeKey(keyForRow(operation.store, operation.value)), cloneRow(operation.value))
+      const key = serializeKey(keyForRow(operation.store, operation.value))
+      stores[operation.store].set(key, cloneRow(operation.store === 'roster' ? mergedRoster(stores.roster.get(key), operation.value) : operation.value))
       continue
     }
     stores[operation.store].delete(serializeKey(operation.key))
@@ -521,6 +525,12 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
             if (operation.type === 'clearAccount') {
               assertId(operation.accountId, 'accountId')
               for (const store of IM_STORE_NAMES) deleteAccountRows(transaction.objectStore(store), operation.accountId)
+            } else if (operation.type === 'put' && operation.store === 'roster') {
+              // Read, merge and write in this transaction: another window's write is not lowered (@@@roster-row-merge).
+              assertId(operation.value.accountId, 'row.accountId')
+              const store = transaction.objectStore('roster'), value = operation.value
+              const held: IDBRequest<unknown> = store.get(keyForRow('roster', value))
+              held.onsuccess = () => { store.put(mergedRoster(held.result as LocalImRow | undefined, value)) }
             } else if (operation.type === 'put') {
               assertId(operation.value.accountId, 'row.accountId')
               transaction.objectStore(operation.store).put(operation.value)

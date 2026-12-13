@@ -30,6 +30,21 @@ export const isStoredRoster = (value: unknown): value is StoredRoster => {
     && (typeof room.v === 'number' && Array.isArray(room.seats) || room.v === undefined && room.seats === undefined && typeof room.owed === 'number')
 }
 
+/**
+ * @@@roster-row-merge - what a roster row on disk becomes when another is written over it, whoever writes it (each window
+ * of the account writes the same database): the known version (v or owed) only goes up, and a roster is never lost to a
+ * row without one. The newer roster stands; a newer version past it is owed.
+ */
+export function mergeStoredRoster(stored: unknown, next: StoredRoster): StoredRoster {
+  if (!isStoredRoster(stored) || stored.chat_id !== next.chat_id) return next
+  const known = (row: StoredRoster) => Math.max('v' in row ? row.v : -1, row.owed ?? -1)
+  const rosterOf = (row: StoredRoster): Roster | null => 'seats' in row ? { chat_id: row.chat_id, v: row.v, seats: row.seats } : null
+  const old = rosterOf(stored), now = rosterOf(next)
+  const room = old && (!now || old.v > now.v) ? old : now
+  const owed = Math.max(known(stored), known(next))
+  return room ? (owed > room.v ? { ...room, owed } : room) : { chat_id: next.chat_id, owed }
+}
+
 /** @@@unnamed - an answer's people, and whom it names without them: what names them is drawn, without their name, and they are read by id. */
 export function readPeople(raw: readonly unknown[], named: readonly (string | null)[]): { people: Identity[]; unnamed: string[] } {
   const people = peopleFromRows(raw), ids = new Set<string | null>(people.map(person => person.id))

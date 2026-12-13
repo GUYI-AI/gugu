@@ -22,9 +22,13 @@ const NO_SEED = Object.freeze({ memberReadSeqs: Object.freeze({}), memberJoinSeq
 
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
 export class ChatWindowCache extends Map<string, MessageItem[]> {
-  /** `rosterOf`: the roster version a conversation's line has its reads as of (conversationRoster); `known`: the newest the account has (rosterVersion). */
+  /**
+   * `rosterOf`: the roster version a conversation's line has its reads as of (conversationRoster). `account`: the newest
+   * roster version the account has of it (rosterVersion), and who sits there as held, at its version (heldRoster).
+   */
   constructor(private readonly accountId: string | null = null, private readonly isGroup: (id: string) => boolean = () => false,
-    private readonly rosterOf: (id: string) => number | null = () => null, private readonly known: (id: string) => number = () => -1) { super() }
+    private readonly rosterOf: (id: string) => number | null = () => null,
+    private readonly account: (id: string) => { known: number; held?: { v: number; ids: readonly string[] } } = () => ({ known: -1 })) { super() }
   // Display only. Never feed a prior opening's reads into the new opening's monotone merge.
   private readonly readSeeds = new Map<string, Pick<ConversationSnapshot, 'memberReadSeqs' | 'memberJoinSeqs'>>()
   /** The roster version a closed window's seed is as of: its line's when it closed. */
@@ -45,6 +49,24 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     this.publish(chatId)
   }
   /** `written`: this opening's line has written its reads. */
+  /**
+   * The account's roster of a room moved (a whole read, a head event). A seed behind it that this opening's line has not
+   * replaced follows who sits there now: those who left go at once; one it cannot follow (someone came, whose read and
+   * join point a whole read does not say, or seats not held at that version) is not drawn until the line writes.
+   */
+  rosterMoved(chatId: string): void {
+    const seed = this.readSeeds.get(chatId), at = this.seedRosters.get(chatId)
+    if (!seed || at === undefined || this.histories.get(chatId)?.written) return
+    const { known, held } = this.account(chatId)
+    if (at >= known) return
+    const sits = held?.v === known ? new Set(held.ids) : null
+    if (sits && [...sits].every(id => id === this.accountId || id in seed.memberReadSeqs)) {
+      const kept = (map: Record<string, number>) => Object.fromEntries(Object.entries(map).filter(([id]) => sits.has(id)))
+      this.readSeeds.set(chatId, { memberReadSeqs: kept(seed.memberReadSeqs), memberJoinSeqs: kept(seed.memberJoinSeqs) })
+      this.seedRosters.set(chatId, known)
+    }
+    this.publish(chatId)
+  }
   private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; written?: boolean; receipts: Set<string>; peopleRead: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()
   override set(chatId: string, rows: MessageItem[]): this {
@@ -105,7 +127,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     // A closed window's seed is drawn only as of the newest roster the account knows: one a whole read moved past, or a
     // seat its line never took, is not drawn until this opening's line writes.
     const at = this.seedRosters.get(chatId)
-    const { memberReadSeqs, memberJoinSeqs } = (entry.written || at === undefined || at >= this.known(chatId) ? this.readSeeds.get(chatId) : undefined) ?? NO_SEED
+    const { memberReadSeqs, memberJoinSeqs } = (entry.written || at === undefined || at >= this.account(chatId).known ? this.readSeeds.get(chatId) : undefined) ?? NO_SEED
     if (viewport.shared !== shared || viewport.snapshot?.messageWindow !== window.getSnapshot() || viewport.snapshot.memberReadSeqs !== memberReadSeqs) {
       viewport.shared = shared
       viewport.snapshot = { ...shared, memberReadSeqs, memberJoinSeqs, messageWindow: window.getSnapshot() }

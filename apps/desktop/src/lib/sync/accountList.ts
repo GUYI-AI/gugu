@@ -279,7 +279,7 @@ export function createAccountList(at: {
     read: ids => ask(chatDb.rpc('list_rosters', { p_chat_ids: [...ids] })),
     changed: ids => announceRosterCells(viewerId, ids),
     moved: changes => announceRosterChanges(viewerId, changes),
-    store: rooms => void storeRosters(repository, rooms).catch(failed('rosters could not be stored')),
+    store: rooms => storeRosters(repository, rooms).catch((error: unknown) => { failed('rosters could not be stored')(error); throw error }),
   })
 
   const accountLog = createAccountLog({

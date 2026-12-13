@@ -8,7 +8,7 @@ import { askPeople, identityFromRow, profileFromRow, type Identity, type Profile
 import { recordImTransaction } from './perfCounters'
 import { clearMessageWindows } from './messageWindows'
 import type { Conversation } from './sync/conversation'
-import type { StoredRoster } from './sync/listAnswers'
+import { mergeStoredRoster, type StoredRoster } from './sync/listAnswers'
 import { rendererLogger } from './log'
 import { initializeMessages, ingestMessages, retireClosedMessageAccount } from './messageIngest'
 import { messageWindow } from './messageWindows'
@@ -437,7 +437,7 @@ function applyOperations(
     }
     return rows
   }
-  for (const operation of operations) {
+  for (let operation of operations) {
     if (operation.type === 'clearAccount') {
       for (const store of IM_STORE_NAMES) {
         edits.set(store, new Map())
@@ -450,6 +450,7 @@ function applyOperations(
     const key = JSON.stringify(operation.type === 'put' ? keyForRow(operation.value) : operation.key)
     if (operation.type === 'put') {
       const existing = rows.get(key)
+      if (operation.store === 'roster') operation = { ...operation, value: { ...operation.value, value: mergeStoredRoster(existing?.value, operation.value.value as StoredRoster) } }
       if (existing && JSON.stringify(existing) === JSON.stringify(operation.value)) continue
       // @@@one-row-object: the snapshot holds the value it was handed (frozen below), not a clone of it — an identity
       // the projection read is then one object in both. Writers hand over values they no longer change.

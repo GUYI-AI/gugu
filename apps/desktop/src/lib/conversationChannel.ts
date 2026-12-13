@@ -77,10 +77,15 @@ export function readConversationEvent(chatId: string, event: string, payload: un
 
 type ConversationPorts = {
   /**
-   * Read the conversation once (open_chat), landing what it answers; resolves to the number and room versions it is as of.
-   * `roster`: the version it must be as of for its members and reads to be taken (an older answer lands its rows only).
+   * Read the conversation once (open_chat), landing its rows; resolves to the number and room versions it is as of.
+   * `roster`: the version it must be as of (@@@roster-floor); an older one is not taken.
    */
   open: (roster: number) => Promise<{ ev: number; room: RoomVersions }>
+  /**
+   * The last open's members and reads are who sits now: said only once it is caught up (@@@caught-up). One behind what
+   * is known lands its rows only, and no membership it cannot confirm is drawn.
+   */
+  take?: () => void
   /** The newest roster version the account has of it, with the window closed too and across a sign-in (rosterVersion). */
   floor?: () => number
   /** Settles once the account's store is open, so `floor` says what it holds (its rosters restored, its events bound). */
@@ -213,17 +218,20 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     early = []
     if (overflowed) { drop(said); overflowed = false; answering = true; void reopen() }
     else if (caughtUp(said) !== 'yes') {
-      // Not caught up: its rows and its own members and reads stand, what came stays kept, and it is read again.
+      // Not caught up: its rows stand, not its members and reads; what came stays kept, and it is read again.
       early = said
       answering = true
       if (caughtUp(said) === 'older') throw new OlderAnswer(`${rooms.roster} behind what is known`)
       for (const one of said) if ('room' in one && one.room === 'roster') owe(one.v)
       void reopen()
-    } else for (const [i, one] of said.entries()) {
-      if (answering) { early = said.slice(i); break } // a roster it could not carry on from after all: the rest waits
-      if ('read' in one) ports.read(...one.read)
-      else if (one.room === 'roster' && one.v <= rooms.roster) { if (one.seats) ports.room('roster', one.v, one.seats, true) }
-      else noteRoom(one.room, one.v, one.seats)
+    } else {
+      ports.take?.()
+      for (const [i, one] of said.entries()) {
+        if (answering) { early = said.slice(i); break } // a roster it could not carry on from after all: the rest waits
+        if ('read' in one) ports.read(...one.read)
+        else if (one.room === 'roster' && one.v <= rooms.roster) { if (one.seats) ports.room('roster', one.v, one.seats, true) }
+        else noteRoom(one.room, one.v, one.seats)
+      }
     }
     settleOpened()
     await drain()

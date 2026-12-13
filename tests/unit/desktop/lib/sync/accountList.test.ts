@@ -439,6 +439,40 @@ describe('who sits in a room', () => {
       expect(stored()).toEqual({ chat_id: 'g1', v: 76, seats: expect.any(Array) })
     })
 
+    it('another window of the account writes a late row into the same database: a start still has 76 and its seats', async () => {
+      seats(76, 'me', 'ann', 'bob')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1']); await rosterCell('me', 'g1'); stop()
+      await at!.repository.transaction(() => {})
+      const other = (value: unknown) => disk.commit([{ type: 'put', store: 'roster', value: { accountId: 'me', id: 'g1', value } }])
+      await other({ chat_id: 'g1', owed: 75 })
+      await other({ chat_id: 'g1', v: 75, seats: [['me', 'member', 'human', null]].map(([user_id, role, type, listen_mode]) => ({ user_id, role, type, listen_mode })) })
+      await other({ chat_id: 'g1', owed: 76 })
+      await restart()
+      expect(rosterVersion('me', 'g1')).toBe(76)
+      expect(heldRoster('me', 'g1')?.seats.map(seat => seat.user_id)).toEqual(['me', 'ann', 'bob'])
+    })
+
+    it.each(['retried on the clock', 'retried as the account stops'])('a roster write that fails is %s', async (mode) => {
+      seats(75, 'me', 'ann')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1']); await rosterCell('me', 'g1'); stop()
+      await at!.repository.transaction(() => {})
+      const commit = disk.commit.bind(disk)
+      let refused = 0
+      const fault = vi.spyOn(disk, 'commit').mockImplementation(async operations => {
+        if (operations.some(operation => operation.type === 'put' && operation.store === 'roster') && refused++ === 0) throw new DOMException('cache full', 'QuotaExceededError')
+        return commit(operations)
+      })
+      try {
+        await heard(76)
+        expect(refused).toBe(1)
+        if (mode === 'retried on the clock') { await wait(2_000); expect(stored()).toMatchObject({ v: 75, owed: 76 }) }
+        await restart()
+        expect(rosterVersion('me', 'g1')).toBe(76)
+      } finally { fault.mockRestore() }
+    })
+
     it('a stored roster is not replaced by an older whole read', async () => {
       seats(76, 'me', 'ann', 'bob')
       await start(); await wait(1_000)

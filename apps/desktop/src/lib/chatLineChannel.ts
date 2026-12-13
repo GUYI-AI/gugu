@@ -75,21 +75,22 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
   // The newest seq this line has had since it first opened: a call landing above it is new while the conversation is open
   // (@@@live-calls); an edit of an older message is not.
   let openedAt: number | null = null
-  let answer: OpenedConversation | null = null
+  let answer: OpenedConversation | null = null, landed: OpenedConversation | null = null
   // A read of someone not a member (yet, or any more) is not theirs to count.
   const read = (member: string, seq: number) => {
     if (Object.hasOwn(line.readMemberReadSeqs(), member)) line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq))
   }
   const channel = attachConversationChannel(chatId, userId, at, {
-    open: async roster => {
+    open: async () => {
       const opened = await line.open()
       openedAt ??= opened.latestSeq
-      if (opened.room.roster < roster) return opened // from before a roster already heard: its reads are not who sits now
-      takeReads(line, opened)
-      answer = opened
+      return landed = opened
+    },
+    take: () => {
+      takeReads(line, landed!)
+      answer = landed
       // The version it is as of: who shows the roster reads it unless it holds that version.
-      announceRoomChange(userId, chatId, 'roster', opened.room.roster)
-      return opened
+      announceRoomChange(userId, chatId, 'roster', landed!.room.roster)
     },
     land: async span => {
       await land(line, span)

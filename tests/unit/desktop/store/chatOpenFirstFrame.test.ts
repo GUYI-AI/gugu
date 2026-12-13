@@ -1405,6 +1405,67 @@ describe('roster deltas keep the rings current with no read', () => {
     } finally { answer.resolve({}); unbind(); g.harness.cleanup(); readSeqs.mockReset() }
   })
 
+  // Q1320 round 2 (P2-a): the head channel says someone left while the first open is out, the seat on the conversation's
+  // channel late. The answer from before the leave is not caught up at landing: its members and reads are never drawn.
+  it('a leave the head says while the first open is out: the answer from before it never draws its count', async () => {
+    const { bindRosters } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+    const { requests } = await import('../../../../apps/desktop/src/lib/connection/clock')
+    const id = 'q-open-head-leave'
+    list.rows = [{ ...chatA, id, kind: 'group' }]
+    messagesByChat = { [id]: [mine('m2', id, 2), mine('m3', id, 3)] }
+    network.resolve()
+    let known = 0
+    const unbind = bindRosters('user1', { failed: () => false, get: () => undefined, look: () => () => undefined, read: async () => null, stop: () => undefined, version: () => known })
+    const answers: Array<ReturnType<typeof deferred<Record<string, number>>>> = []
+    readSeqs.mockReset().mockImplementation(async chatId => { if (chatId !== id) return {}; const next = deferred<Record<string, number>>(); answers.push(next); return next.promise })
+    const harness = await mount()
+    try {
+      await act(async () => { select(id) })
+      await vi.waitFor(() => expect(answers).toHaveLength(1), { timeout: 4_000 })
+      known = 1 // a left (v1), said on the head channel
+      await act(async () => { answers[0]!.resolve({ a: 3, b: 1 }); await answers[0]!.promise })
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+      for (const frame of framesOf(id)) expect(frame.memberReadSeqs).not.toEqual({ a: 3, b: 1 })
+      rosterV.current = 1
+      if (requests.waiting('conversation:' + id)) { link.socketEnded(false, link.proofs()); link.os(true) } // @@@parked, as above
+      await vi.waitFor(() => expect(answers).toHaveLength(2), { timeout: 4_000 })
+      await act(async () => { answers[1]!.resolve({ b: 1 }); await conversationOpened('user1', id) })
+      await vi.waitFor(() => expect(sharedAccess.read(id).memberReadSeqs).toEqual({ b: 1 }), WAIT)
+      for (const frame of framesOf(id)) expect(frame.memberReadSeqs).not.toEqual({ a: 3, b: 1 })
+    } finally { for (const one of answers) one.resolve({}); unbind(); harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  // mac1 on 8c351332: the reopened window drew its seed (nothing known yet), then a whole read of the roster landed with
+  // the leave while open_chat was still out; the old count stayed 5.6 s. The drawn seed follows the roster cell now: who
+  // left goes at once; someone who came (a whole read has no read or join point for them) leaves it undrawn.
+  it.each(['a leave', 'a join'])('a whole read lands with %s after a reopened window drew its seed: it follows before the answer', async mode => {
+    const { bindRosters, announceRosterCells } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+    const { deriveReadReceipt } = await import('@gugu/core/shared/ui/messageState')
+    let known = 0, held: string[] = ['user1', 'a', 'b']
+    const unbind = bindRosters('user1', { failed: () => false, look: () => () => undefined, read: async () => null, stop: () => undefined, version: () => known,
+      get: chatId => ({ chat_id: chatId, v: known, seats: held.map(user_id => ({ user_id, role: 'member' as const, type: 'human', listen_mode: null })) }) })
+    const id = 'q-seed-follows-' + mode.split(' ')[1]
+    const g = await opened(id, [mine('m2', id, 2), mine('m3', id, 3)], { a: 3, b: 1 })
+    const answer = deferred<Record<string, number>>()
+    const ring = () => {
+      const frame = framesOf(id).at(-1)!, row = frame.messages.find(m => m.id === 'm3')!
+      const receipt = deriveReadReceipt(row, frame.memberReadSeqs, { agentIds: new Set<string>(), wakes: new Map(), joins: frame.memberJoinSeqs })
+      return receipt?.totalRecipients ? `${receipt.readCount}/${receipt.totalRecipients}` : 'none'
+    }
+    try {
+      await act(async () => { select(null) })
+      readSeqs.mockReset().mockImplementation(async chatId => chatId === id ? answer.promise : {})
+      await act(async () => { select(id) })
+      expect(ring()).toBe('1/2')
+      known = 1; held = mode === 'a leave' ? ['user1', 'b'] : ['user1', 'a', 'b', 'c']
+      await act(async () => { announceRosterCells('user1', [id]) })
+      expect(ring()).toBe(mode === 'a leave' ? '0/1' : 'none')
+      rosterV.current = 1
+      await act(async () => { answer.resolve(mode === 'a leave' ? { b: 1 } : { a: 3, b: 1, c: 0 }); await conversationOpened('user1', id) })
+      await vi.waitFor(() => expect(g.ring('m3')).toBe(mode === 'a leave' ? '0/1' : '1/3'), WAIT)
+    } finally { answer.resolve({}); unbind(); g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
   it('a window opened again draws its last rings at once, newcomers still out of old messages', async () => {
     const id = 'delta-warm'
     const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1 })

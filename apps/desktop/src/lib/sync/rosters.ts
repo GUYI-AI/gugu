@@ -30,6 +30,8 @@ export type RosterChange = { chatId: string; memberId: string | null; left: bool
 const PREFIX = rosterKey('')
 /** chat.list_rosters answers at most this many rooms. */
 const BATCH = 200
+/** Rosters whose write to disk failed are written again on the clock under this key, this many times in a row at most. */
+const STORE = 'rosters:store', STORE_TRIES = 5
 const log = rendererLogger('sync/rosters')
 
 /** The seats that differ between two whole reads of a room. */
@@ -73,8 +75,8 @@ export function createRosters(at: {
   /** Rooms looked at whose seats were read. */
   changed: (ids: readonly string[]) => void
   moved: (changes: readonly RosterChange[]) => void
-  /** To disk, or off it (null). */
-  store: (rooms: ReadonlyMap<string, StoredRoster | null>) => void
+  /** To disk, or off it (null); a failure is said by the caller and tried again here. */
+  store: (rooms: ReadonlyMap<string, StoredRoster | null>) => Promise<void>
 }) {
   const { table, clock } = at
   /** Who is looked at: by how many, and since when a room without a standing head channel is to have been read. */
@@ -84,6 +86,9 @@ export function createRosters(at: {
   let soon = false
   /** Reads of a group's seats, until the channels were answered. */
   const waiting: Array<() => void> = []
+  /** Rooms whose last write to disk failed, and how many times in a row: tried again on the clock, at most STORE_TRIES. */
+  const unstored = new Set<string>()
+  let storeFailures = 0
 
   const get = (id: string): Roster | null | undefined => table.fact(rosterKey(id)) as Roster | null | undefined
   const isGroup = (id: string): boolean => { const c = table.get(id); return !!c && isListed(c) && c.chat?.value.kind === 'group' }
@@ -142,6 +147,25 @@ export function createRosters(at: {
     return run
   }
 
+  /** The one way to disk (@@@roster-floor-kept): what is held, with the version owed past it. */
+  function store(ids: readonly string[]): void {
+    const rooms = new Map<string, StoredRoster | null>()
+    for (const chatId of ids) {
+      const held = get(chatId), owed = Number(table.owedVersion(rosterKey(chatId)) ?? -1)
+      if (held === null) rooms.set(chatId, null)
+      else if (held || owed >= 0) rooms.set(chatId, { ...held ?? { chat_id: chatId }, ...(owed > (held?.v ?? -1) ? { owed } : {}) } as StoredRoster)
+    }
+    if (!rooms.size) return
+    at.store(rooms).then(() => {
+      for (const chatId of rooms.keys()) unstored.delete(chatId)
+      if (!unstored.size) { storeFailures = 0; clock.done(STORE) }
+    }, () => {
+      for (const chatId of rooms.keys()) unstored.add(chatId)
+      if (stopped || ++storeFailures >= STORE_TRIES) return
+      clock.failed(STORE, () => { const again = [...unstored]; unstored.clear(); store(again) })
+    })
+  }
+
   function pay(): void {
     if (stopped) return
     const ids = [...looked.keys()].filter(id => !isCurrent(id) && !reading.has(id) && !clock.waiting(rosterKey(id))
@@ -162,17 +186,14 @@ export function createRosters(at: {
 
   const stops = [
     table.subscribe((keys) => {
-      const unseen: RosterChange[] = [], store = new Map<string, StoredRoster | null>()
+      const unseen: RosterChange[] = [], ids: string[] = []
       for (const key of keys) {
         if (!key.startsWith(PREFIX)) continue
         const chatId = key.slice(PREFIX.length)
-        // The one way to disk (@@@roster-floor-kept): what is held, with the version owed past it.
-        const held = get(chatId), owed = Number(table.owedVersion(key) ?? -1)
-        if (held === null) store.set(chatId, null)
-        else if (held || owed >= 0) store.set(chatId, { ...held ?? { chat_id: chatId }, ...(owed > (held?.v ?? -1) ? { owed } : {}) } as StoredRoster)
+        ids.push(chatId)
         if (!looked.has(chatId) && !table.factIsCurrent(key, 0) && !reading.has(chatId)) unseen.push({ chatId, memberId: null, left: false })
       }
-      if (store.size) at.store(store)
+      store(ids)
       if (unseen.length) at.moved(unseen)
       if (looked.size) later()
     }),
@@ -250,9 +271,12 @@ export function createRosters(at: {
       return get(id) ?? null
     },
     stop(): void {
+      // A write that failed and waits for its turn is tried once more now: the account may not start again soon.
+      if (unstored.size) store([...unstored])
       stopped = true
       for (const stop of stops) stop()
       for (const id of looked.keys()) clock.done(rosterKey(id))
+      clock.done(STORE)
       for (const go of waiting.splice(0)) go()
     },
   }
