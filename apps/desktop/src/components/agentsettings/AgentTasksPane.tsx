@@ -55,10 +55,12 @@ function AgentTasksHeader({ mobile, count, showForm, onToggle, t }: {
   mobile: boolean; count: number | null; showForm: boolean; onToggle: () => void; t: TFunction<'agents'>
 }) {
   return (
-    <div className={mobile ? "mb-3 flex" : asClass.tasksHead}>
+    <div className={mobile ? "mb-2 flex" : asClass.tasksHead}>
       {/* Not read yet: the count's place is a placeholder, ❌「（0）」. */}
       {!mobile && <div className={asClass.tasksHeading}>{count !== null ? t('settings.tasks.title', { count }) : <>{t('settings.tasks.titleLabel')} <Unknown className="w-[2ch]" /></>}</div>}
-      <Button size="sm" variant={mobile ? "ghost" : "primary"} onClick={onToggle} data-testid="agent-task-add">
+      <Button size="sm" variant={mobile ? "ghost" : "primary"}
+        className={mobile ? "justify-start px-0 text-[length:var(--font-prose-phone)] leading-[var(--lh-prose-phone)] text-[var(--fg)]" : undefined}
+        onClick={onToggle} data-testid="agent-task-add">
         {!mobile && <SquarePlus size={13} />}
         {showForm ? t('common.collapse') : t('common.add')}
       </Button>
@@ -180,7 +182,7 @@ export function AgentTasksPane({ agent }: AgentSettingsPaneProps) {
       {tasks === null ? (
         loading ? <div className={asClass.tasksLoading}>{t('settings.tasks.loading')}</div> : null
       ) : tasks.length === 0 ? (
-        <div className={mobile ? "text-[length:var(--font-caption)] text-[var(--muted-fg)]" : asClass.tasksEmpty}>
+        <div className={mobile ? "text-[length:var(--font-caption)] leading-[calc(16px*var(--text-scale,1))] text-[var(--muted-fg)]" : asClass.tasksEmpty}>
           {!mobile && <div className={asClass.tasksIconBox}>
             <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24">
               <g fill="none" stroke="currentColor" strokeWidth="1.5">

@@ -125,24 +125,24 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
         webhooks: messaging('group.webhooks.title'),
       }[activeTab]
       return (
-        <div className="flex shrink-0 flex-col gap-6 px-3 pt-2">
+        <div className="flex shrink-0 flex-col gap-[26px] px-3 pt-[10px]">
           <div className="flex items-center gap-3">
             <IconButton
               size="lg"
               shape="pill"
-              className="shrink-0 border border-[var(--border)] bg-[var(--card)] text-[var(--fg)] shadow-lift"
+              className="shrink-0 bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow-glass)] [&>svg]:size-[22px]"
               aria-label={mobilePane === 'detail' ? t('settings.back') : t('settings.close')}
               onClick={() => (mobilePane === 'detail' ? setMobilePane('nav') : requestClose())}
             >
-              <ChevronLeft size={20} />
+              <ChevronLeft size={22} />
             </IconButton>
-            {mobilePane === 'detail' && <h2 className="text-[length:var(--font-body)] font-semibold">{detailTitle}</h2>}
+            {mobilePane === 'detail' && <h2 className="text-[length:var(--font-prose-phone)] font-semibold leading-[var(--lh-prose-phone)]">{detailTitle}</h2>}
           </div>
           {mobilePane === 'nav' && <div className="flex min-w-0 items-center gap-3 px-2">
-            <Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} size="md" isAgent={agent.type === 'agent'} />
-            <div className="flex min-w-0 flex-col gap-xs">
-              <span className="truncate text-[length:var(--font-title)]">{agent.display_name}</span>
-              <span className="flex min-w-0 items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]"
+            <Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} size={52} isAgent={agent.type === 'agent'} />
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="truncate text-[length:var(--font-prose-phone)] leading-[var(--lh-prose-phone)]">{agent.display_name}</span>
+              <span className="flex min-w-0 items-center gap-1 text-[length:var(--font-caption)] leading-[calc(16px*var(--text-scale,1))] text-[var(--muted-fg)]"
                 data-testid="agent-settings-header-status" data-tone={headerStatus.tone ?? undefined}>
                 <AgentContactStatusMark tone={headerMarkTone} />{headerStatus.text}
               </span>
@@ -194,12 +194,12 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
         { tab: 'aimodel', label: t('settings.nav.aiModel') },
         ...(ownsAgent ? [{ tab: 'webhooks' as const, label: messaging('group.webhooks.title') }] : []),
       ]
-      return <nav className="min-w-0 flex-1 flex-col overflow-y-auto p-3" data-testid="phone-agent-settings-menu"
+      return <nav className="min-w-0 flex-1 flex-col overflow-y-auto px-5 py-2" data-testid="phone-agent-settings-menu"
         style={{ display: mobilePane === 'nav' ? 'flex' : 'none' }}>
         {entries.map(({ tab, label }) => (
-          <button key={tab} type="button" className="gg-pressable flex min-h-[var(--control-h-touch)] w-full items-center justify-between gap-2 text-left text-[length:var(--font-title)]"
+          <button key={tab} type="button" className="gg-pressable flex min-h-12 w-full items-center justify-between gap-2 text-left text-[length:var(--font-prose-phone)] leading-[var(--lh-prose-phone)]"
             data-testid={tab === 'webhooks' ? 'agent-settings-webhooks' : undefined} onClick={() => selectTab(tab)}>
-            <span>{label}</span>{tab !== 'webhooks' && <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[var(--muted-fg)]" />}
+            <span>{label}</span><ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[var(--muted-fg)]" />
           </button>
         ))}
       </nav>
@@ -284,9 +284,10 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
   }
 
   function renderSettingsPanes() {
+    const phoneTasks = mobileShell && activeTab === 'tasks'
     return (
       <div
-        className={asClass.body}
+        className={phoneTasks ? "gg-as-body min-w-0 flex-1 overflow-y-auto !px-5 !pt-5 !pb-[max(24px,env(safe-area-inset-bottom))]" : asClass.body}
         data-active-tab={activeTab}
         style={mobileShell ? { padding: '20px 16px max(24px, env(safe-area-inset-bottom))', display: showDetail ? (activeTab === 'profile' ? 'flex' : 'block') : 'none' } : undefined}
       >

@@ -7,6 +7,7 @@ import { AgentModelPicker } from '@/components/agentsettings/AgentModelPicker';
 import { Sheet } from '@/components/ui/Sheet';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMainCatalog';
+import '@/i18n/registerAgentsCatalog';
 import '@/i18n/registerSettingsCatalog';
 import '@/styles/tokens.css';
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
@@ -102,6 +103,14 @@ it('shows the F48 owner menu and F49 empty schedule with its add and back action
   });
   const nav = page.getByTestId('phone-agent-settings-menu');
   await expect.element(nav).toBeVisible();
+  const rows = Array.from(nav.element().querySelectorAll('button'));
+  expect(rows).toHaveLength(5);
+  for (const row of rows) {
+    expect(row.querySelector('svg')).not.toBeNull();
+    expect([getComputedStyle(row).fontSize, getComputedStyle(row).lineHeight]).toEqual(['15px', '20px']);
+    expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(48);
+  }
+  expect(getComputedStyle(nav.element()).paddingInlineStart).toBe('20px');
   const capture = async (id: string) => {
     if (!import.meta.env.VITE_PHONE_2694_D_CAPTURE) return;
     await document.fonts.ready;
@@ -110,7 +119,13 @@ it('shows the F48 owner menu and F49 empty schedule with its add and back action
   };
   await capture('F48');
   await page.getByRole('button', { name: i18n.t('settings.nav.tasks', { ns: 'agents' }) }).click();
-  await expect.element(page.getByText(i18n.t('settings.tasks.empty', { ns: 'agents' }))).toBeVisible();
+  const empty = page.getByText(i18n.t('settings.tasks.empty', { ns: 'agents' }));
+  await expect.element(empty).toBeVisible();
+  const add = page.getByTestId('agent-task-add').element();
+  expect(getComputedStyle(add).fontSize).toBe('15px');
+  expect(getComputedStyle(add).paddingInlineStart).toBe('0px');
+  expect(add.getBoundingClientRect().left).toBeCloseTo(20, 0);
+  expect(getComputedStyle(empty.element()).lineHeight).toBe('16px');
   await capture('F49');
   await page.getByTestId('agent-task-add').click();
   await expect.element(page.getByTestId('agent-task-prompt')).toBeVisible();
