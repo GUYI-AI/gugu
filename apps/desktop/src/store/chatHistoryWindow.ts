@@ -22,6 +22,12 @@ export type HistoryWindow = {
 }
 export type FetchHistoryPage = (chatId: string, direction: Direction, cursor: number, limit: number) => Promise<MessageItem[]>
 
+/** An older page's outcome is the window's olderFailed (its error, or null once one lands); other directions leave it as it was. */
+function failureAfter(direction: Direction, error: unknown, standing: Error | null): Error | null {
+  if (direction !== 'older') return standing
+  return error === null || error instanceof Error ? error : new Error(String(error))
+}
+
 /** Keep a retained message at the same absolute virtual index in either direction. */
 function movedWindowIndex(previous: readonly Pick<MessageItem, 'id'>[], next: readonly Pick<MessageItem, 'id'>[], index: number): number {
   const oldIndices = new Map(previous.map((message, position) => [message.id, position]))
@@ -238,14 +244,14 @@ export class ChatHistoryWindow {
     } catch (error) {
       if (!current()) return false
       // Kept until an older page lands: a retry still in flight does not clear it (the request it would repeat is running).
-      this.publish({ ...this.state, loading: null, ...(direction === 'older' ? { olderFailed: error instanceof Error ? error : new Error(String(error)) } : {}) })
+      this.publish({ ...this.state, loading: null, olderFailed: failureAfter(direction, error, this.state.olderFailed) })
       throw error
     }
   }
 
   private commitPage(direction: Direction, page: MessageItem[], chatId: string, cold: boolean, beforeLatest: number): void {
     const live = this.state
-    const navigation = { change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null, ...(direction === 'older' ? { olderFailed: null } : {}) }
+    const navigation = { change: direction, navigation: direction, navigationVersion: live.navigationVersion + 1, loading: null, olderFailed: failureAfter(direction, null, live.olderFailed) }
     const pageTail = maxMainlineSeq(page)
     const latestSeen = Math.max(live.latestSeen, pageTail)
     if (direction === 'latest') {
