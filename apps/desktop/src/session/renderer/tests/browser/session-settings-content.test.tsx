@@ -11,6 +11,8 @@ import {
   SessionSettingsContent,
   type SessionSettingsSection,
 } from '@renderer/features/settings/components/SettingsPage';
+import { SettingsDetailNavigation, type SettingsDetailState } from '@/components/settings/SettingsDetailNavigation';
+import { act } from 'react';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 
@@ -57,7 +59,7 @@ afterEach(() => {
   layer.remove();
 });
 
-const SECTIONS: SessionSettingsSection[] = ['sessions', 'interface', 'keyboard', 'browser', 'subscriptions', 'resource-monitor', 'auxiliary-models'];
+const SECTIONS: SessionSettingsSection[] = ['sessions', 'interface', 'browser', 'subscriptions', 'resource-monitor', 'auxiliary-models'];
 
 it.each(SECTIONS)('draws the 「%s」 section outside the task page tree', async (section) => {
   root.render(<SessionSettingsContent section={section} portalContainer={layer} />);
@@ -66,4 +68,25 @@ it.each(SECTIONS)('draws the 「%s」 section outside the task page tree', async
   await until(`the ${section} section renders`, () => thrown.length > 0 || host.childElementCount > 0);
   expect(thrown).toEqual([]);
   expect(host.childElementCount).toBeGreaterThan(0);
+});
+
+// Keyboard shortcuts are a sub-page of Interface (no row of their own in the settings list): the modal gives it its
+// title and back button through the same detail navigation the Passwords pages use.
+it('opens keyboard shortcuts from the Interface page, titled by the modal, and goes back', async () => {
+  let detail: SettingsDetailState = null;
+  const setDetail = (next: SettingsDetailState | ((current: SettingsDetailState) => SettingsDetailState)) => {
+    detail = typeof next === 'function' ? next(detail) : next;
+  };
+  root.render(<SettingsDetailNavigation.Provider value={setDetail}><SessionSettingsContent section="interface" portalContainer={layer} /></SettingsDetailNavigation.Provider>);
+  const entry = () => [...host.querySelectorAll<HTMLElement>('.gg-settings-row[role=button]')].find((row) => row.textContent === 'Keyboard shortcuts');
+  await until('the Interface page offers keyboard shortcuts', () => entry() !== undefined);
+  expect(host.querySelector('[data-testid=keyboard-shortcuts-page]')).toBeNull();
+  await act(async () => entry()!.click());
+  await until('the shortcuts page is open', () => host.querySelector('[data-testid=keyboard-shortcuts-page]') !== null);
+  expect(detail).toMatchObject({ key: 'interface:keyboard-shortcuts', title: 'Keyboard shortcuts' });
+  await act(async () => detail!.back());
+  await until('back on the Interface page', () => entry() !== undefined);
+  expect(host.querySelector('[data-testid=keyboard-shortcuts-page]')).toBeNull();
+  expect(detail).toBeNull();
+  expect(thrown).toEqual([]);
 });

@@ -787,7 +787,6 @@ export default {
       "general": "General",
       "data-import": "Import",
       "interface": "Interface",
-      "keyboard": "Keyboard shortcuts",
       "resource-monitor": "Resource monitor",
       "model": "Models",
       "phone": "This phone",

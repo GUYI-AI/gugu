@@ -1,6 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { SettingsGroup, SettingsPage } from '@/components/settings/SettingsPrimitives';
-import { useLayoutEffect, type ReactNode } from 'react';
+import { SettingsGroup, SettingsPage, SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { useSettingsDetail } from '@/components/settings/SettingsDetailNavigation';
+import { ChevronRight } from '@/lib/icons';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { InSettingsPanelProvider, PageHeader } from '@renderer/lib/components/page-header';
 import { modalStore } from '@renderer/lib/modal/modal-store';
@@ -64,8 +66,10 @@ function GeneralSettingsPage() {
 
 function InterfaceSettingsPage() {
   const { translate } = useSessionMessages();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // 「终端」开关关着:终端那张卡不出现(开关在设置 → 通用)。
   const terminalEnabled = terminalShown(useTerminalEnabled());
+  if (shortcutsOpen) return <KeyboardShortcutsPage onBack={() => setShortcutsOpen(false)} />;
   return (
     <SettingsPage>
       <PageHeader
@@ -80,15 +84,21 @@ function InterfaceSettingsPage() {
       {terminalEnabled ? <TerminalSettingsCard /> : null}
       <SidebarMetadataSettingsCard />
       <InterfaceSettingsCard />
+      {/* 快捷键是这一页的子页(owner 12-13):一进「界面」不再满屏快捷键,设置左栏也不多一行。 */}
+      <SettingsGroup>
+        <SettingsRow title={translate('settings.keyboardShortcuts')} onClick={() => setShortcutsOpen(true)}
+          control={<ChevronRight className="size-4 text-foreground-muted" aria-hidden />} />
+      </SettingsGroup>
     </SettingsPage>
   );
 }
 
-function KeyboardSettingsPage() {
+/** 「界面 → 快捷键」:设置弹窗的子页,标题和返回按钮由弹窗给(与密码、设备动作的子页同一套)。 */
+function KeyboardShortcutsPage({ onBack }: { onBack: () => void }) {
   const { translate } = useSessionMessages();
+  useSettingsDetail('interface:keyboard-shortcuts', translate('settings.keyboardShortcuts'), onBack);
   return (
-    <SettingsPage>
-      <PageHeader title={translate('settings.keyboardShortcuts')} />
+    <SettingsPage data-testid="keyboard-shortcuts-page">
       <KeyboardSettingsCard />
     </SettingsPage>
   );
@@ -111,7 +121,7 @@ function BrowserSettingsPage() {
 // ---------------------------------------------------------------------------
 
 /** 设置弹窗里由本页画的那几格(product spec);键与壳的 ActiveSection 同名。 */
-export type SessionSettingsSection = 'sessions' | 'prompts' | 'interface' | 'keyboard' | 'browser' | 'subscriptions' | 'connectors' | 'resource-monitor' | 'auxiliary-models';
+export type SessionSettingsSection = 'sessions' | 'prompts' | 'interface' | 'browser' | 'subscriptions' | 'connectors' | 'resource-monitor' | 'auxiliary-models';
 
 /** What a section needs the shell to tell it (connectors: the owner's route and device); other sections need nothing. */
 export type SessionSettingsContext = {
@@ -134,7 +144,6 @@ const SECTION_CONTENT: Record<SessionSettingsSection, (context: SessionSettingsC
   sessions: () => <GeneralSettingsPage />,
   prompts: () => <PromptLibraryView />,
   interface: () => <InterfaceSettingsPage />,
-  keyboard: () => <KeyboardSettingsPage />,
   'resource-monitor': () => <ResourceMonitorSettingsPage />,
   browser: () => <BrowserSettingsPage />,
   subscriptions: () => <SubscriptionsSettingsPage />,

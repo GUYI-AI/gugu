@@ -147,7 +147,6 @@ export function SettingsPanel({
       case 'phone':    return <PhoneDeviceActionsPage />
       case 'sessions':
       case 'interface':
-      case 'keyboard':
       case 'resource-monitor':
       case 'browser':
       case 'subscriptions': return <SessionSettingsSection section={activeSection} />
