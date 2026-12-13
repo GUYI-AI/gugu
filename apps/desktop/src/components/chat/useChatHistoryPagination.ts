@@ -33,9 +33,9 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
   // Persisted sequence numbers start at 1. Reaching that message exhausts history.
   const atBeginning = messages.some((message) => message.seq === 1)
   const { capture, cancel, isRestoring } = useHistoryPageAnchor({ resetKey, enabled, scroller, window, onError })
-  const requestAtEdge = useCallback((edges: 'both' | 'bottom') => {
-    if (!enabled || !scroller || window?.loading || isRestoring()) return
-    let canLoadOlder = edges === 'both' && !atBeginning
+  const requestAtEdge = useCallback((edges: 'both' | 'bottom' | 'underfilled') => {
+    if (!enabled || !scroller || window?.loading) return
+    let canLoadOlder = edges !== 'bottom' && !atBeginning
     let canLoadNewer = !!window?.hasNewer && !!loadNewer
     // Tail updates invalidate this callback even when no newer page exists.
     // Decide whether either direction can act before reading layout dimensions.
@@ -48,8 +48,14 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
     canLoadOlder &&= first?.getAttribute('aria-posinset') === '1'
     canLoadNewer &&= !!last && last.getAttribute('aria-posinset') === last.getAttribute('aria-setsize')
     if (!canLoadOlder && !canLoadNewer) return
-    if (scroller.scrollHeight - scroller.clientHeight <= 80) return
-    const request = canLoadOlder && scroller.scrollTop <= 120 ? loadOlder
+    // @@@underfilled-edge - A page whose rows the list does not draw (pending-delivery notices, systemNotice) can leave the
+    // whole window shorter than the viewport: nothing scrolls, no scroll event comes, and the reader sees a few rows with no
+    // way up. Such a window asks for the page above, as at the top — only while it holds the tail: once a page has pushed the
+    // tail out (MAX_WINDOW), filling down again would push the head out, and the two would trade pages forever.
+    const underfilled = scroller.scrollHeight - scroller.clientHeight <= 80
+    if (!underfilled && (edges === 'underfilled' || isRestoring())) return
+    const request = underfilled ? canLoadOlder && !window?.hasNewer ? loadOlder : undefined
+      : canLoadOlder && scroller.scrollTop <= 120 ? loadOlder
       : canLoadNewer && scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 120 ? loadNewer : undefined
     if (request) {
       capture()
@@ -66,8 +72,21 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
     // Do not invoke on mount: the initial tail jump has not completed at that point.
     const scrolled = afterPaint(() => requestAtEdgeRef.current('both'))
     scroller.addEventListener('scroll', scrolled.schedule, { passive: true })
-    return () => { scroller.removeEventListener('scroll', scrolled.schedule); scrolled.cancel() }
+    // The list or the viewport changing size (rows mounting, the window getting taller) can leave it underfilled
+    // (@@@underfilled-edge) without a scroll. Only that edge: here the tail jump may not have landed, so scrollTop says nothing.
+    const sized = afterPaint(() => requestAtEdgeRef.current('underfilled'))
+    const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sized.schedule)
+    resized?.observe(scroller)
+    if (scroller.firstElementChild) resized?.observe(scroller.firstElementChild)
+    return () => { scroller.removeEventListener('scroll', scrolled.schedule); resized?.disconnect(); scrolled.cancel(); sized.cancel() }
   }, [enabled, scroller])
+  // A page that came back drawing nothing new changes no size: check again whenever the window settles.
+  useEffect(() => {
+    if (!enabled || !scroller || window?.loading) return
+    const settled = afterPaint(() => requestAtEdgeRef.current('underfilled'))
+    settled.schedule()
+    return settled.cancel
+  }, [enabled, scroller, window?.loading, messages])
   // @@@6352 The bottom edge is a level, not only a scroll event: a fast scroll often stops outside the
   // threshold and reaches the bottom when the tail rows are measured and the list shrinks — no scroll
   // event follows. Without this the newer page is never requested and the window keeps treating a reader
