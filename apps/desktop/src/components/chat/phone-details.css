@@ -113,7 +113,9 @@
   white-space: nowrap;
 }
 
-[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] {
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'],
+[data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true'],
+.gg-sheet-content[data-sheet-mobile='true']:has(> .gg-room-profile-sheet) {
   width: calc(100% - 16px) !important;
   margin-block-end: 8px;
   border-radius: 32px !important;
@@ -125,6 +127,24 @@
 }
 [data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-picker-source][aria-checked='true'] span {
   color: inherit;
+}
+/* Keep the option as the single accessible control. This moves only its
+   decorative choice marker, leaving the shared creation picker untouched. */
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-contact-option] {
+  position: relative;
+  padding-inline-end: 30px;
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-contact-option] .gg-list-row-leading {
+  position: static;
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-contact-option] .gg-list-row-leading > span:first-child[aria-hidden='true'] {
+  position: absolute;
+  inset-inline-end: 8px;
+  inset-block-start: 50%;
+  margin: 0 !important;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
 }
 .gg-room-invite-actions { display: flex; align-items: center; gap: 8px; }
 .gg-room-invite-actions button { min-width: 56px; min-height: 48px; }
@@ -159,8 +179,11 @@
   padding-inline: 12px;
 }
 .gg-room-profile-sheet { position: relative; padding: 56px 20px 12px; }
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true']::before,
+[data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true']::before,
 .gg-room-profile-sheet::before {
   content: '';
+  display: block;
   position: absolute;
   width: 36px;
   height: 4px;
@@ -169,6 +192,7 @@
   border-radius: 999px;
   background: var(--border);
 }
+[data-testid='chat-apps-phone-sheet'][data-sheet-mobile='true'] .gg-room-apps { padding: 14px 8px 12px; }
 .gg-room-profile-sheet .gg-room-profile-close {
   position: absolute;
   inset-block-start: 16px;
@@ -178,11 +202,19 @@
   border: 0;
   padding-block: 24px 12px;
 }
+.gg-room-profile-sheet .gg-pop-lm > :first-child {
+  height: auto;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 8px;
+}
+.gg-room-profile-sheet .gg-pop-lml { color: var(--muted-fg); font-size: .75rem; line-height: 1rem; }
 .gg-room-profile-sheet .gg-pop-lmseg {
   display: flex;
   width: auto;
+  height: auto;
   padding: 0;
-  margin-block-start: 8px;
+  margin-inline-start: 0;
   gap: 6px;
   background: transparent;
 }
@@ -199,3 +231,23 @@
   background: var(--card);
   box-shadow: var(--shadow-lift);
 }
+
+.gg-room-profile-sheet .gg-pop-pn { font-size: .9375rem; line-height: 1.25rem; }
+.gg-room-profile-sheet .gg-pop-pacts { gap: 0; }
+.gg-room-profile-sheet .gg-pop-pacts > div { display: flex; flex-direction: column; gap: 0; }
+.gg-room-profile-sheet .gg-pop-pacts button {
+  display: flex;
+  min-height: 48px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 6px 0;
+  text-align: start;
+  font-size: .9375rem;
+  line-height: 1.25rem;
+  border: 0;
+  color: var(--fg);
+  background: transparent;
+}
+.gg-room-profile-sheet .gg-pop-pacts svg { width: 20px; height: 20px; }

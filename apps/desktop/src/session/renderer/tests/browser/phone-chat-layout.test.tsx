@@ -415,6 +415,11 @@ it('Lane B F20: shows permitted invite actions and keeps existing members locked
   const member = picker.getByRole('option', { name: /已在群里的样例成员/ })
   await expect.element(member).toHaveAttribute('aria-disabled', 'true')
   await expect.element(member).toHaveAttribute('aria-selected', 'true')
+  const row = member.element()
+  const marker = row.querySelector(".gg-list-row-leading > span:first-child[aria-hidden='true']")!.getBoundingClientRect()
+  const title = row.querySelector('.gg-list-row-title')!.getBoundingClientRect()
+  expect(marker.left).toBeGreaterThanOrEqual(title.right)
+  expect(marker.right).toBeLessThanOrEqual(row.getBoundingClientRect().right)
 })
 
 it('Lane B F20: does not expose an invitation link when disabled', async () => {
