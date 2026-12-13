@@ -4432,10 +4432,13 @@ describe('message_send whisper (#6835)', () => {
   })
 
   test.each([
-    { sender_user_id: 'alice', to_user_ids: ['agent-1'] },
-    { sender_user_id: 'agent-1', to_user_ids: ['alice'] },
-  ])('inherits the private pair for $sender_user_id → $to_user_ids without requiring recipients', async (pair) => {
+    { kind: 'group', sender_user_id: 'alice', to_user_ids: ['agent-1'] },
+    { kind: 'group', sender_user_id: 'agent-1', to_user_ids: ['alice'] },
+    { kind: 'topic', sender_user_id: 'alice', to_user_ids: ['agent-1'] },
+    { kind: 'topic', sender_user_id: 'agent-1', to_user_ids: ['alice'] },
+  ])('inherits the private pair for $sender_user_id → $to_user_ids in a $kind without requiring recipients', async ({ kind, ...pair }) => {
     const h = harness(['agent-1', 'alice', 'bob'])
+    asChat(h, kind)
     replyHistory(h, [{ id: 'm1', ...pair, is_whisper: true }])
     const restGet = vi.fn(h.deps.restGet)
     h.deps.restGet = restGet
@@ -4445,6 +4448,42 @@ describe('message_send whisper (#6835)', () => {
     expect(h.calls.rpcs).toContainEqual(['messages_by_id_as', expect.objectContaining({ p_as: 'agent-1', p_id: 'm1', p_chat_id: '00000000-0000-4000-8000-000000000001' })])
     expect(restGet.mock.calls.some(([path]) => path.startsWith('messages?id=eq.m1'))).toBe(false)
   })
+
+  test('switching a public topic reply to private does not invent a recipient', async () => {
+    const h = harness(['agent-1', 'alice'])
+    asChat(h, 'topic')
+    replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', is_whisper: false }])
+    const refusal = 'A whisper goes to exactly one person: to_user_ids holds 0 recipients'
+    const insert = h.deps.restInsert
+    h.deps.restInsert = async (table, row) => {
+      if (row.is_whisper && row.to_user_ids === null) throw new Error(`INSERT messages → 400 ${JSON.stringify({ code: '23514', message: refusal })}`)
+      return insert(table, row)
+    }
+    const result = await send(h, { reply_to_message_id: 'msg:m1', whisper: true })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain(refusal)
+    expect(h.calls.inserts).toEqual([])
+  })
+
+  test('publishing a private topic reply does not add a named call', async () => {
+    const h = harness(['agent-1', 'alice'])
+    asChat(h, 'topic')
+    replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: ['agent-1'], is_whisper: true }])
+    const result = await send(h, { reply_to_message_id: 'msg:m1', whisper: false })
+    expect(result.isError).not.toBe(true)
+    expect(h.calls.inserts[0][1]).toMatchObject({ reply_to_message_id: 'm1', to_user_ids: null })
+    expect(h.calls.inserts[0][1]).not.toHaveProperty('is_whisper')
+  })
+
+  test('publishing a private topic reply with a file does not add a named call', async () => {
+    const h = harness(['agent-1', 'alice'])
+    asChat(h, 'topic')
+    replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: ['agent-1'], is_whisper: true }])
+    const result = await send(h, { reply_to_message_id: 'msg:m1', whisper: false, file: `gugu-file://${W_FILE}` })
+    expect(result.isError).not.toBe(true)
+    expect(h.shareBodies).toMatchObject([{ reply_to_message_id: 'm1', to_user_ids: [] }])
+  })
+
   test('only whisper:false makes a reply to a whisper public', async () => {
     const h = harness(['agent-1', 'alice'])
     replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: ['agent-1'], is_whisper: true }])

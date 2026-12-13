@@ -1794,9 +1794,11 @@ async function handleMessage(args, deps) {
         }
       }
       const isGroupOrTopic = kind === 'group' || kind === 'topic'
-      // A reply in a group or topic addresses the author of the message it replies to, as in a DM (owner 11-16, msg:db712725);
+      // Group and ordinary topic replies address the author by default (owner 11-16, msg:db712725).
+      // Explicit topic privacy changes must not infer a whisper recipient or create a new public call.
       // `to_user_ids: []` addresses no one. A reply to the agent's own message is left to the database.
-      if (isGroupOrTopic && isReply && !toUserIds?.length && !addressesNoOneExplicitly
+      const defaultToAuthor = kind === 'group' || (kind === 'topic' && args.whisper === undefined)
+      if (defaultToAuthor && isReply && !toUserIds?.length && !addressesNoOneExplicitly
         && source.sender_user_id && source.sender_user_id !== deps.context.agentId) {
         toUserIds = [String(source.sender_user_id)]
         row.to_user_ids = toUserIds

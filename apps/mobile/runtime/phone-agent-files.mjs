@@ -82,6 +82,9 @@ async function readSavedPicture(access, chatId, saved) {
   return { file: { name: picture.name, size: picture.size, groups: [], mime_type: picture.type, sha256: hash, artifact_id: `sticker-content:${hash}` }, bytes }
 }
 
+// Preserve the existing idempotency key for sends that aren't replies.
+const replyIdentity = (replyTo, threadRootId) => replyTo ? [replyTo, threadRootId] : []
+
 /**
  * @@@one-file-put - message_send's file_path on the phone: the same placement as the desktop's (file_put's): the file goes
  * into the chat's folder (附件 unless folder says otherwise), then the message names it by reference. Its outbox entry
@@ -103,7 +106,8 @@ export function phoneFileSender({ access, agent, job, cloud, store, authorize, e
     const folder = args.folder ?? ATTACHMENTS_FOLDER
     const sendGroup = args.sendGroup ?? null
     const messageId = saved ? stableId('phone-saved-sticker', agent.agentUserId, job.id, saved.callId)
-      : stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '')
+      : stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, caption, folder, sendGroup?.id ?? '',
+        ...replyIdentity(replyTo, threadRootId))
     store.state.fileOutbox ??= {}
     const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, folder, recipients, caption, replyToMessageId: replyTo, threadRootId, readOnly: args.read_only === true, sendGroup }
     if (saved && JSON.stringify([entry.artifactId, entry.chatId, entry.recipients, entry.caption, entry.replyToMessageId, entry.threadRootId])
