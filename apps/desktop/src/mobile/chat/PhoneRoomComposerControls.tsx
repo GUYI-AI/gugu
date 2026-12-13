@@ -7,6 +7,7 @@ import type { MemberProfileCardModel, MemberProfileChatTarget } from '@/componen
 import type { MemberProfileOpener } from '@/components/memberProfileModels'
 import { Button } from '@/components/ui/Button'
 import { useAgentCardMention } from '@/components/chat/agentCardMention'
+import { topicBackKey } from '@/components/chat/topicAnchorModels'
 import { GroupTopicsRows, TopicAttention } from '@/components/chat/GroupTopicsRows'
 import { MenuItem, MenuRow, MenuSeparator } from '@/components/ui/Menu'
 import { Popover } from '@/components/ui/Popover'
@@ -50,7 +51,8 @@ function RoomComposerControls({ belowDraft, keepVisibleWhileEditing, chatId, top
   const [view, setView] = useState<'topics' | 'agents' | null>(null)
   const show = (which: 'topics' | 'agents') => (open: boolean) => setView(shown => open ? which : shown === which ? null : shown)
   const rows = phoneTopicRows(topics, chats)
-  const main = roomLineMark(chats.find(chat => chat.id === chatId))
+  const source = chats.find(chat => chat.id === chatId)
+  const main = roomLineMark(source)
   const roomAgents = members.filter(member => member.type === 'agent' && member.membership !== 'former')
   const activityMs = useAgentActivityMs(roomAgents.map(agent => agent.id), identitiesById)
   const agents = roomAgentsByRecentActivity(roomAgents, activityMs)
@@ -73,7 +75,7 @@ function RoomComposerControls({ belowDraft, keepVisibleWhileEditing, chatId, top
         {topicRead?.failed ? <MenuRow><span role="alert" className="min-w-0 flex-1">{t('common.loadFailed', { ns: 'contacts' })}</span><Button variant="ghost" size="sm" onClick={topicRead.retry}>{t('retry')}</Button></MenuRow>
           : !topicsReady && rows.length === 0 ? <AwaitingNetwork><MenuRow><span role="status">{t('loadingTopics')}</span></MenuRow></AwaitingNetwork> : <GroupTopicsRows topics={rows} currentId={current?.chatId} onOpen={openTopic}
           lead={current && <>
-            <MenuItem data-testid="phone-room-main" icon={<ArrowLeft />} mark={<TopicAttention calls={main.calls} unread={main.news} />} onClick={() => onPick(null)}>{tm('groupDetails.backToGroup')}</MenuItem>
+            <MenuItem data-testid="phone-room-main" icon={<ArrowLeft />} mark={<TopicAttention calls={main.calls} unread={main.news} />} onClick={() => onPick(null)}>{tm(topicBackKey(source?.kind))}</MenuItem>
             <MenuSeparator />
           </>} />}
       </PhoneRoomMenu>}

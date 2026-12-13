@@ -20,8 +20,8 @@ import { useUnifiedMembers } from './useUnifiedMembers'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 
 /**
- * 话题(第 16 版:点话题 = 换主会话)的「详情」:圆底消息图标 + 话题名(能改的人点了改)+「来自群「…」」;话题成员块(进话题成员页);
- * 搜索聊天记录 / 文件 / 应用 / 回到群;「聊天」一组;红色「退出话题」—— 和话题成员页里把自己移出是同一个动作(只是不再收通知,
+ * 话题(第 16 版:点话题 = 换主会话)的「详情」:圆底消息图标 + 话题名(能改的人点了改)+来源对话;话题成员块(进话题成员页);
+ * 搜索聊天记录 / 文件 / 应用 / 回到来源对话;「聊天」一组;红色「退出话题」—— 和话题成员页里把自己移出是同一个动作(只是不再收通知,
  * 来源群里照样看得见,所以 ❌ 从本地列表抹掉),没有群公告那一组。
  */
 export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, onSetNotificationLevel, onTogglePinned }: {
@@ -35,8 +35,9 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
 }) {
   const { t } = useTranslation('messaging')
   const sourceChatId = chat.source_chat_id ?? null
-  const { chats } = useChatStore('chats')
+  const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
   const source = sourceChatId ? chats.find((row) => row.id === sourceChatId) : undefined
+  const sourceName = source && chatDisplayName(source, identitiesById[source.peer_user_id ?? '']?.display_name)
   const { snapshot, authorityRevision } = useRoomCollab(chat.id, 'topic', sourceChatId)
   const { settings } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
   const [page, setPage] = useState<'main' | 'members'>('main')
@@ -77,7 +78,7 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
     <DetailsHero
       avatar={<TopicMark size={64} glyph={30} />}
       name={<TopicNameEdit hero chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />}
-      sub={source ? t('groupDetails.topicSource', { name: chatDisplayName(source, null) }) : null}
+      sub={sourceName ? t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName }) : null}
     />
   )
   const members = { topic: chat, chatId: chat.id, settings, memberIds, total, onOpen: () => setPage('members') }
@@ -102,7 +103,7 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
     <DetailsPage testId="topic-details">
       {hero}
       <GroupMembersBlock {...members} people={null} agents={null} />
-      <ChatDetailsQuickActions chatId={chat.id} kind={chat.kind} sourceChatId={sourceChatId ?? undefined} />
+      <ChatDetailsQuickActions chatId={chat.id} kind={chat.kind} sourceChatId={sourceChatId ?? undefined} sourceKind={source?.kind} />
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
       <ChatManagementActions {...actions} appearance="details" />
       {exit}

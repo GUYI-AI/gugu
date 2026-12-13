@@ -62,9 +62,13 @@ afterEach(() => {
 })
 type Chat = 'group' | 'topic' | 'dm' | 'thread'
 type View = 'details' | 'messages' | 'empty' | 'actions'
+type Row = ReturnType<typeof chat>
+function listedChats(active: Row, group: Row, source: Row | null = group) {
+  return active === group || !source ? [active] : [active, source]
+}
 const noop = () => {}
 const done = async () => {}
-async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false) {
+async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null) {
   const width = mobile ? view === 'actions' ? 430 : 375 : 1100
   await page.viewport(width, 812)
   const en = language === 'en-US'
@@ -73,7 +77,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   await i18n.changeLanguage(language)
   if (mobile) document.documentElement.setAttribute('data-phone-root', '')
   harness = createReactHarness()
-  const group = chat({ id: 'group', kind: 'group', name: en ? 'Design' : '设计组', member_user_ids: ['user-1', 'reader'] })
+  const group = chat({ id: 'group', kind: 'group', name: en ? 'Design' : '设计组' })
   const active = kind === 'topic' ? chat({ ...group, id: 'topic', kind, name: en ? 'Colors' : '配色', source_chat_id: group.id })
     : kind === 'dm' ? chat({ ...group, id: 'dm', kind, name: 'Alex', peer_user_id: 'reader' }) : group
   const state = chatWindowStub()
@@ -111,7 +115,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   </LocalizationProvider></ThemeProvider>, {
     auth: { id: 'user-1', avatarUrl: '' }, contacts: {},
     chat: { conversations: { ...state.conversations, read: () => settled },
-      activeChat: active, activeChatId: active.id, chats: active === group ? [group] : [active, group],
+      activeChat: active, activeChatId: active.id, chats: listedChats(active, group, source),
       identitiesById: { 'user-1': displayIdentity('user-1', { display_name: 'Kai' }), reader: displayIdentity('reader', { display_name: 'Alex' }) } },
   })
   if (view === 'messages') await until('both messages laid out', () => !!host.querySelector('[data-msg-id="text-5"][data-laid-out]'))
@@ -167,4 +171,34 @@ it('still opens the roster directly from the topic members shortcut', async () =
   const { host } = await mount('topic', 'details', true, 'en-US', 'light', true)
   expect(host.querySelector('[data-testid="member-list-panel"]')).toBeTruthy()
   expect(host.querySelector('[data-testid="group-settings-members"]')).toBeNull()
+})
+
+const direct = (peer = 'reader', alias: string | null = null) =>
+  chat({ id: 'group', kind: 'dm', name: 'Not the peer name', peer_user_id: peer, peer_alias: alias })
+
+it.each([
+  ['en-US', direct(), 'Alex', 'From direct chat with Alex', 'Back to direct chat'],
+  ['zh-CN', direct('reader', '小周'), '小周', '来自私聊「小周」', '回到私聊'],
+  ['zh-CN', undefined, '设计组', '来自群「设计组」', '回到群'],
+  ['en-US', null, '', '', 'Back'],
+  ['zh-CN', direct('missing'), '', '', '回到私聊'],
+] as const)('names the source on desktop and phone in %s: %s', async (locale, source, name, subtitle, back) => {
+  const desktop = await mount('topic', 'details', false, locale, 'light', false, source)
+  expect(desktop.host.querySelector('[data-testid="chat-details-back-to-group"]')?.textContent).toBe(back)
+  if (subtitle) expect(desktop.host.textContent).toContain(subtitle)
+  else expect(desktop.host.textContent).not.toMatch(/来自|From |Not the peer name/)
+  harness.cleanup()
+  const phone = await mount('topic', 'empty', true, locale, 'light', false, source)
+  expect(phone.host.querySelector('[data-phone-header-source]')?.textContent ?? '').toBe(name)
+  await page.getByTestId('phone-room-topics').click()
+  await page.getByRole('menuitem', { name: back, exact: true }).click()
+})
+
+it.each(['dm', 'topic', 'group'] as const)('shows Find and separates only visible members in a desktop %s', async kind => {
+  const { host } = await mount(kind, 'empty', false)
+  const header = host.querySelector('[data-chat-area-header]')!
+  expect(header.querySelectorAll('span.border-s')).toHaveLength(kind === 'dm' ? 1 : 2)
+  await page.getByTestId(ids.chatHeaderMoreButton).click()
+  const find = page.getByTestId(ids.chatHeaderSearchButton).element()
+  expect(find.querySelector('.gg-menu-item-shortcut')?.textContent).toMatch(/F$/)
 })
