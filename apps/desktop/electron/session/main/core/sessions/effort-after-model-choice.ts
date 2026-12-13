@@ -1,7 +1,7 @@
 import { sessionPlatformModel } from './platform-model-selection'
 
 /** A model as a session record holds it: the billing path and its id. */
-export type RecordedModel = { source: 'platform' | 'own'; modelId: string | null }
+type RecordedModel = { source: 'platform' | 'own'; modelId: string | null }
 
 /** The model a session record holds now: the platform record wins, else `config.model` (null = the harness default). */
 export async function recordedModelOf(sessionId: string, config: { model?: string | null }): Promise<RecordedModel> {
