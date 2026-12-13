@@ -3,26 +3,20 @@
 // 同一个 `appSettingsController`(界面只把跟机器走的那几组画在机器选择之下);缓存另起一份键,❌ 盖本机的。
 // 自动批准、自动起名、界面、浏览器、通知跟着这个窗口,不在这里。
 import { createContext, useContext } from 'react';
+import type { ScopedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-store';
 import { LOCAL_SETTINGS_HOST_KEY } from './app-settings-client';
-
-export type SettingsRemoteDevice = {
-  deviceId: string;
-  deviceLabel: string;
-  online: boolean;
-  lastSeenAt: string | null;
-};
 
 export type SettingsHost = {
   /** The app-settings replica's host argument: `local`, or the machine's device id (rpc goes there). */
   key: string;
   /** null = 本机。 */
-  remote: SettingsRemoteDevice | null;
+  remote: ScopedRemoteDevice | null;
 };
 
 export const LOCAL_SETTINGS_HOST: SettingsHost = { key: LOCAL_SETTINGS_HOST_KEY, remote: null };
 
 /** 别的机器:同一个 `appSettingsController`,rpc 送到那台机器;读模型里另起一份(主机参数 = 设备 id),❌ 盖本机的。 */
-export function createMachineSettingsHost(device: SettingsRemoteDevice): SettingsHost {
+export function createMachineSettingsHost(device: ScopedRemoteDevice): SettingsHost {
   return { key: device.deviceId, remote: device };
 }
 
