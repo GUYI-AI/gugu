@@ -886,6 +886,40 @@ describe('what the window reads over the network is kept in this machine\'s file
     if (denied) expect(await browse('older')).toMatchObject({ path: target, saved: false })
     expect(await browse('newer')).toMatchObject({ path: dest, saved: false })
   })
+  it.each(['free', 'reclaimed', 'locked'])('keeps a concurrent save at the recovery name after a failed move (%s)', async scenario => {
+    const { access, browse, target, older, newer, nth } = await reportFixture()
+    await browse('older')
+    const original = (await stat(target)).ino
+    const recovery = join(dirname(dirname(target)), 'Previous versions')
+    const reserved = join(recovery, 'notes.bin'), incoming = join(home, 'pending-save')
+    await writeFile(incoming, 'other editor')
+    const saved = (await stat(incoming)).ino
+    const busy = Object.assign(new Error('busy'), { code: 'EBUSY' })
+    // Save at the last instant before either form of cleanup touches the public name.
+    fsHooks.rm = async (path, options) => {
+      if (path === reserved) await actualRename(incoming, reserved)
+      await actualRm(path, options)
+    }
+    fsHooks.rename = async (from, to) => {
+      if (from === target) throw busy
+      if (from === reserved) {
+        await actualRename(incoming, reserved)
+        if (scenario === 'locked') throw busy
+      }
+      await actualRename(from, to)
+      if (from === reserved && scenario === 'reclaimed') await writeFile(reserved, 'second save', { flag: 'wx' })
+    }
+    const launch = vi.fn(async (path: string) => { expect(await readFile(path)).toEqual(newer) })
+    expect(await access.openWith({ item_id: 'newer' }, actor, 'notes.bin', null, 'Team', undefined, launch)).toMatchObject({ path: nth(2), saved: true })
+    expect(launch).toHaveBeenCalledExactlyOnceWith(nth(2))
+    expect((await stat(target)).ino).toBe(original)
+    expect(await readFile(target)).toEqual(older)
+    expect((await readdir(dirname(target))).sort()).toEqual(['notes (2).bin', 'notes.bin'])
+    const kept = scenario === 'reclaimed' ? join(recovery, 'notes (2).bin') : reserved
+    expect(await readFile(kept, 'utf8')).toBe('other editor')
+    expect((await stat(kept)).ino).toBe(saved)
+    if (scenario === 'reclaimed') expect(await readFile(reserved, 'utf8')).toBe('second save')
+  })
   it('saves alongside when the recovery location is occupied by a file', async () => {
     const { browse, target, older, newer, nth } = await reportFixture()
     const obstacle = join(dirname(dirname(target)), 'Previous versions')

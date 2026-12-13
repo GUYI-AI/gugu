@@ -95,6 +95,16 @@ async function reservePrevious(root: string, path: string) {
   return (await inspect(folder))?.isDirectory() ? linkAvailable(path, join(folder, basename(path))) : null
 }
 
+// The public name may now belong to another writer. Inspect and unlink only inside our escrow.
+async function releasePrevious(backup: string, dir: string, expected: string) {
+  const held = join(dir, 'reserved')
+  try { await rename(backup, held) }
+  catch { return } // If the move fails, leave the entry alone.
+  const moved = await lstat(held, { bigint: true })
+  if (moved.nlink > 1n && stamp(moved) === expected) await rm(held)
+  else await restore(held, backup)
+}
+
 async function replace(next: Publication, path: string, old: { sha: string; stamp: string }) {
   const dir = await mkdtemp(join(dirname(path), '.open-')), original = join(dir, 'original')
   let backup: string | null = null
@@ -139,13 +149,9 @@ async function replace(next: Publication, path: string, old: { sha: string; stam
     }
     return installed
   } finally {
+    if (backup) await releasePrevious(backup, dir, old.stamp)
     // Never recursively remove an escrow: an unsuccessful recovery leaves the only copy there.
     await rmdir(dir).catch(error => { if (code(error) !== 'ENOTEMPTY') throw error })
-    // A failed move must not leave a second name for the unchanged copy.
-    if (backup) {
-      const unused = await inspect(backup)
-      if (unused && unused.nlink > 1n && stamp(unused) === old.stamp) await rm(backup, { force: true })
-    }
   }
 }
 
