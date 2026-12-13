@@ -761,6 +761,7 @@ export default {
       "renamed": "已改名"
     },
     "settings": {
+      "operationFailed": "操作未完成，请重试",
       "notLoaded": "群设置尚未加载完成，请稍后重试",
       "manage": "群管理",
       "qrCode": "二维码",
@@ -844,6 +845,8 @@ export default {
     "topicSummary": "话题 · {{count}} 人",
     "topicSummary_one": "话题 · {{count}} 人",
     "topicSource": "来自群「{{name}}」",
+    "directTopicSource": "来自私聊「{{name}}」",
+    "backToDirect": "回到私聊",
     "backToGroup": "回到群",
     "searchHistory": "搜索聊天记录",
     "searchChat": "搜索对话",

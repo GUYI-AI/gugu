@@ -6,8 +6,9 @@ const log = coreLogger('attachment-download')
 const RETRY_WINDOW_MS = 90_000
 export function isDownloadConnectionError(error: unknown): boolean {
   if ((error as { name?: unknown } | null)?.name === 'AbortError' || typeof (error as { status?: unknown } | null)?.status === 'number') return false
-  // A terminated undici response body carries its socket cause rather than "fetch failed".
-  return isTransientNetworkError(error) || transientNetworkErrorCode(error) === 'UND_ERR_SOCKET' ||
+  // A terminated undici response body carries its socket cause rather than "fetch failed". NETWORK_ERROR: the code a
+  // FileDownloadFailure gives a connection error, which is all of it a read in another process (desktop main) hands back.
+  return isTransientNetworkError(error) || ['UND_ERR_SOCKET', 'NETWORK_ERROR'].includes(transientNetworkErrorCode(error) ?? '') ||
     error instanceof TypeError && /failed to fetch|load failed|networkerror/i.test(error.message)
 }
 /**
@@ -24,7 +25,7 @@ export function isTransientFileReadError(error: unknown): boolean {
 const safeMessage = (error: unknown) => String(error instanceof Error ? error.message : error)
   .replace(/https?:\/\/[^\s"'<>]+/gi, url => { try { return new URL(url).host } catch { return '[URL]' } })
   .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
-type Hop = { stage: 'metadata' | 'signature' | 'cdn' | 'oss'; url: string }
+type Hop = { stage: 'metadata' | 'signature' | 'cdn' | 'oss' | 'ssh'; url: string }
 export class FileDownloadFailure extends Error {
   readonly code: string
   readonly status?: number
@@ -41,7 +42,7 @@ export class FileDownloadFailure extends Error {
     if (typeof status === 'number') this.status = status
   }
 }
-/** Only authenticated file-read requests and the existing chunk reader use this budget. */
+/** File reads' one retry budget: authenticated file-read requests, the chunk reader, and opening this account's own device link. */
 export async function retryFileDownload<T>(hop: () => Hop, action: () => Promise<T>, signal?: AbortSignal, prepareRetry?: () => Promise<void>): Promise<T> {
   const started = Date.now()
   for (let attempt = 0;; attempt++) {

@@ -172,3 +172,12 @@ it('ignores an old account commit after the active account changes', () => {
   scope.account = 'owner';
   expect(readNativeOfflineDraft('host', 'task')).toBe('Hi');
 });
+
+it('does not let a timeline submission consume a later edit with the same words', () => {
+  render(<Composer />);
+  act(() => draft.setText('Hi'));
+  const sent = draft;
+  act(() => { draft.setText(''); draft.setText('Hi'); });
+  act(() => sent.committed('Hi'));
+  expect([node.textContent, draft.text, readNativeOfflineDraft('host', 'task')]).toEqual(['Hi', 'Hi', 'Hi']);
+});

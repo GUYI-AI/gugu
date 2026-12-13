@@ -30,7 +30,9 @@ const MEMBER_PREVIEW_COUNT = 5
  * 群成员那一行:点这一行进成员页;头像后面的「+」是群的那一个添加菜单(GroupAddMenu,同成员页标题),
  * 选人页开在这一页上面,关了还在这一页。「+」在这一行里面,所以它(连同传送出去的菜单、选人页)的点击和按键不往上冒。
  */
-export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen }: {
+export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen, topic }: {
+  /** A topic's: 「话题成员 N 人」, its 「+」 the topic's (TopicAddButton). */
+  topic?: ChatItem
   chatId: string
   settings: GroupChatSettings | null
   memberIds: readonly string[]
@@ -43,7 +45,7 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen }: 
   const contain = (event: MouseEvent | KeyboardEvent) => event.stopPropagation()
   return (
     <SettingsNavRow
-      title={t('group.settings.members')}
+      title={t(topic ? 'group.memberList.titleTopic' : 'group.settings.members')}
       testId="group-settings-members"
       onClick={onOpen}
       value={(
@@ -56,7 +58,8 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen }: 
             ))}
           </span>
           <span style={inviteSlotStyle} onClick={contain} onKeyDown={contain}>
-            <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess('group', settings).showInvite} size="sm" />
+            {topic ? <TopicAddButton chat={topic} canAdd={topic.status === 'active' && groupInviteAccess('topic', settings).showInvite} size="sm" />
+              : <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess('group', settings).showInvite} size="sm" />}
           </span>
           {total ?? <Unknown className="w-[2ch]" />}
         </>
@@ -77,8 +80,6 @@ export function GroupChatFolderRow({ chatId }: { chatId: string }) {
 export function GroupMembersBlock({ chatId, settings, memberIds, total, people, agents, onOpen, topic }: Parameters<typeof GroupMembersRow>[0] & {
   /** People and agents in it; null until the roster is read (then only the total is said). */
   people: number | null; agents: number | null
-  /** A topic's: 「话题成员 N 人」, its 「+」 the topic's (TopicAddButton). */
-  topic?: ChatItem
 }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')

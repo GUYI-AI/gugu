@@ -17,7 +17,7 @@ import { askPeople, type Identity } from '../account/displayIdentity'
 import { rendererLogger } from '../log'
 import { cacheFate } from './access'
 import type { CellTable, Change } from './cells'
-import { isListed, type Conversation, type ListRow, type NewMessage } from './conversation'
+import { isListed, type Conversation, type NewMessage } from './conversation'
 import { aliasKey, readMyList, readPeople } from './listAnswers'
 import { doubtOf, readHeadEvent, readUserEvent, type ListEvent } from './listEvents'
 
@@ -51,8 +51,8 @@ export type ListReadPorts = {
   people: (rows: Identity[], sent?: number) => Promise<void>
   /** Named without their person (@@@unnamed). */
   unnamed: (ids: readonly string[]) => void
-  /** The original rows after applying the answer, before publishing a locally read list. */
-  listed?: (rows: readonly ListRow[]) => void
+  /** A group's roster event with its seats: true when they were applied, so no read of the roster is owed. */
+  seated?: (group: string, roster: NonNullable<ListEvent['roster']>) => boolean
   /** The whole list is being read, came (with the account log's number it is as of), or could not be read. */
   whole: (state: 'reading' | 'failed' | { revision: string }) => void
   /** Messages to announce: only what a channel brought, once each. */
@@ -108,7 +108,6 @@ export function createListRead(at: ListReadPorts) {
     const first = !asked && startedEmpty && !wholeTaken, before = first ? new Set(heads.keys()) : null
     table.write([{ kind: 'read', asked, rows, sent },
       ...aliases.map((alias): Change => ({ kind: 'fact', key: aliasKey(alias), value: alias.alias, sent }))])
-    at.listed?.(rows)
     at.unnamed(unnamed)
     if (before) {
       const brought = [...heads.keys()].filter(group => !before.has(group))
@@ -242,7 +241,8 @@ export function createListRead(at: ListReadPorts) {
     }
     const { people, unnamed } = readPeople(said.people, said.changes.map(change => change.kind === 'row' ? change.row.peer_user_id : null))
     if (people.length) void at.people(people).catch((error: unknown) => log.error({ error: String(error) }, 'the people of an event could not be stored'))
-    const firsts = new Set(table.write(said.changes).map(({ message }) => message))
+    const changes = group !== null && said.roster && at.seated?.(group, said.roster) ? said.changes.filter(change => change.kind !== 'fact-owed') : said.changes
+    const firsts = new Set(table.write(changes).map(({ message }) => message))
     at.unnamed(unnamed)
     // A topic's messages reach every member of its group: one I do not list announces nothing.
     at.announce(said.changes.flatMap(change => change.kind === 'message' && isListed(table.get(change.id))

@@ -15,7 +15,8 @@ export const aliasKey = (alias: Pick<Alias, 'chat_id' | 'peer_user_id'>): string
 
 export type MyList = { rows: ListRow[]; people: Identity[]; unnamed: string[]; aliases: Alias[]; revision: string }
 
-export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null }
+/** `joined_at`: where the seat stands in the room's order (joined_at, user_id), where the server says it. */
+export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null; joined_at?: string }
 export type Roster = { chat_id: string; v: number; seats: RosterSeat[] }
 /** Whether what is on disk is a roster this build wrote. */
 export const isStoredRoster = (value: unknown): value is Roster => {
@@ -57,8 +58,9 @@ export function readRosters(data: unknown): { rooms: Roster[]; people: Identity[
       chat_id: chatId, v: count(room, 'roster_v', `roster of ${chatId}`),
       seats: list(room, 'seats', `roster of ${chatId}`).map((seat): RosterSeat => {
         if (!Array.isArray(seat) || typeof seat[0] !== 'string' || typeof seat[2] !== 'string') throw new Error(`roster of ${chatId} has a malformed seat`)
-        const [user_id, role, type, listenMode] = seat
-        return { user_id, role: (role ?? null) as GroupMemberRole | null, type, listen_mode: typeof listenMode === 'string' ? listenMode : null }
+        const [user_id, role, type, listenMode, joinedAt] = seat
+        return { user_id, role: (role ?? null) as GroupMemberRole | null, type, listen_mode: typeof listenMode === 'string' ? listenMode : null,
+          ...(typeof joinedAt === 'string' ? { joined_at: joinedAt } : {}) }
       }),
     }
   })

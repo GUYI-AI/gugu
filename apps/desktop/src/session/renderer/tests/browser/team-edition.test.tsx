@@ -149,11 +149,12 @@ it('shows the team and role above the real account email as separate elements', 
 it('projects verified display details once and preserves a later saved self edit', async () => {
   const api = mockTeamApi(), logout = vi.fn(async () => ({ success: true }))
   function StatefulAccount() {
-    const [user, updateUser] = useState({ ...teamUser, email: 'internal-routing@example.test' })
+    const [user, setUser] = useState({ ...teamUser, email: 'internal-routing@example.test' })
+    const updateUser = (_userId: string, fields: Partial<typeof user>) => setUser(current => ({ ...current, ...fields }))
     return <AuthContext.Provider value={{ user, updateUser, logout, loading: false, status: 'authenticated' }}>
       <TeamProvider user={user}><TeamAccessGate>
         <output data-testid="display-profile">{user.nickname} {user.email} {user.bio}</output>
-        <button onClick={() => updateUser({ ...user, nickname: '林晓的新名称', bio: '新的简介' })}>保存个人资料</button>
+        <button onClick={() => updateUser(user.id, { nickname: '林晓的新名称', bio: '新的简介' })}>保存个人资料</button>
       </TeamAccessGate></TeamProvider>
     </AuthContext.Provider>
   }
