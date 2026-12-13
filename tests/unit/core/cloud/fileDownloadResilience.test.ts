@@ -187,6 +187,21 @@ it('ends a storage body that went silent (its line dropped mid-read) and resumes
   expect(new Headers(f.object.mock.calls[2]?.[1]?.headers).get('Range')).toBe('bytes=524288-')
   expect(sha(Buffer.concat([await file.read(0, 524288), await file.read(524288, bytes.length - 524288)]))).toBe(revision.sha256)
 })
+it('gives a slow but live storage line the longer wait it earned, rather than judging it dead', async () => {
+  const f = fixture({ origin: true })
+  f.object.mockRejectedValueOnce(network())
+  f.object.mockImplementation(async (_url, init) => {
+    let offset = Number(new Headers(init?.headers).get('Range')?.match(/bytes=(\d+)-/)?.[1] ?? 0)
+    return new Response(new ReadableStream({ async pull(controller) {
+      await new Promise(resolve => setTimeout(resolve, 16_000))
+      controller.enqueue(bytes.slice(offset, offset += 100_000))
+      if (offset >= bytes.length) controller.close()
+    } }), offset ? { status: 206, headers: { 'content-range': `bytes ${offset}-${bytes.length - 1}/${bytes.length}` } } : {})
+  })
+  const file = value(await finish(f.cloud.managed(revision, context)))
+  expect(f.object.mock.calls.filter(([url]) => new URL(String(url)).host === 'oss.invalid')).toHaveLength(2)
+  expect(sha(Buffer.concat([await file.read(0, 524288), await file.read(524288, bytes.length - 524288)]))).toBe(revision.sha256)
+})
 it('does not remember a caller cancellation as CDN failure', async () => {
   const f = fixture({ origin: true }), abort = new AbortController()
   f.object.mockImplementationOnce(() => new Promise(() => {}))

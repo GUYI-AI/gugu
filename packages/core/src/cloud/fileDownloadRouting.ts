@@ -6,6 +6,8 @@ const CDN_IDLE_MS = 3_000
 // The last hop has no route to fall back to; a socket that died silently (a phone's line dropped mid-read) must still
 // end in a retry that reopens from the cached prefix, not hang forever.
 const OSS_IDLE_MS = 15_000
+/** A storage line that went silent may be slow, not dead: each silence doubles its next waits, to at most this many times OSS_IDLE_MS. */
+const OSS_PATIENCE_MAX = 4
 const ORIGIN_COOLDOWN_MS = 10 * 60_000
 type ByteHop = { stage: 'cdn' | 'oss'; url: string }
 const parsedUrl = (url: string) => {
@@ -51,12 +53,14 @@ async function fetchByteHop(fetch: typeof globalThis.fetch, hop: ByteHop, init: 
 export function createFileDownloadTransport(target: () => ByteHop, fetcher: () => Promise<typeof globalThis.fetch>,
   session: FileDownloadSession, signal?: AbortSignal) {
   let connection: AbortController | undefined
+  // @@@oss-patience - a slow storage line keeps the longer wait it earned for the rest of the transfer.
+  let patience = 1
   const failed = (hop: ByteHop, error: unknown) => {
     if (hop.stage === 'cdn' && !signal?.aborted) session.failed(hop.url, error)
   }
   async function receive<T>(operation: () => Promise<T>, hop: ByteHop, active = connection): Promise<T> {
     signal?.throwIfAborted()
-    let detachDeadline: (() => void) | undefined, detachAbort: (() => void) | undefined
+    let detachDeadline: (() => void) | undefined, detachAbort: (() => void) | undefined, timedOut: Error | undefined
     const run = () => {
       const work = Promise.resolve().then(() => { signal?.throwIfAborted(); active?.signal.throwIfAborted(); return operation() })
       if (!signal) return work
@@ -68,14 +72,17 @@ export function createFileDownloadTransport(target: () => ByteHop, fetcher: () =
       })])
     }
     try {
-      return await withBoundedOperation(hop.stage === 'cdn' ? session.cdnIdleMs : session.ossIdleMs,
-        () => Object.assign(new Error(`${hop.stage === 'cdn' ? 'CDN' : 'Storage'} byte read timed out`), { code: 'ETIMEDOUT' }), deadline => {
+      return await withBoundedOperation(hop.stage === 'cdn' ? session.cdnIdleMs : session.ossIdleMs * patience,
+        () => timedOut = Object.assign(new Error(`${hop.stage === 'cdn' ? 'CDN' : 'Storage'} byte read timed out`), { code: 'ETIMEDOUT' }), deadline => {
           const abort = () => active?.abort(deadline.reason)
           deadline.addEventListener('abort', abort, { once: true })
           detachDeadline = () => deadline.removeEventListener('abort', abort)
           return run()
         })
-    } catch (error) { failed(hop, error); throw error }
+    } catch (error) {
+      if (error === timedOut && hop.stage !== 'cdn') patience = Math.min(patience * 2, OSS_PATIENCE_MAX)
+      failed(hop, error); throw error
+    }
     finally { detachDeadline?.(); detachAbort?.() }
   }
   return {
