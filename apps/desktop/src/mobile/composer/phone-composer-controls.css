@@ -6,11 +6,11 @@
 .gg-phone-composer-controls-items {
   display: flex; align-items: center; justify-content: space-evenly;
   width: 100%; height: 40px; min-height: 0; gap: 0;
-  transition: height 250ms cubic-bezier(.4,0,.2,1), opacity 250ms cubic-bezier(.4,0,.2,1), visibility 0s;
+  /* CSS keeps visibility visible until the exit ends, while the row loses height with the picker. */
+  transition: height var(--transition-phone-keyboard), opacity var(--transition-phone-keyboard), visibility var(--transition-phone-keyboard);
 }
 [data-phone-panel-open] .gg-phone-composer-controls-items {
   height: 0; opacity: 0; visibility: hidden; pointer-events: none;
-  transition-delay: 0s, 0s, 250ms;
 }
 .gg-phone-composer-controls-items .gg-phone-composer-control {
   flex: 0 0 44px; width: 44px; min-width: 44px; height: 40px; min-height: 40px; position: relative;
