@@ -98,4 +98,39 @@ it('drops a stretch the tail left behind at the tail, and keeps it for a reader 
   expect(atTail.getSnapshot().messages.map(item => item.seq)).toEqual(tail.map(value => value.seq))
   expect(reader.getSnapshot().messages.map(item => item.seq)).toEqual(stretch.map(value => value.seq))
   expect(reader.getSnapshot().hasNewer).toBe(true)
+
+// @@@drawn-window: rows the list hides (pending-delivery notices) do not count against the window.
+const hidden = (seq: number) => message({ id: `n${seq}`, chat_id: chatId, seq, content_type: 'system', sender_user_id: 'agent', client_message_id: `turn-failure:n${seq}:undelivered` })
+
+it('keeps every drawn row of a page that is mostly hidden notices, and the notices with them', () => {
+  const history = new ChatHistoryWindow()
+  const rows = Array.from({ length: 200 }, (_, i) => i + 1).map(seq => seq % 10 === 0 ? row(seq) : hidden(seq))
+  history.reset(chatId, rows)
+  const kept = history.getSnapshot().messages
+  // 20 drawn rows fit the 40-row window: nothing goes, though the page is 200 rows.
+  expect(kept).toHaveLength(200)
+  expect(kept.filter(item => item.id.startsWith('m')).map(item => item.seq)).toEqual(Array.from({ length: 20 }, (_, i) => (i + 1) * 10))
+})
+
+it('bounds by drawn rows from the edge, keeping the hidden rows inside the kept span', () => {
+  const history = new ChatHistoryWindow()
+  // seq 1..60 drawn, then 61..100 hidden: the tail window keeps the newest 40 drawn (21..60) and every row after them.
+  history.reset(chatId, [...Array.from({ length: 60 }, (_, i) => row(i + 1)), ...Array.from({ length: 40 }, (_, i) => hidden(i + 61))])
+  const seqs = history.getSnapshot().messages.map(item => item.seq)
+  expect(seqs[0]).toBe(21)
+  expect(seqs.at(-1)).toBe(100)
+  expect(seqs).toHaveLength(80)
+})
+
+it('an older page of hidden notices does not push the newest rows out', async () => {
+  const history = new ChatHistoryWindow()
+  history.reset(chatId, [...Array.from({ length: 26 }, (_, i) => hidden(i + 300)), ...Array.from({ length: 4 }, (_, i) => row(i + 326))])
+  for (let page = 0; page < 3; page += 1) {
+    const oldest = history.getSnapshot().messages[0]!.seq
+    await history.load('older', async () => Array.from({ length: OLDER_PAGE }, (_, i) => hidden(oldest - OLDER_PAGE + i)))
+  }
+  const snapshot = history.getSnapshot()
+  expect(snapshot.messages).toHaveLength(30 + 3 * OLDER_PAGE)
+  expect(snapshot.messages.at(-1)!.seq).toBe(329)
+  expect(snapshot).toMatchObject({ hasNewer: false, hasOlder: true })
 })

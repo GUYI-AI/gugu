@@ -4,7 +4,6 @@ import { VIRTUOSO_START_INDEX } from './MessageList'
 import type { HistoryWindow } from '../../store/chatHistoryWindow'
 import { useHistoryPageAnchor } from './useHistoryPageAnchor'
 import { afterPaint } from '../../lib/afterPaint'
-import { MAX_WINDOW, OLDER_PAGE } from '../../store/chatMessageWindow'
 
 export function useChatHistoryPagination({ resetKey, messages, enabled, scroller, atBottom, loadOlder, loadNewer, window, onError }: {
   resetKey: string
@@ -51,14 +50,15 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
     if (!canLoadOlder && !canLoadNewer) return
     // @@@underfilled-edge - A page whose rows the list does not draw (pending-delivery notices, systemNotice) can leave the
     // whole window shorter than the viewport: nothing scrolls, no scroll event comes, and the reader sees a few rows with no
-    // way up. Such a window asks for the page above, as at the top — only while that page fits beside the tail: a page that
-    // pushes the newest rows out of the window (MAX_WINDOW) would leave the reader in older history they never scrolled to.
+    // way up. Such a window asks for the page above, as at the top, page after page until the list fills or history begins
+    // (hidden rows do not count against the window, @@@drawn-window) — while it holds the tail: a window that has let its
+    // newest rows go (hasNewer) is not filled further, the reader would land in history they never scrolled to.
     const underfilled = scroller.scrollHeight - scroller.clientHeight <= 80
     if (!underfilled && (edges === 'underfilled' || isRestoring())) return
     // A list kept laid out but not drawn (a retained surface, lib/platform/retainedSurface.ts) is not being read, and its
     // size is not kept current while hidden: it is checked again when it comes back on screen (the IntersectionObserver below).
     if (underfilled && scroller.checkVisibility?.() === false) return
-    const request = underfilled ? canLoadOlder && !window?.hasNewer && messages.length + OLDER_PAGE <= MAX_WINDOW ? loadOlder : undefined
+    const request = underfilled ? canLoadOlder && !window?.hasNewer ? loadOlder : undefined
       : canLoadOlder && scroller.scrollTop <= 120 ? loadOlder
       : canLoadNewer && scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 120 ? loadNewer : undefined
     if (request) {
@@ -67,7 +67,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
       if (!underfilled) capture()
       void request().catch((error: unknown) => { cancel(); if (onError) onError(error); else throw error })
     }
-  }, [enabled, scroller, atBeginning, messages.length, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
+  }, [enabled, scroller, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
   // The edge check waits for the paint; a re-render in between must not cancel it (see useConversationScrollMemory).
   const requestAtEdgeRef = useRef(requestAtEdge)
   requestAtEdgeRef.current = requestAtEdge

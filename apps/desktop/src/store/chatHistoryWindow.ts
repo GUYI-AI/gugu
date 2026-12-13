@@ -1,6 +1,6 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
-import { INITIAL_PAGE, MAX_WINDOW, MESSAGE_WINDOW, OLDER_PAGE, maxMainlineSeq } from './chatMessageWindow'
+import { INITIAL_PAGE, MAX_WINDOW, MESSAGE_WINDOW, OLDER_PAGE, boundRows, drawnRowCount, maxMainlineSeq } from './chatMessageWindow'
 
 const HISTORY_START_INDEX = 100000
 type Direction = 'older' | 'newer' | 'latest'
@@ -35,19 +35,11 @@ function oldestSeq(rows: readonly MessageItem[]): number {
 }
 
 /** Pending outbox rows must retain their retry controls when persisted history is cropped. */
-function boundRows(rows: MessageItem[], limit: number, edge: 'head' | 'tail' = 'tail'): MessageItem[] {
-  const pending = rows.filter((row) => row.seq < 1)
-  const settled = rows.filter((row) => row.seq > 0)
-  const capacity = Math.max(0, limit - pending.length)
-  const kept = new Set((capacity === 0 ? [] : edge === 'head' ? settled.slice(0, capacity) : settled.slice(-capacity)).map(row => row.id))
-  return rows.filter(row => row.seq < 1 || kept.has(row.id))
-}
-
 // @@@tail-window A window at the tail stays small: mounted rows are what every style pass pays for, so a chat left open must not
 // cost more than a chat just opened. New tail rows never grow it; a window a reader widened gives one row back per arrival. A reader
 // returning to the tail keeps the rows it paged in: scrolling up again right away must not pay for laying a whole page out again.
 function tailBound(previous: readonly MessageItem[]): number {
-  return Math.max(MESSAGE_WINDOW, previous.length - 1)
+  return Math.max(MESSAGE_WINDOW, drawnRowCount(previous) - 1)
 }
 
 /** One committed row set owns its bounds and virtual indices; requests own an activation token. */
