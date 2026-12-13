@@ -65,7 +65,7 @@ it('retains the desktop login layout at the same wide size', async () => {
 it('shows an expired personal login at the F69 viewport and keeps the team login switch', async () => {
   hostState.kind = 'capacitor'
   document.documentElement.setAttribute('data-theme', 'light')
-  await page.viewport(347, 754)
+  await page.viewport(348, 694)
   await i18n.changeLanguage('zh-CN')
   root.render(<AuthContext.Provider value={{ user: null, loading: false, status: 'expired', updateUser: vi.fn(), logout: vi.fn() }}>
     <LoginPage />

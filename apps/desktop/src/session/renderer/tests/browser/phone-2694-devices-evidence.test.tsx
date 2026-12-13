@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import type { Device } from '@gugu/core/shared/types/chat'
+import type { SystemPermission } from '@/platform/types'
+import { i18n } from '@/i18n'
+import { SettingsPanel } from '@/components/SettingsPanel'
+import { ServerLoginApproveSheet } from '@/mobile/server-login/ServerLoginApproveSheet'
+import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import '@/i18n/registerMainCatalog'
+import '@/i18n/registerSettingsCatalog'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
+import '@/styles/tokens.css'
+import '@renderer/lib/stores/app-state'
+
+vi.mock('@gugu/core/cloud/config', async original => ({
+  ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'fixture',
+}))
+vi.mock('@/platform', async original => {
+  const { platform, ...other } = await original<typeof import('@/platform')>()
+  const systemPermissions: SystemPermission[] = ['notifications', 'batteryOptimization', 'camera', 'microphone']
+  return { ...other, platform: { ...platform, kind: 'capacitor', systemPermissions, capabilities: {
+    ...platform.capabilities, phoneDevice: true, phoneAgentHost: true, calendarSettings: false,
+  }, checkSystemPermission: async () => 'prompt', subscribeAppForeground: () => () => {} } }
+})
+vi.mock('@/mobile/phone-device/phoneDeviceRuntime', async original => {
+  const actual = await original<typeof import('@/mobile/phone-device/phoneDeviceRuntime')>()
+  const { replica } = await import('@/lib/replica')
+  const os = { runtime: { calendar: 'prompt', contacts: 'prompt', location: 'prompt', coarseLocation: 'prompt' },
+    special: { notification_listener: false, dnd_access: false, location_enabled: false, background_location: false, alarm_app: true, foreground: true },
+    health: { supported: true, granted_types: [], background_supported: false, background_granted: false },
+    data: { supported: true, sms: false, audio: false, images: false, videos: false, selected: false } } as const
+  return { ...actual, usePhoneDevice: () => ({ host: null, link: { state: 'off' } }),
+    phoneOsState: replica({ name: 'phone2694-fixture-permissions', scope: 'account', read: async () => os }) }
+})
+vi.mock('@/mobile/local-agent/nativeAgent', async original => {
+  const actual = await original<typeof import('@/mobile/local-agent/nativeAgent')>()
+  return { ...actual, phoneAgentAvailable: () => true, nativeAgent: {
+    recordingSync: async () => ({ supported: true, configured: false, enabled: false, permission: false, notifications: true, folder: 'Call Recordings' }),
+  } }
+})
+vi.mock('@/mobile/server-login/serverLoginApproval', () => ({
+  readServerLoginRequest: async () => ({
+    code: '28 63 91', state: 'pending', machine: { hostname: 'Mac Studio', user: 'fixture', platform: 'darwin', arch: 'arm64' }, requesterIp: '192.0.2.16',
+  }),
+  decideServerLogin: vi.fn(() => { throw new Error('A capture must never decide a sign-in') }),
+}))
+
+const device = (id: string, label: string, platform: string, online: boolean, current = false): Device => ({
+  device_id: id, label, hostname: id, platform, is_online: online, is_current_device: current,
+  status: online ? 'online' : 'offline', last_seen_at: new Date(Date.now() - (online ? 0 : 35 * 86_400_000)).toISOString(),
+  capabilities: { host_kind: current ? 'phone' : 'desktop', terminals: [], runtimes: [] },
+})
+const desktop = device('studio', 'Mac Studio', 'darwin', true)
+const devicesContext: DevicesContextValue = {
+  devices: [desktop, device('mini', 'Mac mini', 'darwin', true), device('desktop', '你的咕咕', 'darwin', true), device('offline', '离线电脑', 'darwin', false)],
+  phones: [device('pixel', 'Pixel 6', 'android', true, true)],
+  loading: false, error: null, refresh: async () => {}, rename: async () => {}, remove: async () => {}, listBoundAgents: async () => [],
+}
+let harness: ReturnType<typeof createReactHarness>
+beforeEach(async () => {
+  await page.viewport(348, 694)
+  await i18n.changeLanguage('zh-CN')
+  document.documentElement.dataset.theme = 'light'
+  document.documentElement.setAttribute('data-phone-root', '')
+  vi.stubGlobal('__APP_VERSION__', 'fixture')
+  harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex'
+})
+afterEach(() => {
+  harness.cleanup()
+  document.documentElement.removeAttribute('data-theme')
+  document.documentElement.removeAttribute('data-phone-root')
+  vi.unstubAllGlobals()
+})
+
+async function capture(id: string) {
+  if (!import.meta.env.VITE_PHONE_2694_D_CAPTURE) return
+  await document.fonts.ready
+  console.info('phone-2694-D', { id, innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio })
+  await page.screenshot({ path: `__screenshots__/phone-2694-D/${id}.png`, animations: 'disabled' })
+}
+
+it.each([
+  ['F59', 'permissions', 'phone-permissions-list'],
+  ['F61', 'devices', 'settings-devices-pane'],
+  ['F63', 'phone', 'settings-phone-device-actions'],
+] as const)('uses the real settings entry, native-reading fixtures and device rows for %s', async (flow, section, target) => {
+  await renderWithAppProviders(harness, <DevicesContext.Provider value={devicesContext}>
+    <SettingsPanel mobile inline />
+  </DevicesContext.Provider>)
+  await page.getByTestId(`settings-nav-${section}`).click()
+  await expect.element(page.getByTestId(target)).toBeVisible()
+  if (flow === 'F59') await expect.element(page.getByTestId('phone-device-system-notifications')).not.toHaveTextContent('…')
+  if (flow === 'F61') {
+    await expect.element(page.getByText('Pixel 6', { exact: true })).toBeVisible()
+    await expect.element(page.getByText('Mac Studio', { exact: true })).toBeVisible()
+  }
+  // F63 models an eligible local Debug runtime. Beta continues to hide this section.
+  if (flow === 'F63') await expect.element(page.getByRole('option', { name: 'Call Recordings' })).toBeInTheDocument()
+  await capture(flow)
+})
+
+it('captures F67 on a simulated pending request without answering it', async () => {
+  await renderWithAppProviders(harness, <ServerLoginApproveSheet code="fixture" onDone={vi.fn()} />)
+  const request = page.getByTestId('server-login-approve')
+  await expect.element(request).toHaveTextContent('Mac Studio')
+  await expect.element(request).toHaveTextContent('28 63 91')
+  await expect.element(page.getByTestId('server-login-approve-allow')).toBeEnabled()
+  await capture('F67')
+})
