@@ -134,6 +134,9 @@ interface CodexAppServerRuntimeOptions {
 const trackedCodexAppServerSessions = new Set<CodexAppServerSession>()
 const deliveryLog = createLogger('sessionpage/codex-delivery')
 const CODEX_LIVE_WAIT_TIMEOUT_MS = 15_000
+// The first delivery waits for turn/started, then checks that the transport survived a separate settle window.
+const CODEX_TURN_START_TIMEOUT_MS = 8_000
+const CODEX_TURN_START_SETTLE_MS = 700
 
 // Long-running Codex turns stay valid, but a lost completion must not retain reply routing forever.
 const CODEX_TURN_COMPLETION_TIMEOUT_MS = 15 * 60_000
@@ -2201,10 +2204,10 @@ export class CodexAppServerSession {
     })
   }
 
-  async waitForTurnLive(turnId: string, timeoutMs = 8000): Promise<void> {
+  async waitForTurnLive(turnId: string, timeoutMs = CODEX_TURN_START_TIMEOUT_MS): Promise<void> {
     this.assertTransportOpen()
     await this.turnStarts.wait(turnId, timeoutMs)
-    await new Promise<void>((resolve) => setTimeout(resolve, 700))
+    await new Promise<void>((resolve) => setTimeout(resolve, CODEX_TURN_START_SETTLE_MS))
     this.assertTransportOpen()
   }
 
