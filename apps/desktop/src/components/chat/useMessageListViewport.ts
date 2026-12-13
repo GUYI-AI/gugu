@@ -7,7 +7,7 @@ import { useChatHistoryPagination } from './useChatHistoryPagination'
 import { useConversationScrollMemory } from './useConversationScrollMemory'
 import { useFollowingTail, useTailPinning } from './useFollowingTail'
 
-type Line = Pick<ChatContextValue, 'messages' | 'messageWindow' | 'unreadEntry' | 'setFollowingTail' | 'loadMessageAnchor'
+type Line = Pick<ChatContextValue, 'messages' | 'messageWindow' | 'unreadEntry' | 'unreadOpening' | 'setFollowingTail' | 'loadMessageAnchor'
   | 'loadOlderMessages' | 'loadNewerMessages' | 'returnToLatestMessages'>
 
 /**

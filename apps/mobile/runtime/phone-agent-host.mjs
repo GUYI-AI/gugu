@@ -1177,6 +1177,7 @@ async function handlePhoneHostCommand(host, command) {
       setRecordingStream(host, false)
       throw new Error('不能在当前手机宿主上切换账号或设备')
     }
+    if (next.recordingSyncEnabled === false) setRecordingStream(host, false)
     await host.cloud.configure(next); host.config = { ...next }; await host.heartbeat(); host.publish(); return
   }
   if (command.type === 'recording_sync_enabled') {

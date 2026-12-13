@@ -19,7 +19,8 @@ interface AuthContextValue {
   user: AuthUser | null
   loading: boolean
   status: SessionCoordinatorStatus
-  updateUser: (user: AuthUser) => void
+  /** These fields of `userId` were saved (the coordinator puts them on who I am now, not on a copy taken before the save). */
+  updateUser: (userId: string, fields: Partial<AuthUser>) => void
   logout: () => Promise<{ success: boolean }>
 }
 

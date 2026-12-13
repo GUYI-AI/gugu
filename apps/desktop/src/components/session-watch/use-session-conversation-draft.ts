@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useSyncExternalStore, type RefObject, type SetStateAction } from 'react'
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 import { useChatDraft } from '@/components/chat/useChatDraft'
-import { readNativeOfflineDraft, subscribeNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft'
+import { clearCapturedNativeDraft, nativeDraftSnapshot, readNativeOfflineDraft, subscribeNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft'
 import { state as sessionInputs, useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput'
 import { appendToDraft, useChatStore } from '@/store/chatContext'
 
@@ -14,7 +14,7 @@ export function useSessionConversationDraft(deviceId: string, sessionId: string,
   const { writeDraft, registerDraftEditor } = useChatStore('writeDraft', 'registerDraftEditor')
   const { text: chatText, setText: setChatText, flush: flushChat, markEdited } = chat
   const account = useSessionInputAccount()
-  const readNative = useCallback(() => nativeOffline && account ? readNativeOfflineDraft(deviceId, sessionId) : '', [nativeOffline, account, deviceId, sessionId])
+  const readNative = useCallback(() => nativeOffline && account ? nativeDraftSnapshot(deviceId, sessionId) : undefined, [nativeOffline, account, deviceId, sessionId])
   const kept = useSyncExternalStore(subscribeNativeOfflineDraft, readNative, readNative)
   useLayoutEffect(() => {
     if (nativeOffline && account) return
@@ -31,7 +31,7 @@ export function useSessionConversationDraft(deviceId: string, sessionId: string,
     markEdited()
     const previous = readNativeOfflineDraft(deviceId, sessionId)
     const text = typeof update === 'function' ? update(previous) : update
-    writeNativeOfflineDraft(deviceId, sessionId, text)
+    if (previous !== text) writeNativeOfflineDraft(deviceId, sessionId, text)
   }, [deviceId, sessionId, markEdited])
   // Capture the original slot; the response may land after a session switch.
   const restoreNote = (note: string) => {
@@ -44,11 +44,11 @@ export function useSessionConversationDraft(deviceId: string, sessionId: string,
     const own = sessionInputs()
     if (!account || own.accountId !== account || !own.valid()) return
     if (nativeOffline) {
-      if (readNativeOfflineDraft(deviceId, sessionId) === submitted) writeNativeOfflineDraft(deviceId, sessionId, '')
+      if (kept) clearCapturedNativeDraft(account, deviceId, sessionId, kept)
     } else writeDraft(chatId, { clearIf: submitted })
-  }, [nativeOffline, account, deviceId, sessionId, chatId, writeDraft])
+  }, [nativeOffline, account, deviceId, sessionId, chatId, writeDraft, kept])
   return nativeOffline && account ? {
-    text: kept, setText, committed, restoreNote, revisionOf: chat.revisionOf,
+    text: kept?.text ?? '', setText, committed, restoreNote, revisionOf: chat.revisionOf,
     // Native text is persisted synchronously by the existing nativeOfflineDraft writer.
     flush: flushed,
   } : { ...chat, committed, restoreNote }

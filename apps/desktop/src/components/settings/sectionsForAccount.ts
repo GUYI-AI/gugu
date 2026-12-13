@@ -2,7 +2,7 @@ import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModel
 import type { AuthUser } from '@/store/auth'
 import { hasTeamAccountMarker } from '@/features/team/accountKind'
 
-/** Team replaces Subscriptions; a caller's broad section allowlist never exposes both identities' destinations. */
+/** Team accounts hide Subscriptions. Team opens from phone settings or the desktop account menu. */
 export function settingsSectionsForAccount(sections: readonly ActiveSection[], user: AuthUser | null, mobile = false): ActiveSection[] {
   const team = hasTeamAccountMarker(user)
   return sections.filter(section => (section !== 'team' || (team && mobile)) && (!team || section !== 'subscriptions'))

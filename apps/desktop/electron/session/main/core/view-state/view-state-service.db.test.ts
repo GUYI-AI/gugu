@@ -82,6 +82,18 @@ describe('view state is written behind and flushed on the way out', () => {
     mocks.db = undefined;
   });
 
+  it('removes a cleared or submitted task draft on disk without waiting for the typing batch', async () => {
+    const key = 'view:owner/task:local/session/draft';
+    await viewStateService.save(key, { text: 'older' });
+    flushViewState();
+    await viewStateService.save(key, { text: 'latest' });
+    expect(rows()).toEqual([{ key: 'view-state:' + key, value: '{"text":"older"}' }]);
+    await viewStateService.del(key);
+    expect(rows()).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(rows()).toEqual([]);
+  });
+
   it('a burst of saves is one row write; reads and the snapshot see each save at once', async () => {
     for (const query of ['S', 'Si', 'Sim']) await viewStateService.save('view:a/g/members', { query });
     expect(rows(), 'nothing on disk yet').toEqual([]);

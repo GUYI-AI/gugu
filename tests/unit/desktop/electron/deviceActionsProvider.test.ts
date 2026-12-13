@@ -69,7 +69,7 @@ describe('设备动作 provider', () => {
     const { p } = setup()
     const cap = p.capability()!
     expect(cap.actions.map((a) => a.name)).toEqual(['calendar.events.create', 'calendar.events.delete', 'fs.read'])
-    expect(cap.actions.every((a) => !a.available && a.unavailable_reason === 'not_granted' && a.unavailable_detail?.includes('Settings → Devices'))).toBe(true)
+    expect(cap.actions.every((a) => !a.available && a.unavailable_reason === 'not_granted' && a.unavailable_detail?.includes('Settings → Device control'))).toBe(true)
     expect(p.provider.permit('calendar.events.create')).toMatchObject({ ok: false, code: 'not_granted' })
     expect(p.provider.permit('shell.run')).toMatchObject({ ok: false, code: 'unknown_action' })
   })
