@@ -35,6 +35,11 @@ function selectedRecordingFolder(choice: RecordingFolder | undefined, status: Re
   return choice ?? status?.folder ?? 'Recordings'
 }
 
+function recordingSyncPrerequisite(ready: boolean, notifications: boolean) {
+  if (!ready) return 'needHost'
+  return notifications ? null : 'needNotifications'
+}
+
 export function RecordingSyncControl({ ownerId }: { ownerId: string }) {
   const { t } = useTranslation('settings', { keyPrefix: 'devices.phoneActions.recordingSync' })
   const { devices } = useDevicesStore()
@@ -52,6 +57,7 @@ export function RecordingSyncControl({ ownerId }: { ownerId: string }) {
   if (!available || !status?.supported) return null
   const desktops = devices.filter(device => device.capabilities.host_kind === 'desktop')
   const ready = host?.ownerId === ownerId && host.ready
+  const prerequisite = recordingSyncPrerequisite(ready, status.notifications)
   const authorized = status?.permission && status.folder === folder
   const action = async (action: 'permission' | 'start' | 'stop') => {
     setBusy(true); setFailed(false)
@@ -68,8 +74,7 @@ export function RecordingSyncControl({ ownerId }: { ownerId: string }) {
         description={desktops.find(device => device.device_id === status.target)?.label}
         control={<Button size="sm" disabled={busy} onClick={() => void action('stop')}>{t('stop')}</Button>} />
         : <>
-          {!ready && <SettingsNote>{t('needHost')}</SettingsNote>}
-          {!status.notifications && <SettingsNote>{t('needNotifications')}</SettingsNote>}
+          {prerequisite && <SettingsNote>{t(prerequisite)}</SettingsNote>}
           <SettingsRow className="gg-phone-recording-choice" data-current-target={Boolean(target)} title={t('chooseDesktop')} control={
             <SettingsChoice id="phone-recording-desktop" label={t('chooseDesktop')} mobile value={target} onChange={setTarget}
               options={[{ value: '', label: t('chooseDesktop') }, ...desktops.map(device => ({ value: device.device_id, label: device.label }))]} />} />

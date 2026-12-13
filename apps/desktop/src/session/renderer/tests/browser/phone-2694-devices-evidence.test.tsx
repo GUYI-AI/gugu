@@ -55,6 +55,8 @@ const device = (id: string, label: string, platform: string, online: boolean, cu
   status: online ? 'online' : 'offline', last_seen_at: new Date(Date.now() - (online ? 0 : 35 * 86_400_000)).toISOString(),
   capabilities: { host_kind: current ? 'phone' : 'desktop', terminals: [], runtimes: [] },
 })
+// F61: four active machines and one 35-day-old offline machine, grouped as five in all.
+// On the Android capture harness, provide the same five rows to the read-only gugu_devices response.
 const desktop = device('studio', 'Mac Studio', 'darwin', true)
 const devicesContext: DevicesContextValue = {
   devices: [desktop, device('mini', 'Mac mini', 'darwin', true), device('desktop', '你的咕咕', 'darwin', true), device('offline', '离线电脑', 'darwin', false)],
@@ -67,6 +69,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('zh-CN')
   document.documentElement.dataset.theme = 'light'
   document.documentElement.setAttribute('data-phone-root', '')
+  document.documentElement.setAttribute('data-phone-shell', '')
   vi.stubGlobal('__APP_VERSION__', 'fixture')
   harness = createReactHarness()
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex'
@@ -75,6 +78,7 @@ afterEach(() => {
   harness.cleanup()
   document.documentElement.removeAttribute('data-theme')
   document.documentElement.removeAttribute('data-phone-root')
+  document.documentElement.removeAttribute('data-phone-shell')
   vi.unstubAllGlobals()
 })
 
@@ -111,6 +115,9 @@ it.each([
     await expect.element(page.getByText('Mac Studio', { exact: true })).toBeVisible()
     await expect.element(page.getByText('Mac mini', { exact: true })).toBeVisible()
     await expect.element(page.getByText('你的咕咕', { exact: true })).toBeVisible()
+    const all = i18n.t('devices.filter.all', { ns: 'settings', n: 5 })
+    await expect.element(page.getByRole('tab', { name: all })).toHaveAttribute('aria-selected', 'true')
+    await expect.element(page.getByTestId('device-long-offline-toggle')).toHaveAttribute('aria-expanded', 'false')
   }
   // F63 models an eligible local Debug runtime. Beta continues to hide this section.
   if (flow === 'F63') {
@@ -124,6 +131,10 @@ it.each([
     expect(hostHint.getBoundingClientRect().bottom).toBeLessThanOrEqual(folder.element().getBoundingClientRect().top)
   }
   await capture(flow)
+  if (flow === 'F61') {
+    await page.getByTestId('device-long-offline-toggle').click()
+    await expect.element(page.getByText('离线电脑', { exact: true })).toBeVisible()
+  }
 })
 
 it('captures F67 on a simulated pending request without answering it', async () => {
@@ -135,7 +146,13 @@ it('captures F67 on a simulated pending request without answering it', async () 
   })))
   await expect.element(request).toHaveTextContent('Mac Studio')
   await expect.element(request).toHaveTextContent('28 63 91')
-  await expect.element(page.getByTestId('server-login-approve-allow')).toBeEnabled()
+  const allow = page.getByTestId('server-login-approve-allow')
+  await expect.element(allow).toBeEnabled()
+  await vi.waitFor(() => expect(document.activeElement).toBe(request.element()))
+  expect(request.element().getBoundingClientRect().left).toBeCloseTo(8, 0)
+  expect(getComputedStyle(request.element().querySelector('h2')!).fontSize).toBe('15px')
+  expect(getComputedStyle(allow.element()).justifyContent).toBe('flex-start')
+  await expect.element(request).toHaveTextContent('macOS · arm64')
   await capture('F67')
   expect(decideServerLogin).not.toHaveBeenCalled()
 })

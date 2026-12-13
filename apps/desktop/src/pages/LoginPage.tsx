@@ -6,7 +6,7 @@ import { authService } from '../lib/auth'
 import { sessionCoordinator } from '../lib/sessionCoordinator'
 import { googleLogin } from '../lib/googleLogin'
 import { Button } from '@/components/ui/Button'
-import { Illustration } from '@/components/ui/Illustration'
+import loginIllustration from '@/assets/illustrations/new-task.png'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { AuthBrandMotion } from './login/AuthBrandMotion'
@@ -28,7 +28,7 @@ import { useAuth } from '@/store/auth'
 
 const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 function LoginBrandMark({ mobile, label }: { mobile: boolean; label: string }) {
-  if (mobile) return <Illustration name="new-task" className="gugu-auth-phone-illustration" />
+  if (mobile) return <img src={loginIllustration} alt="" className="gugu-auth-phone-illustration" draggable={false} />
   return <img className="gugu-auth-logo" src={APP_LOGO_URL} alt={label} draggable={false} />
 }
 

@@ -68,7 +68,7 @@ const log = rendererLogger('devices')
 
 const DEVICE_LIST_CLASS = 'gg-settings-device-list'
 const DEVICE_LIST_PRESENTATION = {
-  phone: { search: 'min-w-0 flex-1 rounded-full border-transparent bg-[var(--muted)]', filter: 'pill', page: 'gap-3' },
+  phone: { search: 'min-w-0 flex-1 rounded-full border-transparent bg-[var(--muted)]', filter: 'pill', page: 'gg-phone-device-list gap-3' },
   desktop: { search: 'min-w-0 flex-1', filter: 'underline', page: undefined },
 } as const
 

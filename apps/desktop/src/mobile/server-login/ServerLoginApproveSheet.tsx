@@ -13,6 +13,7 @@ import { MachineLimitNotice } from '../../components/settings/addServer/MachineL
 import { PLATFORM_NAMES } from '../../lib/deviceRowModel'
 import { rendererLogger } from '../../lib/log'
 import { replica, useReplica } from '../../lib/replica'
+import '../phone-device/phone-device.css'
 import { decideServerLogin, readServerLoginRequest, type ServerLoginRequest, type ServerLoginState } from './serverLoginApproval'
 
 const log = rendererLogger('mobile/server-login')
@@ -64,7 +65,7 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
 
   const busy = view.kind === 'request' && view.busy
   return (
-    <Sheet open={code !== null} onClose={() => { if (!busy) onDone() }} mobileFitContent desktopWidth="380px" testId="server-login-approve" ariaLabel={t('devices.approveServer.title')}>
+    <Sheet open={code !== null} focusFrame={mobile} onClose={() => { if (!busy) onDone() }} mobileFitContent desktopWidth="380px" testId="server-login-approve" ariaLabel={t('devices.approveServer.title')}>
       <div className="flex flex-col gap-3 px-5 pb-5 pt-6" data-approve-state={view.kind === 'final' ? view.state : view.kind}>
         {view.kind === 'loading' && <p className="text-[length:var(--font-body)] text-[var(--text-secondary)]">{t('devices.approveServer.loading')}</p>}
         {view.kind === 'failed' && (
@@ -106,7 +107,7 @@ function RequestBody({
   const { machine } = view.request
   const host = machine.hostname ?? t('devices.approveServer.thisMachine')
   const rows: Array<[string, string | null]> = [
-    [t('devices.approveServer.system'), [PLATFORM_NAMES[machine.platform?.toLowerCase() ?? ''] ?? machine.platform, machine.arch].filter(Boolean).join(metadataSeparator()) || null],
+    [t('devices.approveServer.system'), [PLATFORM_NAMES[machine.platform?.toLowerCase() ?? ''] ?? machine.platform, machine.arch].filter(Boolean).join(onClose ? ' · ' : metadataSeparator()) || null],
     [t('devices.approveServer.user'), machine.user],
     [t('devices.approveServer.from'), view.request.requesterIp],
     [t('devices.approveServer.code'), view.request.code],
@@ -121,7 +122,7 @@ function RequestBody({
           <X size={18} />
         </IconButton>}
       </div>
-      <dl className={onClose ? "grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-[var(--radius-xl)] bg-[var(--muted)] px-4 py-3 text-[length:var(--font-caption)]" : "grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--card)] px-4 py-3 text-[length:var(--font-body)]"}>
+      <dl className={onClose ? "gg-phone-approve-details rounded-[var(--radius-xl)] bg-[var(--muted)] px-4 py-3 text-[length:var(--font-caption)]" : "grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-[var(--radius-control)] border border-[var(--border-color)] bg-[var(--card)] px-4 py-3 text-[length:var(--font-body)]"}>
         {rows.filter(([, value]) => value).map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-[var(--text-secondary)]">{label}</dt>
@@ -129,7 +130,7 @@ function RequestBody({
           </div>
         ))}
       </dl>
-      <p className="text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">{t('devices.approveServer.warning')}</p>
+      <p className="gg-phone-approve-warning text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">{t('devices.approveServer.warning')}</p>
       {view.error && <p className="text-[length:var(--font-body)] text-[var(--danger-fg)]" role="alert">{view.error}</p>}
       <Button variant="primary" size="lg" className={onClose ? "rounded-full" : undefined} disabled={view.busy} onClick={() => onDecide(true)} data-testid="server-login-approve-allow">
         {t('devices.approveServer.allow', { host })}
