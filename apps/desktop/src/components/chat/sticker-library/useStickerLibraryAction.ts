@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { stickerLibraryFault, type StickerLibraryFault, type StickerMutationResult } from '@/lib/stickers/stickerLibraryModels'
 
-export type LibraryNotice = { fault: StickerLibraryFault } | { result: StickerMutationResult }
+type LibraryNotice = { fault: StickerLibraryFault } | { result: StickerMutationResult }
 
 export function useStickerLibraryAction() {
   const request = useRef<AbortController | null>(null)

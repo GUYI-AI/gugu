@@ -4,7 +4,7 @@ import type { SessionpageQueueAction } from '@gugu/session-core/session-record/c
 import type { ComposerQueuedPrompt } from '@gugu/session-ui/react/components'
 import { changeConversationQueue } from '@/components/session-watch/sessionTimelineClient'
 
-export type ConversationQueueTarget = { deviceId: string; sessionId: string; local: boolean; phoneHost?: boolean }
+type ConversationQueueTarget = { deviceId: string; sessionId: string; local: boolean; phoneHost?: boolean }
 type Editing = { id: string; text: string; originalDraftText: string }
 
 export function useConversationQueue(target: ConversationQueueTarget | null,
