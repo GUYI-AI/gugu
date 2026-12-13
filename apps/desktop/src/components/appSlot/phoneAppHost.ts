@@ -16,6 +16,7 @@ import { pickDispatchTarget } from '@/lib/dispatchAsk'
 import { chatOf } from '../../session/shared/extensions/app-messages-core'
 import {
   APP_FRAME_MARKER,
+  WORKSPACE_APP_ID,
   SYNC_PORT_WINDOW_MESSAGE,
   fileSearchOf,
   sessionWorkspace,
@@ -193,7 +194,7 @@ export function hostAppFrame(
    */
   const withSelectionMenu = <T extends { entry: unknown }>(opened: T): T & { selectionMenu: ReturnType<typeof selectionMenu> } => {
     const conversation = selectionConversationOf({ session: hosted.binding.session?.id, chat: hosted.binding.chatId })
-    return { ...opened, selectionMenu: selectionMenu(conversation, conversation?.kind === 'chat', true, hosted.binding.locale) }
+    return { ...opened, selectionMenu: selectionMenu(conversation, conversation?.kind === 'chat', true, hosted.binding.locale, hosted.binding.extensionId === WORKSPACE_APP_ID) }
   }
   /** Who is in the chat the page is drawn for (摩擦单 F36): read when the frame first asks, again when the members change. */
   let members: ExtensionMember[] | null = null
@@ -439,7 +440,7 @@ export function hostAppFrame(
         const file = await chatFileName(pressed.file)
         if (!file) refused('not-found', 'This file is not in this chat')
         const { runFileSelection } = await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')
-        runFileSelection(hosted.frame, null, { webContentsId: 0, action: pressed.action, conversation, file, pick: pressed.pick, rect: pressed.rect, viewport: pressed.viewport })
+        runFileSelection(hosted.frame, null, { webContentsId: 0, action: pressed.action, conversation, file, pick: pressed.pick, rect: pressed.rect, viewport: pressed.viewport }, 'bottom')
         return undefined
       }
       case 'listAgents': {

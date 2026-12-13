@@ -54,6 +54,7 @@ export const sessionNoticeCodeSchema = z.enum([
    * row offers to change the permission.
    */
   'auto-review-unavailable',
+  'full-access-unavailable',
   /**
    * 供应商自己发来的提示(ACP `notice`)。行上画 `title` 原文,`detail` 是 description(没有就是 title)。
    * 每来一次是一件事 ⇒ 一行,❌ 按 code 并成一行。

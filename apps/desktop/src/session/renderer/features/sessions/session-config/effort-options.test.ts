@@ -37,3 +37,17 @@ it('keeps the known levels in the shell language when the harness adds a level o
   await i18n.changeLanguage('en-US');
   expect(astraMenu(['vendor-only'])).toEqual(['Low', 'Medium', 'High', 'Extra high', 'Max', 'Ultra', 'Persistent', 'vendor-only']);
 });
+
+it.each([
+  ['en-US', 'Requests the highest reasoning level supported by the selected model and provider.', 'Maximum reasoning, with automatic child agents.'],
+  ['zh-CN', '请求当前模型和服务商支持的最高推理强度。', '最大推理，并自动分派子智能体。'],
+])('localizes Hermes Ultra independently of Codex in %s', async (locale, hermesHint, codexHint) => {
+  await i18n.changeLanguage(locale);
+  const options = { ultra: { name: 'Ultra', disabled: true }, high: { name: 'High' } };
+  const hermes = localizeEffortOptions(options, translateSessionMessage, 'hermes');
+  const codex = localizeEffortOptions(options, translateSessionMessage, 'codex');
+  expect(hermes?.ultra).toEqual({ ...codex?.ultra, description: hermesHint });
+  expect(codex?.ultra.description).toBe(codexHint);
+  expect(hermes?.high).toEqual(codex?.high);
+  expect(options.ultra).toEqual({ name: 'Ultra', disabled: true });
+});

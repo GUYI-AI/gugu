@@ -79,6 +79,8 @@ Object.defineProperty(window, 'electronAPI', {
   value: {
     // The harness's own model catalog answers "not probed yet" (a catalog answer, ❌ an empty list in its place).
     invoke: async (channel: string, ...args: unknown[]) => channel === 'sessionTimeline.sessionCreateModels' ? active.read(...args)
+      : channel === 'sessions.lifeView' && args[0] === 'opencode-cold-permission'
+        ? { sessionId: args[0], version: 1, kind: 'dormant', pending: { count: 0, items: [] }, failure: null, stage: null, hold: null }
       : channel === 'agents.modelCatalog' ? { state: { kind: 'unknown' }, refreshing: false }
       : channel === 'mcp.sessionPanel' ? active.panel(String(args[0])) : [],
     eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '',
@@ -194,10 +196,11 @@ async function checkComposer(providerId: string, check?: () => Promise<void>) {
 }
 
 it.each([
-  ['edit', 'Ask for approval'],
-  ['read-only', 'Ask for approval'],
-  ['full-access', 'Full access'],
-])('shows the effective OpenCode tier for %s while metadata is cold, without selecting a native row', async (permissionMode, label) => {
+  ['opencode', 'edit', 'Ask for approval'],
+  ['opencode', 'read-only', 'Ask for approval'],
+  ['opencode', 'full-access', 'Full access'],
+  ['kilocode', 'edit', 'Ask for approval'],
+])('shows the effective %s tier for %s while metadata is cold, without selecting a native row', async (providerId, permissionMode, label) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -207,14 +210,14 @@ it.each([
   try {
     registerSessionLocaleResources();
     setLocalePreference('en-US');
-    const id = 'opencode-cold-permission';
+    const id = `${providerId}-cold-permission`;
     active.renderComposer = true;
     active.source = { sessions: new Map([[id, {
-      status: 'closed', markSeen: async () => {},
-      data: { id, providerId: 'opencode', model: 'synthetic-model', permissionMode, platformModel: null },
+      status: providerId === 'opencode' ? 'idle' : 'closed', markSeen: async () => {},
+      data: { id, providerId, model: 'synthetic-model', permissionMode, platformModel: null },
     }]]) };
     active.read.mockResolvedValue({ ok: true, value: { permissionOptions: {
-      selected: null, available: [{ id: 'build', name: 'Build' }, { id: 'plan', name: 'Plan' }],
+      selected: null, available: providerId === 'kilocode' ? [{ id: 'ask', name: 'Ask' }, { id: 'full-access', name: 'Full' }] : [{ id: 'build', name: 'Build' }, { id: 'plan', name: 'Plan' }],
     } } });
     store = new AcpChatStore(id, 'project');
     active.store = store;
