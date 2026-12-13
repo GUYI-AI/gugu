@@ -72,7 +72,7 @@ const ENVELOPE = (body: string) => `<gugu_delivery route="scheduled" from="Alice
 
 /** A delivery card in the classic layout (a scheduled one draws its source header), details folded under the header. */
 function mountDelivery(height: number) {
-  const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double' } });
+  const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', userGutter: 72 } });
   const state = createChatState(context);
   state.transcript.history.seed([
     ...Array.from({ length: 6 }, (_, i) => done(`filler-${i}`, [say(`fq-${i}`, 'user', `Question ${i}`), say(`fa-${i}`, 'assistant', `Answer ${i}`)])),
