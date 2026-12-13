@@ -186,7 +186,7 @@ export class PageSessionsStore implements IDisposable {
         // spec session-graph:归档 = 这一行离开会话列表 ⇒ 事件到达就收起它,形状与删除那一条一致。
         // 本机那次归档要同时移出群和通讯录时(默认),archiveSession 要等主进程整个返回才收行,这个事件比它早到:
         // 行在这里先收;别处发生的归档(另一个窗口点的、主进程递归到子树时连带的)也只走这里。
-        // 离开会话视图跟着同一个事件走(workspace-view-model)。❌ 只把字段抄进 data 然后等下一次 reload ——
+        // 离开会话视图跟着同一个事件走(project-sessions-store → leaveSessionView)。❌ 只把字段抄进 data 然后等下一次 reload ——
         // 那期间这一行还在列表里点得到,而它的 runtime 已经停了。
         if (event.changes.archivedAt) {
           this.sessions.delete(event.sessionId);
