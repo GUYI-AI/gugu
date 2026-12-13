@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useId, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { DUR_FAST_MS, tween } from '@/styles/motion'
@@ -130,13 +130,14 @@ export function SettingsToggleRow({ title, description, ariaLabel, checked, onCh
   checked: boolean
   onChange: (next: boolean) => void
 }) {
+  const descriptionId = useId()
   return (
     <div className="gg-room-setting" style={settingsRowStyle}>
       <div>
         <div style={settingsRowTitleStyle}>{title}</div>
-        {description ? <div style={settingsRowSubtitleStyle}>{description}</div> : null}
+        {description ? <div className="gg-room-setting-description" id={descriptionId} style={settingsRowSubtitleStyle}>{description}</div> : null}
       </div>
-      <Switch checked={checked} onCheckedChange={onChange} aria-label={ariaLabel} style={switchStyle} />
+      <Switch checked={checked} onCheckedChange={onChange} aria-label={ariaLabel} aria-describedby={description ? descriptionId : undefined} style={switchStyle} />
     </div>
   )
 }

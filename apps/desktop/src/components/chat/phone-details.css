@@ -76,3 +76,39 @@
 [data-phone-member-card] .gg-pop-field-row { padding-block: 8px; font-size: .9375rem; line-height: 1.25rem; }
 [data-phone-member-card] .gg-pop-field-label { color: var(--fg); }
 [data-phone-member-card] .gg-pop-lm { margin-inline: 0; }
+
+/* Group management keeps real native selection and switch controls. The
+   assistance text remains available to assistive technology in the compact rows. */
+.gg-room-manage .gg-room-manage-section:not(:first-child) {
+  border-top: 1px solid var(--border-subtle);
+  padding-block-start: 20px;
+  margin-block-start: 14px !important;
+}
+.gg-room-manage .gg-room-manage-policy {
+  align-items: center !important;
+  min-height: 48px;
+  padding-block: 8px !important;
+}
+.gg-room-manage .gg-room-manage-policy select {
+  border: 0 !important;
+  color: var(--muted-fg) !important;
+  background: transparent !important;
+  font-size: .75rem !important;
+  max-width: 55%;
+  min-height: 36px;
+  padding-inline: 6px 0 !important;
+}
+.gg-room-manage .gg-room-manage-policy select:focus-visible {
+  outline: 2px solid var(--fg) !important;
+  outline-offset: 2px;
+}
+.gg-room-manage .gg-room-setting-description {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px !important;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -4,6 +4,10 @@ import { page, userEvent } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { ChatSettingsPanel } from '@/components/chat/ChatSettingsPanel'
 import { ChatHeaderActions } from '@/components/chat/ChatHeaderActions'
+import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker'
+import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel'
+import { Download, Reply } from '@/lib/icons'
+import type { GroupChatSettings } from '@gugu/core/shared/types/chat'
 import { AUTOMATION_TEST_IDS as ids } from '@/lib/automationDom'
 import { formatCalendarDay } from '@/i18n/format'
 import '@/i18n/registerMainCatalog'
@@ -44,9 +48,17 @@ vi.mock('@/lib/groups/groupMounts', async original => ({
   ...await original<object>(), useGroupMounts: () => ({ state: 'value', value: [], error: null }),
 }))
 vi.mock('@renderer/features/sidebar/inner-sidebar-scope', async original => ({ ...await original<object>(), agentHomeGroup: () => null }))
+vi.mock('@/components/appSlot/hereHost', async original => ({ ...await original<object>(), HERE_HOST: 'phone' }))
+vi.mock('@renderer/features/apps/installed-apps', async original => ({
+  ...await original<object>(),
+  useInstalledApps: () => ({ state: 'value', value: { appsIn: () => [
+    { extensionId: 'notes-fixture', name: '排版笔记', kind: 'notes-fixture.panel', iconDataUrl: null },
+    { extensionId: 'files-fixture', name: '示例文件', kind: 'files-fixture.panel', iconDataUrl: null },
+  ] } }),
+}))
 const { roster, settings } = vi.hoisted(() => ({
   roster: { humans: ['user-1', 'reader'].map(id => ({ id, role: 'member' as const, type: 'human' as const, account_status: null })), agents: [], sessions: [], scheduler: { chat_id: 'group', summary: null, updated_at: '2026-01-01T00:00:00Z', paused: false, queue_count: 0, blocked_count: 0 } },
-  settings: { settings: null, error: null, reload: vi.fn(), setAvatarUrl: vi.fn(), update: vi.fn(), setError: vi.fn() },
+  settings: { settings: null as GroupChatSettings | null, error: null, reload: vi.fn(), setAvatarUrl: vi.fn(), update: vi.fn(), setError: vi.fn() },
 }))
 vi.mock('@/hooks/useRoomCollab', async original => ({ ...await original<object>(), useRoomCollab: () => ({ snapshot: roster, error: null, reload: vi.fn() }) }))
 vi.mock('@/components/chat/useGroupChatSettings', async original => ({ ...await original<object>(), useGroupChatSettings: () => settings }))
@@ -56,21 +68,22 @@ const originalTheme = readThemePreference()
 let harness: ReturnType<typeof createReactHarness>
 afterEach(() => {
   harness?.cleanup()
+  settings.settings = null
   document.documentElement.removeAttribute('data-phone-root')
   setLocalePreference(originalLocale)
   writeThemePreference(originalTheme)
 })
 type Chat = 'group' | 'topic' | 'dm' | 'thread'
-type View = 'details' | 'messages' | 'empty' | 'actions'
+type View = 'details' | 'messages' | 'empty' | 'actions' | 'textFile' | 'apps'
 type Row = ReturnType<typeof chat>
 function listedChats(active: Row, group: Row, source: Row | null = group) {
   return active === group || !source ? [active] : [active, source]
 }
 const noop = () => {}
 const done = async () => {}
-async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null) {
-  const width = mobile ? view === 'actions' ? 430 : 375 : 1100
-  await page.viewport(width, 812)
+async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }) {
+  const width = dimensions?.width ?? (mobile ? view === 'actions' ? 430 : 375 : 1100)
+  await page.viewport(width, dimensions?.height ?? 812)
   const en = language === 'en-US'
   writeThemePreference(theme)
   setLocalePreference(language)
@@ -84,7 +97,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   const created = new Date()
   created.setHours(9, 41, 0, 0)
   const rows = view === 'messages' ? [0, 5].map(minute => message({
-    id: 'text-' + minute, chat_id: active.id, seq: minute + 1, sender_user_id: 'reader',
+    id: 'text-' + minute, chat_id: active.id, seq: minute + 1, sender_user_id: dimensions && minute === 5 ? 'user-1' : 'reader',
     created_at: new Date(created.getTime() + 60000 * minute).toISOString(),
     content: minute ? en ? 'See you at ten.' : '十点见。' : en ? 'The samples arrived.' : '样品到了。',
   })) : []
@@ -94,10 +107,19 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
     activeThreadRootId: kind === 'thread' ? 'root' : null, threadMessages: kind === 'thread' ? rows : [] }
   const onTogglePinned = vi.fn(done)
   const onSetNotificationLevel = vi.fn(done)
+  const onOpenApp = vi.fn()
+  const onCloseApps = vi.fn()
   const panel = view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} messages={[]} mobile={mobile} currentUserId="user-1"
     memberProfiles={roster.humans.map(person => ({ ...person, displayName: person.id === 'reader' ? 'Alex' : 'Kai', avatar: null, email: null }))}
     groupCollabSnapshot={kind === 'dm' ? null : roster} onClose={noop} groupAgentStatuses={{}} onSetNotificationLevel={onSetNotificationLevel}
     onTogglePinned={onTogglePinned} onReloadGroupCollab={done} onLeaveGroup={done} onDissolveGroup={done} />
+    : view === 'apps' ? <ChatAppsPicker chatId={active.id} mobile={mobile} onOpen={onOpenApp} onClose={onCloseApps} anchor={createRef<HTMLButtonElement>()} />
+    : view === 'textFile' ? <MessageFilePreviewPanel mobile={mobile} kind="text" file={{ fileName: '布局检查.txt', mimeType: 'text/plain', sizeBytes: 105 }}
+      loading={false} content="检查窄屏布局。打开文件，选中文字，再返回会话。" onBack={noop} onClose={noop}
+      viewerRef={createRef<HTMLElement>()} actions={[
+        { key: 'forward', label: '转发', icon: Reply, onSelect: noop },
+        { key: 'download', label: '下载', icon: Download, onSelect: noop },
+      ]} />
     : view === 'actions' ? <div data-chat-workspace-header="split"><div data-chat-workspace-chat-header="" style={{ width }} className="flex items-center">
       <ChatHeaderActions mobile={mobile} room={{ snapshot: roster, settings: null, onReload: done }} isRoomChat isGroupChat={kind === 'group'} infoShown={false} showHeaderMenu={false}
         moreButtonRef={createRef()} onSearch={noop} onOpenFolder={noop} onOpenInfo={noop} onCloseInfo={noop} onToggleHeaderMenu={noop} onCloseHeaderMenu={noop} />
@@ -121,7 +143,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   if (view === 'messages') await until('both messages laid out', () => !!host.querySelector('[data-msg-id="text-5"][data-laid-out]'))
   await document.fonts.ready
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-  return { host, rows, onTogglePinned, onSetNotificationLevel }
+  return { host, rows, onTogglePinned, onSetNotificationLevel, onOpenApp, onCloseApps }
 }
 
 it.each(['light', 'dark'] as const)('keeps the phone conversation identity and actions clear at 347px (%s)', async theme => {
@@ -229,4 +251,111 @@ it.each(['dm', 'topic', 'group'] as const)('shows Find and separates only visibl
   await page.getByTestId(ids.chatHeaderMoreButton).click()
   const find = page.getByTestId(ids.chatHeaderSearchButton).element()
   expect(find.querySelector('.gg-menu-item-shortcut')?.textContent).toMatch(/F$/)
+})
+
+const laneBViewport = { width: 348, height: 694 }
+async function captureLaneB(flow: string) {
+  expect([window.innerWidth, window.innerHeight]).toEqual([laneBViewport.width, laneBViewport.height])
+  if (import.meta.env.VITE_PHONE_2694_B_CAPTURE) {
+    await document.fonts.ready
+    await page.screenshot({ path: `__screenshots__/phone-2694-b/${flow}-${window.innerWidth}x${window.innerHeight}.png`, animations: 'disabled' })
+  }
+}
+
+const groupPolicy: GroupChatSettings = {
+  id: 'group', my_role: 'owner', can_manage: true, can_dissolve: true, can_archive_topic: false,
+  creator_user_id: 'user-1', name: '手机体验小组', status: 'active', group_prompt: null,
+  default_agent_type: null, description: null, max_members: 100, allow_member_invite: true,
+  invite_link_enabled: true, agent_join_approval: true, join_mode: 'open', avatar_url: null,
+  is_discoverable: false, agent_flood_threshold: null, agent_flood_threshold_effective: 5,
+}
+
+function mountLaneB(kind: Chat, view: View) {
+  return mount(kind, view, true, 'zh-CN', 'light', false, undefined, laneBViewport)
+}
+
+it('Lane B F21/F23: follows the links on the group information page', async () => {
+  settings.settings = groupPolicy
+  const { host } = await mountLaneB('group', 'details')
+  const details = host.querySelector<HTMLElement>('[data-phone-details=group]')!
+  expect(details.querySelector('[data-testid="group-name-display"]')?.textContent).toContain(groupPolicy.name)
+  expect(details.querySelector('[data-testid="group-settings-manage"]')).toBeTruthy()
+  await captureLaneB('F21')
+  details.scrollTop = details.scrollHeight
+  await new Promise(requestAnimationFrame)
+  await captureLaneB('F23')
+  await page.getByTestId('group-settings-rules').click()
+  await expect.element(page.getByRole('textbox', { name: i18n.t('messaging:group.settings.rules') })).toBeVisible()
+})
+
+it('Lane B F22: shows editable phone group policy without removing accessible descriptions', async () => {
+  settings.settings = groupPolicy
+  await mountLaneB('group', 'details')
+  await page.getByTestId('group-settings-manage').click()
+  const policy = page.getByRole('combobox', { name: i18n.t('messaging:group.settings.joinMode'), exact: true })
+  await expect.element(policy).toHaveValue('open')
+  const description = policy.element().getAttribute('aria-describedby')
+  expect(description && document.getElementById(description)?.textContent).toBeTruthy()
+  await captureLaneB('F22')
+  await policy.selectOptions('approval')
+  expect(settings.update).toHaveBeenCalledWith({ join_mode: 'approval' })
+})
+
+it.each([['topic', 'F27'], ['dm', 'F28']] as const)('Lane B %s: shows participants and notification controls', async (kind, flow) => {
+  const { host } = await mountLaneB(kind, 'details')
+  const details = host.querySelector(`[data-phone-details=${kind}]`)!
+  expect(details.querySelectorAll('[aria-pressed]')).toHaveLength(3)
+  expect(details.querySelector(`[data-testid="${ids.chatDrawerPinSwitch}"]`)).toBeTruthy()
+  await captureLaneB(flow)
+})
+
+it('Lane B F42: keeps the phone text document and its file actions visible at narrow width', async () => {
+  const { host } = await mountLaneB('group', 'textFile')
+  const preview = host.querySelector('[data-testid="message-file-preview-panel"]')!
+  const header = preview.querySelector('.gg-phone-file-head')!
+  expect(header.querySelector('[data-testid="message-file-preview-meta"]')?.textContent).toContain('TXT')
+  const downloads = page.getByRole('button', { name: '下载', exact: true })
+  await expect.element(downloads).toBeVisible()
+  for (const button of header.querySelectorAll('button')) {
+    const position = button.getBoundingClientRect()
+    expect(position.left).toBeGreaterThanOrEqual(0)
+    expect(position.right).toBeLessThanOrEqual(window.innerWidth)
+  }
+  await captureLaneB('F42')
+})
+
+it('Lane B F19: renders real app picker rows and returns the exact app on activation', async () => {
+  const { onOpenApp, onCloseApps } = await mountLaneB('group', 'apps')
+  const apps = page.getByTestId(ids.chatAppsPicker)
+  await expect.element(apps.getByTestId('chat-apps-open').nth(1)).toBeVisible()
+  await captureLaneB('F19')
+  await apps.getByText('示例文件', { exact: true }).click()
+  expect(onOpenApp).toHaveBeenCalledWith(expect.objectContaining({ extensionId: 'files-fixture' }))
+  expect(onCloseApps).toHaveBeenCalledOnce()
+})
+
+it('Lane B F26/F33: shows topic action and switches the real menu to More and back', async () => {
+  const { host } = await mountLaneB('group', 'messages')
+  const target = host.querySelector<HTMLElement>('[data-msg-id="text-0"] [data-testid="message-bubble-action-target"]')!
+  await userEvent.click(target, { button: 'right' })
+  const menu = page.getByTestId('message-action-menu')
+  await expect.element(menu.getByTestId('message-action-openTopic')).toBeVisible()
+  await captureLaneB('F26')
+  await menu.getByTestId('message-action-more').click()
+  await expect.element(menu.getByTestId('message-action-more-back')).toBeVisible()
+  await expect.element(menu.getByTestId('message-action-select')).toBeVisible()
+  await captureLaneB('F33')
+  await menu.getByTestId('message-action-more-back').click()
+  await expect.element(menu.getByTestId('message-action-openTopic')).toBeVisible()
+})
+
+it('Lane B F31: shows quick reactions without moving the selected outgoing message out of view', async () => {
+  const { host } = await mountLaneB('group', 'messages')
+  const target = host.querySelector<HTMLElement>('[data-msg-id="text-5"] [data-testid="message-bubble-action-target"]')!
+  await userEvent.click(target, { button: 'right' })
+  await until('quick reactions laid out', () => !!document.querySelector('.gg-phone-menu-reactions button'))
+  const reactions = document.querySelector('.gg-phone-menu-reactions')!.getBoundingClientRect()
+  expect(reactions.left).toBeGreaterThanOrEqual(0)
+  expect(reactions.right).toBeLessThanOrEqual(window.innerWidth)
+  await captureLaneB('F31')
 })
