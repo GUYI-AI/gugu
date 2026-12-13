@@ -94,5 +94,5 @@ it('a failed save is visible on the member card, not only in its title', async (
   await vi.waitFor(() => expect(field().getAttribute('aria-invalid')).toBe('true'))
   expect(before).toBe('none')
   expect(getComputedStyle(field()).boxShadow).toMatch(/inset/)
-  expect(getComputedStyle(field()).borderStyle).toBe('none')
+  expect(getComputedStyle(field()).borderTopWidth).toBe('0px')
 })

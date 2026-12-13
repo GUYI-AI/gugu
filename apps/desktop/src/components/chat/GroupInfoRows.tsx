@@ -120,7 +120,7 @@ export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile
   }
   // key: a draft never carries over to the next group.
   const input = <AliasInput key={chat.id} data-testid="group-alias-input" aria-label={t('profile.alias')} alias={chat.alias} onSave={save}
-    className={`-mx-1.5 h-7 max-w-full px-1.5 text-end text-[var(--muted-fg)] ${mobile ? 'w-[180px] text-[length:var(--font-body)]' : 'w-[200px] text-[length:var(--font-caption)]'}`} />
+    className={`-mx-1 h-7 max-w-full px-1 text-end text-[var(--muted-fg)] ${mobile ? 'w-[180px] text-[length:var(--font-body)]' : 'w-[200px] text-[length:var(--font-caption)]'}`} />
   return mobile
     ? <SettingsNavRow title={t('profile.alias')} testId="group-alias-row" value={input} />
     : <DetailsRow icon={<Tag />} label={t('profile.alias')} testId="group-alias-row" end={input} />
