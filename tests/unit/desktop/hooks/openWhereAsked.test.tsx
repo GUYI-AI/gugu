@@ -295,6 +295,7 @@ describe('opening links in the chat shell', () => {
       expect(state.fileLookup).toHaveBeenCalledTimes(before);
       // A link down on one unanswered request, the system online: still asked (it may answer).
       link.os(true);
+      link.socketEnded(false, link.proofs()); // no socket open: an unanswered request then counts (the suite opens one)
       const answer = link.request();
       answer('failed');
       expect(link.state()).toBe('down');
