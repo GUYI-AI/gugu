@@ -49,3 +49,8 @@ let asks = 0
  * of two answers about a person the one asked for later stays, whichever comes first. Their rows carry nothing that tells.
  */
 export const askPeople = (): PeopleAsk => (asks += 1) as PeopleAsk
+/**
+ * For people that come with an event (a roster seat): when the server read them is not on this count, so they rank before
+ * every read: they fill a cell nobody read, and any read, one already out included, replaces them.
+ */
+export const BEFORE_EVERY_READ = 0 as PeopleAsk

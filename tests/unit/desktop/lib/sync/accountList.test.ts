@@ -380,27 +380,31 @@ describe('who sits in a room', () => {
     expect(rosterVersion('me', 'g1')).toBe(4) // the stored roster, and the version owed past it
   })
 
-  // @@@people-read-order: a seat event's person is as of now in the people reads' own count, so the next read of them wins.
-  it('one a seat event brought in renames: the read the account log starts replaces their name and face', async () => {
+  // @@@people-read-order: a seat event's person ranks before every people read: it fills the cell, any read replaces it,
+  // and an event that comes after a read (its person read by the server earlier) does not bring the old one back.
+  it('one a seat event brought in renames: the read wins, before and after a late seat event of the old row', async () => {
     const { askPeople } = await import('../../../../../apps/desktop/src/lib/account/displayIdentity')
     const identity = (id: string) => imSelectors.identitiesById(at!.repository.snapshot())[id]
+    const seat = (v: number, extra: object) => push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v, seats: [{ user_id: 'bob', type: 'agent', left: false, role: 'member',
+      listen_mode: null, last_read_seq: 0, joined_seq: 1, joined_at: '2026-12-13T05:00:09+00:00', person: { display_name: 'Codex 1', avatar: null }, ...extra }] } }])
     seats(1, 'me', 'ann')
     await start(); await wait(1_000)
     const stop = lookAtRosters(['g1'])
     try {
       await rosterCell('me', 'g1')
       const put = vi.spyOn(at!.repository, 'putIdentities')
-      const before = askPeople()
-      push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v: 2, seats: [{ user_id: 'bob', type: 'agent', left: false, role: 'member', listen_mode: null, last_read_seq: 0, joined_seq: 1,
-        joined_at: '2026-12-13T05:00:09+00:00', person: { display_name: 'Codex 1', avatar: null } }] } }])
+      seat(2, {})
       await wait(500)
       expect(identity('bob')).toMatchObject({ display_name: 'Codex 1', avatar: null })
       const stamp = put.mock.calls.find(([rows]) => rows.some(row => (row as { id: string }).id === 'bob'))![1]!
-      expect(stamp).toBeGreaterThan(before)
-      expect(stamp).toBeLessThan(askPeople())
+      expect(stamp).toBeLessThan(askPeople()) // below any read, whatever the cell table's count is
       backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
       logs('agent_changed', { agent_user_id: 'bob' })
       await wait(1_000)
+      expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+      seat(3, { role: 'admin' }) // late: its person was read before the rename
+      await wait(12_000)
+      expect(rosterVersion('me', 'g1')).toBe(3)
       expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
     } finally { stop() }
   })

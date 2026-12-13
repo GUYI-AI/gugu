@@ -12,7 +12,7 @@
  *   That second read goes once `roster_v` is in my_list.
  * - Looked at, and a version came, or the group's channel stood again: read once, all rooms of that moment in one request.
  */
-import { askPeople, peopleFromRows, type Identity, type PeopleAsk } from '../account/displayIdentity'
+import { askPeople, BEFORE_EVERY_READ, peopleFromRows, type Identity, type PeopleAsk } from '../account/displayIdentity'
 import type { RosterSeat as EventSeat } from './rosterSeats'
 import { headChannel } from '../chatChannelNames'
 import type { Channels } from '../connection/channels'
@@ -228,7 +228,7 @@ export function createRosters(at: {
       }
       const people = seats.flatMap(seat => seat.person ? peopleFromRows([{ ...seat.person, id: seat.user_id, type: seat.type }]) : [])
       const sent = table.send()
-      if (people.length) void at.people(people, askPeople())
+      if (people.length) void at.people(people, BEFORE_EVERY_READ)
       const room = { ...held, v, seats: next }
       table.write([{ kind: 'fact', key: rosterKey(id), value: room, v: String(v), sent }])
       if (looked.has(id)) at.changed([id])
