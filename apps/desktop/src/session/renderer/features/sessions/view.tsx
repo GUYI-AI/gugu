@@ -66,7 +66,7 @@ const SessionViewWrapperWithProviders = observer(function SessionViewWrapperWith
       .catch(() => {});
   }, [kind, shown, projectId, sessionId, sessionPageStore, machine, linkOpenings]);
 
-  // 绊线,不是主力。挡住归档任务有两道正经关口:归档动作自己把人送走(archive-task-flow),路由守卫
+  // 绊线,不是主力。挡住归档任务有两道正经关口:归档推送到会话列表时把人送走(project-sessions-store),路由守卫
   // 判它不是目的地(session-view-guard,冷启动那次由 project-manager 在任务加载完后补跑)。两道都过了
   // 还站在这儿,说明我们**又漏了一条路** —— 所以这里记一条 warn 留线索,再把人送走兜底。
   //

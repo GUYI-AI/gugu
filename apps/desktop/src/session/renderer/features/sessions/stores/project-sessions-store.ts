@@ -8,6 +8,7 @@ import type { GitRepositoryStore } from '@renderer/features/projects/stores/git-
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import type { ProjectSettingsStore } from '@renderer/features/projects/stores/project-settings-store';
 import { getSessionGitWorktreeStore } from '@renderer/features/sessions/stores/session-selectors';
+import { leaveSessionView } from '@renderer/features/sessions/leave-session-view';
 import { onMachineEvent, rpc } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { workspaceEvents } from '@renderer/features/sessions/workspace-backend/workspace-backend';
@@ -164,9 +165,12 @@ export class ProjectSessionsStore {
     return [
       onMachineEvent(machine, sessionCreatedChannel, ({ session }) => this.acceptCreatedSession(session)),
       // 归档 = 这条会话离开列表:与删除同形,收起它在会话页的那一份(恢复时 session:created 再放回来)。
+      // 人先离开它的视图,再拆它:不论从哪里归档(侧栏、通讯录、设置、别的机器、agent 自己),这一条推送都会到,
+      // ❌ 让它的视图自己听 —— 这里先拆掉它,它那条监听就再也轮不到(同一个事件里被退订),屏上只剩一块空白。
       onMachineEvent(machine, sessionChangedChannel, ({ sessionId, projectId: evtProjectId, changes }) => {
         if (evtProjectId !== this.projectId || !changes.archivedAt) return;
         rememberSession(sessionId, true);
+        leaveSessionView(sessionId);
         this._removeSessionLocally(sessionId);
       }),
       onMachineEvent(machine, sessionProvisionProgressChannel, ({ sessionId, projectId: evtProjectId, message }) => {

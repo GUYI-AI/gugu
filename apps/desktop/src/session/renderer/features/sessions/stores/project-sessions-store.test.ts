@@ -20,6 +20,7 @@ type MockViewModel = {
 
 const mocks = vi.hoisted(() => ({
   createAndProvisionSession: vi.fn(),
+  leaveSessionView: vi.fn(),
   sessionAcquire: vi.fn(),
   sessionRelease: vi.fn(),
   getSessionsForProject: vi.fn(),
@@ -93,6 +94,8 @@ vi.mock('sonner', () => ({
     error: vi.fn(),
   },
 }));
+
+vi.mock('@renderer/features/sessions/leave-session-view', () => ({ leaveSessionView: mocks.leaveSessionView }));
 
 vi.mock('./workspace-view-model', () => ({
   WorkspaceViewModel: class {
@@ -398,8 +401,9 @@ describe('ProjectSessionsStore session lifecycle', () => {
     manager.dispose();
   });
 
-  // 归档 = 这条会话离开列表:收起它在会话页的那一份,❌ 另走一条「软拆」。
-  it('drops an archived session from the page when the archive arrives', () => {
+  // 归档 = 这条会话离开列表:收起它在会话页的那一份,❌ 另走一条「软拆」。人先离开它的视图,再拆:
+  // 拆掉的视图模型在同一个事件里退订,它自己的监听轮不到(那时屏上只剩一块空白)。
+  it('takes the person off an archived session, then drops it from the page, when the archive arrives', () => {
     const manager = makeSessionManager();
     const session = makeSession();
     const store = createUnprovisionedSession(session);
@@ -415,6 +419,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     // 对照:别的字段变了不算归档。
     onChanged!({ sessionId: 'session-1', projectId: 'project-1', changes: {} });
     expect(manager.sessions.has('session-1')).toBe(true);
+    expect(mocks.leaveSessionView).not.toHaveBeenCalled();
 
     onChanged!({ sessionId: 'session-1', projectId: 'project-1', changes: { archivedAt: '2026-01-02 00:00:00' } });
 
@@ -422,6 +427,8 @@ describe('ProjectSessionsStore session lifecycle', () => {
     expect(mocks.sessionRelease).toHaveBeenCalledWith('session-1');
     expect(mocks.terminalRelease).toHaveBeenCalledWith('session-1');
     expect(viewModel.dispose).toHaveBeenCalledOnce();
+    expect(mocks.leaveSessionView).toHaveBeenCalledExactlyOnceWith('session-1');
+    expect(mocks.leaveSessionView.mock.invocationCallOrder[0]).toBeLessThan(viewModel.dispose.mock.invocationCallOrder[0]);
 
     manager.dispose();
   });
