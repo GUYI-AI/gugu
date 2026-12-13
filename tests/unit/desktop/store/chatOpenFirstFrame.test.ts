@@ -16,9 +16,11 @@ const chatA = chat({ id: 'chatA', kind: 'dm', name: 'Agent A' })
 const chatB = chat({ id: 'chatB', kind: 'dm', name: 'Agent B' })
 let network = deferred<void>()
 let messagesByChat: Record<string, MessageItem[]> = { chatA: [msgA1], chatB: [msgB1] }
-const { openImRepositoryMock, shell, channelListeners, standing, readSeqs } = vi.hoisted(() => ({
+const { openImRepositoryMock, shell, channelListeners, standing, readSeqs, rosterV } = vi.hoisted(() => ({
   /** How far each other member has read, in the answer of open_chat. */
   readSeqs: vi.fn(async (_chatId: string): Promise<Record<string, number>> => ({})),
+  /** The roster version an open_chat asked now answers at. */
+  rosterV: { current: 0 },
   /** The realtime topics' listeners, `topic|event` → each subscription's listener. */
   channelListeners: new Map<string, Set<(payload: unknown, event: string) => void>>(),
   standing: new Set<string>(),
@@ -73,11 +75,12 @@ vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
     refreshStoredRange: vi.fn(async () => {}),
     openConversation: vi.fn(async (viewerId: string, chatId: string) => {
       const rows = await chatService.getMessages(chatId, viewerId, 'initialLoad', 30)
+      const roster = rosterV.current
       const latest = Math.max(0, ...rows.map(row => row.seq))
       await ingestMessages(viewerId, { writes: rows.map(message => ({ type: 'put' as const, message })),
         // As the real answer: a full page reaches back to its oldest row, a short one to the start.
         ranges: latest ? [{ chatId, threadRootId: null, fromSeq: rows.length < 30 ? 1 : Math.min(...rows.map(row => row.seq)), toSeq: latest, ev: latest }] : [] })
-      return { ev: latest, latestSeq: latest, viewV: 0, room: { roster: 0, settings: 0, tasks: 0, announcements: 0 },
+      return { ev: latest, latestSeq: latest, viewV: 0, room: { roster, settings: 0, tasks: 0, announcements: 0 },
         reads: await readSeqs(chatId) }
     }),
   }
@@ -198,6 +201,7 @@ describe('打开会话的第一帧', () => {
     scopedFrames.length = 0
     scopedLines.clear()
     messagesByChat = { chatA: [msgA1], chatB: [msgB1] }
+    rosterV.current = 0
     standing.clear()
     list.reset()
     list.rows = [chatA, chatB]
@@ -818,6 +822,143 @@ describe('打开会话的第一帧', () => {
       leave()
     } finally { harness.cleanup() }
   })
+
+  // Q1224 (independent cold review): a roster that moved since the drawn answer never certifies every recipient.
+  it.each(['newcomer','last-incumbent','inactive','close-before-answer','borrowed','late-old'])('never lets a roster that moved since the drawn answer certify every recipient (%s)', async mode => {
+    const { deriveReadReceipt, deriveMessageSendState } = await import('@gugu/core/shared/ui/messageState')
+    const { announceRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+    const id = 'r1224-' + mode
+    list.rows = [{...chatA,id,kind:'group'}]
+    messagesByChat = { [id]: [message({ id:'mine2', chat_id:id, seq:2, sender_user_id:'user1', is_mine:true, content:'two', to_user_ids:[] })] }
+    network.resolve()
+    const second = deferred<Record<string,number>>(), third = deferred<Record<string,number>>()
+    let n = 0
+    readSeqs.mockReset().mockImplementation(async chatId => {
+      if (chatId !== id) return {}
+      if (++n === 1) return {a:2, b:1}
+      return n === 2 ? second.promise : third.promise
+    })
+    const h = await mount()
+    const facts = { agentIds:new Set<string>(), wakes:new Map() }
+    const show = (_phase:string, first=false) => {
+      const frame = framesOf(id).at(first ? 0 : -1)!
+      const row = frame.messages.find(x=>x.id==='mine2')!
+      const painted = frame.memberReadSeqs
+      const rr = deriveReadReceipt(row,painted,facts)!
+      const state=deriveMessageSendState(row,painted,facts)
+      const live=sharedAccess.read(id).memberReadSeqs
+      return {painted, live, state, rr}
+    }
+    const fire = (event:string,payload:unknown) => act(async()=>{
+      const listeners=channelListeners.get('chat:'+id+'|*')!
+      expect(listeners.size).toBe(1)
+      for(const receive of listeners)receive(payload,event)
+    })
+    const joined = () => act(async()=>{announceRosterChanges('user1',[{chatId:id,memberId:'new',left:false}])})
+    const open = async (num:number) => {
+      frames.length=0
+      await act(async()=>{select(id)})
+      await act(async()=>{await vi.waitFor(()=>expect(n).toBe(num),WAIT)})
+    }
+    const close = () => act(async()=>{select(null)})
+    const sendRead = (member:string,seq:number) => fire('read',{user_id:member,last_read_seq:seq})
+    try {
+      await open(1)
+      await act(async()=>{await conversationOpened('user1',id)})
+      expect(show('initial').painted).toEqual({a:2,b:1})
+      if (mode==='inactive' || mode==='borrowed' || mode==='late-old') {
+        await close()
+        if (mode==='inactive') await joined()
+        await open(2)
+        const first=show('first-after-close',true)
+        expect(first.live).toEqual({})
+        if(mode==='inactive') { expect(first.painted).toEqual({}); return }
+        expect(first.painted).toEqual({a:2,b:1})
+        await sendRead('new',2)
+        await sendRead('a',1)
+        const before=show('partial')
+        expect(before.live).toEqual({new:2,a:1})
+        if(mode==='borrowed') {
+          await act(async()=>{second.resolve({b:1,new:1});await conversationOpened('user1',id)})
+          expect(show('replaced').painted).toEqual({b:1,new:2})
+        } else {
+          await close()
+          await open(3)
+          await act(async()=>{third.resolve({x:3,y:0});await conversationOpened('user1',id)})
+          await act(async()=>{second.resolve({stale:7});await second.promise})
+          expect(show('late-old-resolved').painted).toEqual({x:3,y:0})
+        }
+        return
+      }
+      rosterV.current=1
+      await fire('room',{kind:'roster',v:1})
+      await act(async()=>{await vi.waitFor(()=>expect(n).toBe(2),WAIT)})
+      await joined()
+      show('joined-open-pending')
+      if(mode==='newcomer') {
+        await sendRead('new',2)
+        expect(show('newcomer-read').rr.readerIds).not.toContain('new')
+      } else {
+        await sendRead('new',1)
+        show('newcomer-behind')
+        await sendRead('b',2)
+        expect(show('last-incumbent-read').state,'a known roster change cannot prove every current recipient has read').not.toBe('read')
+      }
+      if(mode==='close-before-answer'){
+        await close()
+        await act(async()=>{second.resolve({a:2,b:2,new:1});await second.promise})
+        await open(3)
+        expect(show('next-first',true).state, 'do not carry an invalid full ring across close').not.toBe('read')
+        await act(async()=>{third.resolve({a:2,b:2,new:1});await conversationOpened('user1',id)})
+      }else{
+        await act(async()=>{second.resolve({a:2,b:1,new:1});await second.promise})
+        await vi.waitFor(()=>expect(framesOf(id).at(-1)!.memberReadSeqs.new).toBeDefined(),WAIT)
+      }
+      const done=show('answered')
+      expect(done.rr.totalRecipients).toBe(3)
+      expect(done.rr.readCount).toBe(2)
+      expect(done.state).not.toBe('read')
+    } finally {second.resolve({});third.resolve({});h.cleanup();readSeqs.mockReset()}
+  })
+
+  it('does not draw my send after a join as read by everybody while the reopen is pending', async()=>{
+    const {deriveMessageSendState}=await import('@gugu/core/shared/ui/messageState')
+    const {announceRosterChanges}=await import('../../../../apps/desktop/src/lib/rosterChanges')
+    const id='after-join'
+    list.rows=[{...chatA,id,kind:'group'}]
+    messagesByChat={[id]:[{...msgA1,chat_id:id,seq:1}]}
+    network.resolve()
+    const answer=deferred<Record<string,number>>()
+    let calls=0
+    readSeqs.mockReset().mockImplementation(async chatId=>chatId!==id ? {} : ++calls===1 ? {a:1,b:1} : answer.promise)
+    const h=await mount()
+    const event=(name:string,body:unknown)=>act(async()=>{for(const receive of channelListeners.get('chat:'+id+'|*')!)receive(body,name)})
+    const frame=()=>framesOf(id).at(-1)!
+    const show=(_step:string)=>{
+      const m=frame().messages.find(m=>m.id==='after')!
+      const p=frame().memberReadSeqs, facts={agentIds:new Set<string>(),wakes:new Map()}
+      const state=deriveMessageSendState(m,p,facts)
+      return state
+    }
+    try{
+      await act(async()=>{select(id)})
+      await act(async()=>{await conversationOpened('user1',id)})
+      rosterV.current=1
+      await event('room',{kind:'roster',v:1})
+      await act(async()=>{await vi.waitFor(()=>expect(calls).toBe(2),WAIT)})
+      await act(async()=>{announceRosterChanges('user1',[{chatId:id,memberId:'new',left:false}])})
+      await event('read',{user_id:'new',last_read_seq:1})
+      await act(async()=>{await seed([message({id:'after',seq:2,chat_id:id,is_mine:true,sender_user_id:'user1',content:'written after join',to_user_ids:[]})])})
+      await vi.waitFor(()=>expect(frame().messages.some(m=>m.id==='after')).toBe(true),WAIT)
+      show('ingested')
+      await event('read',{user_id:'a',last_read_seq:2})
+      show('a')
+      await event('read',{user_id:'b',last_read_seq:2})
+      expect(show('b')).not.toBe('read')
+      await act(async()=>{answer.resolve({a:1,b:1,new:1});await answer.promise})
+      expect(show('answered')).not.toBe('read')
+      expect(frame().memberReadSeqs).toEqual({a:2,b:2,new:1})
+    }finally{answer.resolve({});h.cleanup();readSeqs.mockReset()}
 
   it('does not attach the previous chat’s watermarks to bodies painted before the new watermarks arrive', async () => {
     network.resolve()

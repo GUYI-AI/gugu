@@ -23,9 +23,21 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   constructor(private readonly accountId: string | null = null, private readonly isGroup: (id: string) => boolean = () => false) { super() }
   // Display only. Never feed a prior opening's reads into the new opening's monotone merge.
   private readonly readSeeds = new Map<string, Record<string, number>>()
-  clearReadSeeds(): void { this.readSeeds.clear() }
+  /** The roster version a seed answered at, and the newest one the conversation has said since (@@@read-seed). */
+  private readonly seedRosters = new Map<string, { answered: number; seen: number }>()
+  clearReadSeeds(): void { this.readSeeds.clear(); this.seedRosters.clear() }
   forgetReadSeed(chatId: string): void {
+    this.seedRosters.delete(chatId)
     if (this.readSeeds.delete(chatId)) this.publish(chatId)
+  }
+  /** A seed whose roster moved since it answered: drawn as it stands, never advanced, never lent to a next opening. */
+  private seedOutdated(chatId: string): boolean {
+    const roster = this.seedRosters.get(chatId)
+    return !!roster && roster.seen > roster.answered
+  }
+  rosterMoved(chatId: string, v: number): void {
+    const roster = this.seedRosters.get(chatId)
+    if (roster) roster.seen = Math.max(roster.seen, v)
   }
   private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; receipts: Set<string>; peopleRead: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()
@@ -59,7 +71,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     this.getHistory(chatId)?.reset(chatId)
     for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.reset(chatId)
     this.patchView(chatId, { activeThreadRootId: null, threadMessages: [], loadingThread: false, memberReadSeqs: {} })
-    this.readSeeds.delete(chatId)
+    this.readSeeds.delete(chatId); this.seedRosters.delete(chatId)
     const deleted = super.delete(chatId)
     if (deleted) this.publish(chatId)
     return deleted
@@ -93,17 +105,23 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     }
     return viewport.snapshot!
   }
-  patchView(chatId: string, patch: Partial<ConversationSnapshot>, reader: string | null = null): void {
+  patchView(chatId: string, patch: Partial<ConversationSnapshot>, reader: string | null = null, roster?: number): void {
     const entry = this.histories.get(chatId)
     if (!entry || Object.entries(patch).every(([key, value]) => Object.is(entry.view[key as keyof ConversationSnapshot], value))) return
     if (patch.memberReadSeqs && this.accountId) {
       // @@@read-seed - what is painted: the last complete answer (an open, reader null), whose members alone are the
       // denominator. A read advances a member of it; a read of anyone else (a member who joined since) is not painted
-      // until the next open answers, and the painted reads stay meanwhile. A borrowed seed never shares its object
-      // with the new window, whose live reads start empty.
+      // until the next open answers, and the painted reads stay meanwhile. Once the roster moves past the answer, the
+      // seed only stands: its old members reading on would complete a denominator that lacks the newcomer (a false
+      // full ring). A borrowed seed never shares its object with the new window, whose live reads start empty.
       const seed = this.readSeeds.get(chatId)
-      if (reader === null) this.readSeeds.set(chatId, patch.memberReadSeqs)
-      else if (seed && Object.hasOwn(seed, reader) && Object.hasOwn(patch.memberReadSeqs, reader)) {
+      if (reader === null) {
+        this.readSeeds.set(chatId, patch.memberReadSeqs)
+        if (roster !== undefined) {
+          const seen = this.seedRosters.get(chatId)?.seen ?? roster
+          this.seedRosters.set(chatId, { answered: roster, seen: Math.max(seen, roster) })
+        }
+      } else if (seed && !this.seedOutdated(chatId) && Object.hasOwn(seed, reader) && Object.hasOwn(patch.memberReadSeqs, reader)) {
         this.readSeeds.set(chatId, advanceMemberReadSeq(seed, reader, patch.memberReadSeqs[reader]!))
       }
     }
@@ -161,7 +179,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
         const history = this.histories.get(chatId)
         history?.stopReading?.(); history?.window.invalidate(); history?.stop(); this.histories.delete(chatId)
         const rows = this.get(chatId)
-        if (!rows?.length || !this.isGroup(chatId)) this.readSeeds.delete(chatId)
+        if (!rows?.length || !this.isGroup(chatId) || this.seedOutdated(chatId)) { this.readSeeds.delete(chatId); this.seedRosters.delete(chatId) }
         if (rows) super.set(chatId, trimToMessageWindow(rows))
       }
     }

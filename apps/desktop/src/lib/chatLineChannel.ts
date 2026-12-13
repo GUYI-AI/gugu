@@ -23,8 +23,10 @@ import { announceRoomChange, lineShown } from './roomChanges'
 type MemberReadSeqsStore = {
   /** 表现在属于哪条 chat(#1529:同会话单调 merge,换会话整体替换)。 */
   memberReadSeqsChatRef: { current: string | null }
-  /** Only an open (reader null) supplies the recipient set. A read names one member. */
-  setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, reader: string | null) => void
+  /** Only an open (reader null, with the roster version it answered at) supplies the recipient set. A read names one member. */
+  setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, reader: string | null, roster?: number) => void
+  /** Who sits in it changed (this roster version): the recipient set held is out of date until an open at it answers. */
+  rosterMoved: (v: number) => void
   /** 事件时刻读表的真值 —— 成员进出要问「这个人在不在分母里」,❌ 不能等下一次渲染。 */
   readMemberReadSeqs: () => Record<string, number>
 }
@@ -48,11 +50,11 @@ type ChatLine = MemberReadSeqsStore & {
 const connection: ConversationConnection = { ...channels, link, clock: requests }
 
 /** How far each other member has read, as an open says it: who sits in it, and no one further back than already seen. */
-function takeReads(line: ChatLine, reads: Record<string, number>): void {
+function takeReads(line: ChatLine, reads: Record<string, number>, roster: number): void {
   const { [line.userId]: _mine, ...others } = reads
   const sameChat = line.memberReadSeqsChatRef.current === line.chatId
   line.memberReadSeqsChatRef.current = line.chatId
-  line.setMemberReadSeqs(prev => sameChat ? mergeMemberReadSeqs(prev, others) : others, null)
+  line.setMemberReadSeqs(prev => sameChat ? mergeMemberReadSeqs(prev, others) : others, null, roster)
 }
 
 export function attachChatLine(line: ChatLine, at: ConversationConnection = connection): () => void {
@@ -65,7 +67,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
     open: async () => {
       const opened = await line.open()
       openedAt ??= opened.latestSeq
-      takeReads(line, opened.reads)
+      takeReads(line, opened.reads, opened.room.roster)
       // The version it is as of: who shows the roster reads it unless it holds that version.
       announceRoomChange(userId, chatId, 'roster', opened.room.roster)
       return opened
@@ -82,7 +84,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
     read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq), member),
     room: (kind: RoomKind, v: number) => {
       // Who sits in it decides whose read rings count, and how far a new one has read only the open says.
-      if (kind === 'roster') channel.reopen()
+      if (kind === 'roster') { line.rosterMoved(v); channel.reopen() }
       announceRoomChange(userId, chatId, kind, v)
     },
     failed: line.failed,
