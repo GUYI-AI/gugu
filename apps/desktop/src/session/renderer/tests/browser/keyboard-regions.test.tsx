@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { page, userEvent } from '@vitest/browser/context';
+import { commands } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppKeyboardShortcuts } from '@renderer/lib/components/app-keyboard-shortcuts';
 import { dispatchKey, KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
@@ -11,6 +12,12 @@ import { createChatView, createChatContext, createChatState, type TranscriptTurn
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/styles/tokens.css';
 
+declare module 'vitest/browser' {
+  interface BrowserCommands {
+    /** A real mouse drag from (x, y) `dy` down (vitest.config.ts; this file runs with scrollbars drawn, @@@scrollbars-shown). */
+    dragMouse: (x: number, y: number, dy: number) => Promise<void>;
+  }
+}
 const saved = vi.hoisted(() => ({ keyboard: { vimNavigation: true } as import('@shared/effective-hotkey').ShortcutOverrides }));
 const mod = isMacHost() ? 'Meta' : 'Control';
 const prev = `{${mod}>}[[{/${mod}}`, next = `{${mod}>}]{/${mod}}`;
@@ -59,9 +66,8 @@ const at = () => {
 const J = '{Shift>}J{/Shift}', K = '{Shift>}K{/Shift}';
 const press = async (...keys: string[]) => { for (const key of keys) await userEvent.keyboard(key); };
 /**
- * A press on the agents list's scrollbar, beside its rows: it only scrolls that list. The app's themed bar is a classic
- * one that takes width where a mouse is; the test browser hides every scrollbar, so the list reports the client width
- * such a bar leaves, and the press lands in that strip.
+ * A press on the agents list's scrollbar, beside its rows: it only scrolls that list. The press alone, dispatched in an
+ * 8px strip the list reports as its bar's; a real drag on a drawn bar is `commands.dragMouse`.
  */
 const onAgentScrollbar = (button: 'left' | 'right' = 'left', within: ParentNode = screen) => {
   const list = within.querySelector<HTMLElement>('[data-inner-sidebar-section="agents"]')!;
@@ -589,6 +595,29 @@ describe('back to the message box', () => {
       await pressIt();
       await new Promise((done) => setTimeout(done, 50));
       expect(at()).toBe('m8');
+      expect(screen.querySelector('[data-keyboard-row]')).not.toBeNull();
+      await press('k');
+      expect(at()).toBe('m7');
+      expect(composer().textContent).toBe('');
+    });
+
+    it('a real drag on the message list\'s own scrollbar, then on the topics list\'s, keeps its ring: k walks on', async () => {
+      // As in the app, the surface round the lists takes focus (tabindex -1): a press on a bar gives it focus.
+      (screen.firstElementChild as HTMLElement).tabIndex = -1;
+      const topics = $('[data-inner-sidebar-section="topics"]');
+      topics.style.cssText += ';height:40px;overflow-y:auto';
+      const messages = $('[data-screen-block="b"] [data-pane-content]');
+      messages.style.cssText += ';height:120px;overflow-y:auto';
+      composer().focus();
+      await press('{Escape}');
+      expect(at()).toBe('m8');
+      // The list's own bar first: in the test browser a drag right after one on another list's bar does not scroll, ring or not.
+      for (const list of [messages, topics]) {
+        const box = list.getBoundingClientRect(), bar = box.width - list.clientWidth, from = list.scrollTop;
+        expect(bar).toBeGreaterThan(0);
+        await commands.dragMouse(box.right - bar / 2, box.top + box.height / 2, from > 0 ? -20 : 20);
+        expect(list.scrollTop).not.toBe(from);
+      }
       expect(screen.querySelector('[data-keyboard-row]')).not.toBeNull();
       await press('k');
       expect(at()).toBe('m7');

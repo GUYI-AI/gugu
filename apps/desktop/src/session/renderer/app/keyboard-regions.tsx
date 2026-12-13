@@ -134,18 +134,35 @@ function light(next: { frame: HTMLElement; row: HTMLElement | null } | null): vo
   runInAction(() => lit.set(next));
 }
 
+/** The ring a scrollbar or resize-handle press found, until that press is through (@@@press-keeps-ring). */
+let pressing: { frame: HTMLElement; row: HTMLElement | null } | null = null;
 const watched = new WeakSet<Document>();
 function watch(doc: Document): void {
   if (watched.has(doc)) return;
   watched.add(doc);
-  // @@@press-keeps-ring — a press on a panel's resize handle or another list's scrollbar only sizes or scrolls it and
-  // leaves focus on the lit row: the ring stays, else the next j/k would type into the message box. Any other press is
+  // @@@press-keeps-ring — a press on a scrollbar or a panel's resize handle only scrolls or sizes: the ring stays, else
+  // the next j/k would type into the message box. Its mousedown may still hand focus to the surface round the bar
+  // (tabindex -1): that focus is let be, and goes back to the ring's row once the press is through. Any other press is
   // the pointer's: the ring goes before its focus change could light the row it lands on.
-  doc.addEventListener('pointerdown', (event) => { if (lit.get() && !onChrome(event)) light(null); }, true);
+  doc.addEventListener('pointerdown', (event) => {
+    const held = lit.get();
+    if (!held) return;
+    if (!onChrome(event)) { light(null); return; }
+    pressing = held;
+    const through = () => {
+      doc.removeEventListener('pointerup', through, true);
+      doc.removeEventListener('pointercancel', through, true);
+      pressing = null;
+      const home = held.row ?? held.frame;
+      if (lit.get() === held && home.isConnected && focused(doc) !== home) home.focus({ preventScroll: true });
+    };
+    doc.addEventListener('pointerup', through, true);
+    doc.addEventListener('pointercancel', through, true);
+  }, true);
   doc.addEventListener('focusin', (event) => {
     const now = lit.get();
     const target = event.composedPath()[0];
-    if (!now || now.frame.ownerDocument !== doc || !isDom(target, 'HTMLElement') || target.closest(OVERLAY)) return;
+    if (!now || now === pressing || now.frame.ownerDocument !== doc || !isDom(target, 'HTMLElement') || target.closest(OVERLAY)) return;
     if (!holds(now.frame, target) || target.closest(COMPOSER)) light(null);
     else if (target !== now.row) light({ frame: now.frame, row: target.matches(ROW) ? target : null });
   }, true);

@@ -184,6 +184,11 @@ const browserApi = (name: string) => browserApiPorts[name]
   ? { host: '127.0.0.1', port: browserApiPorts[name], strictPort: true }
   : { host: '127.0.0.1' }
 
+// @@@scrollbars-shown — headless Chromium hides every scrollbar (Playwright's --hide-scrollbars), so a press or drag on
+// one cannot happen. A file that drags a real scrollbar runs in its own browser that draws them.
+const SCROLLBARS_SHOWN = ['apps/desktop/src/session/renderer/tests/browser/keyboard-regions.test.tsx']
+const scrollbarsShown = playwright({ contextOptions: { locale: 'en-US' }, launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
+
 // Chromium's touch emulation changes the whole page. Disabling it resets maxTouchPoints
 // but leaves (hover: hover) and (pointer: fine) false, even in the next Vitest iframe.
 // Give each file that toggles it a fresh page while keeping it in the same project and shard.
@@ -194,7 +199,7 @@ const browserOptions = (name: string, isolated: string[] = []) => ({
   headless: true,
   instances: [
     { browser: 'chromium' as const, name: `${name}-chromium`, exclude: [...configDefaults.exclude, ...isolated] },
-    ...isolated.map(file => ({ browser: 'chromium' as const, name: `${name}-${file.split('/').pop()}`, include: [file] })),
+    ...isolated.map(file => ({ browser: 'chromium' as const, name: `${name}-${file.split('/').pop()}`, include: [file], ...(SCROLLBARS_SHOWN.includes(file) ? { provider: scrollbarsShown } : {}) })),
   ],
   // @@@pointer-park — the mouse belongs to the page, and the files of one worker run one after another in that page:
   // where one file's last `userEvent.hover` left it, the next file's rows mount under it and `:hover` reveals what a
@@ -202,6 +207,17 @@ const browserOptions = (name: string, isolated: string[] = []) => ({
   // page before every test.
   commands: {
     parkPointer: async ({ page }: { page: { mouse: { move: (x: number, y: number) => Promise<void> } } }) => { await page.mouse.move(-1, -1) },
+    // A real drag in the test's frame, which is drawn scaled: press at (x, y) of its viewport, move `dy` down, release.
+    dragMouse: async ({ page, frame }: { page: { mouse: { move: (x: number, y: number, options?: { steps: number }) => Promise<void>; down: () => Promise<void>; up: () => Promise<void> } }; frame: () => Promise<{ evaluate: (run: () => number) => Promise<number>; frameElement: () => Promise<{ boundingBox: () => Promise<{ x: number; y: number; width: number } | null> }> }> }, x: number, y: number, dy: number) => {
+      const test = await frame()
+      const box = (await (await test.frameElement()).boundingBox())!
+      const scale = box.width / await test.evaluate(() => innerWidth)
+      const at = (px: number, py: number) => [box.x + px * scale, box.y + py * scale] as const
+      await page.mouse.move(...at(x, y))
+      await page.mouse.down()
+      await page.mouse.move(...at(x, y + dy), { steps: 5 })
+      await page.mouse.up()
+    },
     // render-verify reports open with the code they judged (tests/render-verify/provenance.ts); git runs on this side.
     rvProvenance: async () => provenance(),
   },
@@ -512,6 +528,7 @@ export default defineConfig({
           browser: browserOptions('session-browser', [
             'apps/desktop/src/session/renderer/tests/browser/workspace-block-menu-reachability-1147.test.ts',
             'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
+            ...SCROLLBARS_SHOWN,
           ]),
           setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts'],
           include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}'],
