@@ -12,8 +12,6 @@ import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { imSelectors, type AccountImRepository, type IdentityPublication } from '../lib/imRepository'
 import { prepareProjectedReadWatermark } from './chatRealtimeMutations'
-import { callsThrough } from '../lib/messages/callStopCursor'
-import { announceLiveCalls } from '../lib/messages/liveCalls'
 import { currentAuthSessionSignal } from '../lib/authSessionLoss'
 import { publishChatRemovalFacts } from '../lib/chatRemovalBridge'
 import {
@@ -156,9 +154,7 @@ export async function notifyForArrival(
 function acknowledgeOnScreenChatRows(
   rows: readonly ChatItem[],
   context: {
-    accountId: string
     currentById: ReadonlyMap<string, ChatItem>
-    serviceById: ReadonlyMap<string, ChatItem>
     onScreen: (chatId: string) => boolean
     canAcknowledge?: (chatId: string) => boolean
     /** 屏幕上真正可见的最大 seq(已落地的窗口消息);确认不得越过它。 */
@@ -190,17 +186,7 @@ function acknowledgeOnScreenChatRows(
     else persist()
     return prepared.chat
   }
-  return rows.map(chat => {
-    if (!context.onScreen(chat.id)) return chat
-    const row = acknowledge(chat)
-    // Either the snapshot's newer read tuple or this acknowledgement can clear calls. Pass the original
-    // count to the matching opening only; never put it back into the list or change the read position.
-    const listed = context.serviceById.get(chat.id) ?? chat
-    if (listed.first_call && listed.calls > row.calls) {
-      announceLiveCalls([], { accountId: context.accountId, chatId: chat.id, firstSeq: listed.first_call.seq, count: listed.calls, through: callsThrough(listed) })
-    }
-    return row
-  })
+  return rows.map(chat => context.onScreen(chat.id) ? acknowledge(chat) : chat)
 }
 
 // @@@chat-projection — store 这一侧怎么消费投影:属主按账号一个、权威行落地、接到 revision 派发上。
@@ -287,7 +273,7 @@ export function useChatProjectionBinding(deps: {
       { preserveMissingActive: !revokeSelected })
     const pendingReads: Array<() => void> = []
     const acknowledged = acknowledgeOnScreenChatRows(merged, {
-      accountId, currentById, serviceById, onScreen: isChatOnScreen, canAcknowledge, visibleSeqOf,
+      currentById, onScreen: isChatOnScreen, canAcknowledge, visibleSeqOf,
       deferPersist: (persist) => pendingReads.push(persist),
     })
     acceptRows(accountId, shareRows(current, acknowledged))

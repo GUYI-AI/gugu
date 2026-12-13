@@ -10,10 +10,10 @@ const { readNextCalls } = await import('../../../../apps/desktop/src/lib/message
 describe('readNextCalls', () => {
   beforeEach(() => { world.asked = [] })
 
-  it('asks list_attention for one conversation after a seq, a batch of 20, and gives its next_calls', async () => {
+  it('asks list_attention for one conversation after a seq, a batch of 99, and gives its next_calls', async () => {
     world.answer = { data: [{ chat_id: 'c', next_calls: [7, 9] }], error: null }
     expect(await readNextCalls('c', 5)).toEqual([7, 9])
-    expect(world.asked).toEqual([['list_attention', { p_chat_ids: ['c'], p_after: 5, p_limit: 20 }]])
+    expect(world.asked).toEqual([['list_attention', { p_chat_ids: ['c'], p_after: 5, p_limit: 99 }]])
   })
 
   it('fails loudly on an error, a backend without next_calls, or seqs out of order', async () => {

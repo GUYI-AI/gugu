@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { requestUnreadMessageReveal, type CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
-import {
-  callStopsAhead, callsThrough, countNeedsServer, currentCallStop, needsServerCalls, passCallStop, remainingCallStops, retainOpeningCount, seeCallStop, startCallStops, withLiveCalls, withServerCalls,
-  type CallStopCursor,
-} from '@/lib/messages/callStopCursor'
+import { callStops, callStopsAhead, startCallStops, takeCallStop, withLiveCalls, type CallStopCursor } from '@/lib/messages/callStopCursor'
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
-import { NEXT_CALLS_BATCH, readNextCalls } from '@/lib/messages/nextCalls'
+import { openingCalls } from '@/lib/messages/openingCalls'
 import { isAppActive, useAppActive } from '@/lib/onScreenChat'
-import { useChatStoreSelect } from '@/store/chatContext'
+import { useReplica, valueOf } from '@/lib/replica'
 import { readMainMessageAt } from '@/store/chatWindowPublication'
 import { messageRowElement } from './messageAlbum'
 import { observeRowPlacement, type RowPlacement } from './messageSeen'
@@ -20,7 +17,7 @@ export type MentionJumpScope = {
 }
 type Input = MentionJumpScope & {
   chatId: string | null | undefined
-  /** This opening's entry: the list's first_call and calls as they were when it opened. */
+  /** This opening's entry: the list's first_call and the tail as they were when it opened. */
   entry: CapturedUnreadEntry | null | undefined
   messages: readonly MessageItem[]
   isAtBottomRef: RefObject<boolean>
@@ -32,16 +29,18 @@ type Input = MentionJumpScope & {
   onError: (error: unknown) => void
 }
 
-/** What the 「↑ New messages」 pill shows while calls are left: how many, and whether the next is below the view. */
-export type MentionPill = { count: number; below: boolean; busy: boolean; onJump: () => void; onDismiss: () => void }
+/**
+ * What the 「↑ New messages」 pill shows while calls are left: how many, and whether the next is below the view. `count`
+ * null: the server has not answered for this opening's calls, and no pill is drawn (neither a number nor the plain one).
+ */
+export type MentionPill = { count: number | null; below: boolean; busy: boolean; onJump: () => void; onDismiss: () => void }
 
 /**
- * The calls of one opening of a conversation, stepped through from the 「↑ New messages」 pill (@@@call-stop-cursor). It
- * starts from the first call the list named when the conversation opened, asks the server for the ones after it a batch
- * at a time as presses use them up, adds the ones that land while it is open unless they land in view, and each press
- * goes to the next of them in order. Coming back to the bottom after leaving it counts as having seen them all, as does
- * the pill's ×: the stops and the entry both end. Jumping does not run the first-unread window/commit path: that path
- * writes the read watermark.
+ * The calls of one opening of a conversation, stepped through from the 「↑ New messages」 pill (@@@call-stop-cursor): the
+ * server's calls from the first one the list named when it opened (@@@opening-calls), and the ones that land while it is
+ * open unless they land in view. Until the server answers there is no pill. Each press goes to the next of them in order.
+ * Coming back to the bottom after leaving it counts as having seen them all, as does the pill's ×: the stops and the entry
+ * both end. Jumping does not run the first-unread window/commit path: that path writes the read watermark.
  */
 export function useMentionJump(input: Input) {
   const { accountId, chatId, entry, messages, presented, isAtBottomRef, atTail, landed, scrollerRef, onError } = input
@@ -61,29 +60,17 @@ export function useMentionJump(input: Input) {
   useEffect(() => {
     if (!entry || entry.chatId !== chatId) return
     leftBottomRef.current = false
-    setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.calls, entry.through))
+    setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.through))
   }, [entry, chatId])
-  // A call covered by the open response isn't announced again. Only a refresh anchored at the same first
-  // call describes this opening: don't reset its position, or let a subsequent read erase its stops. The opening is
-  // known by its first call as it opened (`first`): a stop seen or passed since leaves `seqs`, not the opening.
-  const listedRow = (activeChat: ChatItem | null | undefined) => activeChat && activeChat.id === cursor?.chatId
-    && activeChat.first_call && activeChat.first_call.seq === cursor.first ? activeChat : null
-  const listed = useChatStoreSelect(({ activeChat }) => listedRow(activeChat)?.calls ?? 0)
-  const listedThrough = useChatStoreSelect(({ activeChat }) => { const row = listedRow(activeChat); return row ? callsThrough(row) : 0 })
-  useEffect(() => {
-    if (listed) setCursor(now => now && retainOpeningCount(now, listed, listedThrough))
-  }, [listed, listedThrough, cursor?.opening])
-  useEffect(() => watchLiveCalls((calls, opening) => {
-    if (opening) {
-      if (presentedRef.current && opening.accountId === accountId) setCursor(current =>
-        current?.chatId === opening.chatId && current.first === opening.firstSeq
-          ? retainOpeningCount(current, opening.count, opening.through) : current)
-      return
-    }
+  const answer = valueOf(useReplica(openingCalls, cursor?.first != null ? [cursor.chatId, cursor.first, cursor.tail] : null))
+  const stops = callStops(cursor, answer)
+  const stopsRef = useRef(stops)
+  stopsRef.current = stops
+  useEffect(() => watchLiveCalls((calls) => {
     // A call landing at the bottom I am reading is seen as it lands.
     if (presentedRef.current && isAtBottomRef.current && isAppActive()) return
     setCursor(current => current && withLiveCalls(current, calls))
-  }), [accountId, isAtBottomRef])
+  }), [isAtBottomRef])
 
   const dismiss = useCallback(() => {
     setCursor(current => current && startCallStops(current.chatId, null))
@@ -92,7 +79,7 @@ export function useMentionJump(input: Input) {
   const onAtBottomChange = useCallback((atBottom: boolean) => { if (!atBottom) leftBottomRef.current = true }, [])
   useEffect(() => {
     const viewport = scrollerRef.current
-    if (!atTail || !leftBottomRef.current || !remainingCallStops(cursorRef.current) || !viewport) return
+    if (!atTail || !leftBottomRef.current || !stopsRef.current?.length || !viewport) return
     // A newer page can reach the server tail before the viewport reports its new bottom.
     const last = [...viewport.firstElementChild?.children ?? []].findLast(row => row.hasAttribute('aria-posinset'))
     const position = last?.getAttribute('aria-posinset')
@@ -102,64 +89,45 @@ export function useMentionJump(input: Input) {
 
   // Each stop ahead whose row is seen on screen stops being one, as a read is taken: on screen while the app is in front,
   // however it got there (the opening landing on it, a scroll, rows around it changing). The next stop's placement also
-  // says which way the pill points.
+  // says which way the pill points. A stop counts once it has been placed: the opening's first count waits for every stop
+  // (and so for the list to land), a stop on screen as it lands is never counted for a frame, and a later one joins when
+  // placed instead of hiding the pill meanwhile.
   const appActive = useAppActive()
-  const stop = currentCallStop(cursor, messages, accountId)
-  const ahead = callStopsAhead(cursor, messages, accountId).join(' ')
+  const stop = stops?.[0]
+  const ahead = callStopsAhead(cursor, answer, messages, accountId).join(' ')
+  const opening = cursor?.opening ?? null
+  const placedRef = useRef<{ opening: object | null; seqs: Set<number>; drawn: boolean }>({ opening: null, seqs: new Set(), drawn: false })
+  if (placedRef.current.opening !== opening) placedRef.current = { opening, seqs: new Set(), drawn: false }
+  const [, setPlacements] = useState(0)
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller || !landed) return
     const watching = presented && appActive
     const stops = new Set(ahead ? ahead.split(' ').map(Number) : [])
     if (stop !== undefined) stops.add(stop)
+    const known = placedRef.current.seqs
     const stopped = [...stops].map(seq => observeRowPlacement(scroller, () => stopRow(scroller, messages, seq), () => stopAbsent(scroller, messages, seq), (where) => {
       if (seq === stop) setBelow(where !== 'above')
-      if (watching && where === 'seen') setCursor(current => current && seeCallStop(current, seq))
+      if (watching && where === 'seen') setCursor(current => current && takeCallStop(current, seq))
+      if (!known.has(seq)) setPlacements(known.add(seq).size)
     }))
     return () => { for (const unobserve of stopped) unobserve() }
-  }, [scrollerRef, messages, stop, ahead, landed, presented, appActive])
-
-  // The list's count is a hint once it leans on a call past the opening's snapshot: the server's batch settles which calls
-  // remain, so a miscounted later call never removes an older stop.
-  const unsure = !!cursor && !!chatId && presented && !busy && countNeedsServer(cursor)
-  useEffect(() => {
-    if (!unsure || !cursor || !chatId) return
-    const { opening, asked } = cursor
-    let live = true
-    readNextCalls(chatId, asked).then(seqs => {
-      if (live) setCursor(now => now?.opening === opening && now.asked === asked ? withServerCalls(now, seqs, NEXT_CALLS_BATCH) : now)
-    }, (error: unknown) => { if (live && !(error instanceof DOMException && error.name === 'AbortError')) onError(error) })
-    return () => { live = false }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one ask per opening and position; the cursor's other changes do not re-ask
-  }, [unsure, cursor?.opening, cursor?.asked, chatId])
+  }, [scrollerRef, messages, stop, ahead, landed, presented, appActive, opening])
 
   const jump = async () => {
     const viewport = scrollerRef.current
     const started = cursor
-    if (!accountId || !chatId || !started || remainingCallStops(started) === 0 || !viewport || busy) return
+    if (!accountId || !chatId || !started || !stops?.length || !viewport || busy) return
     const current = () => cursorRef.current?.opening === started.opening
-    let here = started
-    const update = (step: (cursor: CallStopCursor) => CallStopCursor) => {
-      here = step(here)
-      setCursor(now => now?.opening === started.opening ? step(now) : now)
-    }
     leftBottomRef.current = true
     setBusy(true)
     try {
-      // One press reaches one stop; a stop whose message is gone (or hidden from me) is passed on the way. The server is
-      // asked only when what is known runs out (or a call landed past what it answered).
-      for (;;) {
-        if (needsServerCalls(here)) {
-          const seqs = await readNextCalls(chatId, here.asked)
-          if (!current()) return
-          update(cursor => withServerCalls(cursor, seqs, NEXT_CALLS_BATCH))
-        }
-        const seq = currentCallStop(here, messages, accountId)
-        if (seq === undefined) return
+      // One press reaches one stop; a stop whose message is gone (or hidden from me) is passed on the way.
+      for (const seq of stops) {
         const message = await stopMessage(messages, accountId, chatId, seq)
         if (!current()) return
         if (message) await requestUnreadMessageReveal({ chatId, locator: { message_id: message.id, message_seq: seq, first_call: null } }, current, viewport)
-        update(cursor => passCallStop(cursor, seq))
+        setCursor(now => now?.opening === started.opening ? takeCallStop(now, seq) : now)
         if (message) return
       }
     } catch (error) {
@@ -168,8 +136,11 @@ export function useMentionJump(input: Input) {
       setBusy(false)
     }
   }
-  const count = remainingCallStops(cursor)
-  const mentions: MentionPill | null = presented && count > 0 ? { count, below, busy, onJump: () => void jump(), onDismiss: dismiss } : null
+  const placement = placedRef.current
+  const placedStops = stops?.filter(seq => placement.seqs.has(seq)).length
+  if (stops?.length && placedStops === stops.length) placement.drawn = true
+  const count = !stops ? null : placement.drawn || placedStops === stops.length ? placedStops! : null
+  const mentions: MentionPill | null = presented && count !== 0 ? { count, below, busy, onJump: () => void jump(), onDismiss: dismiss } : null
   return { mentions, dismissUnread: dismiss, onAtBottomChange }
 }
 

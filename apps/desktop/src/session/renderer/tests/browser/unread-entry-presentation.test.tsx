@@ -11,6 +11,8 @@ import '@/styles/tokens.css'
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
+// The server's calls of an opening with a mention: m7 only.
+vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 99, readNextCalls: vi.fn(async (_chatId: string, after: number) => [7].filter(seq => seq > after)) }))
 
 // The 「↑ 新消息」 entry belongs to one opening, and the opening ends on the surface that presents it. On the desktop a group
 // is a block of the session page: opening another group from the sidebar closes the block while the account's own observer of

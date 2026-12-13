@@ -40,7 +40,9 @@ const clickTo = async (n:number) => {
 }
 const cleanups: (()=>void)[] = []
 afterEach(()=>{for(const cleanup of cleanups.splice(0))cleanup();harness.cleanup();vi.mocked(readNextCalls).mockReset()})
-async function open(width:number, count:number, second:number, race=false) {
+// The server's calls of the opening (readNextCalls pages them), and a promise the answer waits for (a slow server).
+type Server = { calls?: number[]; answer?: Promise<void> }
+async function open(width:number, count:number, second:number, race=false, server:Server={}) {
   await page.viewport(width,700)
   harness=createReactHarness()
   let nav: ReturnType<typeof useChatUnreadStreamNavigation>
@@ -58,9 +60,10 @@ async function open(width:number, count:number, second:number, race=false) {
   await act(async()=>nav.beginChatOpen('group'))
   const entry=nav!.entryFor('group')!
   expect(entry.calls).toBe(count)
-  vi.mocked(readNextCalls).mockImplementation(async(_,after) => [second].filter(n=>n>after))
+  const calls=server.calls??[7,second]
+  vi.mocked(readNextCalls).mockImplementation(async(_,after) => { await server.answer; return calls.filter(n=>n>after) })
   if(race){
-    // The open response already includes the queued event. Only the refreshed list can update the count.
+    // The open response already includes the queued event: only the server's calls of the opening hold it.
     const announced=vi.fn()
     cleanups.push(watchLiveCalls(announced))
     const events = new Map<string,(data:unknown)=>void>()
@@ -84,7 +87,7 @@ async function open(width:number, count:number, second:number, race=false) {
     nav!.finishChatOpen('group')
   }
   await show(entry)
-  await until('pill and tail',()=>!!pill() && !!rect(40))
+  await until('pill and tail',()=>(!!server.answer||!!pill()) && !!rect(40))
   await settled()
   expect(nav!.entryFor('group')).toBe(entry)
   expect(sees(7)).toBe(false)
@@ -96,13 +99,12 @@ it.each([1100,375])('open snapshot overtakes the captured count at %i', async wi
   const before=pill()?.textContent
   await clickTo(7)
   expect(sees(21)).toBe(false)
-  expect(readNextCalls).not.toHaveBeenCalled()
   expect(pill()).not.toBeNull()
   await clickTo(21)
   expect(before).toContain('2 mentions')
   expect(readNextCalls).toHaveBeenCalledOnce()
   expect(pill()).toBeNull()
-  expect(readNextCalls).toHaveBeenCalledWith('group',7)
+  expect(readNextCalls).toHaveBeenCalledWith('group',6)
 })
 it.each([1100,375])('reader scrolls between two sparse mentions at %i', async width=>{
   await open(width,2,32)
@@ -113,10 +115,9 @@ it.each([1100,375])('reader scrolls between two sparse mentions at %i', async wi
   expect(rect(8)!.bottom).toBeLessThanOrEqual(viewport().getBoundingClientRect().top)
   const direction=pill()?.textContent, top=viewport().scrollTop
   const below=rect(32)?rect(32)!.top>=viewport().getBoundingClientRect().bottom:'unmounted'
-  expect(readNextCalls).not.toHaveBeenCalled()
   await clickTo(32)
   expect(below).not.toBe(false)
-  expect(readNextCalls).toHaveBeenCalledWith('group',7)
+  expect(readNextCalls).toHaveBeenCalledOnce()
   expect(pill()).toBeNull()
   expect(viewport().scrollTop).toBeGreaterThan(top)
   expect(direction).toContain('↓')
@@ -155,12 +156,12 @@ it.each([1100,375])('a new mention read at the bottom leaves the opening\'s ment
   await clickTo(7)
   expect(pill()?.textContent).toContain('1 mention')
   await clickTo(21)
-  expect(readNextCalls).toHaveBeenCalledWith('group',7)
+  expect(readNextCalls).toHaveBeenCalledOnce()
   expect(pill()).toBeNull()
 })
 
-// The list's later count for this opening already includes the mention read at the bottom: it moves the count's bound with
-// it, so the pill never shows that mention, not even for a frame.
+// The list's later count for this opening includes the mention read at the bottom: the pill counts only the server's calls
+// and the ones landing, less those seen, so it never shows that mention, not even for a frame.
 it.each([1100,375])('a later count that includes the mention read at the bottom never shows it at %i', async width=>{
   const {entry,show,chatsRef,list}=await open(width,2,21)
   const withNew=[...list,message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who]})]
@@ -182,8 +183,8 @@ it.each([1100,375])('a later count that includes the mention read at the bottom 
   expect(pill()).toBeNull()
 })
 
-// A whisper naming me in the group raises the row's calls but not the group's tail: the count covers it through
-// latest_call. Read as it lands, it is never shown, neither then nor after the next public message (Dot's review).
+// A whisper naming me in the group raises the row's calls but not the group's tail. Read as it lands, it is never shown,
+// neither then nor after the next public message (Dot's review).
 it.each([1100,375])('a whisper naming me, read at the bottom, never adds to the pill at %i', async width=>{
   const {entry,show,chatsRef,list}=await open(width,2,21)
   const whisper=message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who],is_whisper:true})
@@ -212,12 +213,19 @@ it.each([1100,375])('a whisper naming me, read at the bottom, never adds to the 
   expect(pill()).toBeNull()
 })
 
-// The list's two channels can deliver a whisper naming me (42) before an earlier public mention (41); the list then drops
-// 41 from its count, so a count's highest call does not prove the calls before it were counted. Once the count leans on
-// calls past the opening, the server says which remain: the older 21 is never lost (Dot's review, reversed order).
+// The list's two channels can deliver a whisper naming me (42) before an earlier public mention (41), and the list then
+// drops 41 from its count. The pill never reads that count: the older 21 is never lost, and every frame says 2 (Dot's
+// review, reversed order).
 it.each([1100,375])('a later count from reordered list events never takes the older mention away at %i', async width=>{
   const {entry,show,chatsRef,list}=await open(width,2,21)
-  vi.mocked(readNextCalls).mockImplementation(async(_,after)=>[21,41,42].filter(n=>n>after))
+  // Every frame and every change of the pill, from the opening until the settled answer: never a count it cannot prove.
+  const labels:string[]=[]
+  const label=()=>{labels.push(pill()?.textContent??'none')}
+  const changes=new MutationObserver(label)
+  changes.observe(document.body,{subtree:true,childList:true,characterData:true})
+  let sampling=true
+  const frame=()=>{if(!sampling)return;label();requestAnimationFrame(frame)}
+  frame()
   const at='2026-11-19T08:00:00Z'
   const newer=[...list,
     message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:at,content:'Message 41.',to_user_ids:[who]}),
@@ -235,19 +243,83 @@ it.each([1100,375])('a later count from reordered list events never takes the ol
   chatsRef.current=[{...listed(3),next_message_seq:42,latest_call}]
   await show(entry,newer)
   await settled()
+  sampling=false
+  changes.disconnect()
   expect(sees(21)).toBe(false)
-  expect(pill()?.textContent).toContain('↑')
-  expect(pill()?.textContent).toContain('2 mentions')
+  expect(labels.length).toBeGreaterThan(10)
+  expect(labels.filter(text=>!text.includes('↑')||!text.includes('2 mentions'))).toEqual([])
   await clickTo(7)
   expect(pill()?.textContent).toContain('1 mention')
   await clickTo(21)
   expect(pill()).toBeNull()
+  expect(readNextCalls).toHaveBeenCalledOnce()
 })
 
-// The opening is known by its first mention as it opened. Seeing that mention in passing ends its stop, not the opening:
-// a later count anchored at it still belongs here and brings the pill back for the mention not yet seen.
-it.each([1100,375])('a later count still finds the opening after its first mention was seen in passing at %i', async width=>{
-  const {entry,show,chatsRef}=await open(width,1,21)
+// No count is drawn before the server answers for the opening's calls, however slow it is: not a number, not the plain
+// pill. The list's count changing and the panel redrawn meanwhile ask nothing more; the answer is drawn as it is, once.
+it.each([1100,375])('no pill until the server answers, then its count at once at %i', async width=>{
+  const look=()=>document.querySelector<HTMLElement>('[data-unread-above]')?.textContent ?? 'none'
+  const frames:string[]=[]
+  const changes=new MutationObserver(()=>frames.push(look()))
+  changes.observe(document.body,{subtree:true,childList:true,characterData:true})
+  let sampling=true
+  const frame=()=>{if(!sampling)return;frames.push(look());requestAnimationFrame(frame)}
+  frame()
+  const answer=Promise.withResolvers<void>()
+  const {entry,show,chatsRef}=await open(width,1,21,false,{answer:answer.promise})
+  chatsRef.current=[listed(2)]
+  await show(entry)
+  await show(entry)
+  for(let i=0;i<30;i++) await new Promise(requestAnimationFrame)
+  expect(frames.length).toBeGreaterThan(30)
+  expect(frames.filter(text=>text!=='none')).toEqual([])
+  const before=frames.length
+  answer.resolve()
+  await until('the answer is drawn',()=>!!pill())
+  await settled()
+  sampling=false
+  changes.disconnect()
+  expect(frames.slice(before).filter(text=>text!=='none'&&!text.includes('2 mentions'))).toEqual([])
+  expect(readNextCalls).toHaveBeenCalledOnce()
+  await clickTo(7)
+  expect(pill()?.textContent).toContain('1 mention')
+  await clickTo(21)
+  expect(pill()).toBeNull()
+  expect(readNextCalls).toHaveBeenCalledOnce()
+})
+
+// The server's answer ends at the calls it had; a newer mention landing out of view afterwards joins the pill, whatever
+// the list's hint said before its row arrived (Dot's review, a short answer then a newer call).
+it.each([1100,375])('a newer mention landing after the answer joins the pill at %i', async width=>{
+  const {entry,show,chatsRef,list}=await open(width,2,21)
+  viewport().scrollTop-=viewport().clientHeight
+  await settled()
+  expect(sees(21)).toBe(false)
+  expect(pill()?.textContent).toContain('2 mentions')
+  const at='2026-11-19T08:00:00Z'
+  const newer=[...list,
+    message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:at,content:'Message 41.'}),
+    message({id:'m42',seq:42,chat_id:'group',sender_user_id:'sender',created_at:at,content:'Message 42.',to_user_ids:[who]})]
+  chatsRef.current=[{...listed(3),next_message_seq:43,latest_call:{message_id:'m42',seq:42,chat_id:'group',created_at:at,preview:'Message 42.'}}]
+  await show(entry)
+  announceLiveCalls([{chatId:'group',seq:42}])
+  await show(entry,newer)
+  await settled()
+  expect(sees(42)).toBe(false)
+  expect(pill()?.textContent).toContain('3 mentions')
+  await clickTo(7)
+  expect(pill()?.textContent).toContain('2 mentions')
+  await clickTo(21)
+  expect(pill()?.textContent).toContain('↓')
+  expect(pill()?.textContent).toContain('1 mention')
+  await clickTo(42)
+  expect(pill()).toBeNull()
+  expect(readNextCalls).toHaveBeenCalledOnce()
+})
+
+// A mention seen in passing is taken from the pill, and only it: the one not yet seen stays, now below.
+it.each([1100,375])('a mention seen in passing leaves the one not yet seen at %i', async width=>{
+  await open(width,2,21)
   // Up past m21 without it ever being on screen: creep until it mounts above the view, jump it to below the view in one
   // step, then on in jumps (rows mounting above keep what is on screen where it is).
   await until('m21 mounted above the view',()=>{if(rect(21))return true;viewport().scrollTop-=40;return false})
@@ -256,19 +328,16 @@ it.each([1100,375])('a later count still finds the opening after its first menti
   await until('m7 mounted above',()=>{if(rect(7))return true;viewport().scrollTop-=viewport().clientHeight;return false})
   await until('m7 seen in passing',()=>{
     const row=rect(7),view=viewport().getBoundingClientRect()
-    if(row&&row.top>=view.top&&row.bottom<=view.bottom) return !pill()
+    if(row&&row.top>=view.top&&row.bottom<=view.bottom) return !!pill()?.textContent?.includes('1 mention')
     if(row) viewport().scrollTop+=row.top-view.top-40
     return false
   })
   await settled()
   expect(sees(21)).toBe(false)
-  chatsRef.current=[listed(2)]
-  await show(entry)
-  await settled()
   expect(pill()?.textContent).toContain('↓')
   expect(pill()?.textContent).toContain('1 mention')
   await clickTo(21)
-  expect(readNextCalls).toHaveBeenCalledWith('group',7)
+  expect(readNextCalls).toHaveBeenCalledOnce()
   expect(pill()).toBeNull()
 })
 
@@ -281,20 +350,18 @@ it.each([1100,375])('scrolling past a known mention counts it seen at %i', async
   await settled()
   expect(rect(7)!.top).toBeGreaterThan(viewport().getBoundingClientRect().top)
   expect(pill()).toBeNull()
-  expect(readNextCalls).not.toHaveBeenCalled()
+  expect(readNextCalls).toHaveBeenCalledOnce()
 })
-it.each([1100,375])('late refresh after the first press preserves the opening at %i', async width=>{
-  const {entry,show,chatsRef}=await open(width,1,21)
+// The list's count is not the pill's: a later count naming more calls than the server answered brings no pill back.
+it.each([1100,375])('a late list count after the last press brings no pill back at %i', async width=>{
+  const {entry,show,chatsRef}=await open(width,1,21,false,{calls:[7]})
   await clickTo(7)
   expect(pill()).toBeNull()
   chatsRef.current=[listed(2)]
   await show(entry)
   await settled()
-  expect(pill()?.textContent).toContain('↓')
-  expect(pill()?.textContent).toContain('1 mention')
-  await clickTo(21)
-  expect(readNextCalls).toHaveBeenCalledOnce()
   expect(pill()).toBeNull()
+  expect(readNextCalls).toHaveBeenCalledOnce()
 })
 it.each([1100,375])('a list refresh while reading the first mention cannot replace the opening at %i', async width=>{
   const {entry,show,chatsRef}=await open(width,1,0)
@@ -304,7 +371,7 @@ it.each([1100,375])('a list refresh while reading the first mention cannot repla
   await show(entry)
   await settled()
   expect(pill()).toBeNull()
-  expect(readNextCalls).not.toHaveBeenCalled()
+  expect(readNextCalls).toHaveBeenCalledOnce()
 })
 
 const pagedMentions = Array.from({length:25}, (_,i)=>20+2*i)

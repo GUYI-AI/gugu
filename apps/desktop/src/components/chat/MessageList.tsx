@@ -436,10 +436,12 @@ const UNREAD_DISMISS_STYLE: CSSProperties = { borderRadius: 'var(--radius-xl)', 
 
 /**
  * The 「↑ New messages」 pill (@@@6530) and its ×. While calls are left (`mentions`) it says how many and which way the
- * next is, and each press goes to the next; then it is the plain pill again, shown while the first unread is above.
+ * next is, and each press goes to the next; then it is the plain pill again, shown while the first unread is above. Until
+ * the server answers how many there are, neither.
  */
 function UnreadAbovePill({ unreadAbove, shown, mentions }: { unreadAbove: UnreadAbove | null | undefined; shown: boolean; mentions: MentionPill | null | undefined }) {
   const { t } = useTranslation('messaging')
+  if (mentions?.count === null) return null
   const pill = mentions
     ? { label: t(mentions.below ? 'chatArea.unreadMentionsBelow' : 'chatArea.unreadMentionsAbove', { count: mentions.count }), calls: 0,
         onJump: mentions.onJump, onDismiss: mentions.onDismiss, busy: mentions.busy }

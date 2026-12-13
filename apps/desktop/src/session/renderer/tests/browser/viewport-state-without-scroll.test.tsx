@@ -12,6 +12,8 @@ import '@/styles/tokens.css'
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
+// The server's calls of the opening: m40 only.
+vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 99, readNextCalls: vi.fn(async (_chatId: string, after: number) => [40].filter(seq => seq > after)) }))
 
 // @@@row-placement: state read from where a row sits in the view is right with no scroll at all — right after an opening
 // lands, after content changes, after the view resizes. Every case here moves nothing by scrolling; each used to stay
@@ -64,7 +66,7 @@ it('places a row as it is mounted, then as content grows above it and the view r
 
 const group = chat({ id: 'group', kind: 'group', name: 'Group', ...unread(0), next_message_seq: 41 })
 const messages = Array.from({ length: 40 }, (_, i) => message({ id: `m${i + 1}`, seq: i + 1, chat_id: 'group', sender_user_id: 'sender',
-  created_at: '2026-11-19T08:00:00Z', content: `Message ${i + 1}.` }))
+  created_at: '2026-11-19T08:00:00Z', content: `Message ${i + 1}.`, to_user_ids: i === 39 ? ['user-1'] : [] }))
 const pill = () => harness!.container.querySelector('[data-unread-above]')
 
 async function open(entry: CapturedUnreadEntry) {
@@ -81,6 +83,11 @@ it.each([390, 1100])('an opening whose first unread is a mention already on scre
   const scroller = harness.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
   const scrolled: number[] = []
   scroller.addEventListener('scroll', () => scrolled.push(scroller.scrollTop))
+  // No pill in any frame, before the server answers or after.
+  const pills: boolean[] = []
+  let sampling = true
+  const sample = () => { if (!sampling) return; pills.push(!!pill()); requestAnimationFrame(sample) }
+  sample()
   await until('the opening lands on the tail and sees the mention', () => consume.mock.calls.length > 0)
   // From the landing on, nothing moves: every frame and every scroll event after it (the landing's own queued pin may
   // still be delivered) reads the landed position, and the pill is already right.
@@ -88,7 +95,9 @@ it.each([390, 1100])('an opening whose first unread is a mention already on scre
   const after = scrolled.length
   const tops: number[] = []
   for (let i = 0; i < 12; i++) { await frames(1); tops.push(scroller.scrollTop) }
+  sampling = false
   expect(pill()).toBeNull()
+  expect(pills.filter(Boolean)).toEqual([])
   expect(new Set([...tops, ...scrolled.slice(after)])).toEqual(new Set([top]))
 })
 

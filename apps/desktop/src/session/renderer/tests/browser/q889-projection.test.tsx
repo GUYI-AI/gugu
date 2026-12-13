@@ -74,9 +74,9 @@ async function open(width:number, count:number, second:number, race=false, leave
   await act(async()=>nav.beginChatOpen('group'))
   const entry=nav!.entryFor('group')!
   expect(entry.calls).toBe(count)
-  vi.mocked(readNextCalls).mockImplementation(async(_,after) => [second].filter(n=>n>after))
+  vi.mocked(readNextCalls).mockImplementation(async(_,after) => [7,second].filter(n=>n>after))
   if(race){
-    // The open response already includes the queued event. Only the refreshed list can update the count.
+    // The open response already includes the queued event: only the server's calls of the opening hold it.
     const announced=vi.fn()
     cleanups.push(watchLiveCalls(announced))
     const events = new Map<string,(data:unknown)=>void>()
@@ -133,6 +133,6 @@ it.each([[1100,false],[375,false],[1100,true],[375,true]] as const)('open snapsh
   expect(sees(21)).toBe(false)
   expect(pill()).not.toBeNull()
   await clickTo(21)
-  expect(readNextCalls).toHaveBeenCalledWith('group',7)
+  expect(readNextCalls).toHaveBeenCalledWith('group',6)
   expect(pill()).toBeNull()
 })
