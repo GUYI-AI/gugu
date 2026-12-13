@@ -21,8 +21,6 @@ import { announceRoomChange, lineShown } from './roomChanges'
 
 /** 一条线的「对端读到哪了」水位表(per-OTHER-member last_read_seq)。容器见 hooks/the conversation owner。 */
 type MemberReadSeqsStore = {
-  /** 表现在属于哪条 chat(#1529:同会话单调 merge,换会话整体替换)。 */
-  memberReadSeqsChatRef: { current: string | null }
   /** The members' reads; with `joins`, who the members are changes too (an open, a roster event) in the same step. */
   setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, joins?: (prev: Record<string, number>) => Record<string, number>) => void
   /** 事件时刻读表的真值 —— 成员进出要问「这个人在不在分母里」,❌ 不能等下一次渲染。 */
@@ -53,7 +51,6 @@ const connection: ConversationConnection = { ...channels, link, clock: requests 
  */
 function takeReads(line: ChatLine, opened: OpenedConversation): void {
   const { [line.userId]: _mine, ...others } = opened.reads
-  line.memberReadSeqsChatRef.current = line.chatId
   line.setMemberReadSeqs(() => others, () => opened.joins ?? {})
 }
 

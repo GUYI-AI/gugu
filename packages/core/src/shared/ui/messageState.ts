@@ -86,25 +86,6 @@ export function advanceMemberReadSeq(
   return { ...prev, [userId]: lastReadSeq }
 }
 
-// @@@1529 merge a fresh DB snapshot of member read watermarks into the current map, monotonically. The
-// snapshot is authoritative for MEMBERSHIP — the result key set is the snapshot's, so a member who left is
-// dropped from the unread denominator and a member present in the snapshot is included. But each watermark is
-// monotonic, so keep max(prev, snapshot) per member: a snapshot issued before an agent's mark_read committed
-// can't drag a 已读 back to 未读 on chat open / gap-heal (the #1529 flicker that also hit the snapshot paths,
-// not just the realtime handler). Callers must only use this for a snapshot of the SAME chat the map already
-// represents; a different chat's snapshot must wholesale-replace (no shared-watermark borrow across chats).
-export function mergeMemberReadSeqs(
-  prev: Record<string, number>,
-  snapshot: Record<string, number>,
-): Record<string, number> {
-  const result: Record<string, number> = {}
-  for (const userId of Object.keys(snapshot)) {
-    const prevSeq = prev[userId] ?? -1
-    result[userId] = prevSeq > snapshot[userId] ? prevSeq : snapshot[userId]
-  }
-  return result
-}
-
 export function applyDeliveryReceipt(
   message: MessageItem,
   receipt: { status?: DeliveryStatus | null; device_id?: string | null },

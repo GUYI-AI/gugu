@@ -5,7 +5,6 @@ import { rendererLogger } from '../lib/log'
 import { replica, useReplica } from '../lib/replica'
 import { heldRoster, lookAtRosters, onRosterCells, rosterCell } from '../lib/rosterChanges'
 import { GroupCollabEmptyError, rosterSnapshot } from '../lib/rosterSnapshot'
-import { UI_EVENTS } from '../lib/uiEvents'
 import { useAuth } from '../store/auth'
 import { useRoomAuthorityRevision } from './useRoomAuthorityRevision'
 
@@ -55,15 +54,6 @@ if (typeof window !== 'undefined') {
   onRosterCells((_viewerId, chatIds) => {
     const moved = new Set(chatIds)
     for (const { args, reading } of groupRoster.entries()) if (reading.state !== 'unknown' && moved.has(args[0])) void groupRoster.refresh(...args)
-  })
-
-  // An identity that changed may be a member of a roster on screen: read those again.
-  window.addEventListener(UI_EVENTS.identityInvalidated, (event) => {
-    const id = (event as CustomEvent<{ id: string }>).detail.id
-    for (const { args, reading } of groupRoster.entries()) {
-      // A roster not read yet will be read anyway; one drawn is read again if the identity is among its members.
-      if (reading.state === 'value' && [...reading.value.humans, ...reading.value.agents].some((member) => member.id === id)) void groupRoster.refresh(...args)
-    }
   })
 }
 
