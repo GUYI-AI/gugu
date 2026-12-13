@@ -152,6 +152,23 @@ describe('group alias row', () => {
     await expect.element(input()).toHaveValue('Local')
   })
 
+  it('never paints a confirmed alias with its old failure when a newer value follows', async () => {
+    const rejectSave = pendingSave()
+    root.render(<GroupAliasRow chat={chat('Saved')} />)
+    await input().fill(' Local ')
+    await userEvent.keyboard('{Enter}')
+    await expect.element(input()).toBeDisabled()
+    rejectSave()
+    await expect.element(input()).toHaveAttribute('aria-invalid', 'true')
+    publish('Local')
+    // flushSync commits the update and its layout effects before returning: this is the frame that gets painted.
+    expect(input().element().getAttribute('aria-invalid')).toBeNull()
+    publish('Remote 2')
+    expect((input().element() as HTMLInputElement).value).toBe('Remote 2')
+    expect(input().element().getAttribute('aria-invalid')).toBeNull()
+    expect(input().element().getAttribute('title')).toBeNull()
+  })
+
   it('clears the failure mark once the failed value is edited, without saving again', async () => {
     vi.mocked(updateDisplayAlias).mockRejectedValue(new Error('offline'))
     root.render(<GroupAliasRow chat={chat(null)} />)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react'
+import { useLayoutEffect, useRef, useState, type InputHTMLAttributes } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/lib/ime'
 import { rendererLogger } from '@/lib/log'
@@ -26,12 +26,14 @@ export function AliasInput({ alias, onSave, ...input }: {
   const [failure, setFailure] = useState<{ text: string; message: string } | null>(null)
   const failed = failure && failure.text === draft.trim() && failure.text !== saved ? failure.message : ''
   // Whether the text is an unsaved edit is decided when a newer value arrives: the text follows it when it still
-  // equals the value it was saved as (no edit) or already equals the newer one.
+  // equals the value it was saved as (no edit) or already equals the newer one. A failure whose text has become the
+  // saved value is retired. Layout effect: both land before paint, so no frame shows the old text with its old failure.
   const savedBefore = useRef(saved)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const before = savedBefore.current
     savedBefore.current = saved
     setDraft((text) => (text.trim() === before || text.trim() === saved ? saved : text))
+    setFailure((current) => (current?.text === saved ? null : current))
   }, [saved])
 
   const save = async () => {
