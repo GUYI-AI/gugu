@@ -525,10 +525,14 @@ export class SessionCoordinator {
       this.scheduleRefresh(session)
     } finally { release(); onPublished?.(); accepted(); if (this.accepting === accepting) this.accepting = null }
     await this.setMirrorDesired(session, work)
+    if (validate) await this.validateSession(session, generation)
     // @@@identity-read-survives-generation A new generation drops the identity read in flight (its work is stale). The user
     // handed out is then still the placeholder: read it for this generation, whatever the acceptance (a refresh landing
     // during the start's read), ❌ leave the placeholder (my name stays empty in my menu for the whole run).
-    if (validate || user.identityPending) await this.validateSession(session, generation)
+    // Not awaited: a renewal is over once its session is handed out. Its caller marks the new pass recovered first, so a
+    // refusal of this read waits on the validate backoff (❌ renews again at once: the #6723 storm), and a caller that
+    // validates the new pass joins this read instead of starting a second.
+    else if (user.identityPending) void this.validateSession(session, generation)
   }
 
   private validateSession(session: Session, generation: number, foreground = false): Promise<void> {

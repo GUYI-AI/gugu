@@ -27,6 +27,9 @@ let refused = new Map<string, number>()
 let renewal: 'ok' | 'revoked' = 'ok'
 /** How long reading who I am takes (a REST read of my identity row, up to its 15 s budget on a slow link). */
 let identityReadMs = 0
+/** How many identity checks (/auth/v1/user) the server refuses before it answers again, and how often who I am was read. */
+let userRefusals = 0
+let identityReads = 0
 let stopCoordinator = () => {}
 
 beforeEach(() => {
@@ -36,6 +39,8 @@ beforeEach(() => {
   seen = []
   renewal = 'ok'
   identityReadMs = 0
+  userRefusals = 0
+  identityReads = 0
   window.localStorage.clear()
   const later = <T>(ms: number, value: () => T) => new Promise<T>(resolve => setTimeout(() => resolve(value()), ms))
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -50,6 +55,10 @@ beforeEach(() => {
         const exp = Math.floor(Date.now() / 1000) + 3600
         return Response.json({ access_token: jwt(exp, 'new'), refresh_token: 'refresh-b', token_type: 'bearer', expires_in: 3600, expires_at: exp, user })
       })
+    }
+    if (url.pathname === '/auth/v1/user' && userRefusals > 0) {
+      userRefusals -= 1
+      return later(300, () => Response.json({ code: 'bad_jwt', error_code: 'bad_jwt', msg: 'invalid JWT' }, { status: note(401) }))
     }
     if (url.pathname === '/auth/v1/user') return later(300, () => Response.json(user, { status: note(old ? 401 : 200) }))
     return later(150, () => old
@@ -78,7 +87,7 @@ async function start(stored: string) {
     restoreSession: (value) => supabase.auth.setSession(value),
     onAuthStateChange: (listener) => supabase.auth.onAuthStateChange((event, value) => listener(event, value)),
     signOut: async () => ({ error: null }),
-    hydrateUser: (value) => new Promise(resolve => setTimeout(() => resolve({ id: value.id, email: value.email ?? '', nickname: 'A', bio: null }), identityReadMs)),
+    hydrateUser: (value) => { identityReads += 1; return new Promise(resolve => setTimeout(() => resolve({ id: value.id, email: value.email ?? '', nickname: 'A', bio: null }), identityReadMs)) },
     publishSession: publishRendererSession,
     writeMirror: async () => {},
     clearMirror: async () => {},
@@ -174,4 +183,21 @@ it('the same, with a read during the restore: renewed once, and who I am is stil
   await vi.advanceTimersByTimeAsync(20_000)
   const user = coordinator.getSnapshot().user
   expect({ renewals: renewals(), nickname: user?.nickname, pending: user?.identityPending ?? false }).toEqual({ renewals: 1, nickname: 'A', pending: false })
+})
+
+it('the identity check refused once at the start: renewed once, and who I am is read once', async () => {
+  refused = new Map()
+  userRefusals = 1
+  const { coordinator } = await start(LIVE)
+  await vi.advanceTimersByTimeAsync(9_000)
+  expect({ renewals: renewals(), identityReads, pending: coordinator.getSnapshot().user?.identityPending ?? false })
+    .toEqual({ renewals: 1, identityReads: 1, pending: false })
+})
+
+it('the identity check refused three times at the start: renewed once, the rest waits on the backoff (no renewal storm)', async () => {
+  refused = new Map()
+  userRefusals = 3
+  await start(LIVE)
+  await vi.advanceTimersByTimeAsync(9_000)
+  expect(renewals()).toBe(1)
 })
