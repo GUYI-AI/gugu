@@ -12,6 +12,7 @@ type TmuxShellOptions = {
   binary?: string;
   /** Socket label used to isolate local app sessions from the user's default server. */
   socketLabel?: string;
+  attachOnly?: boolean;
 };
 
 /** tmux 自己管的、按终端算的变量:❌ 从客户端拷(`update-environment` 里不列它们)。 */
@@ -118,7 +119,9 @@ export function buildTmuxShellLine(
   const hideStatus = `${tmux} set-option -t ${quotedName} status off 2>/dev/null || true`;
   const configure = `(${enableMouse}) && (${setHistoryLimit}) && (${enableClipboard}) && (${hideStatus})`;
   const attach = `${tmux} -u attach-session -t ${quotedName}`;
-  const script = `${preflight}; (${checkExists} || ${newSession}) && ${configure} && ${attach}`;
+  // An attach prepared no new settings. Never start a replacement if the target just vanished.
+  const open = options.attachOnly ? checkExists : `(${checkExists} || ${newSession})`;
+  const script = `${preflight}; ${open} && ${configure} && ${attach}`;
   // This string is parsed by the selected outer shell (zsh/bash) before `/bin/sh` sees it.
   // Single-quote the entire script so provider prompts and system envelopes remain data in the
   // selected outer shell. The inner argument quoting above protects the second shell parse.
@@ -183,14 +186,16 @@ export async function listTmuxSessionNames(
   return new Set(stdout.split('\n').map((line) => line.trim()).filter(Boolean));
 }
 
-export async function killTmuxSession(ctx: IExecutionContext, sessionName: string): Promise<void> {
+export async function killTmuxSession(ctx: IExecutionContext, sessionName: string): Promise<boolean> {
   try {
     const { command, args } = tmuxExecArgs(ctx, ['kill-session', '-t', sessionName]);
     await ctx.exec(command, args);
+    return true;
   } catch (err) {
     log.debug('killTmuxSession: tmux session not found or already dead', {
       sessionName,
       error: String(err),
     });
+    return false;
   }
 }

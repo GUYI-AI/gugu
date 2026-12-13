@@ -1,4 +1,5 @@
 import { act } from 'react';
+import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
@@ -192,4 +193,25 @@ it('returns keyboard routing from a real opaque HTML iframe for another Space br
     URL.revokeObjectURL(url);
     vi.unstubAllGlobals();
   }
+});
+
+it('leaves a consumed Escape to the fullscreen layer before exiting annotation mode', async () => {
+  harness = createReactHarness();
+  await harness.render(<SessionLocalizationProvider><Fixture /></SessionLocalizationProvider>);
+  await act(async () => { await userEvent.click(harness!.container.querySelector('button')!); });
+  const canvas = harness.container.querySelector<HTMLElement>('[data-browser-annotation-layer]')!;
+  await until('the annotation canvas owns focus', () => document.activeElement === canvas);
+  const pane = { isFocused: true, resolvedActiveTabId: 'page', entries: new Set(['page']) };
+  for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+    await act(async () => { canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, ...init })); });
+    expect(canvas.isConnected).toBe(true);
+  }
+  tabFullscreen.toggle(pane, 'page');
+  try {
+    await act(async () => { await userEvent.keyboard('{Escape}'); });
+    expect(tabFullscreen.isOn(pane)).toBe(false);
+    expect(canvas.isConnected).toBe(true);
+    await act(async () => { await userEvent.keyboard('{Escape}'); });
+    expect(canvas.isConnected).toBe(false);
+  } finally { tabFullscreen.exit(); }
 });

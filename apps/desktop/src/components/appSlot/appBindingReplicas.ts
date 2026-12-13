@@ -1,47 +1,7 @@
 import { events, rpc } from '@/session/renderer/lib/ipc'
 import { replica } from '@/lib/replica'
-import { fetchInstalledApps, LOCAL_HOST, type InstalledApps } from '@/session/renderer/features/apps/installed-apps'
-import type { ExtensionManifest } from '@/session/shared/extensions/manifest'
 import { appsInventoryChangedChannel } from '@/session/shared/extensions/marketEvents'
-import type { GrantedSurfaceBinding, StoredUnreadBinding } from '@/session/shared/extensions/unread-binding'
-
-// #1925 / #1927 What main grants this account's Apps over its conversations. Not persisted: an authority stamp is checked again.
-
-/** One App as installed here: what its update, or a reinstall from another publisher, changes. */
-export function installedAs(installed: InstalledApps, manifest: ExtensionManifest): string {
-  return JSON.stringify([manifest, installed.origins[manifest.id] ?? null, installed.publishers[manifest.id] ?? null])
-}
-
-/** `installed`: each App as installed when read (a later change lapses its binding). */
-type SurfaceBindings = { bindings: Record<string, GrantedSurfaceBinding>; installed: Record<string, string> }
-
-export const appSurfaceBindings = replica({
-  name: 'appSurfaceBindings',
-  scope: 'account',
-  networkMode: 'always',
-  read: async (owner: string): Promise<SurfaceBindings> => {
-    const apps = await fetchInstalledApps(LOCAL_HOST)
-    const installed = Object.fromEntries(apps.manifests.map((manifest) => [manifest.id, installedAs(apps, manifest)]))
-    const result = await rpc.extensions.conversationSurfaceBindings({ ownerId: owner })
-    if (!result.success || result.data.ownerId !== owner) throw new Error('App conversation surface authority unavailable')
-    return { bindings: result.data.bindings, installed }
-  },
-  fresh: Infinity,
-  // A note naming an App undraws it at once (a later install changes what it was granted); everything is read again.
-  watch: {
-    start: () => events.on(appsInventoryChangedChannel, (note?: { extensionId?: string }) => {
-      const appId = note?.extensionId
-      if (appId && appSurfaceBindings.peek().state === 'value') {
-        appSurfaceBindings.at().set((old) => {
-          if (!old || !(appId in old.bindings)) return old
-          const { [appId]: _gone, ...bindings } = old.bindings
-          return { ...old, bindings }
-        })
-      }
-      void appSurfaceBindings.refresh()
-    }),
-  },
-})
+import type { StoredUnreadBinding } from '@/session/shared/extensions/unread-binding'
 
 export const appUnreadBindings = replica({
   name: 'appUnreadBindings',

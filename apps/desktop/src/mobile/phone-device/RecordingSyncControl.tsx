@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { link } from '@/lib/connection/link'
 import { replica, useReplica } from '@/lib/replica'
 import { useTranslation } from 'react-i18next'
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives'
@@ -8,12 +9,13 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { nativeAgent, phoneAgentAvailable, type RecordingFolder, type RecordingSyncStatus } from '../local-agent/nativeAgent'
 import { usePhoneDevice } from './phoneDeviceRuntime'
 
+/** This phone's own recording sync, as its plugin says it: polled while it runs. Nothing tells when it changes outside the
+ * app (a permission granted in the system settings), so it is read again each time the person comes back to the app. */
 const recordingSyncStatus = replica({
   name: 'recordingSyncStatus',
   scope: 'account',
   networkMode: 'always',
   fresh: Infinity,
-  refreshOnFocus: true,
   refreshEvery: value => value?.configured ? 2_000 : false,
   read: (ownerId: string) => nativeAgent.recordingSync({ ownerId, action: 'status' }),
 })
@@ -38,6 +40,7 @@ export function RecordingSyncControl({ ownerId }: { ownerId: string }) {
   const { devices } = useDevicesStore()
   const { host } = usePhoneDevice()
   const available = phoneAgentAvailable()
+  useEffect(() => available ? link.onReturn(() => { void recordingSyncStatus.refresh() }) : undefined, [available])
   const reading = useReplica(recordingSyncStatus, available ? [] : null)
   const status: RecordingSyncStatus | undefined = reading.state === 'value' ? reading.value : undefined
   const [target, setTarget] = useState('')

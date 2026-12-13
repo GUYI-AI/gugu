@@ -194,7 +194,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
     { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError },
   )
-  const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond })
+  const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond, restoreNote: composerDraft.restoreNote })
   const composer = renderSessionComposer(
     { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
       phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop, agentName },
@@ -635,7 +635,7 @@ function renderWorkComposerHeader(modelControl: ReactNode, composerControls: Non
         onEffortChange: options.props.onEffortChange, fastMode: options.props.fastMode, onFastModeChange: options.props.onFastModeChange,
         fastModePending: options.fastModePending,
         ...(workOwnsPermissions ? { permissionModeOptions: options.props.permissionModeOptions,
-          selectedPermissionMode: options.props.selectedPermissionMode, onPermissionModeChange: options.props.onPermissionModeChange } : {}),
+          detachedPermissionLabel: options.props.detachedPermissionLabel, selectedPermissionMode: options.props.selectedPermissionMode, onPermissionModeChange: options.props.onPermissionModeChange } : {}),
       })
 }
 
@@ -728,7 +728,7 @@ function renderSessionComposer(
       onRetryAttachment={uploads.retry} onFilesDropped={addFiles} onImageFilesDropped={addFiles}
       phoneChatActions={mobile ? sessionPhoneActions(expressions, { disabled: sending, onClick: () => input.current?.click() }) : undefined}
       voiceButton={mobile ? undefined : ComposerToolbarButton}
-      toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} mobile={false} onPickFile={() => input.current?.click()} />} />
+      toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} onPickFile={() => input.current?.click()} />} />
   </>
 }
 

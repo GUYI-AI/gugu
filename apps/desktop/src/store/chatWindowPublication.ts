@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { AccountImRepository } from '../lib/imRepository'
+import { subscribeRosterChanges } from '../lib/rosterChanges'
 import { chatService } from '../lib/chat'
 import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
@@ -16,23 +17,25 @@ import { INITIAL_PAGE } from './chatMessageWindow'
 /** Retry the conversation's read owner, including its live cursor; a closed chat still uses a bounded page read. */
 export async function refreshConversationWindow(options: {
   chatId: string; userId: string; revalidating: Set<string>
-  track: (chatId: string, read: Promise<[MessageItem[], Record<string, number>]>) => Promise<[MessageItem[], Record<string, number>]>
-  commit: (rows: MessageItem[], reads: Record<string, number>) => void
+  track: (chatId: string, read: Promise<MessageItem[]>) => Promise<MessageItem[]>
+  commit: (rows: MessageItem[]) => void
 }): Promise<void> {
   const { chatId, userId, revalidating, track, commit } = options
   if (await reopenConversation(userId, chatId)) return
   revalidating.add(chatId)
   try {
-    const [rows, reads] = await track(chatId, Promise.all([
-      chatService.getMessages(chatId, userId, 'initialLoad', INITIAL_PAGE),
-      chatService.getOtherMembersReadSeqs(chatId, userId),
-    ]))
-    commit(rows, reads)
+    commit(await track(chatId, chatService.getMessages(chatId, userId, 'initialLoad', INITIAL_PAGE)))
   } finally { revalidating.delete(chatId) }
 }
 
-export function useChatWindowCache(accountId?: string | null) {
-  const cache = useMemo(() => new ChatWindowCache(accountId), [accountId])
+export function useChatWindowCache(accountId: string | null, chats: { current: readonly ChatItem[] }) {
+  const cache = useMemo(() => new ChatWindowCache(accountId, id => chats.current.find(row => row.id === id)?.kind === 'group'), [accountId, chats])
+  useEffect(() => {
+    const stop = subscribeRosterChanges((viewer, changes) => {
+      if (viewer === accountId) for (const { chatId } of changes) cache.forgetReadSeed(chatId)
+    })
+    return () => { stop(); cache.clearReadSeeds() }
+  }, [accountId, cache])
   return { cache, subscribeChatWindow: cache.subscribe }
 }
 

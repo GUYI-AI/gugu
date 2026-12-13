@@ -2,7 +2,7 @@
 // 主题真值只有 `<html data-theme>`(host-theme.ts 是唯一写入者),壳问不到 ⇒ 这里观察属性、开机同步一次、每次变了再告诉它,
 // 和桌面告诉主进程窗口色调(@@@window-tone)同一个形状。
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { readEffectiveHostTheme, readThemePreference, subscribeToHostTheme, subscribeToThemePreference } from '../session/renderer/lib/theme/host-theme'
+import { readEffectiveHostTheme, readThemePreference, subscribeToHostTheme } from '../session/renderer/lib/theme/host-theme'
 import { rendererLogger } from '../lib/log'
 
 const log = rendererLogger('mobile/shell-chrome')
@@ -18,8 +18,8 @@ export function startShellChromeTone(): void {
     shellChrome.syncTone({ tone, preference }).catch((error: unknown) => log.error({ tone, error: String(error) }, 'the system bars did not take the page tone'))
   }
   sync()
+  // Observe the applied pair: the store notifies before the page takes its new tone.
   subscribeToHostTheme(sync)
-  subscribeToThemePreference(sync)
 }
 
 // The iOS WebView sits inside a native safe-area container. Painting the web overlay

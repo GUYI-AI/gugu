@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ read: vi.fn(), life: { read: vi.fn(), reviseQueued: vi.fn(), discardRow: vi.fn(), takesMidReply: vi.fn(), insertWaitsBehindTurn: vi.fn(), beginInsertCancellation: vi.fn() }, client: { editQueuedPrompt: vi.fn(), deleteQueuedPrompt: vi.fn(), changeQueuePromptOrder: vi.fn(), steerQueuedPrompt: vi.fn(), cancelTurn: vi.fn() } }));
+const originalTurn = vi.hoisted(() => Symbol());
+const mocks = vi.hoisted(() => ({ read: vi.fn(), life: { busyTurn: () => originalTurn, read: vi.fn(), reviseQueued: vi.fn(), discardRow: vi.fn(), takesMidReply: vi.fn(), insertWaitsBehindTurn: vi.fn(), beginInsertCancellation: vi.fn() }, client: { editQueuedPrompt: vi.fn(), deleteQueuedPrompt: vi.fn(), changeQueuePromptOrder: vi.fn(), steerQueuedPrompt: vi.fn(), cancelTurn: vi.fn() } }));
 vi.mock('@main/core/acp/session-summary-reader', () => ({ readAcpSessionState: mocks.read }));
 vi.mock('@main/core/acp/runtime-process/host', () => ({ getAcpRuntimeClient: async () => mocks.client }));
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => mocks.life }));
@@ -178,15 +179,15 @@ describe('messages waiting in the host queue', () => {
 });
 
 it("a denial's note goes first and ends a working turn; on an idle agent nothing is stopped", async () => {
-  await sendNowEndingTurn('s', 'n1');
-  expect(mocks.life.reviseQueued).toHaveBeenCalledWith('s', { kind: 'insert', messageId: 'n1' });
+  mocks.life.read.mockReturnValue({ pending: { items: [{ messageId: 'n1', state: 'queued' }] } });
+  await sendNowEndingTurn('s', 'n1', originalTurn);
+  expect(mocks.life.reviseQueued).not.toHaveBeenCalled();
   expect(mocks.client.cancelTurn).toHaveBeenCalledWith({ sessionId: 's', turnId: 't1' });
   vi.clearAllMocks();
-  mocks.life.reviseQueued.mockReturnValueOnce(false);
-  await sendNowEndingTurn('s', 'already-gone');
+  await sendNowEndingTurn('s', 'already-gone', originalTurn);
   expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
   mocks.read.mockResolvedValue({ isGenerating: false, queuedPrompts: [] });
-  await sendNowEndingTurn('s', 'n2');
+  await sendNowEndingTurn('s', 'n1', originalTurn);
   expect(mocks.client.cancelTurn).not.toHaveBeenCalled();
 });
 

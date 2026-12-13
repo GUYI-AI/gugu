@@ -50,6 +50,7 @@ import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
 import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
+import { AwaitingNetwork, NotConnected } from '@/components/connection/LinkDown'
 
 
 const chatListLog = rendererLogger('chat/list')
@@ -150,10 +151,10 @@ export function ChatListPanel({
   const sidebarView = useSidebarChatView()
   const { t } = useTranslation('messaging')
   const { t: tMain } = useTranslation('main')
-  const { chats: imChats, identitiesById, activeChatId, setActiveChatId, openUnreadChat, loadingChats, chatsLoadFailed, refreshChats, pinChat, hideConversation, setChatNotificationLevel, drafts } = useChatStore('chats', 'identitiesById', 'activeChatId', 'setActiveChatId', 'openUnreadChat', 'loadingChats', 'chatsLoadFailed', 'refreshChats', 'pinChat', 'hideConversation', 'setChatNotificationLevel', 'drafts')
+  const { chats: imChats, identitiesById, profilesById, activeChatId, setActiveChatId, openUnreadChat, loadingChats, chatsLoadFailed, refreshChats, pinChat, hideConversation, setChatNotificationLevel, drafts } = useChatStore('chats', 'identitiesById', 'profilesById', 'activeChatId', 'setActiveChatId', 'openUnreadChat', 'loadingChats', 'chatsLoadFailed', 'refreshChats', 'pinChat', 'hideConversation', 'setChatNotificationLevel', 'drafts')
   // The list read failed with nothing to show: that is a failure, not "no conversations" (same rule as the contacts sections).
   const listReadFailed = chatsLoadFailed && imChats.length === 0
-  const chats = useNativeAgentChats(useLiveSidebarChats(imChats, identitiesById))
+  const chats = useNativeAgentChats(useLiveSidebarChats(imChats, identitiesById, profilesById))
   useOwnedAgentEntries()
   const membershipProjection = useMemo(createChatMembershipProjection, [])
   const membership = membershipProjection(chats, identitiesById)
@@ -546,7 +547,7 @@ export function ChatListPanel({
       {/* #6158 列表行不再按 tab 卸载:聊天面在别的 tab 上由 MainLayout 隐藏而非卸载,行留着滚动位置才在。 */}
       {loadingChats && (
         <div style={LOADING_STATE_STYLE}>
-          {t('common.loading')}
+          <AwaitingNetwork>{t('common.loading')}</AwaitingNetwork>
         </div>
       )}
 
@@ -615,7 +616,7 @@ export function ChatListPanel({
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
       <PaneHeader
-        title={tMain(mobile ? 'shell.messagesMobile' : 'shell.chats')}
+        title={mobile ? <span className="flex items-baseline gap-2"><span className="shrink-0">{tMain('shell.messagesMobile')}</span><NotConnected /></span> : tMain('shell.chats')}
         leading={headerLeading}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}

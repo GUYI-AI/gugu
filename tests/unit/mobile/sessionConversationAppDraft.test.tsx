@@ -45,6 +45,7 @@ import { installOutboxCore } from '../../helpers/sessionInputOutbox'
 import { SessionInputQueue } from '../../../apps/desktop/src/components/chat/SessionInputQueue'
 import * as attachmentEndpoint from '../../../apps/desktop/src/lib/attachmentsEndpoint'
 import * as sessionPublication from '../../../apps/desktop/src/lib/sessionPublication'
+import { thisDeviceId } from '../../../apps/desktop/src/store/thisDevice'
 import { chatService } from '../../../apps/desktop/src/lib/chat'
 import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
 const UPLOADED = '83f78a54-dd2e-464e-a3f2-63830653f64c'
@@ -318,3 +319,139 @@ it('does not query ACP-only options for a PTY conversation (#3374)', async () =>
   }));
   expect(fetchSessionOptions).not.toHaveBeenCalled();
 });
+
+it('restores a late denial failure to the original phone task without overwriting either draft', async () => {
+  Object.assign(state(), { accountId: 'owner', valid: () => true })
+  const drafts: Record<string, string> = { 'session:desktop/A': 'keep A', 'session:desktop/B': 'keep B' }
+  const pending = Promise.withResolvers<never>()
+  const onRespond = vi.fn(() => pending.promise)
+  const show = (sessionId: string) => {
+    const timeline = emptyAgentWatchTimeline()
+    if (sessionId === 'A') timeline.settlements = { ask: {
+      itemId: 'ask', state: 'pending', optionId: null, resolvedAt: null, resolvedBy: null,
+      origin: { source: 'app-install', payload: { request: { manifest: { name: 'Reader' } } } },
+      options: [{ optionId: 'decline', name: 'Decline', kind: 'reject_once' }],
+    } }
+    return renderWithAppProviders(harness, createNode(SessionConversation, {
+      key: sessionId, timeline, deviceId: 'desktop', sessionId, agentName: 'Test agent', sessionRuntime: 'acp',
+      respondingItemId: null, onRespond, onSend: vi.fn(), pendingSends: [], sending: false, agentWorking: true,
+      onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
+    }), { chat: { drafts, setDraft: (id, update) => { drafts[id] = typeof update === 'function' ? update(drafts[id] ?? '') : update } } })
+  }
+  await show('A')
+  const input = () => harness.container.querySelector<HTMLTextAreaElement>('textarea')!
+  await waitForCondition(() => !!input(), 'denial note field')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input(), '/clear')
+    input().dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => harness.container.querySelector<HTMLButtonElement>('[data-approval="deny-and-send"]')!.click())
+  expect(onRespond).toHaveBeenCalledTimes(1)
+  await show('B')
+  await act(async () => pending.reject(Object.assign(new Error('busy'), { code: 'note_not_sent' })))
+  expect(drafts).toEqual({ 'session:desktop/A': 'keep A\n/clear', 'session:desktop/B': 'keep B' })
+})
+
+const localDevice = vi.hoisted(() => ({ id: null as string | null, listeners: new Set<() => void>() }))
+vi.mock('../../../apps/desktop/src/platform', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../apps/desktop/src/platform')>()
+  return { ...actual, platform: { ...actual.platform,
+    getLocalDeviceSelfSnapshot: async () => localDevice.id ? { device_id: localDevice.id } : null,
+    subscribeLocalDeviceIdentified: (fn: () => void) => { localDevice.listeners.add(fn); return () => localDevice.listeners.delete(fn) },
+  } }
+})
+let terminalMachine: string | null
+let restoreRefused: (text: string) => void
+it.each(['remote', 'local before rejection', 'local after rejection', 'account changed'])(
+  'returns a refused terminal note to its original editable PTY once after switching sessions: %s', async order => {
+  terminalMachine = order === 'remote' ? 'desktop' : null
+  localDevice.id = null
+  const identify = () => act(async () => {
+    localDevice.id = 'desktop'
+    for (const listener of localDevice.listeners) listener()
+  })
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+  Object.assign(state(), { accountId: 'owner', valid: () => true })
+  const drafts: Record<string, string> = { 'session:desktop/A': 'keep A', 'session:desktop/B': 'keep B' }
+  const chat = { drafts, setDraft: (id: string, update: string | ((text: string) => string)) => {
+    drafts[id] = typeof update === 'function' ? update(drafts[id] ?? '') : update
+  } }
+  // Keep the original band's callback even after switching away from its panel.
+  vi.doMock('@renderer/features/apps/use-session-host-ask', () => ({
+    useHostAskBand: (_id: string, _session: unknown, _held: unknown, restore: (text: string) => void) => {
+      restoreRefused = restore
+      return null
+    },
+  }))
+  vi.doMock('@renderer/features/sessions/session-view-context', () => ({
+    useSessionViewContext: () => ({ sessionId: 'A' }), useSessions: () => ({ ptySessions: new Map() }),
+    useWorkspaceViewModel: () => ({}),
+  }))
+  vi.doMock('@renderer/features/tabs/pane-context', () => ({ usePaneContext: () => ({ pane: { resolvedTabs: [] } }) }))
+  vi.doMock('@renderer/features/sessions/pane-selectors', () => ({
+    activeSessionResource: () => ({ store: { data: { id: 'A', projectId: 'p' } } }), activeSessionId: () => 'A',
+  }))
+  vi.doMock('@renderer/features/sessions/hooks/use-is-active-session', () => ({ useIsActiveSession: () => false }))
+  vi.doMock('@renderer/features/sessions/hooks/use-mark-seen-when-shown', () => ({ useMarkSeenWhenShown: () => {} }))
+  vi.doMock('@renderer/features/settings/use-app-settings-key', () => ({ useAppSettingsKey: () => ({ settings: {} }) }))
+  vi.doMock('@renderer/features/sessions/context-bar/context-bar', () => ({ ContextBar: () => null }))
+  vi.doMock('@renderer/features/sessions/use-session-startup-failure', () => ({ useSessionStartupFailure: () => null }))
+  vi.doMock('@renderer/features/automations/use-session-schedules', () => ({ useSessionSchedules: () => null }))
+  vi.doMock('@renderer/features/sessions/session-schedule-chip', () => ({ scheduleSlotShown: () => false }))
+  vi.doMock('@renderer/features/apps/session-host-question', () => ({ SessionHostQuestion: () => null }))
+  vi.doMock('@renderer/features/apps/session-password-request', () => ({ SessionPasswordRequest: () => null }))
+  vi.doMock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => terminalMachine } }))
+  vi.doMock('@renderer/lib/pty/pane-sizing-context', () => ({ PaneSizingContextProvider: () => null }))
+  vi.doMock('@renderer/lib/pty/pty-pane', () => ({ PtyPane: () => null }))
+  vi.doMock('@renderer/lib/pty/use-terminal-search', () => ({ useTerminalFindBackend: () => null }))
+  vi.doMock('@renderer/lib/ui/use-find-bar', () => ({ useFindBar: () => null }))
+  const { SessionsPanel } = await import('../../../apps/desktop/src/session/renderer/features/sessions/sessions-panel')
+  await renderWithAppProviders(harness, createNode(SessionsPanel, {}), { chat, auth: { id: 'owner' } })
+  const refuse = restoreRefused
+  const open = async (sessionId: string) => {
+    await renderWithAppProviders(harness, createNode(SessionConversation, {
+      key: sessionId, timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId, agentName: 'Test agent',
+      sessionRuntime: 'pty', respondingItemId: null, onRespond: vi.fn(), onSend: vi.fn(), pendingSends: [],
+      sending: false, agentWorking: true, onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
+    }), { chat, auth: { id: 'owner' } })
+    const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
+    await waitForCondition(() => !!field(), 'terminal timeline composer')
+    return field()
+  }
+  const other = await open('B')
+  if (order === 'local before rejection') {
+    localDevice.id = 'desktop'
+    await act(async () => { await thisDeviceId.reread() })
+  }
+  const watchers = state().listeners.size
+  const feeds = localDevice.listeners.size
+  await act(async () => { refuse('/clear') })
+  if (order === 'account changed') {
+    await act(async () => { Object.assign(state(), { accountId: 'other' }); changed() })
+    expect(state().listeners.size).toBe(watchers)
+    expect(localDevice.listeners.size).toBe(feeds)
+    await act(async () => { Object.assign(state(), { accountId: 'owner' }); changed() })
+    await identify()
+    expect(drafts).toEqual({ 'session:desktop/A': 'keep A', 'session:desktop/B': 'keep B' })
+    return
+  }
+  if (order === 'local after rejection') {
+    expect(drafts['session:desktop/A']).toBe('keep A')
+    await identify()
+  }
+  expect(drafts['session:desktop/A']).toBe('keep A\n/clear')
+  expect(state().listeners.size).toBe(watchers)
+  expect(localDevice.listeners.size).toBe(feeds)
+  if (!terminalMachine) await act(async () => { await thisDeviceId.reread() }) // no second copy
+  expect(drafts).toEqual({ 'session:desktop/A': 'keep A\n/clear', 'session:desktop/B': 'keep B' })
+  expect(readComposer(other)).toBe('keep B')
+  await renderWithAppProviders(harness, createNode(SessionsPanel, {}), { chat, auth: { id: 'owner' } })
+  const draft = harness.container.querySelector<HTMLTextAreaElement>('textarea')!
+  expect(draft?.value).toBe('keep A\n/clear')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(draft, 'edited A\n/clear more')
+    draft.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const editor = await open('A')
+  expect(readComposer(editor)).toBe('edited A\n/clear more')
+})

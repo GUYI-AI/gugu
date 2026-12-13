@@ -1,5 +1,5 @@
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { CheckCircle2, ExternalLink, MinusCircle, XCircle } from '@/lib/icons'
+import { CheckCircle2, ExternalLink, MinusCircle, RefreshCw, XCircle } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
 import { useMemo } from 'react';
 import { useSyncCheckRuns } from '@renderer/features/sessions/diff-view/state/use-check-runs';
@@ -13,7 +13,8 @@ import {
   type CheckRunBucket,
 } from '@renderer/utils/github';
 import type { PullRequest, PullRequestComment } from '@shared/core/pull-requests/pull-requests';
-import type { Reading } from '@/lib/replica';
+import { retryOf, type Reading } from '@/lib/replica';
+import { Button } from '@renderer/lib/ui/button';
 import { CommentsList } from './comments-list';
 import { buildPullRequestSessionItems, type PullRequestSessionItem } from './pull-request-session';
 import { usePullRequestComments } from './use-pull-request-comments';
@@ -124,6 +125,7 @@ export const PrChecksList = observer(function PrChecksList({
   const { translate } = useSessionMessages();
   const { checks } = useSyncCheckRuns(projectId, pr);
   const comments = usePullRequestComments(projectId, pr);
+  const refreshComments = comments ? retryOf(comments) : undefined;
   // No number on its host = no comments to read: the description alone.
   const sessionItems = useMemo((): Reading<PullRequestSessionItem[]> => {
     if (comments === null) return { state: 'value', value: buildPullRequestSessionItems(pr, NO_COMMENTS), stale: false, error: null };
@@ -149,7 +151,14 @@ export const PrChecksList = observer(function PrChecksList({
         <ChecksList checks={checks} />
       </section>
       <section>
-        <MicroLabel className="px-3 pb-1">{translate('pr.comments')}</MicroLabel>
+        <div className="flex items-center justify-between px-3 pb-1">
+          <MicroLabel>{translate('pr.comments')}</MicroLabel>
+          {refreshComments && (
+            <Button variant="ghost" size="icon-xs" aria-label={translate('pr.refreshComments')} onClick={refreshComments}>
+              <RefreshCw className="size-3" />
+            </Button>
+          )}
+        </div>
         <CommentsList comments={sessionItems} />
       </section>
     </div>

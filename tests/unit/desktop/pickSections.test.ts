@@ -36,7 +36,7 @@ describe('pickSections', () => {
 
 describe('conversation sections', () => {
   const summary = (over: Partial<ChatSummary>): ChatSummary => ({ firstUnread: null, calls: 0, hasMessages: true, name: null, kind: 'group', lastMessagePreview: null, sourceChatId: null,
-    memberUserIds: [], avatar: null, notificationLevel: 'all', activityAt: null, ...over })
+    avatar: null, notificationLevel: 'all', activityAt: null, ...over })
   const topic = (name: string, day: number, over: Partial<ChatSummary> = {}) => summary({ kind: 'topic', name, sourceChatId: 'g', activityAt: `2026-12-0${day}T00:00:00Z`, ...over })
   const items = conversationItems([
     ['old', summary({ name: 'Old', activityAt: '2026-11-01T00:00:00Z' })], ['g', summary({ name: 'Design', activityAt: '2026-12-01T00:00:00Z' })],
