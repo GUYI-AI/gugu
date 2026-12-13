@@ -49,7 +49,7 @@ it.each([{ width: 348, height: 694 }, { width: 1100, height: 800 }])('renders th
     const capture = import.meta.env.VITE_PHONE_2694_D_CAPTURE
     if (capture) {
       await document.fonts.ready
-      console.info('phone-2694-D', { id: 'F68', innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio })
+      expect([window.innerWidth, window.innerHeight]).toEqual([width, width === 348 ? 694 : 800])
       await page.screenshot({ path: `__screenshots__/phone-2694-D/F68-${width}-${capture}.png`, animations: 'disabled' })
     }
     await page.getByTestId('app-consent-cancel').click()

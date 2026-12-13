@@ -140,7 +140,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
           </div>
           {mobilePane === 'nav' && <div className="flex min-w-0 items-center gap-3 px-2">
             <Avatar name={agent.display_name} avatarUrl={agent.avatar} seed={agent.id} size="md" isAgent={agent.type === 'agent'} />
-            <div className="flex min-w-0 flex-col gap-[var(--spacing-2xs)]">
+            <div className="flex min-w-0 flex-col gap-xs">
               <span className="truncate text-[length:var(--font-title)]">{agent.display_name}</span>
               <span className="flex min-w-0 items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]"
                 data-testid="agent-settings-header-status" data-tone={headerStatus.tone ?? undefined}>

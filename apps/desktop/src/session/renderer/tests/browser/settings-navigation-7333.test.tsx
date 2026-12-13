@@ -126,8 +126,7 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
       if (!import.meta.env.VITE_PHONE_2694_D_CAPTURE) return;
       await document.fonts.ready;
       await new Promise(resolve => requestAnimationFrame(resolve));
-      const { innerWidth, innerHeight, devicePixelRatio } = window;
-      console.info('phone-2694-D', { id, innerWidth, innerHeight, devicePixelRatio });
+      expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
       await page.screenshot({ path: `__screenshots__/phone-2694-D/${id}.png`, animations: 'disabled' });
     };
     await expect.element(page.getByTestId('phone-settings-me')).toBeVisible();

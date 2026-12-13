@@ -105,8 +105,7 @@ it('shows the F48 owner menu and F49 empty schedule with its add and back action
   const capture = async (id: string) => {
     if (!import.meta.env.VITE_PHONE_2694_D_CAPTURE) return;
     await document.fonts.ready;
-    const { innerWidth, innerHeight, devicePixelRatio } = window;
-    console.info('phone-2694-D', { id, innerWidth, innerHeight, devicePixelRatio });
+    expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
     await page.screenshot({ path: `__screenshots__/phone-2694-D/${id}.png`, animations: 'disabled' });
   };
   await capture('F48');
