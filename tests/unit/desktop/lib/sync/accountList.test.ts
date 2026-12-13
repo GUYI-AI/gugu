@@ -444,6 +444,41 @@ describe('who sits in a room', () => {
     })
   })
 
+  describe('an answer asked before a seat event lands while the read it started is under way', () => {
+    const identity = (id: string) => imSelectors.identitiesById(at!.repository.snapshot())[id]
+    it.each([
+      ['answers for the person: it settles the event, nothing more is read', false, 2],
+      ['answers without the person: read once more', true, 3],
+    ])('the read the event started %s', async (_, unanswered, reads) => {
+      seats(1, 'me', 'ann')
+      backend.people.set('bob', 'Codex 1')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1'])
+      await rosterCell('me', 'g1')
+      const seat = (v: number, display_name: string, avatar: string | null) => push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v, seats: [{ user_id: 'bob',
+        type: 'agent', left: false, role: 'member', listen_mode: null, last_read_seq: 0, joined_seq: 1, joined_at: '2026-12-13T05:00:09+00:00', person: { display_name, avatar } }] } }])
+      seat(2, 'Codex 1', null)
+      await wait(1_000)
+      counts()
+      const gate = Promise.withResolvers<void>()
+      try {
+        backend.peopleGate = gate.promise
+        const { readPeopleInto } = await import('../../../../../apps/desktop/src/lib/account/readPeopleInto')
+        const early = readPeopleInto(at!.repository, ['bob']) // the server says Codex 1
+        await wait(200)
+        backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
+        if (unanswered) backend.unread.add('bob')
+        seat(3, 'tim', '/tim.png') // held and other: read by id, asked after it
+        await wait(1_000)
+        backend.unread.delete('bob')
+        backend.peopleGate = null; gate.resolve(); await early
+        await wait(1_000)
+        expect(counts()).toEqual({ users: reads })
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+      } finally { gate.resolve(); stop() }
+    })
+  })
+
   describe('people a seat event brings that I do not hold', () => {
     const identity = (id: string) => imSelectors.identitiesById(at!.repository.snapshot())[id]
     async function looking(): Promise<() => void> {

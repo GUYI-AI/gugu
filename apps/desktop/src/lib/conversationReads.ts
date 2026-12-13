@@ -6,7 +6,7 @@ import {
   ROOM_KINDS, type NumberedEvent, type RoomVersions,
 } from './conversationChannel'
 import { ingestMessages, readMessageCoverage } from './messageIngest'
-import { askPeople, peopleFromRows, type Identity } from './displayIdentity'
+import { askingPeople, peopleFromRows, type Identity } from './displayIdentity'
 import { openedImRepository } from './imRepository'
 
 /**
@@ -75,13 +75,15 @@ export async function openConversation(viewerId: string, chatId: string): Promis
 async function openWith(viewerId: string, chatId: string, ranges: readonly ImMessageRange[]): Promise<OpenedConversation> {
   const stored = [...ranges].sort((a, b) => b.toSeq - a.toSeq).slice(0, OPEN_RANGES)
   const tail = Math.max(0, ...stored.filter(range => !range.threadRootId).map(range => range.toSeq))
-  const sent = askPeople()
-  const { data, error } = await chatDb.rpc('open_chat', { p_chat_id: chatId, p_tail_seq: tail,
-    p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })) })
-  if (error) throw new Error(error.message)
-  const { batch, opened, people } = openedBatch(chatId, viewerId, data, stored)
-  // The people first, so the rows paint with their names (a first open no longer waits for a second read).
-  if (people.length) await (await openedImRepository(viewerId)).putIdentities(people, sent)
+  const { batch, opened } = await askingPeople(async (sent) => {
+    const { data, error } = await chatDb.rpc('open_chat', { p_chat_id: chatId, p_tail_seq: tail,
+      p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })) })
+    if (error) throw new Error(error.message)
+    const answer = openedBatch(chatId, viewerId, data, stored)
+    // The people first, so the rows paint with their names (a first open no longer waits for a second read).
+    if (answer.people.length) await (await openedImRepository(viewerId)).putIdentities(answer.people, sent)
+    return answer
+  })
   await ingestMessages(viewerId, batch)
   return opened
 }

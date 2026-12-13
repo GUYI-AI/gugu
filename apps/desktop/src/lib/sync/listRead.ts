@@ -13,7 +13,7 @@ import { headChannel, userChannel } from '../chatChannelNames'
 import type { ChannelState, Channels } from '../connection/channels'
 import type { Clock } from '../connection/clock'
 import type { Link } from '../connection/link'
-import { askPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
+import { askingPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
 import { rendererLogger } from '../log'
 import { announceRoomChange } from '../roomChanges'
 import { cacheFate } from './access'
@@ -100,11 +100,13 @@ export function createListRead(at: ListReadPorts) {
   // ── Reads ────────────────────────────────────────────────────────────────
 
   async function read(asked: readonly string[] | null): Promise<void> {
-    const sent = table.send(), sentPeople = askPeople()
-    const { rows, people, unnamed, aliases, revision } = readMyList(await server.myList(asked))
-    if (stopped) return
-    // Without their names the rows are still right, so a store that refuses them does not hold up the list.
-    await at.people(people, sentPeople).catch((error: unknown) => log.error({ error: String(error), people: people.length }, 'the people of my list could not be stored'))
+    const sent = table.send()
+    const { rows, unnamed, aliases, revision } = await askingPeople(async (sentPeople) => {
+      const answer = readMyList(await server.myList(asked))
+      // Without their names the rows are still right, so a store that refuses them does not hold up the list.
+      if (!stopped) await at.people(answer.people, sentPeople).catch((error: unknown) => log.error({ error: String(error), people: answer.people.length }, 'the people of my list could not be stored'))
+      return answer
+    })
     if (stopped) return
     const first = !asked && startedEmpty && !wholeTaken, before = first ? new Set(heads.keys()) : null
     table.write([{ kind: 'read', asked, rows, sent },

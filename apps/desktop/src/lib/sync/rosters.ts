@@ -12,7 +12,7 @@
  *   That second read goes once `roster_v` is in my_list.
  * - Looked at, and a version came, or the group's channel stood again: read once, all rooms of that moment in one request.
  */
-import { askPeople, peopleFromRows, type Identity, type PeopleAsk } from '../account/displayIdentity'
+import { askingPeople, peopleFromRows, type Identity, type PeopleAsk } from '../account/displayIdentity'
 import type { RosterSeat as EventSeat } from './rosterSeats'
 import { headChannel } from '../chatChannelNames'
 import type { Channels } from '../connection/channels'
@@ -102,10 +102,11 @@ export function createRosters(at: {
     isGroup(id) && !at.lined(id) && get(id) !== undefined && table.stoodAt(headChannel(id)) === undefined && at.connection.answering()
 
   async function readBatch(ids: readonly string[], sent: number): Promise<void> {
-    const sentPeople = askPeople()
-    const { rooms, people, unnamed } = readRosters(await at.read(ids))
-    if (stopped) return
-    await at.people(people, sentPeople)
+    const { rooms, unnamed } = await askingPeople(async (sentPeople) => {
+      const answer = readRosters(await at.read(ids))
+      if (!stopped) await at.people(answer.people, sentPeople)
+      return answer
+    })
     if (stopped) return
     at.unnamed(unnamed)
     const answered = new Map(rooms.map(room => [room.chat_id, room]))

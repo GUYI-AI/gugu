@@ -4,7 +4,7 @@ import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import type { CreateTopicInput } from './topics'
 import type { DiskFile } from './attachmentsEndpoint'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { askPeople, identityFromRow, profileFromRow, type Identity, type PeopleAsk, type Profile } from './displayIdentity'
+import { askPeople, identityFromRow, oldestOpenAsk, onPeopleAskClosed, profileFromRow, type Identity, type PeopleAsk, type Profile } from './displayIdentity'
 import { recordImTransaction } from './perfCounters'
 import { clearMessageWindows } from './messageWindows'
 import type { Conversation } from './sync/conversation'
@@ -104,8 +104,9 @@ export interface AccountImRepository {
   putIdentities(rows: readonly unknown[], sent?: PeopleAsk): Promise<void>
   /** People an event carries (a roster seat, a row of my list); `at` is taken at the call, before the write queue. */
   putSaid(rows: readonly unknown[], at?: PeopleAsk): Promise<void>
-  /** Hears the people to read again by id: an event and a read disagree, and neither is known to be the later. */
-  onContradicted(listener: (ids: readonly string[]) => void): () => void
+  /** Hears the people to read again by id, each with when the event came: an event and a read disagree, and neither is known
+   * to be the later. A read asked after that settles it. */
+  onContradicted(listener: (said: ReadonlyMap<string, number>) => void): () => void
   subscribe<T>(selector: Selector<T>, listener: Listener<T>): () => void
   reset(): Promise<void>
   close(): void
@@ -238,11 +239,14 @@ function createAccountRepository(
   /**
    * @@@people-said - what an event (a roster seat, a row of my list) last said of each person, and when it came. The server read
    * it at a time that has no place among the people reads. One I do not hold is stored as of its arrival; one I hold who looks
-   * other is not written but read again by id; an answer asked before it that says other is read again too. Kept until a read
-   * asked after it is stored.
+   * other is not written but read again by id; an answer asked before it that says other is read again too. Kept only while
+   * such an answer can still come: while a read asked before it is under way (`askingPeople`), and the cache it was said
+   * against is not cleared.
    */
   const said = new Map<string, Said>()
-  const contradictedListeners = new Set<(ids: readonly string[]) => void>()
+  const retireSaid = () => { const oldest = oldestOpenAsk(); for (const [id, heard] of said) if (heard.at < oldest) said.delete(id) }
+  const stopRetiring = onPeopleAskClosed(retireSaid)
+  const contradictedListeners = new Set<(said: ReadonlyMap<string, number>) => void>()
   type Subscription = { selector: Selector<unknown>; listener: Listener<unknown>; selected?: { value: unknown } }
   const subscriptions = new Set<Subscription>()
 
@@ -275,7 +279,7 @@ function createAccountRepository(
       const run = writeChain.then(async () => {
         recordImTransaction()
         const operations: LocalImDbOperation[] = []
-        const contradicted = new Set<string>()
+        const contradicted = new Map<string, number>()
         const transaction = createTransaction(accountId, operations, current, asOf, { said, contradicted })
         const result = await mutate(transaction)
         validateOperations(accountId, operations)
@@ -283,7 +287,7 @@ function createAccountRepository(
         await adapter.commit(applied.operations)
         current = applied.snapshot
         publish()
-        if (contradicted.size) for (const listener of contradictedListeners) listener([...contradicted])
+        if (contradicted.size) for (const listener of contradictedListeners) listener(contradicted)
         return result
       })
       writeChain = run.then(() => undefined, () => undefined)
@@ -311,6 +315,7 @@ function createAccountRepository(
       const run = writeChain.then(async () => {
         await adapter.commit([{ type: 'clearAccount', accountId }])
         current = emptySnapshot()
+        said.clear()
         publish()
       })
       writeChain = run.then(() => undefined, () => undefined)
@@ -321,6 +326,8 @@ function createAccountRepository(
       closed = true
       subscriptions.clear()
       contradictedListeners.clear()
+      said.clear()
+      stopRetiring()
       void writeChain.finally(() => {
         const drains = accountDrains.get(accountId); drains?.delete(closeAndDrain)
         if (!drains?.size) accountDrains.delete(accountId)
@@ -348,7 +355,7 @@ const saysOther = (a: Identity, b: Identity) => a.display_name !== b.display_nam
 
 function createTransaction(accountId: string, operations: LocalImDbOperation[], stored: ImRepositorySnapshot,
   asOf: Readonly<Record<'identity' | 'profile', Map<string, number>>>,
-  people: { said: Map<string, Said>; contradicted: Set<string> }): ImRepositoryTransaction {
+  people: { said: Map<string, Said>; contradicted: Map<string, number> }): ImRepositoryTransaction {
   const isNewest = (cells: Map<string, number>, id: string, sent: number): boolean => {
     if ((cells.get(id) ?? 0) > sent) return false
     cells.set(id, sent)
@@ -375,6 +382,7 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
   return {
     clear: () => {
       cleared = true
+      people.said.clear()
       operations.push({ type: 'clearAccount', accountId })
       // @@@legacy-chat-outbox — a rebuild replaces the cache; sends an older build queued here are not cache, they wait for the outbox to take them.
       for (const row of stored.outbox) put('outbox', row)
@@ -384,22 +392,24 @@ function createTransaction(accountId: string, operations: LocalImDbOperation[], 
       if (!write(identity, value, sent)) return
       // @@@people-said - an answer asked before an event that says other: either may be the later, so the server is asked again.
       const heard = people.said.get(identity.id)
-      if (heard && heard.at > sent && saysOther(heard.identity, identity)) people.contradicted.add(identity.id)
+      if (heard && heard.at > sent && saysOther(heard.identity, identity)) people.contradicted.set(identity.id, heard.at)
       if (heard && heard.at < sent) people.said.delete(identity.id)
     },
     putSaid: (value, at) => {
       const identity = identityFromRow(value)
       if (removed.has(identity.id) || imSelectors.identitiesById(stored)[identity.id]?.removed_at) return
-      people.said.set(identity.id, { identity, at })
+      // Kept only against a read asked before it and still under way: none, and no answer can come that it should check.
+      if (oldestOpenAsk() < at) people.said.set(identity.id, { identity, at })
       const held = identityCells(stored.identity, undefined).get(identity.id)
       if (!held) write(identity, value, at)
-      else if (saysOther(held, identity)) people.contradicted.add(identity.id)
+      else if (saysOther(held, identity)) people.contradicted.set(identity.id, at)
     },
     putChat: (value, alias) => put('chat', { accountId, id: nonEmpty(value.id, 'chat.id'), value, alias }),
     putRoster: (value) => put('roster', { accountId, id: nonEmpty(value.chat_id, 'roster.chat_id'), value }),
     delete: (store, key) => {
       if (store === 'identity' && Array.isArray(key) && typeof key[1] === 'string') {
         operations.push({ type: 'delete', store: 'profile', key })
+        people.said.delete(key[1])
       }
       operations.push({ type: 'delete', store, key })
     },

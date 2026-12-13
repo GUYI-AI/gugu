@@ -49,3 +49,26 @@ let asks = 0
  * of two answers about a person the one asked for later stays, whichever comes first. Their rows carry nothing that tells.
  */
 export const askPeople = (): PeopleAsk => (asks += 1) as PeopleAsk
+/** Asks whose read is under way: not yet stored, not yet given up. */
+const open = new Set<number>()
+const closed = new Set<() => void>()
+/** A read of people under one ask, open until it is stored or fails: what events said is kept while an earlier answer can land. */
+export async function askingPeople<T>(read: (sent: PeopleAsk) => Promise<T>): Promise<T> {
+  const sent = askPeople()
+  open.add(sent)
+  try { return await read(sent) } finally {
+    open.delete(sent)
+    for (const listener of closed) listener()
+  }
+}
+/** The oldest ask whose read is under way; Infinity for none. */
+export function oldestOpenAsk(): number {
+  let oldest = Infinity
+  for (const ask of open) if (ask < oldest) oldest = ask
+  return oldest
+}
+/** Hears each ask closing: stored, or given up. */
+export function onPeopleAskClosed(listener: () => void): () => void {
+  closed.add(listener)
+  return () => { closed.delete(listener) }
+}

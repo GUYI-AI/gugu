@@ -10,8 +10,8 @@ import { nativePersonalPublicationChannel } from '../../session/shared/core/sess
 import { readAliasChange, readIdentityRemoval, readRevisionResourceKey, type AccountRevisionOperation } from '../account/accountEvents'
 import { followAccountEvents } from '../account/followAccountEvents'
 import { createAccountLog, headOf, PAGE, type AccountListeners } from '../account/accountLog'
-import type { Identity, PeopleAsk } from '../account/displayIdentity'
-import { readPeopleInto } from '../account/readPeopleInto'
+import { askingPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
+import { readPeopleAs } from '../account/readPeopleInto'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
 import { ownedAgents, placeOwnedAgents } from '../ownedAgents'
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBridge'
@@ -110,12 +110,24 @@ export function createAccountList(at: {
   /** People I hold whose own row changed, and those an answer named without them. */
   const owed = new Set<string>()
   let readingOwed = false
+  /** The read of owed people under way, and those it settles: contradicted by an event it was asked after, kept off `owed`. */
+  let confirming: { ids: ReadonlySet<string>; sent: number } | null = null
+  const settledBy = new Set<string>()
   function readOwed(): void {
     if (stopped || readingOwed || !owed.size || requests.waiting(PEOPLE)) return
     const ids = [...owed]
     owed.clear()
     readingOwed = true
-    readPeopleInto(repository, ids).then((rows) => {
+    askingPeople(async (sent) => {
+      confirming = { ids: new Set(ids), sent }
+      try {
+        const rows = await readPeopleAs(repository, ids, sent)
+        // One it did not answer for is read again: its answer settles nothing of them.
+        const answered = new Set(rows.map(row => row.id))
+        for (const id of settledBy) if (!answered.has(id)) owed.add(id)
+        return rows
+      } finally { confirming = null; settledBy.clear() }
+    }).then((rows) => {
       placeOwnedAgents(viewerId, ids, rows)
       if (rows.length < ids.length) log.error({ asked: ids.length, answered: rows.length }, 'people the list names have no row')
       requests.done(PEOPLE)
@@ -135,7 +147,13 @@ export function createAccountList(at: {
   /** @@@people-said - people an event carries (a roster seat, a row of my list): the repository stores the ones I do not hold
    * and names the ones to read again by id (held and other, or an earlier-asked answer that says other). */
   const heard = (rows: readonly Identity[]): Promise<void> => repository.putSaid(rows)
-  const stopContradicted = repository.onContradicted((ids) => { for (const id of ids) owed.add(id); readOwed() })
+  const stopContradicted = repository.onContradicted((said) => {
+    for (const [id, at] of said) {
+      if (confirming && confirming.sent > at && confirming.ids.has(id)) settledBy.add(id)
+      else owed.add(id)
+    }
+    readOwed()
+  })
 
   // ── What I read ──────────────────────────────────────────────────────────
 
