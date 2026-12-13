@@ -247,7 +247,7 @@ function FirstRunProfile({ user, initial, onDone }: { user: AuthUser; initial: O
       return
     }
     setAvatarUrl(res.avatarUrl)
-    updateUser({ ...user, avatarUrl: res.avatarUrl })
+    updateUser(user.id, { avatarUrl: res.avatarUrl })
   }
 
   const submit = async () => {
@@ -260,7 +260,7 @@ function FirstRunProfile({ user, initial, onDone }: { user: AuthUser; initial: O
       if (trimmed !== user.nickname) {
         const res = await authService.updateNickname(user.id, trimmed)
         if (!res.success) throw new Error(res.error ?? t('firstRun.saveFailed'))
-        updateUser({ ...user, nickname: trimmed, avatarUrl })
+        updateUser(user.id, { nickname: trimmed })
       }
       await writeOccupation(user.id, chosen)
       await onDone()

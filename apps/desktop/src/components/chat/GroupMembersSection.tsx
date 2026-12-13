@@ -13,7 +13,7 @@ import { Button } from '../ui/Button'
 import { useUnifiedMembers } from './useUnifiedMembers'
 import { chatService } from '../../lib/chat'
 import { messageForUser } from '@/lib/userFacingError'
-import { ChatManagementActions } from './ChatManagementActions'
+import { PhoneChatDetails } from './ChatManagementActions'
 import { GroupManagePages } from './GroupManagePages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { AnnouncementDrawer } from './AnnouncementDrawer'
@@ -147,7 +147,7 @@ export function GroupMembersSection({
     content = <GroupTextSettings page={page} settings={settings} subHead={subHead} viewerIsManager={viewerIsManager} saveTextPage={saveTextPage} bodyStyle={bodyStyle} draft={draft} setDraft={setDraft} errorLine={errorLine} />
   } else {
     content = renderGroupMainSettings({
-      scrollRef: attachScroll, t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
+      scrollRef: attachScroll, t, onClose, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
       setActionError, handleRename, chatId, totalMembers, push, openTextPage, viewerIsManager,
       onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
       viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine, folderSummary: folders.summary, openFolders: folders.open,
@@ -169,13 +169,12 @@ interface GroupExitView {
 }
 
 function renderGroupMainSettings({
-  scrollRef, t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
+  scrollRef, t, onClose, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
   setActionError, handleRename, chatId, totalMembers, push, openTextPage, viewerIsManager,
   onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
   viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine, folderSummary, openFolders,
 }: Pick<GroupMembersSectionProps, 'chat' | 'snapshot' | 'onClose' | 'onSetNotificationLevel' | 'onTogglePinned'> & GroupExitView & {
   scrollRef: ReturnType<typeof useSettingsPages>['attachScroll']
-  bodyStyle: CSSProperties
   groupName: string | null
   settings: GroupChatSettingsState['settings']
   unifiedMembers: ReturnType<typeof useUnifiedMembers>
@@ -195,36 +194,28 @@ function renderGroupMainSettings({
     return <GroupDetailsMain chat={chat} name={groupName} settings={settings} manager={viewerIsManager} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} people={snapshot ? snapshot.humans.length : null} agents={snapshot ? snapshot.agents.length : null} setAvatarUrl={setAvatarUrl} onAvatarError={setActionError} onRename={handleRename} onOpenPage={push} onOpenText={openTextPage} onOpenFolders={openFolders} folderSummary={folderSummary} onClose={onClose} onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} exit={canExit ? { owner: viewerRole === 'owner', busy, confirming: confirmExit, setConfirming: setConfirmExit, run: () => { void handleExit() } } : null} errorLine={errorLine} />
   }
   return (
-    <>
-      <SettingsPageHead title={t('header.groupInfoAndSettings')} onClose={onClose} mobile />
-      <div ref={scrollRef} style={bodyStyle}>
-        <GroupHeader chat={chat} name={groupName} settings={settings} agents={snapshot ? snapshot.agents.length : null}
-          memberIds={unifiedMembers.map((member) => member.id)} setAvatarUrl={setAvatarUrl}
-          onAvatarError={setActionError} onRename={handleRename} />
-
-        <GroupMembersRow chatId={chatId} settings={settings} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} onOpen={() => push('members')} />
-        <GroupChatFolderRow chatId={chatId} />
-        <SettingsNavRow title={t('header.announcement')} testId="group-settings-announcement" onClick={() => push('announcement')} />
-        <SettingsNavRow title={t('group.settings.rules')} testId="group-settings-rules" value={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} onClick={() => openTextPage('rules')} />
-        <SettingsNavRow title={t('group.folders.title')} testId="group-settings-devices-folders" value={folderSummary} onClick={openFolders} />
-        <SettingsNavRow title={t('group.settings.description')} testId="group-settings-description" value={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} onClick={() => openTextPage('description')} />
-        <GroupAliasRow mobile chat={chat} />
-        {viewerIsManager && settings ? (
-          <SettingsNavRow title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />
-        ) : null}
-        <div style={settingsSectionLabelStyle}>{t('group.settings.sectionChat')}</div>
-        <ChatManagementActions
-          activeChat={chat}
-          appearance="settings"
-          onSetNotificationLevel={onSetNotificationLevel}
-          onTogglePinned={onTogglePinned}
-        />
+    <PhoneChatDetails activeChat={chat} onClose={onClose} scrollRef={scrollRef}
+      onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned}
+      footer={<>
         {canExit ? <div style={settingsSectionLabelStyle}>{t('group.settings.sectionDanger')}</div> : null}
-
         {renderGroupExit({ canExit, confirmExit, viewerRole, busy, handleExit, setConfirmExit, mobileShell, t })}
         {errorLine}
-      </div>
-    </>
+      </>}>
+      <GroupHeader chat={chat} name={groupName} settings={settings} agents={snapshot ? snapshot.agents.length : null}
+        memberIds={unifiedMembers.map((member) => member.id)} setAvatarUrl={setAvatarUrl}
+        onAvatarError={setActionError} onRename={handleRename} />
+
+      <GroupMembersRow chatId={chatId} settings={settings} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} onOpen={() => push('members')} />
+      <GroupChatFolderRow chatId={chatId} />
+      <SettingsNavRow title={t('header.announcement')} testId="group-settings-announcement" onClick={() => push('announcement')} />
+      <SettingsNavRow title={t('group.settings.rules')} testId="group-settings-rules" value={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} onClick={() => openTextPage('rules')} />
+      <SettingsNavRow title={t('group.folders.title')} testId="group-settings-devices-folders" value={folderSummary} onClick={openFolders} />
+      <SettingsNavRow title={t('group.settings.description')} testId="group-settings-description" value={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} onClick={() => openTextPage('description')} />
+      <GroupAliasRow mobile chat={chat} />
+      {viewerIsManager && settings ? (
+        <SettingsNavRow title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />
+      ) : null}
+    </PhoneChatDetails>
   )
 }
 

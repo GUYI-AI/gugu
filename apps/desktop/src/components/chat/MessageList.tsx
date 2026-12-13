@@ -107,7 +107,7 @@ export interface MessageListRowProps {
   /** Who each of my messages is for (useMessageDelivery): denominators of its read receipt. */
   recipientFacts: MessageRecipientFacts
   // 私聊/AI 没有 thread surface；群聊 thread 由右侧 panel 承载。
-  isGroupChat: boolean
+  isRoomChat: boolean
   memberProfiles: Record<string, MemberProfileCardModel>
   onReaction: (messageId: string, emoji: string) => void
   // @@@1345 已读圆环是父层「谁已读/谁未读」名单的 Trigger(稳定 handle，避免 reader 列表作对象 prop 破 memo)。
@@ -202,7 +202,7 @@ type RowView = {
 /** What every row of the list shares; changes re-render every row, so only list-wide settings go here. */
 type ListShared = {
   mobile: boolean
-  isGroupChat: boolean
+  isRoomChat: boolean
   selectMode: boolean
   bubbleMemberProfiles: Record<string, MemberProfileCardModel>
   readReceiptHandle: ReadReceiptHandle | undefined
@@ -220,8 +220,8 @@ const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
 
 function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>): Map<string, RowView> {
   const views = new Map<string, RowView>()
-  // The signed phone group draws today's first normal message with its bubble clock only.
-  const phoneToday = props.mobile && props.isGroupChat ? new Date() : undefined
+  // Every phone conversation draws today's first normal message with its bubble clock only.
+  const phoneToday = props.mobile ? new Date() : undefined
   rows.forEach((row, index) => {
     const msg = row.message
     const album = albums.get(msg.id)
@@ -272,7 +272,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
   // 一次按下只 @ 一次:安卓上 contextmenu 和长按计时都会到。
   const sender = view?.memberProfile
   const mention = handlers.onMentionMember
-  const mentionTarget = view && sender && mention && shared.isGroupChat && !view.msg.is_mine && sender.membership !== 'former'
+  const mentionTarget = view && sender && mention && shared.isRoomChat && !view.msg.is_mine && sender.membership !== 'former'
     ? { id: sender.id, name: sender.displayName } : null
   const mentionedThisPress = useRef(false)
   const mentionSender = () => {
@@ -316,7 +316,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
   // @@@virtuoso-oob-guard (#461) - 行由 rows.slice 给出、不会越界;这一行只为收窄类型。
   if (!view) return null
   const { msg, memberProfile, selected: isSelected } = view
-  const { isGroupChat, selectMode, bubbleMemberProfiles } = shared
+  const { isRoomChat, selectMode, bubbleMemberProfiles } = shared
   const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种由气泡里的 SystemMessageNotice 画
   const onSenderAvatar = (event: { target: EventTarget }) => (event.target as Element).closest('[data-message-sender-id]') !== null
   const mentionGestures = mentionTarget ? {
@@ -336,7 +336,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
     },
   } : undefined
   const bubble = (
-    <MessageSenderProvider message={msg} group={isGroupChat}>
+    <MessageSenderProvider message={msg} group={isRoomChat}>
     <MessageBubble
       msg={msg}
       showReplyQuote={view.showReplyQuote}
@@ -354,7 +354,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       onForward={whole?.forward ?? handlers.onForward}
       onDelete={whole?.delete ?? handlers.onDelete}
       isAgent={memberProfile?.type === 'agent'}
-      isGroup={isGroupChat}
+      isGroup={isRoomChat}
       // 场所型会话里的 agent 消息保留发送者头像
       memberProfile={memberProfile}
       memberProfileOpener={shared.memberProfileOpener}
@@ -563,7 +563,7 @@ export function MessageList({
   const currentRows = useCallback(() => rowStore.get().rows, [rowStore])
   const held = useMessageFigureRows(contentRef, scope, accountId, shown, currentRows)
   const shared = useShallowShared<ListShared>({
-    mobile: rowProps.mobile, isGroupChat: rowProps.isGroupChat, selectMode: rowProps.selectMode,
+    mobile: rowProps.mobile, isRoomChat: rowProps.isRoomChat, selectMode: rowProps.selectMode,
     bubbleMemberProfiles, readReceiptHandle: rowProps.readReceiptHandle, memberProfileOpener: rowProps.memberProfileOpener, handlers, readOnly,
   })
   const listView = useMemo<ListView>(() => ({
