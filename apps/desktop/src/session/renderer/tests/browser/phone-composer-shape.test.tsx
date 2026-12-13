@@ -117,12 +117,12 @@ it.each(['dark', 'light'] as const)('%s: the phone composer floats over messages
   await until('the phone composer has mounted', () => !!host?.querySelector('[data-slot="composer"][data-mobile] [contenteditable]'))
   const dock = host.querySelector<HTMLElement>('[data-chat-bottom-dock]')!
   const input = host.querySelector<HTMLElement>('[data-slot="composer-input"]')!
-  // The group's card: the input's backing is the bar's own solid band, from the input's top edge down over the input.
+  // F38: the solid rounded card paints its own backing.
   const bar = host.querySelector<HTMLElement>('[data-slot="composer-bar"]')!
-  const band = getComputedStyle(bar, '::before')
+  const band = getComputedStyle(bar)
   expect(alphaOf(band.backgroundColor), 'the input is backed').toBe(1)
-  expect(Number.parseFloat(band.top), 'the backing starts at the input, not at the rows above it').toBe(0)
-  expect(Number.parseFloat(band.height)).toBeGreaterThanOrEqual(input.getBoundingClientRect().height)
+  expect(bar.getBoundingClientRect().top, 'the backing starts at the input, not at the rows above it').toBe(input.getBoundingClientRect().top)
+  expect(bar.getBoundingClientRect().bottom, 'the opaque backing covers the input').toBeGreaterThanOrEqual(input.getBoundingClientRect().bottom)
   expect(alphaOf(getComputedStyle(dock.lastElementChild!, '::before').backgroundColor), 'the dock row itself is not backed').toBe(0)
   const list = host.querySelector<HTMLElement>('[data-test-messages]')!
   expect(getComputedStyle(dock).position, 'the phone dock floats like desktop').toBe('absolute')
@@ -159,11 +159,14 @@ it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone g
     await until('the shared phone composer has mounted', () => !!host?.querySelector('[data-chat-composer-placement="bottom"] [contenteditable]'))
     const layer = host.querySelector<HTMLElement>('[data-chat-composer-placement="bottom"]')!
     const row = layer.lastElementChild!
-    const band = getComputedStyle(row.querySelector('[data-slot="composer-bar"]')!, '::before')
-    expect(band.content, 'the shared slot backs its input').toBe('""')
-    expect(alphaOf(band.backgroundColor)).toBe(1)
-    // The group's card: the band is the input's own width, and the composer itself is backed against the transcript.
-    expect(Number.parseFloat(band.width), 'the backing is the input card').toBe(row.querySelector('[data-slot="composer-bar"]')!.getBoundingClientRect().width)
+    const bar = row.querySelector('[data-slot="composer-bar"]')!
+    const input = row.querySelector('[data-slot="composer-input"]')!.getBoundingClientRect()
+    const backing = bar.getBoundingClientRect()
+    expect(alphaOf(getComputedStyle(bar).backgroundColor), 'the shared slot backs its input').toBe(1)
+    expect(backing.left).toBeLessThanOrEqual(input.left)
+    expect(backing.right).toBeGreaterThanOrEqual(input.right)
+    expect(backing.top).toBeLessThanOrEqual(input.top)
+    expect(backing.bottom).toBeGreaterThanOrEqual(input.bottom)
     expect(alphaOf(getComputedStyle(row.querySelector('[data-slot="composer"]')!).backgroundColor), 'the composer is backed').toBe(1)
     expect(getComputedStyle(row, '::before').content, 'the rows above the input stay see-through').toBe('none')
     expect(row.getBoundingClientRect().height).toBeGreaterThan(0)
