@@ -132,6 +132,21 @@ export function createAccountList(at: {
     for (const id of ids) if (!held[id]) owed.add(id)
     readOwed()
   }
+  /**
+   * @@@people-said - people an event carries (a roster seat, a row of my list), read by the server at a time that has no place
+   * among the people reads. One I do not hold is stored as of its arrival: a read asked before loses to it, one asked after
+   * wins. One I hold who looks other is not written (the event may be older than what a read stored): it is read by id.
+   */
+  function heard(rows: readonly Identity[]): Promise<void> {
+    const held = imSelectors.identitiesById(repository.snapshot())
+    for (const row of rows) {
+      const was = held[row.id]
+      if (was && (was.display_name !== row.display_name || was.avatar !== row.avatar)) owed.add(row.id)
+    }
+    readOwed()
+    const fresh = rows.filter(row => !held[row.id])
+    return fresh.length ? people(fresh) : Promise.resolve()
+  }
 
   // ── What I read ──────────────────────────────────────────────────────────
 
@@ -232,7 +247,7 @@ export function createAccountList(at: {
   // ── Reads ────────────────────────────────────────────────────────────────
 
   const list = createListRead({
-    viewerId, table, connection: channels, link, clock: requests, people, unnamed, announce, told, behind,
+    viewerId, table, connection: channels, link, clock: requests, people, heard, unnamed, announce, told, behind,
     server: {
       myList: ids => ask(chatDb.rpc('my_list', ids ? { p_chat_ids: [...ids] } : {})),
       isMember: async id => await ask(chatDb.rpc('is_member', { p_chat_id: id })) === true,
@@ -257,7 +272,7 @@ export function createAccountList(at: {
   })
 
   const rosters = createRosters({
-    table, connection: channels, link, clock: requests, unnamed,
+    table, connection: channels, link, clock: requests, unnamed, heard,
     people: (rows, sent) => people(rows, sent).catch((error: unknown) => {
       if (!(error instanceof IdentityWriteError)) throw error
       repository.snapshot() // Still open: a local cache failure does not invalidate the seats.

@@ -380,33 +380,50 @@ describe('who sits in a room', () => {
     expect(rosterVersion('me', 'g1')).toBe(4) // the stored roster, and the version owed past it
   })
 
-  // @@@people-read-order: a seat event's person ranks before every people read: it fills the cell, any read replaces it,
-  // and an event that comes after a read (its person read by the server earlier) does not bring the old one back.
-  it('one a seat event brought in renames: the read wins, before and after a late seat event of the old row', async () => {
-    const { askPeople } = await import('../../../../../apps/desktop/src/lib/account/displayIdentity')
+  // @@@people-said: a seat event's person fills a cell nobody holds; one held who looks other in an event is read by id and
+  // left as drawn until then, so a late event cannot bring an old row back.
+  describe('people a seat event brings', () => {
     const identity = (id: string) => imSelectors.identitiesById(at!.repository.snapshot())[id]
-    const seat = (v: number, extra: object) => push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v, seats: [{ user_id: 'bob', type: 'agent', left: false, role: 'member',
-      listen_mode: null, last_read_seq: 0, joined_seq: 1, joined_at: '2026-12-13T05:00:09+00:00', person: { display_name: 'Codex 1', avatar: null }, ...extra }] } }])
-    seats(1, 'me', 'ann')
-    await start(); await wait(1_000)
-    const stop = lookAtRosters(['g1'])
-    try {
+    const seat = (v: number, person: object, extra: object = {}) => push([{ channel: 'chat:g1:head', event: 'roster', payload: { chat_id: 'g1', v, seats: [{ user_id: 'bob',
+      type: 'agent', left: false, role: 'member', listen_mode: null, last_read_seq: 0, joined_seq: 1, joined_at: '2026-12-13T05:00:09+00:00', person, ...extra }] } }])
+    async function seated(): Promise<() => void> {
+      seats(1, 'me', 'ann')
+      backend.people.set('bob', 'Codex 1')
+      await start(); await wait(1_000)
+      const stop = lookAtRosters(['g1'])
       await rosterCell('me', 'g1')
-      const put = vi.spyOn(at!.repository, 'putIdentities')
-      seat(2, {})
-      await wait(500)
-      expect(identity('bob')).toMatchObject({ display_name: 'Codex 1', avatar: null })
-      const stamp = put.mock.calls.find(([rows]) => rows.some(row => (row as { id: string }).id === 'bob'))![1]!
-      expect(stamp).toBeLessThan(askPeople()) // below any read, whatever the cell table's count is
-      backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
-      logs('agent_changed', { agent_user_id: 'bob' })
+      counts()
+      seat(2, { display_name: 'Codex 1', avatar: null })
       await wait(1_000)
-      expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
-      seat(3, { role: 'admin' }) // late: its person was read before the rename
-      await wait(12_000)
-      expect(rosterVersion('me', 'g1')).toBe(3)
-      expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
-    } finally { stop() }
+      expect(identity('bob')).toMatchObject({ display_name: 'Codex 1', avatar: null })
+      expect(counts()).toEqual({}) // new here: drawn from the event, nothing read
+      return stop
+    }
+
+    it('one held renames and only a seat event says so: read by id, then drawn with the new name and face', async () => {
+      const stop = await seated()
+      try {
+        backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
+        seat(3, { display_name: 'tim', avatar: '/tim.png' }, { role: 'admin' })
+        await wait(1_000)
+        expect(counts()).toEqual({ users: 1 }) // read by id once
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+      } finally { stop() }
+    })
+
+    it('a late seat event with the row from before a rename: read again, the new name and face stay', async () => {
+      const stop = await seated()
+      try {
+        backend.people.set('bob', 'tim'); backend.avatars.set('bob', '/tim.png')
+        logs('agent_changed', { agent_user_id: 'bob' })
+        await wait(1_000)
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+        seat(3, { display_name: 'Codex 1', avatar: null }, { role: 'admin' }) // late: its person was read before the rename
+        await wait(12_000)
+        expect(rosterVersion('me', 'g1')).toBe(3)
+        expect(identity('bob')).toMatchObject({ display_name: 'tim', avatar: '/tim.png' })
+      } finally { stop() }
+    })
   })
 
   describe('the account\'s roster version never goes down (@@@roster-floor-kept)', () => {
@@ -959,6 +976,24 @@ describe('people', () => {
     const reopened = await start()
     expect(reopened.row('dm1')?.is_pinned).toBe(true)
     expect(imSelectors.identitiesById(reopened.repository.snapshot())[peer]).toMatchObject({ display_name: 'hello', avatar: '/new.png' })
+  })
+
+  it('a late row of my list with the person from before a rename: read again, the new name stays (@@@people-said)', async () => {
+    backend.server.add('dm9', 'dm', null, false)
+    backend.people.set('peer-of-dm9', 'dm9')
+    await start()
+    await wait(1_000)
+    push(backend.server.join('dm9'))
+    await wait(1_000)
+    expect(name('peer-of-dm9')).toBe('dm9')
+    backend.people.set('peer-of-dm9', 'New name')
+    logs('agent_changed', { agent_user_id: 'peer-of-dm9' })
+    await wait(1_000)
+    expect(name('peer-of-dm9')).toBe('New name')
+    backend.server.chats.get('dm9')!.seat = null
+    push(backend.server.join('dm9')) // late: carries the person as the server read it before the rename
+    await wait(12_000)
+    expect(name('peer-of-dm9')).toBe('New name')
   })
 
   it('somebody changed their name: they are read once and stored; a read that failed is tried on the clock', async () => {

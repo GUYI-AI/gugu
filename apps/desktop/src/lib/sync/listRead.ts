@@ -48,8 +48,10 @@ export type ListReadPorts = {
     /** chat.list_topics_of_chat: the ids of the group's topics that still exist. */
     topicsOf: (group: string) => Promise<readonly string[]>
   }
-  /** People an answer or an event brought: stored before the rows that name them are drawn. */
-  people: (rows: Identity[], sent?: PeopleAsk) => Promise<void>
+  /** People an answer brought, as of `sent`: stored before the rows that name them are drawn. */
+  people: (rows: Identity[], sent: PeopleAsk) => Promise<void>
+  /** People an event brought (@@@people-said). */
+  heard: (rows: Identity[]) => Promise<void>
   /** Named without their person (@@@unnamed). */
   unnamed: (ids: readonly string[]) => void
   /** The whole list is being read, came (with the account log's number it is as of), or could not be read. */
@@ -239,7 +241,7 @@ export function createListRead(at: ListReadPorts) {
       return
     }
     const { people, unnamed } = readPeople(said.people, said.changes.map(change => change.kind === 'row' ? change.row.peer_user_id : null))
-    if (people.length) void at.people(people).catch((error: unknown) => log.error({ error: String(error) }, 'the people of an event could not be stored'))
+    if (people.length) void at.heard(people).catch((error: unknown) => log.error({ error: String(error) }, 'the people of an event could not be stored'))
     // A group's roster is said as its conversation's channel says one: the rosters, an open line and a warm window hear it.
     if (group !== null && said.roster) announceRoomChange(viewerId, group, 'roster', said.roster.v, said.roster.seats)
     const firsts = new Set(table.write(said.changes).map(({ message }) => message))

@@ -52,7 +52,7 @@ function client() {
       async isMember(id) { asks.push(`seat ${id}`); if (fail.asks-- > 0) throw new Error('no answer'); return server.isMember(id) },
       async topicsOf(group) { asks.push(`topics ${group}`); return server.topics(group) },
     },
-    people: async () => undefined, unnamed: () => undefined, whole: state => states.push(state), announce: messages => announced.push(...messages),
+    people: async () => undefined, heard: async () => undefined, unnamed: () => undefined, whole: state => states.push(state), announce: messages => announced.push(...messages),
     told: () => undefined, behind: group => behind.push(group), decided: (id, readable) => decided.push([id, readable]),
   })
   const wait = (ms = 1) => vi.advanceTimersByTimeAsync(ms)
