@@ -1,6 +1,6 @@
-/* Replace the 40px session row at both ends of the existing keyboard motion. IME overlap can hide the tray body,
-   but the row's space still has to be handed off. Only the phone composer exposes data-phone-panel-open. */
-[data-slot='composer'][data-phone-panel-open]:has([data-phone-composer-controls]:not([hidden])) ~ .gg-phone-composer-panel {
+/* The shared host exposes the session row's space to its one tray. During IME overlap the tray body can
+   be hidden, but opening and closing still hand off that space using the same keyboard motion. */
+:has(> .gg-phone-composer-panel):has(> [data-slot='composer'][data-phone-panel-open] [data-phone-composer-controls]:not([hidden])) {
   --gg-phone-picker-row-floor: 40px;
 }
 
