@@ -216,7 +216,7 @@ function deleteLocalSessionRows(sessionId: string): void {
     tx.delete(sessionModelSources).where(eq(sessionModelSources.sessionId, sessionId)).run();
     tx.delete(activitySessionProjects).where(eq(activitySessionProjects.sessionId, sessionId)).run();
     tx.delete(kv).where(or(eq(kv.key, `session-archival:${sessionId}`), sql`substr(${kv.key}, 1, ${refusalPrefix.length}) = ${refusalPrefix}`)).run();
-    // Foreign keys take terminals, messages, session_pending (+ its source rows) and the search index with it.
+    // Foreign keys take terminals, messages, session_pending (+ its source rows), the prompt receipts and the search index with it.
     tx.delete(sessions).where(eq(sessions.id, sessionId)).run();
   });
 }

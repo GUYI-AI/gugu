@@ -652,6 +652,25 @@ export const sessionModelSources = sqliteTable(
   })
 );
 
+/**
+ * What the host kept of the prompts it sent to a session (`core/sessions/native-prompt-receipts.ts`): the person's
+ * original words by receipt digest (`prompt`), the turns a receipt was sent in (`turns`), the turn holding each message id
+ * the agent numbered (`turn-id`), and the session context last sent to an agent session (`context-sent`).
+ * They are part of the session's record: they go with the session row. ❌ Loose kv keys, which outlived a deleted session.
+ */
+export const sessionPromptReceipts = sqliteTable(
+  'session_prompt_receipts',
+  {
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['prompt', 'turns', 'turn-id', 'context-sent'] }).notNull(),
+    key: text('key').notNull(),
+    value: text('value').notNull(),
+  },
+  (table) => ({ pk: primaryKey({ columns: [table.sessionId, table.kind, table.key] }) })
+);
+
 export const usageTokenFileCache = sqliteTable('usage_token_file_cache', {
   path: text('path').primaryKey(),
   size: integer('size').notNull(),
