@@ -63,9 +63,9 @@ export function AliasInput({ alias, onSave, className, ...input }: {
       placeholder={t('profile.addAlias')}
       aria-invalid={!!failed || undefined}
       title={failed || input.title}
-      className={cn('min-w-0 rounded-[var(--radius-document)] border-0 bg-transparent outline-none [font-family:inherit] placeholder:text-[var(--faint-fg)] hover:bg-[var(--bg-secondary)] focus:rounded-none focus:bg-transparent focus:text-[var(--fg)] focus:shadow-[inset_0_-1px_0_var(--border-strong)]', className,
+      className={cn('min-w-0 rounded-[var(--radius-document)] border-0 bg-transparent outline-none [font-family:inherit] placeholder:text-[var(--faint-fg)] hover:bg-[var(--bg-secondary)] focus:rounded-none focus:bg-transparent focus:text-[var(--fg)] focus-visible:shadow-[inset_0_-1px_0_var(--border-strong)]', className,
         // Last, so it wins over the host's colour: the value's own look, in the danger colour over a thin line.
-        failed && 'rounded-none text-[var(--danger-fg)] shadow-[inset_0_-1px_0_var(--danger-fg)] focus:text-[var(--danger-fg)] focus:shadow-[inset_0_-1px_0_var(--danger-fg)]')}
+        failed && 'rounded-none text-[var(--danger-fg)] shadow-[inset_0_-1px_0_var(--danger-fg)] focus:text-[var(--danger-fg)] focus-visible:shadow-[inset_0_-1px_0_var(--danger-fg)]')}
       onChange={(event) => { setDraft(event.target.value); setFailure(null) }}
       onBlur={() => void save()}
       onKeyDown={(event) => {
