@@ -236,3 +236,63 @@ describe('permanent delete undo window and its notice: one clock (session histor
     expect(run.snapshot()).toMatchObject({ phase: 'done', deletedCount: 3 })
   })
 })
+
+const touchPointer = (el: Element, type: string, pointerId = -17, detail = 0) => act(() => {
+  el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: type === 'click' ? 'mouse' : 'touch', pointerId, detail }))
+})
+
+it.each(['click', 'click without leave', 'up', 'up then click', 'cancel', 'hover'])('resumes real notice expiry exactly once after %s', async (end) => {
+  const closed = vi.fn(), dismissed = vi.fn(), action = vi.fn()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  try {
+    act(() => { notify({ key: end, tier: 'warning', title: 'Body', duration: 1400, onAutoClose: closed,
+      onDismiss: dismissed, action: { label: 'Undo', onClick: action } }) })
+    await tick(50)
+    const title = toastWith('Body')!.querySelector<HTMLElement>('[data-title]')!
+    if (end !== 'hover') touchPointer(title, 'pointerdown')
+    if (end === 'up then click') touchPointer(title, 'pointerup')
+    if (end !== 'cancel') enter(title)
+    if (end.startsWith('click')) {
+      touchPointer(title, 'pointercancel', -18)
+      touchPointer(title, 'click', -18, 1)
+      touchPointer(title, 'click', -17, 0)
+    }
+    await tick(1800)
+    expect(closed).not.toHaveBeenCalled()
+    if (end.includes('click')) touchPointer(title, 'click', -17, 1)
+    if (end === 'up' || end === 'cancel') touchPointer(title, 'pointer' + end)
+    if (end === 'click' || end === 'up' || end === 'hover') leave(title)
+    await tick(1800)
+    expect(closed).toHaveBeenCalledTimes(1)
+    expect(dismissed).not.toHaveBeenCalled()
+    expect(action).not.toHaveBeenCalled()
+    expect(toastWith('Body')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it.each(['Body', 'Undo'])('touch click on %s without up or mouseout finishes the undo window once', async (target) => {
+  const clock = manualClock()
+  const deleteOn = vi.fn(async (_machine: string | null, targets: Array<{ projectId: string; sessionId: string }>) => ({ deleted: targets, failed: [], unreached: [] }))
+  const binding = undoNoticeClock(target, () => run)
+  const run: PermanentDeleteRun = new PermanentDeleteRun({ targets: [{ key: 'a', machine: null, projectId: 'p', sessionId: 'a' }],
+    withChildren: false, deleteOn, clock, beforeDelete: binding.beforeDelete })
+  const undo = vi.fn(() => run.undo())
+  run.start()
+  act(() => { notify({ key: target, title: 'Body', duration: 60_000, ...binding.notice, action: { label: 'Undo', onClick: undo } }) })
+  await vi.waitFor(() => expect(toastWith('Body')).not.toBeNull())
+  const element = toastWith('Body')!.querySelector<HTMLElement>(target === 'Body' ? '[data-title]' : '[data-button]')!
+  touchPointer(element, 'pointerdown')
+  enter(element)
+  clock.advance(9000)
+  expect(run.snapshot().undoPaused).toBe(true)
+  touchPointer(element, 'click', -17, 1)
+  if (target === 'Body') expect(run.snapshot().undoPaused).toBe(false)
+  act(() => clock.advance(8000))
+  await vi.waitFor(() => expect(toastWith('Body')).toBeNull())
+  await run.finished
+  expect(undo).toHaveBeenCalledTimes(target === 'Body' ? 0 : 1)
+  expect(deleteOn).toHaveBeenCalledTimes(target === 'Body' ? 1 : 0)
+})

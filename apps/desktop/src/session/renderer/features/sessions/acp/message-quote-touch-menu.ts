@@ -1,13 +1,15 @@
+import { stillHolding } from '@/lib/held-touch';
 import { isDom } from '@shared/dom-realm'
 /** Bubble padding offers the whole-message menu; its text keeps native selection. */
 export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement, open: (at: { x: number; y: number }) => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let start: { x: number; y: number; pointerId: number } | null = null;
+  let touchId: number | undefined;
   let fired = false;
   const clear = () => { clearTimeout(timer); timer = undefined; start = null; };
   const down = (event: PointerEvent) => {
     if (event.pointerType !== 'touch') return;
-    clear(); fired = false;
+    clear(); fired = false; touchId = undefined;
     const target = event.target;
     if (!isDom(target, 'Node') || text.contains(target)
       || (isDom(target, 'Element') && target.closest('a,button,input,textarea,[contenteditable],img'))) return;
@@ -36,12 +38,18 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
   const clicked = (event: MouseEvent) => {
     if (event.detail > 0 && 'pointerId' in event && event.pointerId === start?.pointerId) clear();
   };
-  const end = (event: TouchEvent) => { clear(); if (fired) { fired = false; event.preventDefault(); } };
+  const touch = (event: TouchEvent) => { touchId = event.changedTouches[0]?.identifier; };
+  const end = (event: TouchEvent) => {
+    if (stillHolding(event, touchId)) return;
+    clear();
+    if (fired) { fired = false; event.preventDefault(); }
+  };
   bubble.addEventListener('pointerdown', down);
   bubble.addEventListener('pointermove', move);
   bubble.addEventListener('contextmenu', context, true);
   for (const type of ['pointerup', 'pointercancel', 'pointerleave']) bubble.addEventListener(type, clear);
   bubble.addEventListener('click', clicked, true);
+  bubble.addEventListener('touchstart', touch, { passive: true });
   bubble.addEventListener('touchend', end, { passive: false });
   bubble.ownerDocument.addEventListener('scroll', clear, true);
   return () => {
@@ -51,6 +59,7 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
     bubble.removeEventListener('contextmenu', context, true);
     for (const type of ['pointerup', 'pointercancel', 'pointerleave']) bubble.removeEventListener(type, clear);
     bubble.removeEventListener('click', clicked, true);
+    bubble.removeEventListener('touchstart', touch);
     bubble.removeEventListener('touchend', end);
     bubble.ownerDocument.removeEventListener('scroll', clear, true);
   };

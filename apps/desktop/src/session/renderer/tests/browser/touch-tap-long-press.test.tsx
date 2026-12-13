@@ -2,6 +2,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { useLongPress } from '@/hooks/useLongPress';
+import { bindMessageQuoteTouchMenu } from '@renderer/features/sessions/acp/message-quote-touch-menu';
 
 it('does not open a long-press menu after a matching touch tap without pointerup', () => {
   vi.useFakeTimers();
@@ -33,3 +34,42 @@ it('does not open a long-press menu after a matching touch tap without pointerup
     vi.useRealTimers();
   }
 });
+
+for (const target of ['shared', 'padding']) {
+  it.each([
+    { ending: 'only', expected: 0 },
+    { ending: 'first', expected: 1 },
+    { ending: 'second', expected: 0 },
+  ])(`${target}: touchend without pointerup for the $ending contact`, ({ ending, expected }) => {
+    vi.useFakeTimers();
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const open = vi.fn();
+    function Trigger() {
+      const press = useLongPress(open);
+      return <div {...(target === 'shared' ? press : {})}><span /></div>;
+    }
+    flushSync(() => root.render(<Trigger />));
+    const box = host.querySelector('div')!;
+    const unbind = target === 'padding' ? bindMessageQuoteTouchMenu(box, box.querySelector('span')!, open) : undefined;
+    const a = new Touch({ identifier: 101, target: box }), b = new Touch({ identifier: 102, target: box });
+    function start(contact: Touch, active: Touch[], pointerId: number) {
+      box.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId, clientX: pointerId }));
+      box.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, changedTouches: [contact], targetTouches: active, touches: active }));
+    }
+    try {
+      start(a, [a], 7);
+      if (ending !== 'only') start(b, [a, b], 8);
+      const active = ending === 'only' ? [] : [ending === 'first' ? b : a];
+      box.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [ending === 'second' ? b : a], targetTouches: active, touches: active }));
+      vi.advanceTimersByTime(501);
+      expect(open).toHaveBeenCalledTimes(expected);
+      if (expected) expect(open).toHaveBeenCalledWith({ x: 8, y: 0 });
+    } finally {
+      unbind?.();
+      root.unmount();
+      host.remove();
+      vi.useRealTimers();
+    }
+  });
+}

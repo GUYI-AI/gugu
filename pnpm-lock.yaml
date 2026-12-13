@@ -26,6 +26,9 @@ patchedDependencies:
   photoswipe@5.4.4:
     hash: 2d2464a973952f25f77b7fe3061585f9cea4f5f08acdb419a7b3040c9c59fe42
     path: patches/photoswipe@5.4.4.patch
+  sonner@2.0.7:
+    hash: ec9e5e63f71302b6e0dffb4de787faeb4c69516ea6eb4e12a14b6952d88b1a05
+    path: patches/sonner@2.0.7.patch
   ssh2@1.17.0:
     hash: 67782042fc6b5f59e858c08a51d65bc9834be54fd0a06dbfe7212c43159d5d82
     path: patches/ssh2@1.17.0.patch
@@ -570,8 +573,8 @@ importers:
         specifier: ^1.9.13
         version: 1.9.14
       sonner:
-        specifier: ^2.0.7
-        version: 2.0.7(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
+        specifier: 2.0.7
+        version: 2.0.7(patch_hash=ec9e5e63f71302b6e0dffb4de787faeb4c69516ea6eb4e12a14b6952d88b1a05)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
       ssh2:
         specifier: ^1.17.0
         version: 1.17.0(patch_hash=67782042fc6b5f59e858c08a51d65bc9834be54fd0a06dbfe7212c43159d5d82)
@@ -20702,7 +20705,7 @@ snapshots:
     dependencies:
       atomic-sleep: 1.0.0
 
-  sonner@2.0.7(react-dom@19.2.7(react@19.2.7))(react@19.2.7):
+  sonner@2.0.7(patch_hash=ec9e5e63f71302b6e0dffb4de787faeb4c69516ea6eb4e12a14b6952d88b1a05)(react-dom@19.2.7(react@19.2.7))(react@19.2.7):
     dependencies:
       react: 19.2.7
       react-dom: 19.2.7(react@19.2.7)

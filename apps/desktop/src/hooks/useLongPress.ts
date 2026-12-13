@@ -1,4 +1,5 @@
-import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
+import { stillHolding } from '@/lib/held-touch'
+import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent } from 'react'
 
 const LONG_PRESS_MS = 500
 const LONG_PRESS_MOVE_CANCEL_PX = 10
@@ -12,6 +13,7 @@ const LONG_PRESS_MOVE_CANCEL_PX = 10
 export function useLongPress(onLongPress: (at: { x: number; y: number }) => void) {
   const timerRef = useRef<number | null>(null)
   const startRef = useRef<{ x: number; y: number; pointerId: number } | null>(null)
+  const touchId = useRef<number | undefined>(undefined)
   const firedRef = useRef(false)
   useEffect(() => () => { if (timerRef.current !== null) window.clearTimeout(timerRef.current) }, [])
   const clear = () => {
@@ -23,6 +25,7 @@ export function useLongPress(onLongPress: (at: { x: number; y: number }) => void
     onPointerDown: (event: Pick<PointerEvent, 'pointerType' | 'pointerId' | 'clientX' | 'clientY'>) => {
       if (event.pointerType !== 'touch') return
       clear()
+      touchId.current = undefined
       firedRef.current = false
       const at = { x: event.clientX, y: event.clientY }
       startRef.current = { ...at, pointerId: event.pointerId }
@@ -43,7 +46,9 @@ export function useLongPress(onLongPress: (at: { x: number; y: number }) => void
     onClickCapture: ({ detail, nativeEvent }: ReactMouseEvent) => {
       if (detail > 0 && 'pointerId' in nativeEvent && nativeEvent.pointerId === startRef.current?.pointerId) clear()
     },
-    onTouchEnd: (event: Pick<TouchEvent, 'preventDefault'>) => {
+    onTouchStart: (event: ReactTouchEvent) => { touchId.current = event.changedTouches[0]?.identifier },
+    onTouchEnd: (event: ReactTouchEvent) => {
+      if (stillHolding(event.nativeEvent, touchId.current)) return
       clear()
       if (firedRef.current) { firedRef.current = false; event.preventDefault() }
     },
