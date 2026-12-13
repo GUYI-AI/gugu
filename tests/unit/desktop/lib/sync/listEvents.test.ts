@@ -35,14 +35,14 @@ describe('an answer counts only when it is whole', () => {
     expect(() => readRosters({ complete: true, rooms: [{ ...room, complete: false }], people })).toThrow()
     expect(readRosters({ complete: true, rooms: [room], people: [] })).toMatchObject({ rooms: [{ chat_id: 'g' }], unnamed: ['u'] })
   })
-  // gugu-supabase #659: a seat's join point (null: there before join points were kept) and read, as open_chat's reads.
+  // gugu-supabase #659: a seat's join point and read, as open_chat's reads. A join point is never null by the backend's
+  // contract: a seat sending one, or a malformed field, is read as from an older backend.
   it('list_rosters: a seat with its join point and read, and one from an older backend without them', () => {
     const seats = (...seat: unknown[][]) => readRosters({ complete: true, rooms: [{ chat_id: 'g', complete: true, roster_v: 2, seats: seat }], people: [] }).rooms[0]!.seats
-    expect(seats(['u', 'member', 'human', null, 'T', 7, 9], ['v', 'member', 'human', null, 'T', null, 4])).toEqual([
-      { user_id: 'u', role: 'member', type: 'human', listen_mode: null, joined_at: 'T', joined_seq: 7, last_read_seq: 9 },
-      { user_id: 'v', role: 'member', type: 'human', listen_mode: null, joined_at: 'T', joined_seq: null, last_read_seq: 4 }])
+    expect(seats(['u', 'member', 'human', null, 'T', 7, 9])).toEqual([
+      { user_id: 'u', role: 'member', type: 'human', listen_mode: null, joined_at: 'T', joined_seq: 7, last_read_seq: 9 }])
     expect(seats(['u', 'member', 'human', null, 'T'])).toEqual([{ user_id: 'u', role: 'member', type: 'human', listen_mode: null, joined_at: 'T' }])
-    for (const bad of [['u', 'member', 'human', null, 'T', '7', 9], ['u', 'member', 'human', null, 'T', 7, null], ['u', 'member', 'human', null, 'T', 1.5, 9]])
+    for (const bad of [['u', 'member', 'human', null, 'T', null, 4], ['u', 'member', 'human', null, 'T', '7', 9], ['u', 'member', 'human', null, 'T', 7, null], ['u', 'member', 'human', null, 'T', 1.5, 9]])
       expect(seats(bad)[0]).not.toHaveProperty('last_read_seq')
   })
 })

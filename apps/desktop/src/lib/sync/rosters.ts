@@ -216,7 +216,7 @@ export function createRosters(at: {
       const sits = (seat: EventSeat): RosterSeat => {
         const joined_at = seat.joined_at ?? was.get(seat.user_id)?.joined_at
         return { user_id: seat.user_id, role: seat.role as RosterSeat['role'], type: seat.type, listen_mode: seat.listen_mode, ...(joined_at ? { joined_at } : {}),
-          joined_seq: seat.joined_seq, last_read_seq: seat.last_read_seq }
+          ...(seat.joined_seq !== null ? { joined_seq: seat.joined_seq, last_read_seq: seat.last_read_seq } : {}) }
       }
       // Who came, or sat down again in one commit (a new joined_at), stands where a whole read puts them: (joined_at, user_id).
       const placed = (seat: EventSeat) => !seat.left && (!was.has(seat.user_id) || (!!seat.joined_at && seat.joined_at !== was.get(seat.user_id)!.joined_at))

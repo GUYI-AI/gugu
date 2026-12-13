@@ -22,7 +22,7 @@ export type ConversationSnapshot = {
 export type ConversationViewport = { chatId?: string | null; passive?: boolean; owner?: ChatWindowCache; following?: boolean; window?: ChatHistoryWindow; snapshot?: ConversationSnapshot; shared?: ConversationSnapshot }
 type Listener = (rows: MessageItem[]) => void
 /** A seat of the account's roster: its join point and read where the server sends them (list_rosters' sixth and seventh). */
-type HeldSeat = { user_id: string; joined_seq?: number | null; last_read_seq?: number }
+type HeldSeat = { user_id: string; joined_seq?: number; last_read_seq?: number }
 const NO_SEED = Object.freeze({ memberReadSeqs: Object.freeze({}), memberJoinSeqs: Object.freeze({}) })
 
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
@@ -69,11 +69,11 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     // that version: not drawn until the line writes.
     const seats = held?.v === known ? held.seats.filter(seat => seat.user_id !== this.accountId) : null
     if (seats?.every(seat => seat.last_read_seq !== undefined && seat.joined_seq !== undefined)) {
-      const read = (seat: HeldSeat) => seat.user_id in seed.memberReadSeqs && (seed.memberJoinSeqs[seat.user_id] ?? null) === seat.joined_seq
-        ? Math.max(seed.memberReadSeqs[seat.user_id]!, seat.last_read_seq!) : seat.last_read_seq!
+      const read = (seat: HeldSeat) => seed.memberJoinSeqs[seat.user_id] === seat.joined_seq
+        ? Math.max(seed.memberReadSeqs[seat.user_id] ?? -1, seat.last_read_seq!) : seat.last_read_seq!
       this.readSeeds.set(chatId, {
         memberReadSeqs: Object.fromEntries(seats.map(seat => [seat.user_id, read(seat)])),
-        memberJoinSeqs: Object.fromEntries(seats.flatMap(seat => seat.joined_seq == null ? [] : [[seat.user_id, seat.joined_seq]])),
+        memberJoinSeqs: Object.fromEntries(seats.map(seat => [seat.user_id, seat.joined_seq!])),
       })
       this.seedRosters.set(chatId, known)
     }
