@@ -126,4 +126,38 @@ it('a streamed video the line stopped (its link still valid) is said as the line
   Object.defineProperty(again, 'currentTime', { value: 0, writable: true, configurable: true })
   await act(async () => { again.dispatchEvent(new Event('loadedmetadata')) })
   expect(again.currentTime).toBe(4.5)
+  // A second stop plays on from its own place, not the first one's.
+  Object.defineProperty(again, 'error', { value: { code: 2 }, configurable: true })
+  again.currentTime = 22
+  await act(async () => { again.dispatchEvent(new Event('error')) })
+  await settle()
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.videos).toBe(3)
+  const third = harness.container.querySelector('video')!
+  Object.defineProperty(third, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { third.dispatchEvent(new Event('loadedmetadata')) })
+  expect(third.currentTime).toBe(22)
+  // Used once: a later load of the same element (a renewed link) is not moved by it.
+  third.currentTime = 30
+  await act(async () => { third.dispatchEvent(new Event('loadedmetadata')) })
+  expect(third.currentTime).toBe(30)
+})
+
+it('a streamed video whose expired link could not be renewed over a dropped line plays on from where it stopped', async () => {
+  const { videoAddress } = await import('@/lib/attachmentBytes')
+  vi.mocked(videoAddress).mockImplementationOnce(async () => { read.videos++; return { videoUrl: 'blob:expired', expiresAt: 0, renew: async () => { throw Object.assign(new Error('fetch failed'), { code: 'NETWORK_ERROR' }) } } })
+  await open(null, { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 250_000_000, source: { kind: 'item', itemId: 'v2' } })
+  const video = harness.container.querySelector('video')!
+  Object.defineProperty(video, 'error', { value: { code: 2 }, configurable: true })
+  Object.defineProperty(video, 'currentTime', { value: 9, writable: true, configurable: true })
+  await act(async () => { video.dispatchEvent(new Event('error')) })
+  await settle()
+  await act(async () => { link.os(false); link.os(true) })
+  await settle()
+  expect(read.videos).toBe(2)
+  const again = harness.container.querySelector('video')!
+  Object.defineProperty(again, 'currentTime', { value: 0, writable: true, configurable: true })
+  await act(async () => { again.dispatchEvent(new Event('loadedmetadata')) })
+  expect(again.currentTime).toBe(9)
 })

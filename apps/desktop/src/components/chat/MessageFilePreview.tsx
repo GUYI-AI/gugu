@@ -273,8 +273,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   useHolderBack(waitingFor, () => { setWaitingFor(null); setBesideOffline(null); setAttempt((n) => n + 1) })
   /** A failure the line caused is said (the read's, or a shown video's renewal): the link's next return reads again. */
   const waitingOnLine = useRef(false)
-  /** Where a video the line stopped was: the next read of the same file plays on from there. */
-  const [videoStartAt, setVideoStartAt] = useState<number>()
+  /** Where a video the line stopped was: the next video of the same file plays on from there, once (`onVideoStarted`). */
+  const [videoStartAt, setVideoStartAt] = useState<{ at: number }>()
   /** How many times the link came back during this read: a renewal compares it with its start (`@@@link-back`). */
   const linkReturns = useRef(0)
   /** The read on screen, for a renewal that ends after a newer read replaced the one it renewed. */
@@ -382,7 +382,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const renewVideo = async (video: HTMLVideoElement) => {
     const current = read
     if (video.dataset.renewing) return
-    const returnsAtStart = linkReturns.current
+    const returnsAtStart = linkReturns.current, stoppedAt = video.currentTime
     const fail = (error?: unknown) => {
       // A newer read replaced the one renewed: this renewal says nothing and restarts nothing.
       if (shownRead.current !== current) return
@@ -390,6 +390,8 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       // A renewal the line failed is read again on the link's return, as a read the line failed is (`@@@link-back`); one
       // that came back while the renewal still ran is not heard again, so the read starts now.
       if (failure.transient && file.source.kind !== 'hosted') {
+        // Read again, it plays on from where this stop found it (each stop its own place: ❌ an earlier one's, ❌ 0).
+        setVideoStartAt({ at: stoppedAt })
         if (linkReturns.current !== returnsAtStart && link.state() === 'up') { setAttempt((n) => n + 1); return }
         waitingOnLine.current = true
       }
@@ -398,7 +400,6 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     // @@@video-line - a <video> reading its ranges over a line that dropped stops (MEDIA_ERR_NETWORK) with its link still
     // valid: that is the line's failure, said as one and read again on the link's return, from where it stopped.
     if (video.error?.code === MEDIA_ERR_NETWORK && (!current?.renew || serverNow() < (current.expiresAt ?? Infinity))) {
-      setVideoStartAt(video.currentTime)
       fail(Object.assign(new Error('video stream failed'), { code: link.state() === 'down' ? 'OFFLINE' : 'NETWORK_ERROR' }))
       return
     }
@@ -465,5 +466,5 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       sends: true,
     }
   }, [readOnly, hostedSelectable, itemId, conversationChat, file.fileName])
-  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
+  return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoStarted={() => setVideoStartAt(undefined)} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
 }
