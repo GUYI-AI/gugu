@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Pty, PtyExitInfo } from './pty';
+import { spawnLocalPty } from './local-pty';
 import { writeTerminalInput, writeWhenNoDraft } from './terminal-input';
 
 function ptyDouble() {
@@ -56,16 +57,30 @@ describe('writeWhenNoDraft: the person\'s unsubmitted line', () => {
     expect(await messageWaits(['h', 'i'])).toBe(true);
     expect(await messageWaits(['\x1b[200~pasted\x1b[201~'])).toBe(true);
     expect(await messageWaits(['h', 'i', '\r'])).toBe(false);
-    expect(await messageWaits(['h', 'i', '\x15'])).toBe(false);   // Ctrl-U
+    expect(await messageWaits(['h', 'i', '\x15'])).toBe(false);   // Ctrl-U at the end of the line
     expect(await messageWaits(['h', 'i', '\x03'])).toBe(false);   // Ctrl-C
     expect(await messageWaits(['h', 'i', '\x1b'])).toBe(false);   // Esc
-    expect(await messageWaits(['h', 'i', '\x7f', '\x7f'])).toBe(false);
-    expect(await messageWaits(['h', 'i', '\x7f'])).toBe(true);
   });
 
-  it('does not take mouse reports, focus reports or cursor keys for typing', async () => {
+  it('lets Backspace end a draft only where its effect is certain', async () => {
+    expect(await messageWaits(['x', '\x7f'])).toBe(false);                  // at the end of the line
+    expect(await messageWaits(['h', 'i', '\x7f'])).toBe(true);
+    expect(await messageWaits(['x', '\x1b[D', '\x7f'])).toBe(true);         // after moving left: nothing known
+    expect(await messageWaits(['😀', '\x7f'])).toBe(false);                // one code point outside the BMP
+    expect(await messageWaits(['👨\u200d👩\u200d👧', '\x7f'])).toBe(true);    // part of a cluster may be left
+  });
+
+  it('keeps a line it cannot follow as a draft until it ends for certain', async () => {
+    expect(await messageWaits(['\x1b[A'])).toBe(true);                     // history recall
+    expect(await messageWaits(['x', '\x17'])).toBe(true);                  // Ctrl-W
+    expect(await messageWaits(['x', '\x1b[D', '\x15'])).toBe(true);        // Ctrl-U from the middle of the line
+    expect(await messageWaits(['x', '\x1b[D', '\r'])).toBe(false);
+    expect(await messageWaits(['\x1b[A', '\x1b'])).toBe(false);
+  });
+
+  it('does not take mouse reports or focus reports for typing', async () => {
     // OpenCode turns mouse reporting on: moving the pointer over its terminal sends these.
-    expect(await messageWaits(['\x1b[<35;10;5M', '\x1b[<35;11;5M', '\x1b[I', '\x1b[O', '\x1b[A', '\x1bOB'])).toBe(false);
+    expect(await messageWaits(['\x1b[<35;10;5M', '\x1b[<35;11;5M', '\x1b[<0;11;5m', '\x1b[I', '\x1b[O'])).toBe(false);
   });
 
   it('does not take the terminal\'s own answers to a TUI\'s queries for typing', async () => {
@@ -101,5 +116,36 @@ describe('writeWhenNoDraft: the person\'s unsubmitted line', () => {
     target.exit();
     await expect(typed).resolves.toBe('exited');
     expect(target.write.mock.calls.map(([data]) => data)).toEqual(['draft']);
+  });
+});
+
+describe('writeWhenNoDraft on a real PTY', () => {
+  it('answers exited, not written, when the PTY exits while the message waits out the separation', async () => {
+    const pty = spawnLocalPty({
+      id: 'terminal-input-exit',
+      command: process.execPath,
+      // Exits as soon as the line the person submits reaches it.
+      args: ['-e', "process.stdout.write('ready\\n'); process.stdin.on('data', () => process.exit(0));"],
+      cwd: process.cwd(),
+      env: { ...process.env, TERM: 'xterm-256color' } as Record<string, string>,
+      cols: 80,
+      rows: 24,
+    });
+    await new Promise<void>((resolve) => pty.onData((data) => { if (data.includes('ready')) resolve(); }));
+    const exited = new Promise<void>((resolve) => pty.onExit(() => resolve()));
+    const write = vi.spyOn(pty, 'write');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    try {
+      await writeTerminalInput({ pty, data: 'x', submitSeparationMs: 0 });
+      await writeTerminalInput({ pty, data: '\r', submitSeparationMs: 0 });
+      // OpenCode's declared separation, as in production: the message waits 30 ms after the person's Enter.
+      const typed = writeWhenNoDraft(pty, 30, (type) => type('message\r'));
+      await exited;
+      await vi.advanceTimersByTimeAsync(30);
+      await expect(typed).resolves.toBe('exited');
+      expect(write.mock.calls.map(([data]) => data)).toEqual(['x', '\r']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

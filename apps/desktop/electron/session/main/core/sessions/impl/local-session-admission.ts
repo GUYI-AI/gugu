@@ -30,6 +30,8 @@ export class LocalSessionAdmission {
     private readonly sessionId: string,
     sourceId: string,
     expectedNativeSessionId?: string | null,
+    /** This spawn was given a first turn its engine reports with a native `start` (see `watchStartupTurn`). */
+    private readonly firstTurnReported = false,
   ) {
     this.stopInput = agentHookService.on('agent:event', (event) => {
       if (event.sourceId !== sourceId || event.type !== 'start' || event.payload.origin === 'subagent') return;
@@ -69,6 +71,15 @@ export class LocalSessionAdmission {
    */
   whenInputTaken(): Promise<void> {
     return this.inputTakenEdge;
+  }
+
+  /**
+   * The engine still has its first turn to take. Until it does, a TUI that has drawn and gone quiet is not
+   * ready: OpenCode clears what was typed into it when it starts the turn given on its command line, so a
+   * message written then is lost — and was already counted as read.
+   */
+  awaitsFirstTurn(): boolean {
+    return this.firstTurnReported && !this.inputTaken;
   }
 
   waitUntilReady(): Promise<void> {

@@ -26,6 +26,8 @@ const readyPtys = new WeakSet<Pty>();
 export type EngineInput = {
   hasTakenInput(): boolean;
   whenInputTaken(): Promise<void>;
+  /** It was given a first turn it has not taken yet: until it does, a quiet TUI is not ready for keystrokes. */
+  awaitsFirstTurn(): boolean;
 };
 
 /**
@@ -74,9 +76,13 @@ function afterStartupGate<T>(pty: Pty, next: () => Promise<T>, onExited: () => T
  *     忙时第一条群消息就在下面那道门里等满 `MAX_WAIT_MS`(mac1 实测 15.2 s,闲时 0.2 s)。
  *     这个开轮可能**晚于**消息交到这里(OpenCode 先 post session 再 post start;Qwen 的 SessionStart 与
  *     UserPromptSubmit 是两个 hook),所以已经在下面那道门里等着的消息也要被它叫醒(`injectWhenReady`)。
+ *  ③ 反过来:这一发带着首句起、引擎报得出 start 而还没报 ⇒ ①不算数(`awaitsFirstTurn`)。TUI 画完、在收下
+ *     命令行首句之前会先静一下,那时打进去的字会在它开轮时被冲掉(OpenCode 实测 3/3:消息在 +2.1–2.5 s 写进、
+ *     会话 +3.1–3.6 s 才建,引擎库里没有这条,宿主却已记已读)。只等 start,或 `MAX_WAIT_MS`。
  * ❌ 不缩 `MAX_WAIT_MS` / `QUIET_PERIOD_MS`:那只是把一个错的等待换成一个错的更小数字。
  */
 function hasSettledPastStartup(pty: Pty, engineInput: EngineInput | undefined): boolean {
+  if (engineInput?.awaitsFirstTurn()) return false;
   if (readyPtys.has(pty)) return true;
   if (engineInput?.hasTakenInput()) {
     readyPtys.add(pty);
@@ -154,7 +160,8 @@ function deliveryPlan(session: Session, text: string): { error: Error } | Delive
 }
 
 /**
- * Type one message: `beforeAdmission` is asked right before the first byte and again before the submit key.
+ * Type one message: `beforeAdmission` is asked right before the first byte and again right before the submit key,
+ * each time after any wait, so it answers for the moment the bytes go in.
  * The writes go through the PTY's one input entry (`terminal-input.ts`), which holds them back while the person
  * has an unsubmitted draft and keeps the whole message, submit key included, together on the PTY's input queue.
  */
@@ -164,18 +171,18 @@ function typeMessage(
 ): Promise<'accepted' | 'not-ready'> {
   const separationMs = resolveSessionpageSessionIntegration(args.session.providerId, 'tui')
     .terminalInput?.submitSeparationMs ?? 0;
+  const admit = args.beforeAdmission;
   return writeWhenNoDraft(args.pty, separationMs, async (write) => {
-    args.beforeAdmission?.();
     if (!plan.keystroke) {
-      await write(`${plan.payload}${plan.submitSequence}`);
+      await write(`${plan.payload}${plan.submitSequence}`, admit);
       return;
     }
-    for (const character of plan.payload) await write(character);
+    const characters = [...plan.payload];
+    for (const [index, character] of characters.entries()) await write(character, index === 0 ? admit : undefined);
     if (plan.submitDelayMs && plan.submitDelayMs > 0) {
       await new Promise<void>((resolve) => setTimeout(resolve, plan.submitDelayMs));
     }
-    args.beforeAdmission?.();
-    await write(plan.submitSequence);
+    await write(plan.submitSequence, admit);
   }).then((outcome) => (outcome === 'written' ? 'accepted' : 'not-ready'));
 }
 
@@ -197,6 +204,8 @@ function injectWhenReady(args: {
   engineInput?: EngineInput;
 }): Promise<'accepted' | 'not-ready'> {
   if (!args.text.trim()) return Promise.resolve('accepted');
+  // ③ in `hasSettledPastStartup`: while the engine has its first turn to take, quiet output says nothing.
+  const quietCounts = !args.engineInput?.awaitsFirstTurn();
 
   const plan = deliveryPlan(args.session, args.text);
   if ('error' in plan) return Promise.reject(plan.error);
@@ -226,7 +235,9 @@ function injectWhenReady(args: {
     const activity = ptyOutputActivity(args.pty);
     if (activity) {
       sawAnyOutput = true;
-      quietTimer = setTimeout(inject, Math.max(QUIET_PERIOD_MS - (Date.now() - activity.lastDataAt), 0));
+      if (quietCounts) {
+        quietTimer = setTimeout(inject, Math.max(QUIET_PERIOD_MS - (Date.now() - activity.lastDataAt), 0));
+      }
     }
 
     // The engine's own turn start can land after this message got here: it ends the wait the same way.
@@ -235,6 +246,7 @@ function injectWhenReady(args: {
     args.pty.onData(() => {
       if (injected) return;
       sawAnyOutput = true;
+      if (!quietCounts) return;
       if (quietTimer) clearTimeout(quietTimer);
       quietTimer = setTimeout(inject, QUIET_PERIOD_MS);
     });

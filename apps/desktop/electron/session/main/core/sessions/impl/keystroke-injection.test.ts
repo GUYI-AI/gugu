@@ -47,14 +47,15 @@ function ptyDouble() {
   };
 }
 
-/** What the engine's hooks said: taken already, or a start still to come (`take`). */
-function engineInput(taken = false) {
+/** What the engine's hooks said: taken already, or a start still to come (`take`); `firstTurn`: it was given one. */
+function engineInput(taken = false, firstTurn = false) {
   let take!: () => void;
   const edge = new Promise<void>((resolve) => { take = resolve; });
   if (taken) take();
   return {
     hasTakenInput: () => taken,
     whenInputTaken: () => edge,
+    awaitsFirstTurn: () => firstTurn && !taken,
     take: () => { taken = true; take(); },
   };
 }
@@ -285,6 +286,26 @@ describe('injectSessionMessageWhenReady', () => {
     expect(target.write).toHaveBeenCalledExactlyOnceWith('before the start\r');
     clearInterval(spinner);
     await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-late-start' });
+  });
+
+  it('does not take a quiet TUI for ready while the engine still has its first turn to take', async () => {
+    const target = ptyDouble();
+    // OpenCode drew its TUI and went quiet before starting the turn given on its command line; what is typed
+    // into it then is cleared when that turn starts.
+    recordPtyOutput(target.pty, Date.now() - 60_000);
+    const engine = engineInput(false, true);
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('opencode'),
+      message: { id: 'm-before-first-turn', text: 'right after creation' },
+      engineInput: engine,
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(target.write).not.toHaveBeenCalled();
+    engine.take();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(target.write).toHaveBeenCalledExactlyOnceWith('right after creation\r');
+    await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-before-first-turn' });
   });
 
   it('types a message after the line the person is typing, as its own submit', async () => {

@@ -19,6 +19,20 @@ describe('LocalSessionAdmission.hasTakenInput', () => {
     expect(admission.hasTakenInput()).toBe(true);
   });
 
+  it('awaits the first turn it was given until its own start, and never when it was given none', async () => {
+    admission = new LocalSessionAdmission('s', 'spawn-1', undefined, true);
+    expect(admission.awaitsFirstTurn()).toBe(true);
+    start('spawn-0');
+    await settled();
+    expect(admission.awaitsFirstTurn()).toBe(true);
+    start('spawn-1');
+    await settled();
+    expect(admission.awaitsFirstTurn()).toBe(false);
+    admission.dispose();
+    admission = new LocalSessionAdmission('s', 'spawn-2');
+    expect(admission.awaitsFirstTurn()).toBe(false);
+  });
+
   it('wakes whoever waits for that start when it lands later', async () => {
     admission = new LocalSessionAdmission('s', 'spawn-1');
     let woke = false;

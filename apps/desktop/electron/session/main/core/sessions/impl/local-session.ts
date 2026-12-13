@@ -169,6 +169,11 @@ function preserveLocalSessionDeliveryForSession(ptySessionId: string): void {
   if (parsed) replaceLiveWithOfflineForSession(parsed.leafId);
 }
 
+/** This spawn starts with a first turn, and its engine reports taking it with a native `start` hook. */
+function firstTurnReportedByStart(providerId: string, isResuming: boolean, firstTurn: string | undefined): boolean {
+  return !isResuming && Boolean(firstTurn?.trim()) && providerSupportsNativeStartHook(providerId);
+}
+
 function isSessionAppPageFirstTurn(session: Session, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
   return !agentSession.isResuming
     && session.startupOrigin === 'session-page'
@@ -1042,7 +1047,7 @@ export class LocalSessionProvider implements SessionProvider {
 
   private openLocalSessionAdmission(
     { session, plugin, forkFromProviderSessionId }: LocalStart,
-    { agentSession, storageForkedProviderSessionId }: LocalStartPreparation,
+    { agentSession, storageForkedProviderSessionId, effectiveInitialPrompt }: LocalStartPreparation,
     hookSource: HookSource,
   ): LocalSessionAdmission | undefined {
     if (plugin.capabilities.sessionBundle.sessionpage['tui']?.messageTransport === 'local-session') {
@@ -1055,6 +1060,7 @@ export class LocalSessionProvider implements SessionProvider {
         (agentSession.isResuming && !forkFromProviderSessionId) || storageForkedProviderSessionId
           ? session.providerSessionId
           : undefined,
+        firstTurnReportedByStart(session.providerId, agentSession.isResuming, effectiveInitialPrompt),
       );
     }
     return undefined;
@@ -1267,7 +1273,7 @@ export class LocalSessionProvider implements SessionProvider {
     const { session, plugin, ptySessionId } = attempt;
     // 带着首句起的、这一家报得出回合开始:首句一进去就该有 hook 回来。一条都没有 ⇒ 屏上最后几行进日志、在会话页说出来
     // (owner 10-28 e4e174ec:没接住首句,事后只剩「找不到会话记录」)。
-    if (!agentSession.isResuming && effectiveInitialPrompt?.trim() && providerSupportsNativeStartHook(session.providerId)) {
+    if (firstTurnReportedByStart(session.providerId, agentSession.isResuming, effectiveInitialPrompt)) {
       const sourceId = hookSource.id;
       attempt.stopFirstTurnWatch = watchFirstTurnTaken({
         // 只认 harness 自己打回来的 hook:宿主替终端腿发的回合边沿也走 agent:event、带同一个 sourceId,那不算它接住了首句。
