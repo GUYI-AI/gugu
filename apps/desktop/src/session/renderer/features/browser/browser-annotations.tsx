@@ -10,6 +10,7 @@ import { rendererLogger } from '@/lib/log';
 import { AnnotationEditor, AnnotationMarker } from '../sessions/annotations/annotation-editor';
 import { sessionAnnotations } from '../sessions/annotations/session-annotations';
 import { markedAnnotationScreenshot } from './annotation-screenshot';
+import { isImeComposing } from '@/lib/ime';
 import { isDom } from '@shared/dom-realm';
 
 const log = rendererLogger('browser/annotations');
@@ -83,6 +84,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
       });
     };
     const down = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isImeComposing(event)) return;
       if (isDom(event.target, 'Element') && event.target.closest('textarea,input,[contenteditable="true"]')) return;
       if (event.code === 'Space' && !editorOpen && !busyRef.current && !(isDom(event.target, 'Element') && event.target.closest('button'))) {
         event.preventDefault();
