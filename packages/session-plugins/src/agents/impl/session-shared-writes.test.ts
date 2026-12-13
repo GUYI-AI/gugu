@@ -34,7 +34,9 @@ function session(n: number, dialect: string | undefined): SessionCapabilityBundl
       dialect,
       model: `model-${n}`,
       contextWindow: 200_000,
-      platformProvider: { baseUrl: 'https://gateway.invalid/v1', apiKey: `ticket-${n}` },
+      platformProvider: dialect === 'hermes-serve-env'
+        ? { baseUrl: 'https://gateway.invalid/v1', apiKey: '', apiKeyCommand: `fixture-ticket-command-${n}` }
+        : { baseUrl: 'https://gateway.invalid/v1', apiKey: `ticket-${n}` },
       platformModels: [1, 2].map((m) => ({ id: `model-${m}`, displayName: `model ${m}`, contextWindow: 200_000 })),
     } : null,
     autonomy: null,

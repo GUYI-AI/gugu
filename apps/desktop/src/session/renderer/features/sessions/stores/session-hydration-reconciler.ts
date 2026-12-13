@@ -1,7 +1,7 @@
 import type { IDisposable } from '@gugu/session-shared';
 
 type SessionHydrationAdapter = {
-  hydrateSession(sessionId: string): Promise<void>;
+  hydrateSession(sessionId: string, origin?: 'retry'): Promise<void>;
   dehydrateSession(sessionId: string): Promise<void>;
 };
 
@@ -81,7 +81,7 @@ export class SessionHydrationReconciler implements IDisposable {
     if (!entry || entry.state !== 'failed') return;
     entry.state = 'stopped';
     entry.lastError = null;
-    this.reconcile(sessionId, entry);
+    if (entry.desired) void this.hydrate(sessionId, entry, 'retry');
   }
 
   dispose(): void {
@@ -117,7 +117,7 @@ export class SessionHydrationReconciler implements IDisposable {
     }
   }
 
-  private async hydrate(id: string, entry: Entry): Promise<void> {
+  private async hydrate(id: string, entry: Entry, ...origin: [] | ['retry']): Promise<void> {
     const sessions = this.getSessions();
     if (!sessions) {
       // SessionPtyManager observes registry availability and calls sync
@@ -127,7 +127,7 @@ export class SessionHydrationReconciler implements IDisposable {
 
     entry.state = 'starting';
     try {
-      await sessions.hydrateSession(id);
+      await sessions.hydrateSession(id, ...origin);
     } catch (error) {
       // ❌ 不回 'stopped' —— 那样下一次 sync() 会把同一个 hydrate 原样再点一遍。像「换账号后
       // grant 的 owner 对不上」这类失败是确定性的,回 'stopped' 的结果就是每次 sync 都重试、

@@ -34,7 +34,7 @@ import type { GuguCatalogReason } from '@gugu/session-core/session-record/contra
 import { createLogger } from './lib/logger'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { platformModelsEnabled } from '@gugu/core/cloud/optionalServices'
-import { serverNow, withServerClock } from '@gugu/core/shared/serverClock'
+import { withServerClock } from '@gugu/core/shared/serverClock'
 import { modelContextLengths } from '@gugu/session-core/models/context-threshold'
 import { parsePlatformCreditMultipliers, parsePlatformReasoningEfforts, platformDefaultReasoningEffort } from '../src/session/shared/core/agents/platform-model'
 
@@ -567,8 +567,8 @@ type AccessLedgerEntry = {
   issuedAt: string
   sessionId?: string
   /**
-   * 宿主退出时这张票的会话仍在 tmux 里跑、且凭据不经宿主供给(写进进程环境的那类)⇒ 票不撤、行标 detached,
-   * 由下次启动的宿主接回续期(会话还活着)或结清(已经死了)。
+   * 宿主退出时这张票的会话仍在 tmux 里跑、且它的 route 落了盘(#6264)⇒ 票不撤、行标 detached,
+   * 由下次启动的宿主在认回 route 时改记本进程(claimPlatformAccessForThisProcess);没被认回的由启动结清撤掉。
    */
   detached?: true
   lastRevokeError?: string
@@ -681,7 +681,7 @@ async function issuerStillRunning(entry: AccessLedgerEntry): Promise<boolean> {
   return startedAt !== null && startedAt === Date.parse(entry.processStartedAt)
 }
 
-/** 把这张票标成 detached:宿主退出时不撤,留给下次启动的宿主接回或结清。 */
+/** 把这张票标成 detached:宿主退出时不撤,留给下次启动的宿主认回或结清。 */
 export async function markPlatformAccessDetached(accessSessionId: string): Promise<void> {
   const path = accessLedgerPath(accessSessionId)
   const entry = await readAccessLedgerEntry(path)
@@ -709,8 +709,6 @@ export async function claimPlatformAccessForThisProcess(accessSessionId: string)
 type ResidualAccessSettlement = {
   /** 本次撤销成功的票。 */
   settled: string[]
-  /** detached 且其会话仍在运行、由本宿主接回续期的票。 */
-  adopted: string[]
   /** 服务端已不认识(404)的票:没有可撤的东西,账本行删掉。 */
   unknown: string[]
   /** 撤销失败、账本行保留待下次重试的票,带失败原文。 */
@@ -726,15 +724,8 @@ type ResidualAccessSettlement = {
  */
 export async function settleResidualPlatformModelAccess(
   authProvider: RuntimeAuthProvider,
-  /**
-   * 仍在运行的 detach 会话(按 conversation id);由宿主提供,这里不认识 tmux。整次结清只取一次快照。
-   * 取不到(抛出)时 detached 行记 failed 并保留 —— ❌ 当成「都不在」撤掉仍在跑的进程的票。
-   */
-  liveDetachedSessions: () => Promise<ReadonlySet<string>>,
 ): Promise<ResidualAccessSettlement> {
-  const result: ResidualAccessSettlement = { settled: [], adopted: [], unknown: [], failed: [], skipped: 0 }
-  let liveSnapshot: Promise<ReadonlySet<string>> | undefined
-  const live = () => (liveSnapshot ??= liveDetachedSessions())
+  const result: ResidualAccessSettlement = { settled: [], unknown: [], failed: [], skipped: 0 }
   let names: string[]
   try {
     names = await readdir(accessLedgerDir())
@@ -763,12 +754,6 @@ export async function settleResidualPlatformModelAccess(
         result.skipped += 1
         continue
       }
-      if (entry.detached && entry.sessionId && (await live()).has(entry.sessionId)) {
-        if (await adoptDetachedAccess(authProvider, entry, liveDetachedSessions)) {
-          result.adopted.push(entry.accessSessionId)
-          continue
-        }
-      }
       await revokePlatformModelAccess(authProvider, entry.accessSessionId)
       result.settled.push(entry.accessSessionId)
     } catch (error) {
@@ -781,123 +766,6 @@ export async function settleResidualPlatformModelAccess(
     }
   }
   return result
-}
-
-/** 续期链的总寿命上限,与会话页宿主自己的上限同值(sessionpage-platform-model MAX_RENEWED_LIFETIME_MS)。 */
-const ADOPTED_MAX_LIFETIME_MS = 8 * 60 * 60 * 1000
-/** 剩余寿命低于这个就不再续(不够一个来回),与会话页宿主同值。 */
-const ADOPTED_RENEWAL_FLOOR_MS = 30_000
-/** 本宿主接回的 detached 租约,按会话:重连路径(#6193)要复用这一张,而不是再签一张。 */
-type AdoptedLease = {
-  accessSessionId: string
-  expiresAt: string
-  authProvider: RuntimeAuthProvider
-  timer?: ReturnType<typeof setTimeout>
-}
-const adoptedLeases = new Map<string, AdoptedLease>()
-
-/** 这条会话若有本宿主接回的 detached 租约,返回它(只读)。 */
-export function adoptedPlatformAccessForSession(
-  sessionId: string,
-): { accessSessionId: string; expiresAt: string } | null {
-  const lease = adoptedLeases.get(sessionId)
-  return lease ? { accessSessionId: lease.accessSessionId, expiresAt: lease.expiresAt } : null
-}
-
-/**
- * 宿主退出时处理接回的租约:停掉续期;会话已不在的撤销结清;仍在跑的保持 detached(账本行已记本进程),
- * 交给下次启动。`liveSessions` 为 null = 读不出 tmux,全部保留交给下次启动判定。
- */
-export async function settleAdoptedPlatformAccessAtExit(liveSessions: ReadonlySet<string> | null): Promise<void> {
-  const leases = [...adoptedLeases.entries()]
-  adoptedLeases.clear()
-  await Promise.allSettled(leases.map(async ([sessionId, lease]) => {
-    if (lease.timer) clearTimeout(lease.timer)
-    if (liveSessions === null || liveSessions.has(sessionId)) return
-    await revokePlatformModelAccess(lease.authProvider, lease.accessSessionId).catch((error: unknown) => {
-      ledgerLog.error({ accessSessionId: lease.accessSessionId, err: error }, '接回的 detached 票撤销失败;账本行保留,下次启动结清')
-    })
-  }))
-}
-
-/**
- * 接回一张 detached 票:本宿主成为它的续期者。先续一次(续不上 = 票已过期或服务端不认,返回 false 交回结清),
- * 把账本行改记本进程(detached 标记保留:本宿主再退出时同样不撤),然后按剩余寿命过半续期;每次续期前先看
- * 那个会话还在不在,不在了就撤销结清。续期链总寿命从签发时刻起算,不超过上限。
- */
-async function adoptDetachedAccess(
-  authProvider: RuntimeAuthProvider,
-  entry: AccessLedgerEntry,
-  liveSessions: () => Promise<ReadonlySet<string>>,
-): Promise<boolean> {
-  let expiresAt: string
-  try {
-    expiresAt = (await renewPlatformModelAccess(authProvider, entry.accessSessionId)).expiresAt
-  } catch (error) {
-    ledgerLog.error({ accessSessionId: entry.accessSessionId, err: error }, 'detached 票续期失败,改为撤销结清')
-    return false
-  }
-  await atomicWriteText(accessLedgerPath(entry.accessSessionId), `${JSON.stringify({
-    ...entry,
-    pid: process.pid,
-    processStartedAt: new Date(await ownProcessStartedAt()).toISOString(),
-  })}\n`)
-  ledgerLog.info({ accessSessionId: entry.accessSessionId, sessionId: entry.sessionId, expiresAt }, 'detached 票已由本宿主接回续期')
-  const sessionId = entry.sessionId
-  if (!sessionId) return true
-  adoptedLeases.set(sessionId, { accessSessionId: entry.accessSessionId, expiresAt, authProvider })
-  scheduleAdoptedRenewal(sessionId, entry, expiresAt, liveSessions)
-  return true
-}
-
-/**
- * 按剩余寿命过半续期接回的租约。每次先复核会话还在:不在了撤销结清;读不出 tmux 就不动它、下一拍再看。
- * 续期失败按剩余寿命折半重试(与会话页宿主自己的续期同一策略),直到剩余不够一个来回 —— 那时让它自然过期,
- * 账本行在,下次启动结清。续期链总寿命从签发时刻起算,不超过上限。
- */
-function scheduleAdoptedRenewal(
-  sessionId: string,
-  entry: AccessLedgerEntry,
-  expiresAt: string,
-  liveSessions: () => Promise<ReadonlySet<string>>,
-): void {
-  const lease = adoptedLeases.get(sessionId)
-  if (!lease || lease.accessSessionId !== entry.accessSessionId) return
-  const remaining = Date.parse(expiresAt) - serverNow()
-  if (Date.now() >= Date.parse(entry.issuedAt) + ADOPTED_MAX_LIFETIME_MS || remaining <= ADOPTED_RENEWAL_FLOOR_MS) {
-    ledgerLog.error({ accessSessionId: entry.accessSessionId, expiresAt }, 'detached 票不再续期,将自然过期,由下次启动结清')
-    return
-  }
-  lease.timer = setTimeout(() => {
-    void (async () => {
-      if (adoptedLeases.get(sessionId) !== lease) return
-      let running: boolean
-      try {
-        running = (await liveSessions()).has(sessionId)
-      } catch (error) {
-        ledgerLog.error({ accessSessionId: entry.accessSessionId, err: error }, '读不出 tmux 会话,detached 票这一拍不动')
-        scheduleAdoptedRenewal(sessionId, entry, expiresAt, liveSessions)
-        return
-      }
-      if (!running) {
-        ledgerLog.info({ accessSessionId: entry.accessSessionId }, 'detached 会话已结束,撤销结清它的票')
-        adoptedLeases.delete(sessionId)
-        await revokePlatformModelAccess(lease.authProvider, entry.accessSessionId)
-        return
-      }
-      let next = expiresAt
-      try {
-        next = (await renewPlatformModelAccess(lease.authProvider, entry.accessSessionId)).expiresAt
-        lease.expiresAt = next
-      } catch (error) {
-        ledgerLog.error({ accessSessionId: entry.accessSessionId, err: error }, 'detached 票续期失败,按剩余寿命折半重试')
-      }
-      scheduleAdoptedRenewal(sessionId, entry, next, liveSessions)
-    })().catch((error: unknown) => {
-      ledgerLog.error({ accessSessionId: entry.accessSessionId, err: error }, 'detached 票结清失败;账本行保留,下次启动结清')
-    })
-  }, Math.floor(remaining / 2))
-  lease.timer.unref?.()
 }
 
 /** Settle every request currently visible for a live session without revoking its credential. */

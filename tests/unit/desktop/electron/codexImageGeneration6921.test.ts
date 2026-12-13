@@ -28,7 +28,6 @@ vi.mock('../../../../apps/desktop/electron/model-access', async (importOriginal)
   revokePlatformModelAccess: (...args: unknown[]) => revokePlatformModelAccess(...args),
   renewPlatformModelAccess: async () => ({ expiresAt: new Date(Date.now() + 60_000).toISOString() }),
   markPlatformAccessDetached: async () => undefined,
-  settleAdoptedPlatformAccessAtExit: async () => undefined,
 }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/getSessions', () => ({
   getSessions: async () => [],

@@ -54,20 +54,41 @@ export async function withinCredentialDeadline<T>(pending: Promise<T>, timeoutMs
   }
 }
 
+/**
+ * The headers a harness may carry its relay credential in: Bearer (OpenAI/Anthropic SDKs), `x-api-key` (Anthropic-style
+ * clients such as dsh) and `x-goog-api-key` (Gemini CLI against a custom base URL). Local auth accepts the host secret in
+ * any of them; upstream, every carrier the harness used is replaced by the ticket and the others stay absent — the gateway
+ * sees exactly the header shape it would have seen from the harness directly (none used: Bearer). The secret never escapes.
+ */
+export const RELAY_CREDENTIAL_CARRIERS = ['authorization', 'x-api-key', 'x-goog-api-key'] as const
+
+/** The relay credential a harness presented, from whichever carrier it used (Bearer prefix stripped). */
+export function presentedRelayCredentials(headers: IncomingHttpHeaders): string[] {
+  const presented: string[] = []
+  for (const carrier of RELAY_CREDENTIAL_CARRIERS) {
+    const value = headers[carrier]
+    if (typeof value !== 'string') continue
+    presented.push(carrier === 'authorization' ? value.replace(/^Bearer /, '') : value)
+  }
+  return presented
+}
+
 function upstreamHeaders(headers: IncomingHttpHeaders, options: CredentialProxyOptions, token: string) {
   const result = new Headers()
   for (const [name, value] of Object.entries(headers)) {
     const key = name.toLowerCase()
     if (value === undefined || HOP_HEADERS.has(key) || FETCH_OWNED_REQUEST.has(key)
       || RELAY_UNSUPPORTED_REQUEST.has(key) || options.localOnlyHeaders?.has(key)) continue
-    // A Claude helper value can appear in BOTH headers. Neither local credential may escape.
-    if (key === 'authorization' || key === 'x-api-key') continue
+    // A harness may send the local secret in more than one carrier (codebuddy sends Bearer and X-API-Key). None may escape.
+    if ((RELAY_CREDENTIAL_CARRIERS as readonly string[]).includes(key)) continue
     for (const one of Array.isArray(value) ? value : [value]) result.append(name, one)
   }
   if (options.credentialHeaders) for (const [name, value] of Object.entries(options.credentialHeaders(token))) result.set(name, value)
   else {
-    result.set('authorization', `Bearer ${token}`)
-    if (headers['x-api-key'] !== undefined) result.set('x-api-key', token)
+    const used = RELAY_CREDENTIAL_CARRIERS.filter((carrier) => headers[carrier] !== undefined)
+    for (const carrier of used.length ? used : (['authorization'] as const)) {
+      result.set(carrier, carrier === 'authorization' ? `Bearer ${token}` : token)
+    }
   }
   return result
 }

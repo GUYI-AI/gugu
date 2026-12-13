@@ -1597,7 +1597,7 @@ describe('session orchestration', () => {
         mocks.tmuxEnabled.mockImplementation(async () => true);
         mocks.tmuxSessionNames = new Set();
         mocks.listTmuxSessionNames.mockImplementation(async () => mocks.tmuxSessionNames);
-        mocks.killTmuxSession.mockClear();
+        mocks.killTmuxSession.mockClear().mockImplementation(async (_, name) => { mocks.tmuxSessionNames.delete(name); });
         mocks.listTmuxSessionNames.mockClear();
         mocks.settleSessionExited.mockClear();
       });
