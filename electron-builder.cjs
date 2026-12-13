@@ -104,7 +104,8 @@ const targetArgs = new Set(process.argv.slice(2))
 // /opt/<sanitized top-level productName> (app-builder-lib FpmTarget.js:215, appInfo.js:54) and no per-target
 // option reaches that path, so only this run names the product after the ASCII artifactPrefix. The bundled
 // package.json was written by the AppImage run (extraMetadata.productName), so app.getName() and userData are
-// still 咕咕 / 咕咕 Beta.
+// still 咕咕 / 咕咕 Beta. fpm copies the builder's file modes into the deb, so build:linux:deb first strips group/world
+// write from linux-unpacked (a umask-002 host made them group-writable; scripts/deb-static-check.sh rejects that).
 const isDebBuild = targetArgs.has('deb')
 const isWindowsOnlyBuild =
   (targetArgs.has('--win') || targetArgs.has('-w')) &&

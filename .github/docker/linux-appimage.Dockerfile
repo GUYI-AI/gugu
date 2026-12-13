@@ -17,8 +17,8 @@
 #    (验证者和被验证者在同一个容器里)。换基底前必须重跑这个比对。
 #    当前状态:本镜像产出的两个 .node 实测仍是 GLIBC_2.34 → 零回归。
 #
-# ④ apt-utils + gnupg(Q1229):Ubuntu 的 deb 发布到自家 APT 源,索引由 apt-ftparchive 生成、gpg 签名,
-#    发布 job 在本镜像里跑这两步(mac 宿主没有这两个工具)。
+# ④ apt-utils + gnupg + zstd(Q1229):Ubuntu 的 deb 发布到自家 APT 源,索引由 apt-ftparchive 生成、gpg 签名,
+#    发布 job 在本镜像里跑这两步(mac 宿主没有这两个工具);deb 用 zst 压缩,fpm 调宿主的 zstd(没有就 tar 退出 2)。
 #
 # ❌ 不放 xvfb:出厂启动冒烟不在这里跑(容器没有 FUSE,AppImage 无法自挂载),
 #    见 cd-release.yml 的 linux-boot-smoke job。
@@ -51,7 +51,7 @@ RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g; s|security.debian.org|mirrors
       echo 'APT phase=toolchain-and-badge-extractor' && \
       apt-get install -y --no-install-recommends \
         python3 make g++ pkg-config git ca-certificates curl file xz-utils procps binutils \
-        tmux squashfs-tools apt-utils gnupg && \
+        tmux squashfs-tools apt-utils gnupg zstd && \
       echo 'APT phase=electron-libraries' && \
       apt-get install -y --no-install-recommends \
         libnss3 libnspr4 libgtk-3-0 libgbm1 libdrm2 libasound2 libcups2 libdbus-1-3 \

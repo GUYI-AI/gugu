@@ -24,7 +24,7 @@
     "build:beta": "GUGU_TIER=beta pnpm build:mac",
     "build:linux": "pnpm build:app:pack && electron-builder --linux --x64",
     "build:linux:beta": "GUGU_TIER=beta pnpm build:linux",
-    "build:linux:deb": "electron-builder --linux deb --x64 --prepackaged release/linux-unpacked",
+    "build:linux:deb": "chmod -R u+rwX,go+rX,go-w release/linux-unpacked && electron-builder --linux deb --x64 --prepackaged release/linux-unpacked",
     "build:mac": "pnpm build:app:pack && electron-builder --mac",
     "build:mobile-agent": "node scripts/build/build-mobile-node.mjs && node scripts/build/build-mobile-agent.mjs",
     "build:psmux": "node scripts/build-psmux-bundle.mjs",
