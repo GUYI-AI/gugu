@@ -150,7 +150,7 @@ vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
   read: () => ({ kind: state.lifeKind, pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
   enqueue: state.forkEnqueue,
 }) }));
-vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
+vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 const openedOutputs = vi.hoisted(() => new Map<string, ({ kind: 'file'; path: string } | { kind: 'page'; url: string })[]>());
 vi.mock('../sessions/session-outputs', () => ({
   sessionOutputs: async (sessionId: string) => openedOutputs.get(sessionId) ?? [],
@@ -1953,6 +1953,53 @@ describe('session timeline service', () => {
     }
   });
 
+  it('几个订阅者共用一份:一次变化只列一次整机列表,每个订阅者各收自己的增量;最后一个退订才摘掉上游', async () => {
+    vi.useFakeTimers();
+    const read = roster.read;
+    let lists = 0;
+    try {
+      let fire: (() => void) | null = null;
+      let taps = 0;
+      service.setSessionStatusFeed((cb) => {
+        taps += 1;
+        fire = () => cb({ sessionId: 'conv-1', projectId: 'project-1', reading: null, unseen: false, reviewGate: null, providerBlocker: null } as never);
+        return () => { taps -= 1; };
+      });
+      roster.read = async () => { lists += 1; return read(); };
+      state.rows = [row()];
+      const emits = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+      for (const [i, emit] of emits.entries()) expect(await service.subscribeSessions(`subs-many-${i}`, emit)).toMatchObject({ ok: true });
+      await vi.advanceTimersByTimeAsync(0);
+      // 每个订阅者的底各算一次;上游只挂一条。
+      expect(lists).toBe(4);
+      expect(taps).toBe(1);
+      expect(mainTaps.size).toBe(1);
+
+      lists = 0;
+      state.rows = [row({ title: 'renamed once' })];
+      fire!();
+      broadcast('session:changed', { conversationId: 'conv-1', projectId: 'project-1', changes: { title: 'renamed once' } });
+      await vi.advanceTimersByTimeAsync(250);
+      // ❌ 四个订阅者各列一遍:那是 4 份同步的整机列表连着跑在主线程上。
+      expect(lists).toBe(1);
+      for (const emit of emits) {
+        expect(emit).toHaveBeenCalledTimes(2);
+        expect(emit.mock.calls[1]![0].changed.map((r: { title: string }) => r.title)).toEqual(['renamed once']);
+      }
+
+      for (const i of [0, 1, 2]) service.unsubscribeSessions(`subs-many-${i}`);
+      expect(taps).toBe(1);
+      service.unsubscribeSessions('subs-many-3');
+      expect(taps).toBe(0);
+      expect(mainTaps.size).toBe(0);
+    } finally {
+      roster.read = read;
+      for (const i of [0, 1, 2, 3]) service.unsubscribeSessions(`subs-many-${i}`);
+      service.setSessionStatusFeed(null);
+      vi.useRealTimers();
+    }
+  });
+
   it('第一份整的算不出来:订阅当场失败、错误照常交回(客户端的退避接住),❌ 回一个永远不推的「订上了」', async () => {
     const read = roster.read;
     try {
@@ -1993,7 +2040,7 @@ describe('session timeline service', () => {
       fire!();
       await vi.advanceTimersByTimeAsync(250);
       expect(emit).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(log.error)).toHaveBeenCalledWith('sessionTimeline: 会话列表推送列不出来', expect.objectContaining({ subscriptionId: 'subs-broken' }));
+      expect(vi.mocked(log.error)).toHaveBeenCalledWith('sessionTimeline: 会话列表推送列不出来', expect.objectContaining({ subscribers: 1 }));
       roster.read = read;
       fire!();
       await vi.advanceTimersByTimeAsync(250);
