@@ -1,7 +1,8 @@
-// Calls per send (cold review Q1231): files sent at once count once, as `my_list` counts them. Its matrix, moved here as it
-// was except where said: where the row cannot tell whether a late file belongs to a send the whole read already counted
-// (a whisper, a direct message, an older send), it is marked inexact and read again instead of asserting a count; the
-// mixed-addressing case is left out.
+// Calls per send (cold reviews Q1231, Q1237): files sent at once count once, as `my_list` counts them, and a push never
+// reads the list. Its matrix, moved here as it was except where said. Where a file arrives after a whole read that named
+// only its latest call, the row cannot tell whether an earlier file of the same send was counted there (a whisper, a
+// direct message, an older send before another call): it counts it, one more than the server, until the next whole
+// read (`over`). The mixed-addressing case is left out.
 import {it,expect} from 'vitest'
 import {createCellTable} from '../../../../../apps/desktop/src/lib/sync/cells'
 import {lineOf} from '../../../../../apps/desktop/src/lib/sync/conversation'
@@ -31,7 +32,7 @@ function raw(id:string,all:M[],read=0,head=0) {
  ...(visible?{preview:preview(visible)}:{}),...(last&&visible===last?{latest_call_is_preview:true}:last?{latest_call:separate}:{})}
 }
 const [one,two,three,four,five,six]=[1,2,3,4,5,6].map(i=>m(i)),batch=[one,two,three,four,five,six]
-function check(name:string,base:M[],tail:M[],read=0,here=0){
+function check(name:string,base:M[],tail:M[],read=0,here=0,over:Record<string,number>={}){
  it(name,()=>{
  const all=[...new Map([...base,...tail].map(v=>[v.id+'-'+v.seq,v])).values()].sort((a,b)=>a.seq-b.seq)
  const ids=[...new Set(['room',...all.map(v=>v.id)])]
@@ -50,20 +51,19 @@ function check(name:string,base:M[],tail:M[],read=0,here=0){
  }
  if(here)table.write([{kind:'read-here',id:'room',seq:here}])
  const actual=ids.map(id=>rowOf(table.get(id)!,()=>null,new Map())!)
- const snapshots=ids.map(id=>{const line=lineOf(table.get(id)!);return {calls:line.calls,first:line.first_call?.seq,latest:line.latest_call?.seq,exact:line.exact}})
  const full=ids.map(id=>raw(id,all,Math.max(here,read),all.filter(group).length))
  const expected=full.map(r=>r.calls)
  const lines=Object.fromEntries(chatLineCalls(actual))
- // An inexact row is owed: it is read again by id.
- const owed=table.owed()
- ids.forEach((id,i)=>{ if(!snapshots[i]!.exact) expect(owed,id).toContain(id) })
+ // Counting calls never makes a row inexact, so it never owes a read by id (05 and 11 owe one for the fixture's
+ // head-number gaps and unlisted topics, as on dev).
+ ids.forEach(id=>expect(lineOf(table.get(id)!).exact,id).toBe(true))
  readRows(full)
  const settled=ids.map(id=>lineOf(table.get(id)!).calls)
  const bucket=actual.map(v=>v.calls)
  expect(settled).toEqual(expected)
- // A count the row calls exact is the server's; one it cannot tell is marked inexact, read again, and right after that read.
- ids.forEach((id,i)=>{ if(snapshots[i]!.exact) expect(bucket[i],id).toBe(expected[i]) })
- if(ids.every((id,i)=>id==='dm'||snapshots[i]!.exact)) expect(lines.room).toBe(expected.reduce((sum,v,i)=>sum+(ids[i]!=='dm'?v:0),0))
+ // The server's count, but for a late file of a send the whole read may have counted: one more, until the next whole read.
+ expect(bucket).toEqual(ids.map((id,i)=>expected[i]!+(over[id]??0)))
+ expect(lines.room).toBe(ids.reduce((sum,id,i)=>sum+(id!=='dm'?expected[i]!+(over[id]??0):0),0))
  })
 }
 check('01 one push send',[],batch)
@@ -72,10 +72,10 @@ check('03 earlier send', [m(1,B)],batch.slice(1))
 check('04 distinct ungrouped',[],[m(1,null),m(2,null)])
 check('05 out of order + replay',[],[three,one,four,two,one,six,five])
 check('06 all whisper',[],batch.map(x=>m(x.seq,A,'whisper')))
-check('07 split whisper',batch.slice(0,3).map(x=>m(x.seq,A,'whisper')),batch.slice(3).map(x=>m(x.seq,A,'whisper')))
-check('08 split ordinary DM',batch.slice(0,3).map(x=>m(x.seq,A,'peer','dm')),batch.slice(3).map(x=>m(x.seq,A,'peer','dm')))
-check('09 public preview no longer call',[one,two,m(3,null,'other')],[four,five,six])
-check('10 separate calls interleaved',[one,two,m(3,B)],[four,five,six])
+check('07 split whisper',batch.slice(0,3).map(x=>m(x.seq,A,'whisper')),batch.slice(3).map(x=>m(x.seq,A,'whisper')),0,0,{room:1})
+check('08 split ordinary DM',batch.slice(0,3).map(x=>m(x.seq,A,'peer','dm')),batch.slice(3).map(x=>m(x.seq,A,'peer','dm')),0,0,{dm:1})
+check('09 public preview no longer call',[one,two,m(3,null,'other')],[four,five,six],0,0,{room:1})
+check('10 separate calls interleaved',[one,two,m(3,B)],[four,five,six],0,0,{room:1})
 check('11 topic rollup',[one],[two,m(1,B,'personal','topicA'),m(2,B,'personal','topicA'),m(1,null,'personal','topicB')])
 check('12 read 3 push only',[],batch,0,3)
 check('13 read all',[],batch,0,6)
@@ -86,9 +86,9 @@ check('16 everyone read 3',[],batch.map(v=>m(v.seq,A,'everyone')),0,3)
 check('18 self and non-call',[],[m(1,A,'self'),m(2,B,'other'),three,four])
 check('19 control: prior call in same chat',[m(1,B),m(2,null,'other')],[three,four])
 check('20 everyone only',[],batch.map(v=>m(v.seq,A,'everyone')))
-check('21 split after public preview changed', [one,two,m(3,null,'other')],[four])
-check('22 split DM one later', [m(1,A,'peer','dm')],[m(2,A,'peer','dm')])
-check('23 split whisper one later',[m(1,A,'whisper')],[m(2,A,'whisper')])
+check('21 split after public preview changed', [one,two,m(3,null,'other')],[four],0,0,{room:1})
+check('22 split DM one later', [m(1,A,'peer','dm')],[m(2,A,'peer','dm')],0,0,{dm:1})
+check('23 split whisper one later',[m(1,A,'whisper')],[m(2,A,'whisper')],0,0,{room:1})
 check('24 split whisper different group',[m(1,B,'whisper')],[m(2,A,'whisper')])
 check('25 split DM different group',[m(1,B,'peer','dm')],[m(2,A,'peer','dm')])
 check('26 independent topic same identifier',[one],[m(1,A,'personal','topicA')])
