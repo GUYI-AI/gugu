@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
-import { bad, bool, clampInt, fail, isDate, MAC_PRIVACY, num, ok, str, TIME_HINT, type ActionDef, type ActionFamily, type Args, type FamilyContext, type Outcome } from '../catalog'
+import { bad, bool, clampInt, DEVICE_CONTROL, fail, isDate, MAC_PRIVACY, num, ok, str, TIME_HINT, type ActionDef, type ActionFamily, type Args, type FamilyContext, type Outcome } from '../catalog'
 import { FILE_ROOTS, resolveInsideRoots } from '../paths'
 
 const APP = '信息'
@@ -342,7 +342,7 @@ async function prepareFiles(raw: string[], ctx: FamilyContext): Promise<{ ok: tr
   if (raw.length === 0) return { ok: true, paths: [], copied: 0 }
   const granted = ctx.granted()
   if (!FILE_ROOTS.some((r) => granted.has(r))) {
-    return { ok: false, outcome: fail('not_granted', 'Sending files needs a file location connected on this computer: open 咕咕 → Settings → Devices → What this computer can do, and connect the location that holds the file (Desktop / Documents / Downloads / Other locations).') }
+    return { ok: false, outcome: fail('not_granted', `Sending files needs a file location connected on this computer: open ${DEVICE_CONTROL}, and connect the location that holds the file (Desktop / Documents / Downloads / Other locations).`) }
   }
   const home = await fsp.realpath(ctx.deps.homedir()).catch(() => ctx.deps.homedir())
   const pictures = path.join(home, 'Pictures')

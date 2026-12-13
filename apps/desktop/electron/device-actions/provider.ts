@@ -10,7 +10,7 @@ import {
   type DeviceActionsCapability,
 } from '@gugu/core/shared/deviceActions'
 import type { DeviceActionPermit, DeviceActionProvider, DeviceActionRunContext } from '@gugu/core/cloud/deviceActionHost'
-import type { ActionDef, ActionFamily, ActionGroupDef, FamilyContext, FamilyDeps, Outcome } from './catalog'
+import { DEVICE_CONTROL, type ActionDef, type ActionFamily, type ActionGroupDef, type FamilyContext, type FamilyDeps, type Outcome } from './catalog'
 import type { DeviceActionGrantsStore } from './grants-store'
 import { MacScriptPermissionError } from './mac-scripts'
 import { NativeCallError } from './native/mac-helper-client'
@@ -104,9 +104,10 @@ export function createDeviceActionsProvider(input: {
     return null
   }
 
+  // Where the person connects or turns things back on: Device control, not the read-only device summary.
   const notGrantedDetail = (group: string) => group === 'files'
-    ? 'On that computer, open 咕咕 → Settings → Devices → What this computer can do, and connect the locations needed (Desktop / Documents / Downloads / Other locations).'
-    : `On that computer, open 咕咕 → Settings → Devices → What this computer can do, and connect "${title(group)}".`
+    ? `On that computer, open ${DEVICE_CONTROL}, and connect the locations needed (Desktop / Documents / Downloads / Other locations).`
+    : `On that computer, open ${DEVICE_CONTROL} → "${title(group)}" → Connect.`
 
   const permissionKeys = (def: ActionDef) => def.osPermissionScope === 'action' ? [def.name] : groupsOf(def.group)
   const markOs = (keys: readonly string[], outcome: Outcome): Outcome => {
@@ -121,11 +122,11 @@ export function createDeviceActionsProvider(input: {
     const def = byName.get(action)
     if (!def) return { ok: false, code: 'unknown_action', message: `This computer has no action ${action}` }
     const grants = store.read()
-    if (grants.denyAll) return { ok: false, code: 'not_granted', message: 'This computer is set to "Deny all": no action may be called. It can be turned off in 咕咕 → Settings → Devices → What this computer can do.' }
+    if (grants.denyAll) return { ok: false, code: 'not_granted', message: `This computer is set to "Deny all": no action may be called. It can be turned off in ${DEVICE_CONTROL}.` }
     const granted = grantedOf(grants.groups)
     if (!groupGranted(def.group, granted)) return { ok: false, code: 'not_granted', message: `This computer has not allowed "${title(def.group)}": ${notGrantedDetail(def.group)}` }
     if (grants.deniedActions.includes(action)) {
-      return { ok: false, code: 'not_granted', message: `This computer turned off "${def.titleEn}" (${action}) on its own; it can be turned back on in 咕咕 → Settings → Devices → What this computer can do → ${title(def.group)}.` }
+      return { ok: false, code: 'not_granted', message: `This computer turned off "${def.titleEn}" (${action}) on its own; it can be turned back on in ${DEVICE_CONTROL} → ${title(def.group)}.` }
     }
     const missing = groupsOf(def.group).map(nativeMissing).find(Boolean) ?? def.unsupportedReason?.(deps)
     if (missing) return { ok: false, code: 'unsupported', message: missing }
@@ -174,9 +175,9 @@ export function createDeviceActionsProvider(input: {
         confirm: def.confirm,
         input_schema: def.input_schema,
       }
-      if (grants.denyAll) return { ...base, available: false, unavailable_reason: 'not_granted' as const, unavailable_detail: 'This computer is set to "Deny all" in 咕咕 → Settings → Devices.' }
+      if (grants.denyAll) return { ...base, available: false, unavailable_reason: 'not_granted' as const, unavailable_detail: `This computer is set to "Deny all" in ${DEVICE_CONTROL}.` }
       if (!groupGranted(def.group, granted)) return { ...base, available: false, unavailable_reason: 'not_granted' as const, unavailable_detail: notGrantedDetail(def.group) }
-      if (grants.deniedActions.includes(def.name)) return { ...base, available: false, unavailable_reason: 'not_granted' as const, unavailable_detail: `Turned off on its own in 咕咕 → Settings → Devices → ${title(def.group)}.` }
+      if (grants.deniedActions.includes(def.name)) return { ...base, available: false, unavailable_reason: 'not_granted' as const, unavailable_detail: `Turned off on its own in ${DEVICE_CONTROL} → ${title(def.group)}.` }
       const missing = groupsOf(def.group).map(nativeMissing).find(Boolean) ?? def.unsupportedReason?.(deps)
       if (missing) return { ...base, available: false, unavailable_reason: 'unsupported' as const, unavailable_detail: missing }
       const blockedKeys = def.osPermissionScope === 'action' ? [def.name] : groupsOf(def.group).filter((g) => granted.has(g))
