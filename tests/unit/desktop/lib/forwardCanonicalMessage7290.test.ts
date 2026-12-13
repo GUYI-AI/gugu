@@ -154,8 +154,38 @@ it('folder file forwarding reuses its queued id after a lost response and never 
   await vi.advanceTimersByTimeAsync(2000)
   await delivered
   expect(fileShare.mock.calls.map(([, args]) => args)).toEqual([
-    { item_id: 'file-id', message_id: id, chat_id: 'destination', sender_user_id: 'me' },
-    { item_id: 'file-id', message_id: id, chat_id: 'destination', sender_user_id: 'me' },
+    { item_id: 'file-id', message_id: id, chat_id: 'destination', sender_user_id: 'me', to_user_ids: [] },
+    { item_id: 'file-id', message_id: id, chat_id: 'destination', sender_user_id: 'me', to_user_ids: [] },
   ])
+  f.wiring.dispose()
+})
+
+it('a forwarded file goes to the people the note addresses, with its caption, on every attempt under its queued id', async () => {
+  vi.useFakeTimers()
+  const f = fixture()
+  fileShare.mockRejectedValueOnce(new TypeError('response lost')).mockImplementation(async (_endpoint, args) => ({
+    ...source('attachment'), id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, seq: 10,
+  }))
+  await f.wiring.forward({ itemId: 'file-id', document: false, name: 'proof.pdf' }, 'destination', 'me', { toUserIds: ['reader'], caption: '@Reader look' })
+  const id = f.rows()[0].id
+  expect(f.rows()[0]).toMatchObject({ to_user_ids: ['reader'], content: expect.stringMatching(/\n\[Caption\]\n@Reader look$/) })
+  const delivered = f.wiring.outbox.delivered(id)
+  await vi.advanceTimersByTimeAsync(2000)
+  await delivered
+  const attempt = { item_id: 'file-id', message_id: id, chat_id: 'destination', sender_user_id: 'me', to_user_ids: ['reader'], caption: '@Reader look' }
+  expect(fileShare.mock.calls.map(([, args]) => args)).toEqual([attempt, attempt])
+  f.wiring.dispose()
+})
+
+it('a forwarded file message carries the forwarder\'s caption in place of its own', async () => {
+  const f = fixture()
+  attachmentForward.mockImplementation(async (_endpoint, args) => ({ ...source('attachment'), id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, seq: 10 }))
+  const captioned = { ...source('attachment'), content: '[附件] a.png (image/png)\n[Size] 1\n[Kind] image\n[Caption]\nORIGINAL' }
+  await f.wiring.forward(captioned, 'destination', 'me', { toUserIds: ['reader'], caption: '@Reader FORWARDER\n\n> ORIGINAL' })
+  const id = f.rows()[0].id
+  expect(f.rows()[0].content).toBe('[附件] a.png (image/png)\n[Size] 1\n[Kind] image\n[Caption]\n@Reader FORWARDER\n\n> ORIGINAL')
+  await f.wiring.outbox.delivered(id)
+  expect(attachmentForward).toHaveBeenCalledWith(expect.anything(), { source_message_id: 'source', message_id: id, chat_id: 'destination', sender_user_id: 'me',
+    to_user_ids: ['reader'], caption: '@Reader FORWARDER\n\n> ORIGINAL' })
   f.wiring.dispose()
 })

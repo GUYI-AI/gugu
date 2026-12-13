@@ -181,6 +181,25 @@ function withCaption(content: string | null, caption: string): string {
 }
 const CAPTION_SEPARATOR = '\n[Caption]\n'
 
+type ForwardSource = MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number]
+
+/**
+ * What a forward of `source` sends: its row's words and its outbox operation. A folder file's row is drawn as the file it
+ * is (a file card), as a forwarded file message's is: one that does not go says why on the file, not as a bare line.
+ * `caption`: the forwarder's, in place of a file's own.
+ */
+function forwardedSend(source: ForwardSource, caption: string | undefined, copies?: ForwardedCopy[]): {
+  row: MessageItem | Pick<MessageItem, 'content' | 'content_type' | 'file_item_id'>; operation: OutboxOperation
+} {
+  const captioned = caption !== undefined ? { caption } : {}
+  if ('itemId' in source) {
+    return { row: { content: attachmentEnvelope(source.name, 0, resolveFileMimeType({ name: source.name }), caption), content_type: 'attachment', file_item_id: source.itemId },
+      operation: { kind: 'forward', source: { kind: 'file', id: source.itemId }, ...captioned } }
+  }
+  return { row: caption !== undefined && source.content_type === 'attachment' ? { ...source, content: withCaption(source.content, caption) } : source,
+    operation: { kind: 'forward', source: { kind: 'message', id: source.id, copies }, ...captioned } }
+}
+
 /** The same durable shape backs text, attachment commits, forwards, and topic requests. */
 function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation, dependsOn?: string): OutboxRecord {
   if (!message.sender_user_id) throw new Error('An outbox operation requires a sender')
@@ -594,20 +613,14 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     async forward(source, targetChatId, senderUserId, opts) {
       const target = io.chats().find(chat => chat.id === targetChatId)
       // `part`: a file going ahead of the task card that names it — no recipients or send group of its own (the card has them).
-      const send = async (source: Parameters<OutboxWiring['forward']>[0], { part = false, copies }: { part?: boolean; copies?: ForwardedCopy[] } = {}) => {
-        const file = 'itemId' in source
-        // A folder file's row is drawn as the file it is (a file card), as a forwarded file message's is: one that does not
-        // go says why on the file, not as a bare line.
-        const caption = part ? undefined : opts?.caption
-        const message: MessageItem = { ...(file ? { content: attachmentEnvelope(source.name, 0, resolveFileMimeType({ name: source.name }), caption), content_type: 'attachment' as const, file_item_id: source.itemId }
-          : { ...source, ...(caption !== undefined && source.content_type === 'attachment' ? { content: withCaption(source.content, caption) } : {}) }),
+      const send = async (source: ForwardSource, { part = false, copies }: { part?: boolean; copies?: ForwardedCopy[] } = {}) => {
+        const { row, operation } = forwardedSend(source, part ? undefined : opts?.caption, copies)
+        const message: MessageItem = { ...row,
           id: crypto.randomUUID(), chat_id: targetChatId, sender_user_id: senderUserId,
           to_user_ids: !part && opts?.toUserIds?.length ? opts.toUserIds : null, is_whisper: false, thread_root_id: null, reply_to_message_id: null, is_thread_root: false,
           seq: -1, created_at: new Date().toISOString(), reactions: [], is_mine: true, local_send_state: 'sending',
           retracted_at: null, delivered: false, delivery_status: null, send_group_id: part ? null : opts?.sendGroup?.id ?? null, send_group_size: part ? null : opts?.sendGroup?.size ?? null, local_send_index: part ? undefined : opts?.sendGroup?.index }
-        const record = outboxRecordForMessage(message, { kind: 'forward', source: file
-          ? { kind: 'file', id: source.itemId }
-          : { kind: 'message', id: source.id, copies }, ...(caption !== undefined ? { caption } : {}) })
+        const record = outboxRecordForMessage(message, operation)
         record.payload.resolveDmPeer = !record.payload.toUserIds && target?.kind === 'dm'
         const group = part ? undefined : opts?.sendGroup
         if (!group) {
