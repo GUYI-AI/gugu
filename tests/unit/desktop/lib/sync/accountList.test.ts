@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { server as sockets } from '../../../../support/realtimeServer'
+import { FakeSocket, server as sockets } from '../../../../support/realtimeServer'
 import { IDBFactory, IDBObjectStore as FakeObjectStore, IDBKeyRange } from 'fake-indexeddb'
 import { olderDatabase, olderRow } from './olderBuild'
 import { asked, backend, counts, goOffline, goOnline, logs, push, pushOpen, resetBackend, startAccount, wait } from './account'
@@ -44,6 +44,41 @@ describe('what a start, a break and a push read', () => {
     expect(counts()).toEqual({ my_list: 2 })
     expect(joins()).toEqual(['chat:g1:head', 'chat:g2:head', 'gugu:user:me:events', 'user:me'])
     expect(account.loads.at(-1)).toEqual({ read: true, state: 'idle' })
+  })
+
+  it.each(['restart', 'reconnect'])('%s: a refused group retry does not delay reconciliation after every first answer', async (mode) => {
+    const account = await start()
+    await wait()
+    if (mode === 'restart') await account.stop()
+    else goOffline()
+    asked.length = 0
+    const reads = () => asked.filter(call => call.name === 'my_list').map(call => call.ids)
+    sockets.refused.add('chat:g1:head')
+    // g1 is refused at once, then its retry stays out past the first answer of g2.
+    const send = FakeSocket.prototype.send
+    let attempts = 0
+    const replies = vi.spyOn(FakeSocket.prototype, 'send').mockImplementation(function (this: FakeSocket, data) {
+      const [, , topic, event] = JSON.parse(data)
+      const latency = sockets.latency
+      if (event === 'phx_join' && (topic === 'realtime:chat:g2:head' || (topic === 'realtime:chat:g1:head' && ++attempts > 1))) sockets.latency = 2_000
+      try { send.call(this, data) } finally { sockets.latency = latency }
+    })
+    try {
+      if (mode === 'restart') await start()
+      else { goOnline(); link.os(true) }
+      await wait(1_500)
+      expect(attempts).toBe(2)
+      expect(reads()).toEqual([null])
+      await wait(1_000) // g2: the last first answer. The retry of g1 is still out.
+      expect(reads()).toEqual([null, null])
+      await wait(1_000)
+      expect(reads()).toEqual([null, null])
+      // The reconciling read went before g1 stood: once a retry of it stands, it is still read, by id.
+      sockets.refused.delete('chat:g1:head')
+      await wait(40_000)
+      expect(sockets.sockets.at(-1)!.joined('chat:g1:head')).toBe(true)
+      expect(reads().slice(2).some(ids => ids?.includes('g1'))).toBe(true)
+    } finally { replies.mockRestore() }
   })
 
   it('discards only the damaged row, restores it from my_list and opens the repaired copy offline', async () => {
