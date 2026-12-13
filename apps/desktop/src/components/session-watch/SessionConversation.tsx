@@ -717,6 +717,8 @@ function renderSessionComposer(
     {phoneTray.photoInputs}
     {quotes.composer.preview}
     <AgentConversationComposer {...options.props} {...queue.props} {...(composerControls ? {} : lockedHarness(harness))}
+      // Work holds the permissions only when it can change them; then the key below the draft gives way to it (phone-chat-dock.css).
+      className={workOwnsPermissions ? 'gg-work-permissions' : undefined}
       renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, workView) : undefined}
       queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments.length, annotationItems.length)}
       onStop={agentWorking ? onStop : undefined} editorApiRef={receiveEditor} queryCommands={slash.query} onCommand={slash.onCommand}

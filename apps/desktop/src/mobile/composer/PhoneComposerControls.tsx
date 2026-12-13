@@ -46,8 +46,8 @@ function ComposerControlRow({ children, keepVisibleWhileEditing }: { children: R
     if (next !== empty) setEmpty(next)
   }, [children, empty])
   const hidden = empty || (!keepVisibleWhileEditing && (editing || hasDraft))
-  // Tell the composer whether this row is up: an agent chat's permission key below the draft stands in for it while it is
-  // folded (phone-chat-dock.css). An attribute, not `:has()` on the composer (check-css-parses: has-off-subject).
+  // Tell the composer whether this row is up: when Work holds an agent chat's permissions, the key below the draft stands in
+  // for it while it is folded (phone-chat-dock.css). An attribute, not `:has()` on the composer (check-css-parses).
   useLayoutEffect(() => {
     const composer = hidden ? null : row.current?.closest('[data-slot="composer"]')
     composer?.setAttribute('data-phone-menu-row', '')

@@ -43,9 +43,10 @@ vi.mock('@gugu/core/cloud/config', async original => ({
   ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
 }))
 let permissionName = '完全访问'
+let permissionChange: (() => void) | undefined = () => {}
 vi.mock('@/components/chat/useConversationOptions', () => ({
   useConversationOptions: () => ({
-    props: { permissionModeOptions: { full: { name: permissionName, destructive: true } }, selectedPermissionMode: 'full', onPermissionModeChange: () => {} },
+    props: { permissionModeOptions: { full: { name: permissionName, destructive: true } }, selectedPermissionMode: 'full', onPermissionModeChange: permissionChange },
     confirmation: null, steers: false,
   }),
 }))
@@ -831,6 +832,20 @@ it.each(phones)('$surface: keeps actions below a full-width draft and above the 
     expect(menu.getBoundingClientRect().bottom).toBeCloseTo(u.input.getBoundingClientRect().top - 8, 0)
   } finally {
     await act(async () => { keyboard(false); u.editor.blur() })
+  }
+})
+
+it('keeps the key below the draft when Work cannot change the permissions, even while Work shows', async () => {
+  permissionChange = undefined
+  try {
+    const { root } = await mount('agent', 'light', true)
+    const u = view(root)
+    await until('Work shows above the empty draft', () => !!u.get('[data-testid="agent-watch-create-model-device"]')?.checkVisibility())
+    const permission = u.get<HTMLButtonElement>('.gg-composer-permission-trigger')
+    expect(permission.checkVisibility()).toBe(true)
+    expect(permission.getAttribute('aria-label')).toBe('完全访问')
+  } finally {
+    permissionChange = () => {}
   }
 })
 
