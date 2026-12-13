@@ -195,6 +195,30 @@ describe('a person\'s input cut across writes', () => {
   it('takes Ctrl-U as ending the line only for a one-line draft', async () => {
     expect(await messageWaits(['a', 'b', '\x15'])).toBe(false);
     expect(await messageWaits(['a', '\n', 'b', '\x15'])).toBe(true);
+    // What xterm 6.0.0 sends for a two-line clipboard (LF, CRLF and CR all become CR inside a bracketed paste).
+    expect(await messageWaits(['\x1b[200~line one\rline two\x1b[201~', '\x15'])).toBe(true);
+    expect(await messageWaits(['\x1b[200~one line\x1b[201~', '\x15'])).toBe(false);
+  });
+
+  it('writes nothing between the pieces of a sequence still arriving, and goes on once it is finished', async () => {
+    const target = ptyDouble();
+    const type = (data: string) => writeTerminalInput({ pty: target.pty, data, submitSeparationMs: 0 });
+    const sent = () => target.write.mock.calls.map(([data]) => data);
+    await type('\x1b]11;rgb:ffff/');
+    const typed = writeWhenNoDraft(target.pty, 0, (write) => write('message\r'));
+    await flush();
+    expect(sent()).toEqual(['\x1b]11;rgb:ffff/']);
+    await type('ffff/ffff\x1b\\');
+    await expect(typed).resolves.toBe('written');
+    expect(sent()).toEqual(['\x1b]11;rgb:ffff/', 'ffff/ffff\x1b\\', 'message\r']);
+  });
+
+  it('drops a sequence the next byte proves was none, and goes on', async () => {
+    // A CSI cut after its parameters, then Enter: CR cannot continue a CSI, so the piece is void and Enter is a key.
+    expect(await messageWaits(['\x1b[1;', '\r'])).toBe(false);
+    expect(await messageWaits(['\x1b[1;'])).toBe(true);
+    // An OSC voided by ESC that is not ST, then the Esc key's own ESC… reads on from that ESC.
+    expect(await messageWaits(['\x1b]10;rgb:1f', '\x1b[A'])).toBe(true);   // the arrow key leaves the line unknown
   });
 });
 

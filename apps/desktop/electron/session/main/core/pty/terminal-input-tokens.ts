@@ -13,8 +13,10 @@
  *
  * Framing: a key is one write (xterm sends each key, report and paste as one event), so a write that is exactly
  * ESC is the Esc key and ESC plus one character is an Alt key. A sequence that starts inside a write but does not
- * finish there — a report or a paste terminator cut across two writes — is carried into the next write
- * (`InputFrame.carry`) instead of being read as keys.
+ * finish there — a report or a paste marker cut across two writes — is carried into the next write
+ * (`InputFrame.carry`) instead of being read as keys. It is finished by its terminator, or voided by a byte that
+ * cannot continue it (then dropped, and reading goes on from that byte). Until then the frame is open, and
+ * `terminal-input.ts` writes nothing of a host's between its pieces. There is no deadline.
  */
 export type InputToken =
   | { kind: 'text'; text: string }
@@ -44,21 +46,36 @@ function isReport(params: string, final: string): boolean {
   return (final === 'M' || final === 'm') && params.startsWith('<');                  // SGR mouse
 }
 
-type Read = { token: InputToken; next: number } | { incomplete: true };
+/** A sequence read whole, one not finished by the end of the input, or one a byte proved was not a sequence. */
+type Read = { token: InputToken; next: number } | { incomplete: true } | { invalid: true; at: number };
 
+/** CSI: parameter and intermediate bytes (0x20–0x3F), then one final byte @..~. Anything else voids it. */
 function readCsi(data: string, i: number): Read {
-  let end = i + 2;
-  while (end < data.length && !/[@-~]/.test(data[end])) end += 1;
-  if (end >= data.length) return { incomplete: true };
-  return { token: { kind: isReport(data.slice(i + 2, end), data[end]) ? 'report' : 'edit' }, next: end + 1 };
+  for (let end = i + 2; end < data.length; end += 1) {
+    const code = data.charCodeAt(end);
+    if (code >= 0x40 && code <= 0x7e) {
+      return { token: { kind: isReport(data.slice(i + 2, end), data[end]) ? 'report' : 'edit' }, next: end + 1 };
+    }
+    if (code < 0x20 || code > 0x3f) return { invalid: true, at: end };
+  }
+  return { incomplete: true };
 }
 
-/** OSC / DCS / APC / PM: a string up to BEL or ST, e.g. a colour report `ESC ] 10 ; rgb:… ESC \`. */
+/**
+ * OSC / DCS / APC / PM: a string up to BEL or ST (`ESC \`), e.g. a colour report `ESC ] 10 ; rgb:… ESC \`. Another
+ * control byte, or ESC followed by anything but `\`, voids it.
+ */
 function readString(data: string, i: number): Read {
-  const bel = data.indexOf('\x07', i + 2);
-  const st = data.indexOf(`${ESC}\\`, i + 2);
-  const next = Math.min(bel === -1 ? Infinity : bel + 1, st === -1 ? Infinity : st + 2);
-  return next === Infinity ? { incomplete: true } : { token: { kind: 'report' }, next };
+  for (let at = i + 2; at < data.length; at += 1) {
+    const code = data.charCodeAt(at);
+    if (code === 0x07) return { token: { kind: 'report' }, next: at + 1 };
+    if (code === 0x1b) {
+      if (at + 1 === data.length) return { incomplete: true };
+      return data[at + 1] === '\\' ? { token: { kind: 'report' }, next: at + 2 } : { invalid: true, at };
+    }
+    if (code < 0x20) return { invalid: true, at };
+  }
+  return { incomplete: true };
 }
 
 /** An escape sequence starting at `i` (`data[i]` is ESC, not a whole-write key). */
@@ -129,6 +146,10 @@ export function readInputTokens(write: string, frame: InputFrame): { tokens: Inp
       }
       const read = readEscape(data, i);
       if ('incomplete' in read) return { tokens, frame: { carry: data.slice(i), inPaste: false } };
+      if ('invalid' in read) {
+        i = read.at;                                     // not a sequence after all: drop it, read on from there
+        continue;
+      }
       tokens.push(read.token);
       i = read.next;
     } else {

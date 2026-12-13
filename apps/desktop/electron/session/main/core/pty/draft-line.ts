@@ -15,8 +15,9 @@ export class DraftLine {
   private unknown = false;
   private frame: InputFrame = EMPTY_FRAME;
 
+  /** A draft, or a sequence of the person's still arriving in pieces: either way nothing may be typed in now. */
   get open(): boolean {
-    return this.unknown || this.text.length > 0;
+    return this.unknown || this.text.length > 0 || this.frame.carry !== '' || this.frame.inPaste;
   }
 
   /** Follow one write of the person's. */
@@ -55,10 +56,11 @@ export class DraftLine {
     this.unknown = false;
   }
 
-  /** From the known end of a one-line draft Ctrl-U clears it; with several lines only the cursor's line goes. */
+  /** From the known end of a one-line draft Ctrl-U (also what Cmd-Backspace sends) clears it; with several lines only the cursor's line goes. */
   private killLine(): void {
     if (this.unknown) return;
-    if (this.text.includes('\n')) this.unknown = true;
+    // xterm turns every line break inside a bracketed paste (LF, CRLF, CR) into CR; a typed Ctrl-J is LF.
+    if (/[\r\n]/.test(this.text)) this.unknown = true;
     else this.end();
   }
 
