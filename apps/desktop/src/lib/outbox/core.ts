@@ -192,6 +192,7 @@ export function createOutbox(deps: {
   let generation = 0
   let lastOrder = 0
   let loading: Promise<string | null> = Promise.resolve(null)
+  let loadFailed = false
   let writes: Promise<unknown> = Promise.resolve()
   let snapshot: readonly OutboxItem[] = []
   let disposed = false
@@ -260,10 +261,22 @@ export function createOutbox(deps: {
     lastOrder = 0
     account = next
     publish()
-    loading = load(next, generation).catch((error: unknown) => {
+    startLoad(next, generation)
+  }
+
+  // A load that failed (its database was gone) fails the callers waiting on it, once; the next caller loads again.
+  function startLoad(next: string | null, gen: number): void {
+    loadFailed = false
+    const attempt: Promise<string | null> = load(next, gen).catch((error: unknown) => {
       log.error({ error: String(error) }, 'outbox rows could not be loaded')
+      if (loading === attempt) loadFailed = true
       throw error
     })
+    loading = attempt
+  }
+  const currentLoad = () => {
+    if (loadFailed && !disposed) startLoad(account, generation)
+    return loading
   }
 
   // ── drain ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -442,7 +455,7 @@ export function createOutbox(deps: {
 
   const requireLoaded = async (): Promise<{ owner: string; gen: number }> => {
     const gen = generation
-    const owner = await loading
+    const owner = await currentLoad()
     if (!owner || !current(gen) || owner !== account) throw new Error('No account is signed in for the outbox')
     return { owner, gen }
   }
@@ -577,7 +590,7 @@ export function createOutbox(deps: {
       })
     },
     kick: recover,
-    loaded: () => loading,
+    loaded: currentLoad,
     accountId: () => account,
     dispose() {
       if (disposed) return
