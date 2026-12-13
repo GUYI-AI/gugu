@@ -16,9 +16,12 @@ const chatA = chat({ id: 'chatA', kind: 'dm', name: 'Agent A' })
 const chatB = chat({ id: 'chatB', kind: 'dm', name: 'Agent B' })
 let network = deferred<void>()
 let messagesByChat: Record<string, MessageItem[]> = { chatA: [msgA1], chatB: [msgB1] }
-const { openImRepositoryMock, shell, channelListeners, standing, readSeqs } = vi.hoisted(() => ({
+const { openImRepositoryMock, shell, channelListeners, standing, readSeqs, rosterV, joinSeqs } = vi.hoisted(() => ({
   /** How far each other member has read, in the answer of open_chat. */
   readSeqs: vi.fn(async (_chatId: string): Promise<Record<string, number>> => ({})),
+  /** The roster version an open_chat asked now answers at, and where its members joined. */
+  rosterV: { current: 0 },
+  joinSeqs: vi.fn((_chatId: string): Record<string, number> => ({})),
   /** The realtime topics' listeners, `topic|event` → each subscription's listener. */
   channelListeners: new Map<string, Set<(payload: unknown, event: string) => void>>(),
   standing: new Set<string>(),
@@ -72,13 +75,14 @@ vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
     conversationEventsSince: vi.fn(async () => ({ events: [], truncated: false })),
     refreshStoredRange: vi.fn(async () => {}),
     openConversation: vi.fn(async (viewerId: string, chatId: string) => {
+      const roster = rosterV.current
       const rows = await chatService.getMessages(chatId, viewerId, 'initialLoad', 30)
       const latest = Math.max(0, ...rows.map(row => row.seq))
       await ingestMessages(viewerId, { writes: rows.map(message => ({ type: 'put' as const, message })),
         // As the real answer: a full page reaches back to its oldest row, a short one to the start.
         ranges: latest ? [{ chatId, threadRootId: null, fromSeq: rows.length < 30 ? 1 : Math.min(...rows.map(row => row.seq)), toSeq: latest, ev: latest }] : [] })
-      return { ev: latest, latestSeq: latest, viewV: 0, room: { roster: 0, settings: 0, tasks: 0, announcements: 0 },
-        reads: await readSeqs(chatId) }
+      return { ev: latest, latestSeq: latest, viewV: 0, room: { roster, settings: 0, tasks: 0, announcements: 0 },
+        reads: await readSeqs(chatId), joins: joinSeqs(chatId) }
     }),
   }
 })
@@ -138,14 +142,14 @@ const arrive = async (item: MessageItem) => {
 const { clearMessageWindows, initializeMessageWindows } = await import('../../../../apps/desktop/src/lib/messageWindows')
 const storedSeqs = async (chatId: string) => (await readMessagePage('user1', { chatId, limit: 500 })).rows.map(row => row.seq)
 
-type Frame = Pick<ChatContextValue, 'activeChatId' | 'messages' | 'loadingMessages' | 'messageWindow' | 'memberReadSeqs'>
+type Frame = Pick<ChatContextValue, 'activeChatId' | 'messages' | 'loadingMessages' | 'messageWindow' | 'memberReadSeqs' | 'memberJoinSeqs'>
 const frames: Frame[] = []
 let sharedAccess: ChatContextValue['conversations']
 function Probe() {
   sharedAccess = useChatStore('conversations').conversations
-  const { activeChatId, messages, loadingMessages, messageWindow, memberReadSeqs } = useChatStore('activeChatId', 'messages', 'loadingMessages', 'messageWindow', 'memberReadSeqs')
+  const { activeChatId, messages, loadingMessages, messageWindow, memberReadSeqs, memberJoinSeqs } = useChatStore('activeChatId', 'messages', 'loadingMessages', 'messageWindow', 'memberReadSeqs', 'memberJoinSeqs')
   // 记**提交了的**帧(layout 阶段),不是渲染尝试:提交了的才会被画出来。
-  useLayoutEffect(() => { frames.push({ activeChatId, messages, loadingMessages, messageWindow, memberReadSeqs }) })
+  useLayoutEffect(() => { frames.push({ activeChatId, messages, loadingMessages, messageWindow, memberReadSeqs, memberJoinSeqs }) })
   return null
 }
 let select: (id: string | null) => void = () => { throw new Error('store not mounted') }
@@ -198,6 +202,8 @@ describe('打开会话的第一帧', () => {
     scopedFrames.length = 0
     scopedLines.clear()
     messagesByChat = { chatA: [msgA1], chatB: [msgB1] }
+    rosterV.current = 0
+    joinSeqs.mockReset().mockReturnValue({})
     standing.clear()
     list.reset()
     list.rows = [chatA, chatB]
@@ -727,23 +733,23 @@ describe('打开会话的第一帧', () => {
       await vi.waitFor(() => expect(n).toBe(2), WAIT)
       expect(state(framesOf(id)[0]!).receipt).toMatchObject(listed ? { readCount: 1, totalRecipients: 3 } : { totalRecipients: 0 })
       await read('b', 4)
-      expect(sharedAccess.read(id).memberReadSeqs).toEqual({ b: 4 })
+      // Held until this opening answers who the members are (@@@roster-delta): the painted seed stands meanwhile.
+      expect(sharedAccess.read(id).memberReadSeqs).toEqual({})
       const partial = state(framesOf(id).at(-1)!)
+      expect(partial.receipt).toMatchObject(listed ? { readCount: 1, totalRecipients: 3 } : { totalRecipients: 0 })
       await act(async () => { select(null) })
       await act(async () => { second.resolve({ a: 3, b: 2, c: 1 }); await second.promise })
       frames.length = 0
       await act(async () => { select(id) })
       const first = state(framesOf(id)[0]!)
+      expect(first.receipt).toMatchObject(listed ? { readCount: 1, totalRecipients: 3 } : { totalRecipients: 0 })
       expect(sharedAccess.read(id).memberReadSeqs).toEqual({})
       await act(async () => { third.resolve({ a: 3, b: 4, c: 1 }); await conversationOpened('user1', id) })
       expect(n).toBe(3)
       expect(state(framesOf(id).at(-1)!).receipt).toMatchObject({ readCount: 2, totalRecipients: 3 })
       await read('c', 3)
       expect(state(framesOf(id).at(-1)!)).toMatchObject({ receipt: { readCount: 3, totalRecipients: 3 }, sent: 'read' })
-      for (const frame of [first, partial]) {
-        expect(frame.sent).not.toBe('read')
-        expect(frame.receipt?.totalRecipients).toBe(0)
-      }
+      for (const frame of [first, partial]) expect(frame.sent).not.toBe('read')
     } finally { second.resolve({}); third.resolve({}); harness.cleanup(); readSeqs.mockReset() }
   })
 
@@ -889,5 +895,231 @@ describe('第一次打开聊天时问通知权限', () => {
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
       expect(shell.askNotifications).toHaveBeenCalledTimes(1)
     } finally { await harness.cleanup() }
+  })
+})
+
+// @@@roster-delta: who sits in a room changes with its roster event's seats, at once; the reads go on; nothing is read.
+// Strengthened from #5475's cases (Dot's six, the two interleavings, a join at the first open): every frame drawn is a
+// right ring (no empty one, none held back on the ordinary path, no 0/2 → 2/3 jump) and a join or leave reads nothing.
+describe('roster deltas keep the rings current with no read', () => {
+  const came = (id: string, read = 0, joined: number | null = 2) => ({ user_id: id, type: 'human', left: false, role: 'member', listen_mode: 'active', last_read_seq: read, joined_seq: joined })
+  const gone = (id: string) => ({ user_id: id, type: 'human', left: true })
+  const mine = (id: string, chatId: string, seq: number) => message({ id, chat_id: chatId, seq, sender_user_id: 'user1', is_mine: true, content: id, to_user_ids: [] })
+
+  beforeEach(async () => {
+    freshLink()
+    clearMessageWindows('user1')
+    initializeMessageWindows('user1')
+    shell.channelReady = true
+    vi.mocked(openConversation).mockClear()
+    vi.mocked(conversationEventsSince).mockClear()
+    network = deferred<void>()
+    vi.mocked(chatService.getMessages).mockClear().mockImplementation(async (id) => { await network.promise; return messagesByChat[id] ?? [] })
+    rosterV.current = 0
+    joinSeqs.mockReset().mockReturnValue({})
+    standing.clear()
+    list.reset()
+    const actual = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/imRepository')>('../../../../apps/desktop/src/lib/imRepository')
+    repository = await actual.openImRepository('user1', { adapter: createMemoryLocalSyncDb() })
+    openImRepositoryMock.mockReset()
+    openImRepositoryMock.mockResolvedValue(repository)
+  })
+
+  /** A group with my messages, opened once: its first answer `first` (joins `joins`). */
+  async function opened(id: string, rows: MessageItem[], first: Record<string, number>, joins: Record<string, number> = {}) {
+    const { deriveReadReceipt, deriveMessageSendState } = await import('@gugu/core/shared/ui/messageState')
+    list.rows = [{ ...chatA, id, kind: 'group' }]
+    messagesByChat = { [id]: rows }
+    network.resolve()
+    readSeqs.mockReset().mockImplementation(async chatId => chatId === id ? first : {})
+    joinSeqs.mockReset().mockImplementation(chatId => chatId === id ? joins : {})
+    const harness = await mount()
+    const ring = (frame: Frame, messageId: string) => {
+      const row = frame.messages.find(m => m.id === messageId)
+      if (!row) return 'absent'
+      const facts = { agentIds: new Set<string>(), wakes: new Map(), joins: frame.memberJoinSeqs }
+      const receipt = deriveReadReceipt(row, frame.memberReadSeqs, facts)
+      return receipt ? `${receipt.readCount}/${receipt.totalRecipients}${deriveMessageSendState(row, frame.memberReadSeqs, facts) === 'read' ? ' read' : ''}` : 'none'
+    }
+    const fire = (event: string, payload: unknown) => act(async () => { for (const receive of channelListeners.get('chat:' + id + '|*')!) receive(payload, event) })
+    await act(async () => { select(id) })
+    await act(async () => { await conversationOpened('user1', id) })
+    const from = framesOf(id).length - 1
+    return {
+      harness, fire,
+      ring: (messageId: string) => ring(framesOf(id).at(-1)!, messageId),
+      /** Every ring drawn since the first answer. */
+      drawn: (messageId: string) => [...new Set(framesOf(id).slice(from).map(frame => ring(frame, messageId)))],
+      opens: () => vi.mocked(openConversation).mock.calls.filter(call => call[1] === id).length,
+      roster: (v: number, seats?: unknown[]) => fire('room', seats ? { kind: 'roster', v, seats } : { kind: 'roster', v }),
+      read: (member: string, seq: number) => fire('read', { user_id: member, last_read_seq: seq }),
+    }
+  }
+
+  it('a join: messages from before keep their ring exactly, later ones count the newcomer; nothing is read', async () => {
+    const id = 'delta-join'
+    const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1 })
+    try {
+      expect(g.ring('m2')).toBe('1/2')
+      await g.roster(1, [came('new', 0, 2)])
+      expect(g.ring('m2')).toBe('1/2')
+      await g.read('b', 2)
+      expect(g.ring('m2')).toBe('2/2 read') // the very next frame: nothing held back on the ordinary path
+      await act(async () => { await seed([mine('m3', id, 3)]) })
+      await vi.waitFor(() => expect(g.ring('m3')).toBe('0/3'), WAIT)
+      for (const member of ['a', 'b']) await g.read(member, 3)
+      expect(g.ring('m3')).toBe('2/3')
+      await g.read('new', 3)
+      expect(g.ring('m3')).toBe('3/3 read')
+      expect(g.drawn('m2')).toEqual(['1/2', '2/2 read'])
+      expect(g.opens()).toBe(1)
+      expect(conversationEventsSince).not.toHaveBeenCalled()
+    } finally { g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('a member from before the server knew joins (joined_seq null) counts as always there', async () => {
+    const id = 'delta-old-member'
+    const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1 })
+    try {
+      await g.roster(1, [came('c', 0, null)])
+      expect(g.ring('m2')).toBe('1/3')
+      expect(g.opens()).toBe(1)
+    } finally { g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('a leave, and a leave then a join one version apart: the ring moves at once and never shows the newcomer on old messages', async () => {
+    const id = 'delta-leave-join'
+    const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1, d: 1 })
+    try {
+      expect(g.ring('m2')).toBe('1/3')
+      await g.roster(1, [gone('d')])
+      expect(g.ring('m2')).toBe('1/2')
+      await g.roster(2, [came('c', 0, 2)])
+      await g.read('b', 2)
+      expect(g.ring('m2')).toBe('2/2 read')
+      expect(g.drawn('m2')).toEqual(['1/3', '1/2', '2/2 read'])
+      expect(g.opens()).toBe(1)
+    } finally { g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('joined and read in one transaction: the read comes first and is not counted, the seat carries it', async () => {
+    const id = 'delta-same-transaction'
+    const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1 })
+    try {
+      await g.read('new', 2)
+      expect(g.ring('m2')).toBe('1/2')
+      await g.roster(1, [came('new', 2, 1)])
+      expect(g.ring('m2')).toBe('2/3')
+      expect(sharedAccess.read(id).memberReadSeqs).toMatchObject({ new: 2 })
+      expect(g.opens()).toBe(1)
+    } finally { g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('the head channel saying the roster moved first changes nothing drawn; the room event does', async () => {
+    const { announceRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+    const id = 'delta-head-first'
+    const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1 })
+    try {
+      const before = framesOf(id).at(-1)!.memberReadSeqs
+      await act(async () => { announceRosterChanges('user1', [{ chatId: id, memberId: 'new', left: false }]) })
+      expect(framesOf(id).at(-1)!.memberReadSeqs).toBe(before)
+      await g.roster(1, [came('new', 0, 1)])
+      await g.read('b', 2)
+      expect(g.ring('m2')).toBe('2/3') // never 2/2: the newcomer is in it before the old member's read lands
+      expect(g.drawn('m2')).toEqual(['1/2', '1/3', '2/3'])
+      expect(g.opens()).toBe(1)
+    } finally { g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('a seat taken again reads from its new seat, not the old one', async () => {
+    const id = 'delta-rejoin'
+    const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 5 })
+    try {
+      expect(g.ring('m2')).toBe('2/2 read')
+      await g.roster(1, [gone('b')])
+      await g.roster(2, [came('b', 0, 6)])
+      expect(sharedAccess.read(id).memberReadSeqs).toMatchObject({ b: 0 })
+      expect(g.ring('m2')).toBe('1/1 read')
+      await act(async () => { await seed([mine('m7', id, 7)]) })
+      await vi.waitFor(() => expect(g.ring('m7')).toBe('0/2'), WAIT)
+      expect(g.opens()).toBe(1)
+    } finally { g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it.each([
+    ['a skipped version', 2, [came('new', 0, 2)]],
+    ['no seats (more than 32)', 1, undefined],
+  ])('%s is read once; until it answers no ring newly fills, then the answer is drawn', async (_case, v, seats) => {
+    const id = 'delta-gap-' + v
+    const answer = deferred<Record<string, number>>()
+    const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1 })
+    readSeqs.mockImplementation(async chatId => chatId === id ? answer.promise : {})
+    joinSeqs.mockImplementation((chatId): Record<string, number> => chatId === id ? { new: 2 } : {})
+    try {
+      rosterV.current = v
+      await g.roster(v, seats)
+      await vi.waitFor(() => expect(g.opens()).toBe(2), WAIT)
+      await g.read('b', 2)
+      expect(g.ring('m2')).toBe('1/2')
+      await act(async () => { answer.resolve({ a: 2, b: 1, new: 0 }); await conversationOpened('user1', id) })
+      await vi.waitFor(() => expect(g.ring('m2')).toBe('2/2 read'), WAIT)
+      await g.roster(v + 1, [gone('new')])
+      expect(g.opens()).toBe(2)
+    } finally { answer.resolve({}); g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('one event swapping members (one leaves, one joins): as many people, not the same ones, at once', async () => {
+    const id = 'delta-swap'
+    const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1, d: 2 })
+    try {
+      expect(g.ring('m2')).toBe('2/3')
+      await g.roster(1, [came('c', 0, 1), gone('d')])
+      expect(g.ring('m2')).toBe('1/3')
+      await g.read('b', 2)
+      await g.read('c', 2)
+      expect(g.ring('m2')).toBe('3/3 read')
+      expect(g.drawn('m2')).toEqual(['2/3', '1/3', '3/3 read']) // distinct rings drawn, in order
+      expect(g.opens()).toBe(1)
+    } finally { g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('a join while the first open is out: the event waits for that answer, then applies on top of it or is dropped as in it', async () => {
+    const { deriveReadReceipt } = await import('@gugu/core/shared/ui/messageState')
+    for (const [id, answerV, eventV, expected] of [['delta-first-after', 0, 1, 3], ['delta-first-in', 1, 1, 3]] as const) {
+      list.rows = [{ ...chatA, id, kind: 'group' }]
+      messagesByChat = { [id]: [mine('m2', id, 2)] }
+      network.resolve()
+      const answer = deferred<Record<string, number>>()
+      readSeqs.mockReset().mockImplementation(async chatId => chatId === id ? answer.promise : {})
+      rosterV.current = answerV
+      const harness = await mount()
+      try {
+        await act(async () => { select(id) })
+        await vi.waitFor(() => expect(vi.mocked(openConversation).mock.calls.some(call => call[1] === id)).toBe(true), WAIT)
+        await act(async () => { for (const receive of channelListeners.get('chat:' + id + '|*')!) receive({ kind: 'roster', v: eventV, seats: [came('new', 0, 1)] }, 'room') })
+        // The answer at version 1 already has the newcomer; the one at 0 does not, and the event adds them.
+        await act(async () => { answer.resolve(answerV === 1 ? { a: 2, b: 1, new: 0 } : { a: 2, b: 1 }); await conversationOpened('user1', id) })
+        const frame = framesOf(id).at(-1)!
+        const row = frame.messages.find(m => m.id === 'm2')!
+        expect(deriveReadReceipt(row, frame.memberReadSeqs, { agentIds: new Set(), wakes: new Map(), joins: frame.memberJoinSeqs })?.totalRecipients).toBe(expected)
+        expect(vi.mocked(openConversation).mock.calls.filter(call => call[1] === id)).toHaveLength(1)
+      } finally { answer.resolve({}); harness.cleanup(); readSeqs.mockReset(); vi.mocked(openConversation).mockClear() }
+    }
+  })
+
+  it('a window opened again draws its last rings at once, newcomers still out of old messages', async () => {
+    const id = 'delta-warm'
+    const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1 })
+    try {
+      await g.roster(1, [came('new', 0, 2)])
+      await g.read('b', 2)
+      await act(async () => { select(null) })
+      frames.length = 0
+      readSeqs.mockImplementation(async () => new Promise<Record<string, number>>(() => {}))
+      await act(async () => { select(id) })
+      const first = framesOf(id).find(frame => frame.messages.some(m => m.id === 'm2'))!
+      expect(first.memberReadSeqs).toEqual({ a: 2, b: 2, new: 0 })
+      expect(first.memberJoinSeqs).toEqual({ new: 2 })
+    } finally { g.harness.cleanup(); readSeqs.mockReset() }
   })
 })

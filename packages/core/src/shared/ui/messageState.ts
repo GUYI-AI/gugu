@@ -131,12 +131,15 @@ export type MessageAgentWakes = ReadonlyMap<string, ReadonlySet<string>>
  * Who a message is for. People: its mentions ∪ resolved reply sender, or everyone when it names no one or '*'.
  * Agents: exactly the ones delivery chose when the message was written (wakes), plus ones refused there
  * (delivery_blocks) — so a passive agent counts only when named, @all'd or whispered to, and a later listen-mode
- * change does not move an old message. Only current OTHER members count. null = this message's wakes are not
+ * change does not move an old message. Only current OTHER members count, and none for a message sent before they joined
+ * (`joins`; a member whose join is not known counts as always there). null = this message's wakes are not
  * loaded yet while the chat has agents.
  */
 export interface MessageRecipientFacts {
   agentIds: ReadonlySet<string>
   wakes: MessageAgentWakes
+  /** Where members joined, where it is known: a message at or below it was sent before them and is not theirs. */
+  joins?: Readonly<Record<string, number>>
 }
 
 function messageRecipientIds(message: MessageItem, memberIds: readonly string[], facts: MessageRecipientFacts): string[] | null {
@@ -144,9 +147,9 @@ function messageRecipientIds(message: MessageItem, memberIds: readonly string[],
   if (!woken && memberIds.some((id) => facts.agentIds.has(id))) return null
   const ids = new Set(message.to_user_ids)
   if (message.reply_to_sender_user_id) ids.add(message.reply_to_sender_user_id)
-  return memberIds.filter((id) => facts.agentIds.has(id)
+  return memberIds.filter((id) => (facts.joins?.[id] ?? -1) < message.seq && (facts.agentIds.has(id)
     ? woken!.has(id) || !!message.delivery_blocks?.some((block) => block.agent_user_id === id)
-    : ids.size === 0 || ids.has('*') || ids.has(id))
+    : ids.size === 0 || ids.has('*') || ids.has(id)))
 }
 
 // @@@recipient-read (#521): every current recipient must have read the message.

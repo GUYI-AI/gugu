@@ -6,7 +6,6 @@ import { announceLiveCalls, liveCallsOf } from './messages/liveCalls'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { advanceMemberReadSeq, mergeMemberReadSeqs } from '@gugu/core/shared/ui/messageState'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
-import { UI_EVENTS } from './uiEvents'
 import { markLatestThreadRead } from './chatUnreadLocator'
 import { ingestMessages } from './messageIngest'
 import { messageWindow } from './messageWindows'
@@ -14,7 +13,7 @@ import * as channels from './connection'
 import { requests } from './connection/clock'
 import { link } from './connection/link'
 import { announceMessageGone } from './messageGone'
-import { attachConversationChannel, channelMessageWrite, type ConversationConnection, type NumberedEvent, type RoomKind } from './conversationChannel'
+import { attachConversationChannel, channelMessageWrite, type ConversationConnection, type NumberedEvent, type RoomKind, type RosterSeat } from './conversationChannel'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import { userChannel } from './chatChannelNames'
 import { announceRoomChange, lineShown } from './roomChanges'
@@ -23,8 +22,8 @@ import { announceRoomChange, lineShown } from './roomChanges'
 type MemberReadSeqsStore = {
   /** 表现在属于哪条 chat(#1529:同会话单调 merge,换会话整体替换)。 */
   memberReadSeqsChatRef: { current: string | null }
-  /** Only an open (reader null) supplies the recipient set. A read names one member. */
-  setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, reader: string | null) => void
+  /** The members' reads; with `joins`, who the members are changes too (an open, a roster event) in the same step. */
+  setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, joins?: (prev: Record<string, number>) => Record<string, number>) => void
   /** 事件时刻读表的真值 —— 成员进出要问「这个人在不在分母里」,❌ 不能等下一次渲染。 */
   readMemberReadSeqs: () => Record<string, number>
 }
@@ -48,11 +47,28 @@ type ChatLine = MemberReadSeqsStore & {
 const connection: ConversationConnection = { ...channels, link, clock: requests }
 
 /** How far each other member has read, as an open says it: who sits in it, and no one further back than already seen. */
-function takeReads(line: ChatLine, reads: Record<string, number>): void {
-  const { [line.userId]: _mine, ...others } = reads
+function takeReads(line: ChatLine, opened: OpenedConversation): void {
+  const { [line.userId]: _mine, ...others } = opened.reads
   const sameChat = line.memberReadSeqsChatRef.current === line.chatId
   line.memberReadSeqsChatRef.current = line.chatId
-  line.setMemberReadSeqs(prev => sameChat ? mergeMemberReadSeqs(prev, others) : others, null)
+  line.setMemberReadSeqs(prev => sameChat ? mergeMemberReadSeqs(prev, others) : others, () => opened.joins ?? {})
+}
+
+/**
+ * A roster event's seats on the members: one who sits reads from where the event says (its value at that commit, so a
+ * seat taken again does not keep the read of the one before), one who left is gone.
+ */
+function takeSeats(line: ChatLine, seats: readonly RosterSeat[]): void {
+  const moved = (prev: Record<string, number>, value: (seat: RosterSeat) => number | null) => {
+    const next = { ...prev }
+    for (const seat of seats) {
+      const now = seat.user_id === line.userId || seat.left ? null : value(seat)
+      if (now === null) delete next[seat.user_id]
+      else next[seat.user_id] = now
+    }
+    return next
+  }
+  line.setMemberReadSeqs(prev => moved(prev, seat => seat.last_read_seq), prev => moved(prev, seat => seat.joined_seq))
 }
 
 export function attachChatLine(line: ChatLine, at: ConversationConnection = connection): () => void {
@@ -61,11 +77,21 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
   // The newest seq this line has had since it first opened: a call landing above it is new while the conversation is open
   // (@@@live-calls); an edit of an older message is not.
   let openedAt: number | null = null
+  // Reads that came while who sits in it is not known (before the first answer, or while a roster gap is read): kept, and
+  // taken once the open has said who the members are. A read of someone not a member is not theirs to count.
+  let held: Record<string, number> | null = {}
+  const read = (member: string, seq: number) => {
+    if (held) held[member] = Math.max(held[member] ?? -1, seq)
+    else if (Object.hasOwn(line.readMemberReadSeqs(), member)) line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq))
+  }
   const channel = attachConversationChannel(chatId, userId, at, {
     open: async () => {
       const opened = await line.open()
       openedAt ??= opened.latestSeq
-      takeReads(line, opened.reads)
+      takeReads(line, opened)
+      const early = held ?? {}
+      held = null
+      for (const [member, seq] of Object.entries(early)) read(member, seq)
       // The version it is as of: who shows the roster reads it unless it holds that version.
       announceRoomChange(userId, chatId, 'roster', opened.room.roster)
       return opened
@@ -79,10 +105,12 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
       openedAt = Math.max(floor, ...rows.map(row => row.seq))
     },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
-    read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq), member),
-    room: (kind: RoomKind, v: number) => {
-      // Who sits in it decides whose read rings count, and how far a new one has read only the open says.
-      if (kind === 'roster') channel.reopen()
+    read,
+    room: (kind: RoomKind, v: number, seats?: readonly RosterSeat[]) => {
+      // Who sits in it decides whose read rings count (@@@roster-delta): its seats change them now; without them the
+      // conversation is being opened again, and its reads wait for that answer.
+      if (kind === 'roster' && !seats) held ??= {}
+      else if (seats) { for (const seat of seats) if (held) delete held[seat.user_id]; takeSeats(line, seats) }
       announceRoomChange(userId, chatId, kind, v)
     },
     failed: line.failed,
@@ -95,12 +123,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
     const raw = payload as { chat_id?: unknown; seq?: unknown } | null
     if (raw?.chat_id === chatId && raw.seq === undefined) channel.reopen()
   })
-  const memberChanged = (event: Event) => {
-    const id = (event as CustomEvent<{ id: string | null }>).detail.id
-    if (id === null || id in line.readMemberReadSeqs()) channel.reopen()
-  }
-  window.addEventListener(UI_EVENTS.identityInvalidated, memberChanged)
-  return () => { window.removeEventListener(UI_EVENTS.identityInvalidated, memberChanged); stopMine(); channel.stop(); unshown() }
+  return () => { stopMine(); channel.stop(); unshown() }
 }
 
 /**

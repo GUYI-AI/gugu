@@ -22,13 +22,15 @@ import { rendererLogger } from './log'
 export const ROOM_KINDS = ['roster', 'settings', 'tasks', 'announcements'] as const
 export type RoomKind = (typeof ROOM_KINDS)[number]
 export type RoomVersions = Record<RoomKind, number>
+/** One seat of a roster event's delta: who came (their read position and where they joined), or who left. */
+export type RosterSeat = { user_id: string; left: boolean; last_read_seq: number; joined_seq: number | null }
 
 export type NumberedEvent =
   | { kind: 'message'; ev: number; message: ChannelMessage }
   | { kind: 'hidden'; ev: number; seq: number }
 type ConversationEvent = NumberedEvent
   | { kind: 'read'; user_id: string; last_read_seq: number }
-  | { kind: 'room'; room: RoomKind; v: number }
+  | { kind: 'room'; room: RoomKind; v: number; seats?: RosterSeat[] }
 
 /** How long the first rows of a send wait for the rest of it (one transaction's rows come milliseconds apart). */
 export const SEND_HOLD_MS = 300
@@ -64,11 +66,23 @@ export function readConversationEvent(chatId: string, event: string, payload: un
     }
     case 'room': {
       if (!(ROOM_KINDS as readonly unknown[]).includes(raw.kind)) throw new Error(`${what} has an unknown kind: ${String(raw.kind)}`)
-      return { kind: 'room', room: raw.kind as RoomKind, v: requireConversationCount(raw, 'v', what) }
+      const v = requireConversationCount(raw, 'v', what)
+      return raw.kind === 'roster' && raw.seats !== undefined ? { kind: 'room', room: 'roster', v, seats: readRosterSeats(raw.seats, what) } : { kind: 'room', room: raw.kind as RoomKind, v }
     }
     default:
       throw new Error(`unknown conversation channel event: ${event}`)
   }
+}
+
+function readRosterSeats(value: unknown, what: string): RosterSeat[] {
+  if (!Array.isArray(value)) throw new Error(`${what} has malformed seats`)
+  return value.map(item => {
+    const seat = requireConversationRecord(item, `${what} seat`)
+    if (typeof seat.user_id !== 'string' || !seat.user_id || typeof seat.left !== 'boolean') throw new Error(`${what} seat requires user_id and left`)
+    if (seat.left) return { user_id: seat.user_id, left: true, last_read_seq: 0, joined_seq: null }
+    const joined = seat.joined_seq === null ? null : requireConversationCount(seat, 'joined_seq', `${what} seat`)
+    return { user_id: seat.user_id, left: false, last_read_seq: requireConversationCount(seat, 'last_read_seq', `${what} seat`), joined_seq: joined }
+  })
 }
 
 type ConversationPorts = {
@@ -77,10 +91,13 @@ type ConversationPorts = {
   /** Land events from just after `from` through `to`, gapless, in order. */
   land: (span: { from: number; to: number; events: readonly NumberedEvent[] }) => Promise<void>
   /** The numbered events after `ev` (events_since); `truncated` when there are more than it gives. */
-  eventsSince: (ev: number) => Promise<{ events: NumberedEvent[]; truncated: boolean }>
+  eventsSince: (ev: number) => Promise<{ events: NumberedEvent[]; truncated: boolean; room?: RoomVersions }>
   read: (userId: string, lastReadSeq: number) => void
-  /** Room information of this kind moved past what the open read (to `v`): read it again. */
-  room: (kind: RoomKind, v: number) => void
+  /**
+   * Room information of this kind moved past what the open read (to `v`). A roster with `seats` is the whole change from
+   * the version before; a roster without them is not known here and the conversation is being opened again.
+   */
+  room: (kind: RoomKind, v: number, seats?: readonly RosterSeat[]) => void
   /** Something outside the contract or a failed read: said loudly; the conversation is opened again on its next use. */
   failed: (error: unknown) => void
   /** It is current again (@@@current): what asks for that may go now. */
@@ -122,7 +139,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   /** @@@current. The read that will make it so while that is out. */
   let current: boolean | Promise<void> = false
   const pending = new Map<number, NumberedEvent>()
-  const earlyRooms: Array<{ room: RoomKind; v: number }> = []
+  const earlyRooms: Array<{ room: RoomKind; v: number; seats?: RosterSeat[] }> = []
   let work: Promise<void> = Promise.resolve()
   let settleOpened = () => {}
   const opened = new Promise<void>(resolve => { settleOpened = resolve })
@@ -146,7 +163,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     held = opened.ev
     rooms = { ...opened.room }
     for (const ev of [...pending.keys()]) if (ev <= opened.ev) pending.delete(ev)
-    for (const early of earlyRooms.splice(0)) noteRoom(early.room, early.v)
+    for (const early of earlyRooms.splice(0)) noteRoom(early.room, early.v, early.seats)
     settleOpened()
     await drain()
   }
@@ -212,11 +229,15 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     }
   }
 
-  const noteRoom = (room: RoomKind, v: number) => {
-    if (!rooms) { earlyRooms.push({ room, v }); return }
+  // @@@roster-delta - each roster event is one version past the last, with the seats that changed: applied as it comes.
+  // A skipped version or one without seats (too many to carry) is read once; the open's answer is the next base.
+  const noteRoom = (room: RoomKind, v: number, seats?: RosterSeat[]) => {
+    if (!rooms) { earlyRooms.push({ room, v, seats }); return }
     if (v <= rooms[room]) return
+    const unknown = room === 'roster' && (!seats || v !== rooms.roster + 1)
     rooms[room] = v
-    ports.room(room, v)
+    ports.room(room, v, unknown ? undefined : seats)
+    if (unknown) void reopen()
   }
 
   const onEvent = (name: string, payload: unknown) => {
@@ -228,7 +249,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       return
     }
     if (event.kind === 'read') { if (event.user_id !== viewerId) ports.read(event.user_id, event.last_read_seq); return }
-    if (event.kind === 'room') { noteRoom(event.room, event.v); return }
+    if (event.kind === 'room') { noteRoom(event.room, event.v, event.seats); return }
     if (held !== null && event.ev <= held) return
     pending.set(event.ev, event)
     if (held !== null) void serial(drain)
@@ -240,6 +261,8 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     const since = await ports.eventsSince(held)
     if (stopped || held === null) return
     if (since.truncated) { pending.clear(); held = null; await open(); return }
+    // Room events carry no number: what moved while the link was down is known only from the versions it answers.
+    if (since.room) for (const kind of ROOM_KINDS) noteRoom(kind, since.room[kind])
     for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
     await drain()
   }

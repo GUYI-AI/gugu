@@ -111,8 +111,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   }, [cache])
   const memberReadPorts = useCallback((chatId: string) => ({
     memberReadSeqsChatRef: { current: chatId as string | null },
-    setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, reader: string | null) =>
-      cache.patchView(chatId, { memberReadSeqs: update(cache.view(chatId).memberReadSeqs) }, reader),
+    setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, joins?: (prev: Record<string, number>) => Record<string, number>) => {
+      const view = cache.view(chatId)
+      cache.patchView(chatId, { memberReadSeqs: update(view.memberReadSeqs), ...(joins ? { memberJoinSeqs: joins(view.memberJoinSeqs) } : {}) })
+    },
     readMemberReadSeqs: () => cache.view(chatId).memberReadSeqs,
   }), [cache])
   const setThreadMessagesFor = useCallback((chatId: string, updater: SetStateAction<MessageItem[]>) => {
