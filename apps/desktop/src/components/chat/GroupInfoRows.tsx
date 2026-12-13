@@ -119,12 +119,12 @@ export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile
     setAlias({ chatId: chat.id }, alias || null)
   }
   // key: a draft never carries over to the next group. The row's value in its own look, as wide as its text; the pencil
-  // sits where the other rows' chevron does, so the values end on one edge. A label: clicking the pencil edits.
+  // sits where the other rows' chevron does (the input's tint padding takes the gap), so the values end on one edge. A label: clicking the pencil edits.
   const input = (
-    <label className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? 'gap-5' : 'gap-2'}`}>
+    <label className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? 'gap-4' : 'gap-1'}`}>
       <AliasInput key={chat.id} data-testid="group-alias-input" aria-label={t('profile.alias')} alias={chat.alias} onSave={save}
         className={`-mx-1 h-7 max-w-full px-1 text-end text-[var(--muted-fg)] [field-sizing:content] ${mobile ? 'text-[length:var(--font-body)]' : 'text-[length:var(--font-caption)]'}`} />
-      <Pencil aria-hidden className={`shrink-0 text-[var(--faint-fg)] ${mobile ? 'size-4' : 'size-3.5'}`} />
+      <Pencil aria-hidden className={`size-3.5 shrink-0 text-[var(--faint-fg)] ${mobile ? 'mx-px' : ''}`} />
     </label>
   )
   return mobile
