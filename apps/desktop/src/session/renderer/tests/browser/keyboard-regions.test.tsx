@@ -14,9 +14,9 @@ import '@/styles/tokens.css';
 
 declare module 'vitest/browser' {
   interface BrowserCommands {
-    /** A real mouse press at (x, y), and its release at (x, y) (vitest.config.ts; this file runs with scrollbars drawn, @@@scrollbars-shown). */
-    pressMouse: (x: number, y: number) => Promise<void>;
-    releaseMouse: (x: number, y: number) => Promise<void>;
+    /** A real mouse press at (x, y), and its release at (x, y), each with a key pressed right after the press or just before the release (vitest.config.ts; this file runs with scrollbars drawn, @@@scrollbars-shown). */
+    pressMouse: (x: number, y: number, key?: string) => Promise<void>;
+    releaseMouse: (x: number, y: number, key?: string) => Promise<void>;
   }
 }
 const saved = vi.hoisted(() => ({ keyboard: { vimNavigation: true } as import('@shared/effective-hotkey').ShortcutOverrides }));
@@ -66,15 +66,18 @@ const at = () => {
 };
 const J = '{Shift>}J{/Shift}', K = '{Shift>}K{/Shift}';
 const press = async (...keys: string[]) => { for (const key of keys) await userEvent.keyboard(key); };
-/** A real press on the middle of `list`'s scrollbar thumb, where its scroll puts it; `release` drags it `dy` and lets go. */
-const onBar = async (list: HTMLElement) => {
+/**
+ * A real press on the middle of `list`'s scrollbar thumb, where its scroll puts it; `release` drags it `dy` and lets go.
+ * `key` comes right after the press, or with `release`, just before letting go.
+ */
+const onBar = async (list: HTMLElement, key?: string) => {
   const box = list.getBoundingClientRect(), bar = box.width - list.clientWidth;
   expect(bar).toBeGreaterThan(0);
   const { clientHeight: seen, scrollHeight: whole, scrollTop: top } = list;
   const thumb = seen * seen / whole, thumbTop = (top / (whole - seen)) * (seen - thumb);
   const x = box.right - bar / 2, y = box.top + list.clientTop + thumbTop + thumb / 2;
-  await commands.pressMouse(x, y);
-  return { release: (dy: number) => commands.releaseMouse(x, y + dy) };
+  await commands.pressMouse(x, y, key);
+  return { release: (dy: number, key?: string) => commands.releaseMouse(x, y + dy, key) };
 };
 /**
  * A press on the agents list's scrollbar, beside its rows: it only scrolls that list. The press alone, dispatched in an
@@ -636,19 +639,20 @@ describe('back to the message box', () => {
       expect(composer().textContent).toBe('');
     });
 
-    it('a Tab while a scrollbar is held keeps the focus it moved to, and the ring goes', async () => {
+    it.each([
+      ['right after the press', true],
+      ['after the drag', false],
+    ])('a Tab %s while a scrollbar is held keeps the focus it moved to, and the ring goes', async (_, early) => {
       (screen.firstElementChild as HTMLElement).tabIndex = -1;
       const topics = $('[data-inner-sidebar-section="topics"]');
       topics.style.cssText += ';height:40px;overflow-y:auto';
       composer().focus();
       await press('{Escape}');
       expect(at()).toBe('m8');
-      const held = await onBar(topics);
-      await press('{Tab}');
-      const tabbed = document.activeElement;
-      expect(tabbed).not.toBe($('[data-msg-id="m8"]'));
-      await held.release(20);
-      expect(document.activeElement).toBe(tabbed);
+      const held = await onBar(topics, early ? 'Tab' : undefined);
+      await held.release(20, early ? undefined : 'Tab');
+      expect(topics.scrollTop).toBeGreaterThan(0);
+      expect(at()).toBe('t0');
       expect(screen.querySelector('[data-keyboard-row]')).toBeNull();
     });
 

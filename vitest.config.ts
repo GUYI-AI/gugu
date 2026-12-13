@@ -193,7 +193,10 @@ const scrollbarsShown = playwright({ contextOptions: { locale: 'en-US' }, launch
 // but leaves (hover: hover) and (pointer: fine) false, even in the next Vitest iframe.
 // Give each file that toggles it a fresh page while keeping it in the same project and shard.
 type MouseContext = {
-  page: { mouse: { move: (x: number, y: number, options?: { steps: number }) => Promise<void>; down: () => Promise<void>; up: () => Promise<void> } }
+  page: {
+    mouse: { move: (x: number, y: number, options?: { steps: number }) => Promise<void>; down: () => Promise<void>; up: () => Promise<void> }
+    keyboard: { press: (key: string) => Promise<void> }
+  }
   frame: () => Promise<{ evaluate: (run: () => number) => Promise<number>; frameElement: () => Promise<{ boundingBox: () => Promise<{ x: number; y: number; width: number } | null> }> }>
 }
 const framePoint = async ({ frame }: MouseContext, x: number, y: number) => {
@@ -218,13 +221,16 @@ const browserOptions = (name: string, isolated: string[] = []) => ({
   commands: {
     parkPointer: async ({ page }: { page: { mouse: { move: (x: number, y: number) => Promise<void> } } }) => { await page.mouse.move(-1, -1) },
     // A real press in the test's frame, which is drawn scaled: `pressMouse` presses at (x, y) of its viewport,
-    // `releaseMouse` moves there in steps and lets go.
-    pressMouse: async (context: MouseContext, x: number, y: number) => {
+    // `releaseMouse` moves there in steps and lets go. `key`, pressed right after the press or just before the release,
+    // comes with no round trip between.
+    pressMouse: async (context: MouseContext, x: number, y: number, key?: string) => {
       await context.page.mouse.move(...await framePoint(context, x, y))
       await context.page.mouse.down()
+      if (key) await context.page.keyboard.press(key)
     },
-    releaseMouse: async (context: MouseContext, x: number, y: number) => {
+    releaseMouse: async (context: MouseContext, x: number, y: number, key?: string) => {
       await context.page.mouse.move(...await framePoint(context, x, y), { steps: 5 })
+      if (key) await context.page.keyboard.press(key)
       await context.page.mouse.up()
     },
     // render-verify reports open with the code they judged (tests/render-verify/provenance.ts); git runs on this side.

@@ -135,10 +135,13 @@ function light(next: { frame: HTMLElement; row: HTMLElement | null } | null): vo
 }
 
 /**
- * A scrollbar or resize-handle press still held (@@@press-keeps-ring): the ring it found, and `passive`, where that
- * press's own mousedown put focus. `early` until that press's task is through: a later focus change is someone else's.
+ * A scrollbar or resize-handle press still held (@@@press-keeps-ring): the ring it found, what was pressed, and
+ * `passive`, where that press's own mousedown put focus: the pressed element or one round it. `early` until that
+ * press's task is through or a key comes: a later focus change is someone else's.
  */
-let pressing: { held: { frame: HTMLElement; row: HTMLElement | null }; passive: HTMLElement | null; early: boolean } | null = null;
+let pressing: {
+  held: { frame: HTMLElement; row: HTMLElement | null }; pressed: Element; passive: HTMLElement | null; early: boolean;
+} | null = null;
 const watched = new WeakSet<Document>();
 function watch(doc: Document): void {
   if (watched.has(doc)) return;
@@ -152,12 +155,15 @@ function watch(doc: Document): void {
     const held = lit.get();
     if (!held) return;
     if (!onChrome(event)) { light(null); return; }
-    const now: NonNullable<typeof pressing> = { held, passive: null, early: true };
+    const now: NonNullable<typeof pressing> = { held, pressed: event.target as Element, passive: null, early: true };
     pressing = now;
-    doc.defaultView!.setTimeout(() => { now.early = false; });
+    const late = () => { now.early = false; };
+    doc.defaultView!.setTimeout(late);
+    doc.addEventListener('keydown', late, true);
     const through = () => {
       doc.removeEventListener('pointerup', through, true);
       doc.removeEventListener('pointercancel', through, true);
+      doc.removeEventListener('keydown', late, true);
       if (pressing === now) pressing = null;
       const home = held.row ?? held.frame, at = focused(doc);
       if (lit.get() !== held || at === home) return;
@@ -171,7 +177,7 @@ function watch(doc: Document): void {
     const now = lit.get();
     const target = event.composedPath()[0];
     if (now && now === pressing?.held) {
-      if (pressing.early && isDom(target, 'HTMLElement')) pressing.passive = target;
+      if (pressing.early && isDom(target, 'HTMLElement') && target.contains(pressing.pressed)) pressing.passive = target;
       return;
     }
     if (!now || now.frame.ownerDocument !== doc || !isDom(target, 'HTMLElement') || target.closest(OVERLAY)) return;
