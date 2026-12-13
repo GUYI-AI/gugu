@@ -3,7 +3,7 @@ import { isImeComposing } from '@/lib/ime'
 import { useNativeAgentChats } from '@/hooks/useNativeAgentChats'
 import { createChatMembershipProjection } from '@/lib/chatRowDerivations'
 import { memoizeByReference } from '@/lib/memoizeByReference'
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, type KeyboardEventHandler, type ReactNode } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from 'react'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useTranslation } from 'react-i18next'
 import { MessageCircle, Plus, SquarePen } from '@/lib/icons'
@@ -25,7 +25,7 @@ import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { agentConversationOf, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { livingActivity, matchesSidebarFilters, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes, useLiveSidebarChats } from '../lib/sidebarOneList'
-import { PhoneInboxFilters, PhoneInboxTitle, PhoneRunningFilter, useCompactPhoneInbox } from '@/mobile/PhoneInboxControls'
+import { PhoneInboxFilters, PhoneInboxTitle, PhoneRunningFilter } from '@/mobile/PhoneInboxControls'
 import { phoneRunningRows } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
@@ -131,6 +131,20 @@ const sidebarLineKey = (line: SidebarLine) => line.fresh ? `task:${line.fresh.se
 const LOADING_STATE_STYLE: React.CSSProperties = { padding: '24px', textAlign: 'center', color: COLOR_PLACEHOLDER, fontSize: 'var(--font-body)' }
 const EMPTY_STATE_WRAP_STYLE: React.CSSProperties = { padding: '40px 16px', display: 'flex', justifyContent: 'center' }
 const NO_RESULTS_STYLE: React.CSSProperties = { padding: '40px 16px', textAlign: 'center', color: 'var(--muted-fg)', fontSize: 'var(--font-body)' }
+
+function subscribePhoneInboxWidth(notify: () => void) {
+  window.addEventListener('resize', notify)
+  return () => window.removeEventListener('resize', notify)
+}
+
+function useCompactPhoneInbox(mobile: boolean) {
+  // Below this width the four header actions and a scaled title need a separate filter row.
+  return useSyncExternalStore(
+    subscribePhoneInboxWidth,
+    () => mobile && window.innerWidth <= 350,
+    () => false,
+  )
+}
 
 // ── Panel ──────────────────────────────────────────────────────────────────────
 

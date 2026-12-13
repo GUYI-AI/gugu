@@ -94,13 +94,14 @@ it.each([320, 348])('keeps the running filter reachable after going offline at %
   presence.working = true
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', background: 'var(--bg)' })
-  const group = chat({ id: 'narrow-room', name: 'Planning', kind: 'group' })
+  const group = chat({ id: 'narrow-room', name: 'Planning', kind: 'group', ...unread(2) })
   const agent = chat({ id: 'narrow-dm', kind: 'dm', peer_user_id: 'narrow-worker', last_message_at: '2026-06-05T00:00:00Z' })
   await renderWithAppProviders(harness, <LocalizationProvider>
     <ChatListPanel mobile onOpenSessionCreate={() => {}} /><NeedsYouHost />
   </LocalizationProvider>, { chat: { chats: [group, agent], identitiesById: { 'narrow-worker': displayIdentity('narrow-worker', { type: 'agent', display_name: 'Worker' }) } } })
   await expect.element(page.getByTestId('notification-toggle')).toBeVisible()
   expect(harness.container.querySelectorAll('.gg-pane-actions button')).toHaveLength(4)
+  expect(harness.container.querySelector('[data-chat-row="narrow-room"]')).not.toBeNull()
   const running = page.getByTestId('phone-running-only')
   await expect.element(running).toBeVisible()
   await running.click()

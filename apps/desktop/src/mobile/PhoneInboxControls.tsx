@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useSyncExternalStore } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ListTree, X } from '@/lib/icons'
 import { Button } from '@/components/ui/Button'
@@ -8,19 +8,6 @@ import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, toggleSidebarFilter, useSidebarFilters } from '@/lib/sidebarChatsBridge'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { CLISpinner } from '@renderer/lib/components/cliSpinner'
-
-function subscribePhoneInboxWidth(notify: () => void) {
-  window.addEventListener('resize', notify)
-  return () => window.removeEventListener('resize', notify)
-}
-
-export function useCompactPhoneInbox(mobile: boolean) {
-  return useSyncExternalStore(
-    subscribePhoneInboxWidth,
-    () => mobile && window.innerWidth <= 350,
-    () => false,
-  )
-}
 
 export function PhoneInboxTitle({ runningFilter }: { runningFilter?: ReactNode }) {
   const { t } = useTranslation('main')
