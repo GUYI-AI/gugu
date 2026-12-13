@@ -1,6 +1,6 @@
 import { useChatAreaRosters } from './chat/useChatAreaRosters'
 import { messageForUser } from '@/lib/userFacingError'
-import { notificationAudience } from './chat/notificationAudience'
+import { leftNotificationAudience, notificationAudience } from './chat/notificationAudience'
 import { PhoneConversationHeading } from '../mobile/chat/PhoneConversationHeading'
 import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewSession'
 import { viewAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
@@ -154,7 +154,12 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const isAtBottomRef = useRef(true)
 
   // The room's roster is a replica (hooks/useRoomCollab): null until read, its own cache, refreshed by its events.
-  const loadNotificationRules = useCallback(() => activeChatId ? notificationAudience.refresh(activeChatId) : Promise.resolve(), [activeChatId])
+  // A person leaving is taken out of who a draft would notify here (@@@roster-delta); anything else asks the server again.
+  const identitiesRef = useRef(identitiesById)
+  identitiesRef.current = identitiesById
+  const loadNotificationRules = useCallback((left: readonly string[] | null) => !activeChatId ? Promise.resolve()
+    : left?.every(id => identitiesRef.current[id]?.type === 'human') ? Promise.resolve(leftNotificationAudience(activeChatId, left))
+    : notificationAudience.refresh(activeChatId), [activeChatId])
   const { snapshot: groupCollabSnapshot, error: groupCollabError, reload: loadGroupCollab, authorityRevision } = useRoomCollab(isRoomChatSurface ? activeChatId ?? null : null, activeChat?.kind === 'topic' ? 'topic' : 'group', activeChat?.source_chat_id ?? null, openNonce, loadNotificationRules)
 
   // Reset transient state when active chat changes
@@ -295,7 +300,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // @@@acp-stream (#966)/@@@1577 — 流式首 chunk 引导 started activity（#2115 god-file 抽取,行为不变,详见 hook 头注）。
   const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles, memberJoinSeqs)
   const { readReceiptHandle, receiptOf } = useReadReceiptPanel({ chatId: activeChatId, messages, memberReadSeqs, memberProfiles: messageMemberProfiles, recipientFacts, deliveryWaits })
-  const groupSettings = useGroupChatSettings(isRoomChatSurface ? activeChatId : null, groupRoleRevision(groupCollabSnapshot), authorityRevision)
+  const groupSettings = useGroupChatSettings(isRoomChatSurface ? activeChatId : null, groupRoleRevision(groupCollabSnapshot, user?.id), authorityRevision)
   const messageListenEditControlsFor = useListenModeEditControls({ chatId: isRoomChatSurface ? activeChatId : null, currentUserId: user?.id ?? null, settings: groupSettings.settings, onAuthorityReload: groupSettings.reload, onReload: loadGroupCollab })
   const drawerMemberProfiles = useMemo(() => Object.values(messageMemberProfiles).filter((profile) => profile.membership !== 'former'), [messageMemberProfiles])
 

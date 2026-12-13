@@ -5,6 +5,7 @@ import type { Channels } from './connection/channels'
 import type { Clock } from './connection/clock'
 import type { Link } from './connection/link'
 import { rendererLogger } from './log'
+import { readRosterSeats, type RosterSeat } from './sync/rosterSeats'
 
 /**
  * @@@conversation-channel — an open conversation kept current by its own channel `chat:<id>` (delivery contract §3.4).
@@ -22,9 +23,6 @@ import { rendererLogger } from './log'
 export const ROOM_KINDS = ['roster', 'settings', 'tasks', 'announcements'] as const
 export type RoomKind = (typeof ROOM_KINDS)[number]
 export type RoomVersions = Record<RoomKind, number>
-/** One seat of a roster event's delta: who came (their read position and where they joined), or who left. */
-export type RosterSeat = { user_id: string; left: boolean; last_read_seq: number; joined_seq: number | null }
-
 export type NumberedEvent =
   | { kind: 'message'; ev: number; message: ChannelMessage }
   | { kind: 'hidden'; ev: number; seq: number }
@@ -72,17 +70,6 @@ export function readConversationEvent(chatId: string, event: string, payload: un
     default:
       throw new Error(`unknown conversation channel event: ${event}`)
   }
-}
-
-function readRosterSeats(value: unknown, what: string): RosterSeat[] {
-  if (!Array.isArray(value)) throw new Error(`${what} has malformed seats`)
-  return value.map(item => {
-    const seat = requireConversationRecord(item, `${what} seat`)
-    if (typeof seat.user_id !== 'string' || !seat.user_id || typeof seat.left !== 'boolean') throw new Error(`${what} seat requires user_id and left`)
-    if (seat.left) return { user_id: seat.user_id, left: true, last_read_seq: 0, joined_seq: null }
-    const joined = seat.joined_seq === null ? null : requireConversationCount(seat, 'joined_seq', `${what} seat`)
-    return { user_id: seat.user_id, left: false, last_read_seq: requireConversationCount(seat, 'last_read_seq', `${what} seat`), joined_seq: joined }
-  })
 }
 
 type ConversationPorts = {

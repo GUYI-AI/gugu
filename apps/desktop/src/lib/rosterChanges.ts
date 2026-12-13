@@ -6,7 +6,7 @@ import type { RosterChange, Rosters } from './sync/rosters'
 /** The signed-in account's rosters (@@@roster-cell). On window: the session page's bundle holds a copy of this module. */
 const HOST = '__GUGU_ROSTERS__'
 const BOUND = 'gugu:rosters-bound', READ = 'gugu:rosters-read', CHANGED = 'gugu:rosters-changed'
-type Bound = { viewerId: string; rosters: Rosters }
+type Bound = { viewerId: string; rosters: Omit<Rosters, 'seated'> }
 const bound = (): Bound | undefined => (window as unknown as Record<string, Bound | undefined>)[HOST]
 
 const say = (name: string, detail: unknown): void => { window.dispatchEvent(new CustomEvent(name, { detail })) }
@@ -29,7 +29,7 @@ export const onRosterCells = (listener: (viewerId: string, chatIds: readonly str
   hear<[string, readonly string[]]>(READ, said => listener(...said))
 export const announceRosterCells = (viewerId: string, chatIds: readonly string[]): void => say(READ, [viewerId, chatIds])
 
-export function bindRosters(viewerId: string, rosters: Rosters): () => void {
+export function bindRosters(viewerId: string, rosters: Omit<Rosters, 'seated'>): () => void {
   const mine: Bound = { viewerId, rosters }
   const bind = (to: Bound | undefined): void => { (window as unknown as Record<string, Bound | undefined>)[HOST] = to; say(BOUND, null) }
   bind(mine)

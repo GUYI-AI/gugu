@@ -12,7 +12,8 @@
  *   That second read goes once `roster_v` is in my_list.
  * - Looked at, and a version came, or the group's channel stood again: read once, all rooms of that moment in one request.
  */
-import { askPeople, type Identity } from '../account/displayIdentity'
+import { askPeople, peopleFromRows, type Identity } from '../account/displayIdentity'
+import type { RosterSeat as EventSeat } from './rosterSeats'
 import { headChannel } from '../chatChannelNames'
 import type { Channels } from '../connection/channels'
 import type { Clock } from '../connection/clock'
@@ -172,6 +173,37 @@ export function createRosters(at: {
   ]
 
   return {
+    /**
+     * @@@roster-delta - a roster event's seats on what is held, when they follow it (its version is the one before): the
+     * seats move with no read, people who came are stored from the event, and it says what moved. False: not applied.
+     */
+    seated(id: string, v: number, seats: readonly EventSeat[]): boolean {
+      const held = get(id)
+      if (!held || held.v !== v - 1) return false
+      const was = new Map(held.seats.map(seat => [seat.user_id, seat]))
+      const now = new Map(seats.map(seat => [seat.user_id, seat]))
+      const sits = (seat: EventSeat): RosterSeat => {
+        const joined_at = seat.joined_at ?? was.get(seat.user_id)?.joined_at
+        return { user_id: seat.user_id, role: seat.role as RosterSeat['role'], type: seat.type, listen_mode: seat.listen_mode, ...(joined_at ? { joined_at } : {}) }
+      }
+      const next = held.seats.flatMap(seat => { const moved = now.get(seat.user_id); return !moved ? [seat] : moved.left ? [] : [sits(moved)] })
+      // Who came stands where a whole read would put them: (joined_at, user_id).
+      const after = (a: RosterSeat, b: RosterSeat) => !!a.joined_at && !!b.joined_at && (a.joined_at > b.joined_at || (a.joined_at === b.joined_at && a.user_id > b.user_id))
+      for (const seat of seats) {
+        if (seat.left || was.has(seat.user_id)) continue
+        const place = sits(seat), at = next.findIndex(other => after(other, place))
+        next.splice(at < 0 ? next.length : at, 0, place)
+      }
+      const people = seats.flatMap(seat => seat.person ? peopleFromRows([{ ...seat.person, id: seat.user_id, type: seat.type }]) : [])
+      const sent = table.send()
+      if (people.length) void at.people(people, sent)
+      const room = { ...held, v, seats: next }
+      table.write([{ kind: 'fact', key: rosterKey(id), value: room, v: String(v), sent }])
+      at.store(new Map([[id, room]]))
+      if (looked.has(id)) at.changed([id])
+      at.moved(seats.map(seat => ({ chatId: id, memberId: seat.user_id, left: seat.left })))
+      return true
+    },
     /** Who sits in it as held, old or not; `null`: I have no seat in it; undefined: never read. */
     get,
     failed: (id: string) => looked.get(id)?.failed === true,

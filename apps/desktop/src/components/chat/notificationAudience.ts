@@ -18,3 +18,15 @@ export const notificationAudience = replica({
     return data
   },
 })
+
+/**
+ * People who left are no longer anyone a draft would notify: taken out of what is held, with nothing read. (An agent's
+ * leaving moves counts this cannot tell, its blocked or listening state; that is asked again.)
+ */
+export function leftNotificationAudience(chatId: string, left: readonly string[]): void {
+  const gone = new Set(left)
+  const keep = (ids: string[]) => ids.filter(id => !gone.has(id))
+  for (const { args, reading } of notificationAudience.entries(chatId)) {
+    if (reading.state === 'value') notificationAudience.set(args, { ...reading.value, recipientIds: keep(reading.value.recipientIds) })
+  }
+}

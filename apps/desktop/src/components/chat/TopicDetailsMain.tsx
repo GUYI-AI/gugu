@@ -37,7 +37,7 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onSetNotifi
   const { chats } = useChatStore('chats')
   const source = sourceChatId ? chats.find((row) => row.id === sourceChatId) : undefined
   const { snapshot, authorityRevision } = useRoomCollab(chat.id, 'topic', sourceChatId)
-  const { settings } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
+  const { settings } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot, currentUserId) : undefined, authorityRevision)
   const [page, setPage] = useState<'main' | 'members'>('main')
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [leaving, setLeaving] = useState(false)

@@ -72,8 +72,9 @@ describe('roster deltas (@@@roster-delta)', () => {
   const left = (id: string) => ({ user_id: id, type: 'human', left: true })
 
   it('reads a seat that came (its read, where it joined) and one that left', () => {
-    expect(readConversationEvent(CHAT, 'room', { kind: 'roster', v: 4, seats: [came(A, 2, 7), left(B)] }, B)).toEqual({ kind: 'room', room: 'roster', v: 4,
-      seats: [{ user_id: A, left: false, last_read_seq: 2, joined_seq: 7 }, { user_id: B, left: true, last_read_seq: 0, joined_seq: null }] })
+    expect(readConversationEvent(CHAT, 'room', { kind: 'roster', v: 4, seats: [{ ...came(A, 2, 7), joined_at: 'T', person: { display_name: 'Ann' } }, left(B)] }, B)).toEqual({ kind: 'room', room: 'roster', v: 4,
+      seats: [{ user_id: A, left: false, last_read_seq: 2, joined_seq: 7, type: 'human', role: 'member', listen_mode: 'active', joined_at: 'T', person: { display_name: 'Ann' } },
+        { user_id: B, left: true, last_read_seq: 0, joined_seq: null, type: 'human', role: null, listen_mode: null, joined_at: null, person: null }] })
     expect(readConversationEvent(CHAT, 'room', { kind: 'roster', v: 4, seats: [came(A, 0, null)] }, B)).toMatchObject({ seats: [{ joined_seq: null }] })
     expect(readConversationEvent(CHAT, 'room', { kind: 'roster', v: 4 }, B)).toEqual({ kind: 'room', room: 'roster', v: 4 })
     expect(() => readConversationEvent(CHAT, 'room', { kind: 'roster', v: 4, seats: [{ user_id: A }] }, B)).toThrow('seat')
@@ -87,7 +88,7 @@ describe('roster deltas (@@@roster-delta)', () => {
     r.emit('room', { kind: 'roster', v: 5, seats: [] })
     r.emit('room', { kind: 'roster', v: 3, seats: [left(A)] })
     await settle()
-    expect(r.ports.room.mock.calls).toEqual([['roster', 4, [{ user_id: A, left: false, last_read_seq: 0, joined_seq: 9 }]], ['roster', 5, []]])
+    expect(r.ports.room.mock.calls).toEqual([['roster', 4, [expect.objectContaining({ user_id: A, left: false, last_read_seq: 0, joined_seq: 9 })]], ['roster', 5, []]])
     expect(r.ports.open).toHaveBeenCalledTimes(1)
   })
 
@@ -104,7 +105,7 @@ describe('roster deltas (@@@roster-delta)', () => {
     expect(r.ports.room.mock.calls).toEqual([['roster', event.v, undefined]])
     expect(r.ports.open).toHaveBeenCalledTimes(2)
     r.emit('room', { kind: 'roster', v: event.v + 1, seats: [left(A)] }); await settle()
-    expect(r.ports.room.mock.calls.at(-1)).toEqual(['roster', event.v + 1, [{ user_id: A, left: true, last_read_seq: 0, joined_seq: null }]])
+    expect(r.ports.room.mock.calls.at(-1)).toEqual(['roster', event.v + 1, [expect.objectContaining({ user_id: A, left: true })]])
     expect(r.ports.open).toHaveBeenCalledTimes(2)
   })
 

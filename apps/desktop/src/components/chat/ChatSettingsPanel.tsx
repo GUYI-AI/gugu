@@ -2,6 +2,7 @@ import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsE
 import { useEffect, useState } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useChatStore } from '@/store/chatContext'
+import { useAuth } from '@/store/auth'
 import { useTranslation } from 'react-i18next'
 import type { AgentDisplayStatus, ChatItem, GroupCollabSnapshot, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
@@ -76,7 +77,8 @@ function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper, onOpenU
   const { t } = useTranslation('messaging')
   const closeTopic = useCloseTopic()
   const { snapshot, error, reload, authorityRevision } = useRoomCollab(topic.id, 'topic', sourceChatId)
-  const settings = useGroupChatSettings(topic.id, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
+  const { user } = useAuth()
+  const settings = useGroupChatSettings(topic.id, snapshot ? groupRoleRevision(snapshot, user?.id) : undefined, authorityRevision)
   return <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
     <MemberListPanel chatId={topic.id} chatKind="topic" topic={topic} chatName={topic.name ?? ''}
       snapshot={snapshot} error={error} onReload={reload} settingsState={settings} onWhisper={onWhisper} onOpenUserChat={onOpenUserChat}

@@ -13,7 +13,8 @@ import * as channels from './connection'
 import { requests } from './connection/clock'
 import { link } from './connection/link'
 import { announceMessageGone } from './messageGone'
-import { attachConversationChannel, channelMessageWrite, type ConversationConnection, type NumberedEvent, type RoomKind, type RosterSeat } from './conversationChannel'
+import { attachConversationChannel, channelMessageWrite, type ConversationConnection, type NumberedEvent, type RoomKind } from './conversationChannel'
+import type { RosterSeat } from './sync/rosterSeats'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import { userChannel } from './chatChannelNames'
 import { announceRoomChange, lineShown } from './roomChanges'
@@ -111,7 +112,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
       // conversation is being opened again, and its reads wait for that answer.
       if (kind === 'roster' && !seats) held ??= {}
       else if (seats) { for (const seat of seats) if (held) delete held[seat.user_id]; takeSeats(line, seats) }
-      announceRoomChange(userId, chatId, kind, v)
+      announceRoomChange(userId, chatId, kind, v, seats)
     },
     failed: line.failed,
     current: line.current,
