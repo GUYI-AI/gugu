@@ -1,4 +1,4 @@
-import type { AttachmentRef, GuguPermissionMode, PromptAttachment, ProviderPermissionModeMap } from '@gugu/session-core/acp';
+import type { AttachmentRef, GuguPermissionMode, LiveSettingResult, PromptAttachment, ProviderPermissionModeMap } from '@gugu/session-core/acp';
 import type {
   AcpAgentApi,
   AcpRevert,
@@ -58,7 +58,7 @@ export type LiveSettingApplyResult =
        */
       substituted?: string;
     }
-  | { status: 'restart_required'; requestedValue: string; channel: LiveSettingCapability['channel'] };
+  | Extract<LiveSettingResult, { status: 'restart_required' }>;
 
 export interface SessionCellDeps {
   sessionId: string;
@@ -91,6 +91,7 @@ export interface SessionCellDeps {
   permissionModeMap?: ProviderPermissionModeMap;
   /** The tier this process was launched in; with the map's `atLaunch` tier it says whether that argument is on. */
   launchedPermissionMode?: GuguPermissionMode;
+  permissionReloadTarget?: string;
   resolveAttachment: ResolvePromptAttachment;
   /**
    * 这条会话的 agent 收不收 image 块(连接期 `initialize` 报的)。缺省 false = 协议默认。

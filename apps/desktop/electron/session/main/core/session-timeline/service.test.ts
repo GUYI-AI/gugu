@@ -144,7 +144,9 @@ vi.mock('@main/db/client', () => ({
 }));
 
 vi.mock('../sessions/session-pending', async (importOriginal) => ({ ...await importOriginal<object>(), isLifeSession: () => true }));
+const originalTurn = vi.hoisted(() => Symbol());
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
+  busyTurn: () => originalTurn,
   read: () => ({ kind: state.lifeKind, pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
   enqueue: state.forkEnqueue,
 }) }));
@@ -214,7 +216,8 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
 // ❌ 不用 importOriginal:真 write-bridge 会把 ACP 运行时宿主(electron app-scope)一起拉起来,
 // 而这一组用例问的是服务层的账,不是写侧的实现。桩里自带同一个错误类型,`instanceof` 仍然成立
 // (被测模块和用例拿到的是同一个被 mock 的模块对象)。
-vi.mock('./conversation-queue', () => ({ makeRoomForInsert: vi.fn(async () => {}) }));
+const sendNow = vi.hoisted(() => vi.fn(async (_sessionId: string, _messageId: string) => {}));
+vi.mock('./conversation-queue', () => ({ sendNowEndingTurn: sendNow, makeRoomForInsert: vi.fn(async () => {}) }));
 vi.mock('./write-bridge', () => {
   class SessionWriteError extends Error {
     readonly code: string;
@@ -380,7 +383,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    settle: ({ itemId, optionId, by }) => {
+    settle: ({ itemId, optionId, by, note }) => {
       const existing = settlements.get(itemId);
       if (existing && existing.state !== 'pending') return { ok: false, existing };
       const settlement: Settlement = {
@@ -390,6 +393,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
         optionId,
         resolvedBy: by,
         resolvedAt: 1,
+        ...(note ? { note } : {}),
       };
       settlements.set(itemId, settlement);
       return { ok: true, settlement };
@@ -1064,6 +1068,24 @@ describe('session timeline service', () => {
     expect(state.deliverPermission).toHaveBeenCalledTimes(1);
     // The list learns of the one answer that won, with who gave it.
     expect(answeredAsks.get('conv-1')).toMatchObject({ itemId: 'req-1', optionId: 'allow-once', resolvedBy: 'phone' });
+  });
+
+  it('a refusal with words: the refusal lands, then the note is queued and sent now, ending the turn so it opens the next', async () => {
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => timeline);
+    state.deliverText.mockResolvedValue({ accepted: 'started' });
+    const result = await service.respond({
+      conversationId: 'conv-1', itemId: 'req-1', optionId: 'reject-once', kind: 'permission', by: 'desktop', note: '  use the staging db  ',
+    });
+    expect(result).toMatchObject({ ok: true, value: { accepted: true, settlement: { optionId: 'reject-once', note: 'use the staging db' } } });
+    expect(state.deliverPermission).toHaveBeenCalledTimes(1);
+    expect(state.deliverText).toHaveBeenCalledTimes(1);
+    const sent = state.deliverText.mock.calls[0]?.[1];
+    expect(sent).toMatchObject({ text: 'use the staging db' });
+    expect(sent).not.toHaveProperty('steerIfBusy');
+    expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId, originalTurn);
+    expect(state.deliverPermission.mock.invocationCallOrder[0]).toBeLessThan(state.deliverText.mock.invocationCallOrder[0]!);
+    expect(state.deliverText.mock.invocationCallOrder[0]).toBeLessThan(sendNow.mock.invocationCallOrder[0]!);
   });
 
   it('投递失败时把结算放回去，并把 provider 的 code 原样带出来', async () => {
@@ -2206,6 +2228,81 @@ describe('session timeline service', () => {
       await expect(answered).resolves.toBe('withdrawn');
       const late = await service.respond({ conversationId: 'conv-1', itemId: 'agent-question:gone', kind: 'question', answers: [{ selected: [], other: '继续' }], by: 'phone' });
       expect(late).toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'cancelled' } } });
+    });
+
+    it.each([
+      ['app-install', 'acp'], ['app-install', 'pty'], ['device-capability', 'acp'], ['device-capability', 'pty'],
+    ] as const)('Deny and send on %s (%s) delivers the next message only once', async (source, runtime) => {
+      state.rows = [row({ runtime })];
+      const { timeline } = makeTimeline();
+      service.setSessionTimelineFactory(async () => timeline);
+      await service.snapshot({ conversationId: 'conv-1' });
+      state.deliverText.mockResolvedValue({ accepted: 'started' });
+      const payload = source === 'app-install' ? { request: { manifest: { name: 'Reader' } } }
+        : { group: 'sample', groupTitle: { 'en-US': 'Sample' }, action: 'sample', requester: { name: 'Agent', agentUserId: null } };
+      const options = source === 'app-install' ? ask().options : [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_always' },
+        { optionId: 'decline', name: 'Do not allow', kind: 'reject_once' },
+      ];
+      const answered = asks.ask('conv-1', { ...ask(), options, origin: { source, payload } }, {});
+      const item = timeline.getSnapshot().settlements.find(one => one.itemId === 'host-1')!;
+      const { clickHostDenial } = await import('../../../../../../../tests/support/clickHostDenial');
+      await clickHostDenial(item, runtime, 'Try another way', async answer => {
+        const result = await service.respond({ ...answer, conversationId: 'conv-1', by: 'phone' });
+        if (!result.ok) throw new Error(result.error.message);
+        return result.value;
+      });
+      expect(await settled(answered)).toEqual({ optionId: 'decline', by: 'phone' });
+      const second = await service.respond({ conversationId: 'conv-1', itemId: item.itemId, kind: 'permission', optionId: 'decline', by: 'desktop', note: 'Too late' });
+      expect(second).toMatchObject({ ok: true, value: { accepted: false } });
+      expect(state.deliverText).toHaveBeenCalledTimes(1);
+      const sent = state.deliverText.mock.calls[0]?.[1];
+      expect(sent).toMatchObject({ text: 'Try another way', afterTurn: true });
+      expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId, runtime === 'acp' ? originalTurn : undefined);
+    });
+
+    it('a lost cancel acknowledgement after admission does not reject or replay the note', async () => {
+      const { timeline } = makeTimeline();
+      service.setSessionTimelineFactory(async () => timeline);
+      await service.snapshot({ conversationId: 'conv-1' });
+      const answered = asks.ask('conv-1', ask(), {});
+      state.deliverText.mockResolvedValue({ accepted: 'queued' });
+      sendNow.mockRejectedValueOnce(new Error('lost interrupt ACK'));
+      const input = { conversationId: 'conv-1', itemId: 'host-1', optionId: 'decline', kind: 'permission', by: 'desktop', note: 'next' } as const;
+      expect(await service.respond(input)).toMatchObject({ ok: true, value: { accepted: true } });
+      await answered;
+      expect(await service.respond(input)).toMatchObject({ ok: true, value: { accepted: false } });
+      expect(state.deliverText).toHaveBeenCalledOnce();
+    });
+
+    it.each(['rejected', 'uncertain', 'confirmed'] as const)('preserves note admission on the phone: %s', async outcome => {
+      const { timeline } = makeTimeline();
+      service.setSessionTimelineFactory(async () => timeline);
+      await service.snapshot({ conversationId: 'conv-1' });
+      const answered = asks.ask('conv-1', { ...ask(), origin: { source: 'app-install', payload: { request: { manifest: { name: 'Reader' } } } } }, {});
+      const item = timeline.getSnapshot().settlements.find(one => one.itemId === 'host-1')!;
+      state.deliverText.mockImplementationOnce(async (_, input) => {
+        if (outcome === 'confirmed') state.acceptedMessage.mockReturnValue({
+          id: input.clientMessageId, sessionId: 'conv-1', sender: 'user', content: '/clear', metadata: JSON.stringify({ kind: 'session-direct' }),
+        });
+        throw new SessionInputAdmissionError('no reply', outcome === 'rejected' ? 'rejected' : 'uncertain');
+      });
+      const restore = vi.fn();
+      let code: string | undefined;
+      const { clickHostDenial } = await import('../../../../../../../tests/support/clickHostDenial');
+      await clickHostDenial(item, 'acp', '/clear', async answer => {
+        const result = await service.respond({ ...answer, conversationId: 'conv-1', by: 'phone' });
+        if (!result.ok) {
+          code = result.error.code;
+          throw Object.assign(new Error(result.error.message), { code });
+        }
+        return result.value;
+      }, restore);
+      expect(await settled(answered)).toEqual({ optionId: 'decline', by: 'phone' });
+      expect(state.deliverText).toHaveBeenCalledTimes(1);
+      expect(code).toBe(outcome === 'confirmed' ? undefined : outcome === 'rejected' ? 'note_not_sent' : 'note_uncertain');
+      if (outcome === 'rejected') expect(restore).toHaveBeenCalledExactlyOnceWith('/clear');
+      else expect(restore).not.toHaveBeenCalled();
     });
 
     it('a terminal session too: on its timeline, answered there, handed to the host — never to a runtime', async () => {

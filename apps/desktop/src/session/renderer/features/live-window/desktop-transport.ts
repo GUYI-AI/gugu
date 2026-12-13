@@ -42,7 +42,7 @@ export function desktopLiveWindowTransport(deviceId: string | null): LiveWindowT
 }
 
 /**
- * The tab beside the conversation that shows a desktop source. On this computer Browser Use's page is a real browser tab
+ * The tab beside the conversation that shows a desktop source. On this computer a task's web page is a real browser tab
  * and Computer Use is its App tab; a task on another machine has neither here, so its page is that machine's task-page tab
  * and its computer is the conversation's own picture, the one the small window draws, placed in a tab.
  */

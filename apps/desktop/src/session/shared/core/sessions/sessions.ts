@@ -161,7 +161,7 @@ export type SessionMessage = {
  * editing it there (nothing goes until they finish). steerIfBusy: sent to go in while the agent works, as the sender asked
  * (a message that `waits` was not let in). sentNow: the person sent the waiting one now. */
 export type SessionMessageDelivery = { queue: true; steerIfBusy?: true; waits?: true; sentNow?: true; queueEdit?: import('@gugu/session-core/acp/client').QueuedPromptEdit;
-  coalesceKey?: string; origin?: 'manual'; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[];
+  afterTurn?: true; coalesceKey?: string; origin?: 'manual'; attachments?: import('@gugu/session-core/acp/client').PromptAttachment[];
   annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]; pictureSizes?: import('@gugu/session-core/acp/client').PromptInput['pictureSizes'] };
 
 export type PendingRestart = {
@@ -189,6 +189,8 @@ export type Session = {
   resume?: boolean;
   /** 咕咕的权限档;缺席(导入的会话)按编辑档(`resolveSessionPermissionMode`)。 */
   permissionMode?: GuguPermissionMode;
+  /** Planning (`/plan`) over `permissionMode`; leaving plan returns to that tier. ACP only. */
+  planMode?: boolean;
   /**
    * The agent-facing session identifier. Null / absent means the conversation has never spawned.
    * For providers that accept a supplied id (most PTY), this is set to conversation.id before

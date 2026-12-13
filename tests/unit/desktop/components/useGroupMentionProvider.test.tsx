@@ -6,15 +6,16 @@ import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import type { MentionItem } from '@gugu/session-ui/react/components'
 import { useGroupMentionProvider } from '@/components/chat/useGroupMentionProvider'
 import { MENTION_ALL_USER_ID } from '@/lib/mention'
+import { contactsService } from '@/lib/contacts'
+import { followRendererSession, queryClient } from '@/lib/replica'
+import { holdContacts } from '../../../support/testHarness'
 
 const io = vi.hoisted(() => ({
   resolveSession: vi.fn<(id: string) => Promise<MentionItem | null>>(),
   creationTools: new Map(),
-  contacts: [{ id: 'person', alias: 'Pilot' }],
   store: { chats: [{ id: 'topic', avatar: null, source_chat_id: 'group' }], identitiesById: {} },
 }))
 
-vi.mock('@/store/contactsContext', () => ({ useContactsStore: () => ({ contacts: io.contacts }) }))
 vi.mock('@/store/chatContext', () => ({
   useChatStoreSelect: (pick: (store: typeof io.store) => unknown) => pick(io.store),
 }))
@@ -62,6 +63,8 @@ async function render(overrides: Partial<ProviderProps> = {}) {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   io.resolveSession.mockReset().mockResolvedValue(null)
+  followRendererSession('SIGNED_IN', 'self')
+  holdContacts('self', [{ id: 'person', display_name: 'Alice', avatar: null, alias: 'Pilot' }])
 })
 afterEach(async () => {
   await act(async () => { root?.unmount() })
@@ -85,6 +88,17 @@ describe('useGroupMentionProvider', () => {
     expect(everyone).toMatchObject({ id: MENTION_ALL_USER_ID, name: 'composer.mentionAll' })
     expect(pickOf(everyone)).toBeNull()
     expect(mentionProvider.isQueryActive('Pilot ')).toBe(false)
+  })
+
+  it('my names for people not read yet: the members are offered all the same, by their own names, and the names are asked for once', async () => {
+    queryClient.clear()
+    const read = vi.spyOn(contactsService, 'getContactAliases').mockReturnValue(new Promise(() => {}))
+    await render()
+    expect(read).not.toHaveBeenCalled()
+    expect((await getProvider().mentionProvider.search('Ali')).map(item => item.id)).toEqual(['person'])
+    await getProvider().mentionProvider.search('')
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+    read.mockRestore()
   })
 
   it('keeps search closed when mentions are disabled or the surface is outside a group', async () => {

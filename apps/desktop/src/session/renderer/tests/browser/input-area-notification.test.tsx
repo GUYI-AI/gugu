@@ -1,6 +1,7 @@
 import { onlineManager } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { ComposerNotificationControl } from '@/components/chat/ComposerNotificationControl'
 import { notificationAudience } from '@/components/chat/notificationAudience'
 import { composerCitedEditors } from '@/lib/citedFileEditors'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
@@ -16,8 +17,11 @@ import { writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink'
 import type { Session } from '@supabase/supabase-js'
 import type { ChatMessageComposerProps } from '@/components/chat/chatComposerModels'
-import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { ChatStoreProvider, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore } from '@/store/chatContext'
+import { chatStore, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { writeComposer } from '../../../../../../../tests/support/composerEditor'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { answerRest } from '../../../../../../../tests/support/answerRest'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
@@ -27,8 +31,7 @@ import '@/mobile/phone-look.css'
 
 const members = Array.from({ length: 7 }, (_, i) => ({ id: `notification-agent-${i}`, name: `Agent ${i}`, type: 'agent' as const }))
 const agents: GroupAgentItem[] = members.map(member => ({ id: member.id, type: 'agent', role: 'member', account_status: 'active',
-  listen_mode: 'active', client: null, model_source: null, tools: [], permission_scope: null,
-  current_task_id: null, current_task_title: null, last_action: null, last_active_at: null }))
+  listen_mode: 'active', }))
 let harness: ReturnType<typeof createReactHarness>
 let preferences: ReturnType<typeof readDevicePreferences>
 const send = vi.fn<ChatMessageComposerProps['onSend']>(async () => {})
@@ -44,6 +47,7 @@ vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await origina
     return { user_id: userId, scope, config: account.row, version: account.writes.length }
   } }))
 
+answerRest({ contact_overrides: () => [], 'rpc/get_agent_presence_batch': () => ({ results: {} }) })
 // Presentation fixture: the backend contract tests compare these IDs with recorded calls and wakes.
 const audienceRpc = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase', async original => ({
@@ -51,8 +55,7 @@ vi.mock('@/lib/supabase', async original => ({
   chatDb: { rpc: audienceRpc },
 }))
 
-async function mount(roster: GroupAgentItem[] | null = agents, quote?: ChatMessageComposerProps['quoteContent'],
-  props?: Pick<ChatMessageComposerProps, 'chatId' | 'onSendAttachments' | 'groupMembers' | 'signedPhoneGroup'>) {
+function mockAudience(roster: GroupAgentItem[] | null) {
   const active = roster?.filter(agent => agent.listen_mode === 'active').map(agent => agent.id) ?? []
   audienceRpc.mockImplementation((name: string, args: { p_to_user_ids: string[] | null; p_reply_to_message_id: string | null; p_item_id: string }) => {
     if (name === 'workspace_get_as') return { select: () => ({ single: () => readEditors(args.p_item_id) }) }
@@ -62,6 +65,11 @@ async function mount(roster: GroupAgentItem[] | null = agents, quote?: ChatMessa
       activeIds: active, agentIds: members.map(member => member.id), rawActiveCount: active.length,
       blockedCount: 0, recipientIds: addressed ?? active }, error: null })
   })
+}
+
+async function mount(roster: GroupAgentItem[] | null = agents, quote?: ChatMessageComposerProps['quoteContent'],
+  props?: Pick<ChatMessageComposerProps, 'chatId' | 'onSendAttachments' | 'groupMembers' | 'signedPhoneGroup'>) {
+  mockAudience(roster)
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider><ChatMessageComposer chatId="notification-room" currentUserId="user-1"
     isGroupChat groupMembers={members} groupAgents={roster} quoteContent={quote} onSend={send} {...props} /></LocalizationProvider></ThemeProvider>)
 }
@@ -88,6 +96,26 @@ afterEach(() => {
   harness.cleanup(); writeDevicePreferences(preferences)
   publishRendererSession('SIGNED_OUT', null)
   document.documentElement.removeAttribute('data-phone-shell')
+})
+
+vi.mock('@/components/chat/ComposerNotificationControl', async original => {
+  const actual = await original<typeof import('@/components/chat/ComposerNotificationControl')>()
+  return { ...actual, ComposerNotificationControl: vi.fn(actual.ComposerNotificationControl) }
+})
+
+it('keeps ordinary typing out of the recipient control but updates a typed mention', async () => {
+  await mount()
+  await type('hello')
+  await until('the normal audience is visible', () => page.getByTestId('composer-notification').elements().length === 1)
+  vi.mocked(ComposerNotificationControl).mockClear()
+  await userEvent.keyboard(' world')
+  expect(ComposerNotificationControl).not.toHaveBeenCalled()
+  await userEvent.keyboard(' @Agent 2 ')
+  await until('the named recipient appears', () => label().textContent?.includes('Agent 2') === true)
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await until('the complete draft was sent', () => send.mock.calls.length === 1)
+  expect(send.mock.calls[0][0]).toBe('hello world @Agent 2')
+  expect(send.mock.calls[0][1]?.toUserIds).toEqual([members[2].id])
 })
 
 it('shows nothing before input or while the roster is unread', async () => {
@@ -514,6 +542,36 @@ it('does not defer an uncached cited-file send until the browser is back online'
   } finally { settle(reply); diagnostic.mockRestore(); onlineManager.setOnline(true) }
 })
 
+it('keeps the other chat’s draft when a file author lookup finishes after switching chats', async () => {
+  mockAudience(agents)
+  const lookup = Promise.withResolvers<Awaited<ReturnType<typeof readEditors>>>()
+  readEditors.mockReturnValue(lookup.promise)
+  function Room({ chatId }: { chatId: string }) {
+    const drafts = { ...useTextDraftStore(), ...useDraftMentionsStore(), ...useDraftAttachmentsStore() }
+    return <ChatStoreProvider value={chatStore(drafts)}><ChatMessageComposer chatId={chatId} currentUserId="user-1"
+      isGroupChat groupMembers={members} groupAgents={agents} onSend={send} /></ChatStoreProvider>
+  }
+  const open = (chatId: string) => renderWithAppProviders(harness,
+    <ThemeProvider><LocalizationProvider><Room chatId={chatId} /></LocalizationProvider></ThemeProvider>)
+  const original = `Review @[plan.md](${groupFileLink(fileId)})`
+  await open('chat-a')
+  writeComposer(page.getByTestId('chat-composer').element(), original)
+  await until('file lookup started', () => readEditors.mock.calls.length === 1)
+  await sendButton().click()
+  expect(send).not.toHaveBeenCalled()
+  await open('chat-b')
+  const input = await type('only for B')
+  expect(input.element().textContent).toBe('only for B')
+  lookup.resolve({ data: { created_by: members[2].id, updated_by: 'user-1' }, error: null })
+  await until('the original send settled', () => send.mock.calls.length === 1 && !!harness.container.querySelector('[data-sending=false]'))
+  expect(send.mock.calls[0]).toMatchObject([original, { toUserIds: [members[2].id] }])
+  expect(input.element().textContent).toBe('only for B')
+  await open('chat-a')
+  expect(input.element().textContent).toBe('')
+  await open('chat-b')
+  expect(input.element().textContent).toBe('only for B')
+})
+
 const evidence = import.meta.env.VITE_COMPOSER_ADDRESS_CAPTURE
 if (evidence) for (const [width, height] of [[1440, 900], [390, 844]]) for (const theme of ['light', 'dark'] as const) {
   for (const subject of ['attachment', 'file-comment'] as const) {
@@ -535,3 +593,14 @@ if (evidence) for (const [width, height] of [[1440, 900], [390, 844]]) for (cons
     })
   }
 }
+
+it('removes whitespace when sending an attachment without a caption', async () => {
+  await beginDraft('attachment-spaces')
+  const input = await type('   ')
+  expect(input.element().textContent).toHaveLength(3)
+  addAttachment(new File(['a'], 'plan.txt', { type: 'text/plain' }))
+  await sendButton().click()
+  await until('file sent', () => attach.mock.calls.length === 1)
+  expect(attach.mock.calls[0][1]?.caption).toBeUndefined()
+  expect(input.element().textContent).toBe('')
+})

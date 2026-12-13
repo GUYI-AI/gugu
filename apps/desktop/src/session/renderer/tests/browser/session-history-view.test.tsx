@@ -665,6 +665,8 @@ describe('会话历史(按目录分节)核心合同', () => {
     (first.element() as HTMLElement).click();
     await expect.element(screen.getByTestId('session-history-detail')).toBeVisible();
     await expect.element(screen.getByTestId('session-history-detail').getByText('sess-zebra-42')).toBeVisible();
+    await expect.element(screen.getByTestId('session-history-detail').getByText('会话 ID', { exact: true })).toBeVisible();
+    await expect.element(screen.getByTestId('session-history-search')).toHaveAttribute('placeholder', '搜索智能体或会话 ID');
     (first.element() as HTMLElement).click();
     await vi.waitFor(() => expect(screen.getByTestId('session-history-detail').all()).toHaveLength(0));
 

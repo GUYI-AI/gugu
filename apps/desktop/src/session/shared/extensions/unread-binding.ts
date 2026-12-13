@@ -6,54 +6,24 @@ import type { AppFileEntry } from './app-runtime-protocol';
  * conversation for. `files` (API 40): list and read that conversation's chat-folder files, read only. `draft` (API 40):
  * put words into that conversation's composer; the person sends them, or not. Each extra action is its own capability,
  * consented and withdrawn on its own (`BINDING_ACTION_CAPABILITY`), from the API version it came in
- * (`BINDING_ACTION_API_VERSION`). `surface` (API 41, #1925): the App's main page is shown beside that conversation, which
- * the host draws natively (`contributes.conversationSurface`); the App learns only whether it is shown and whether its panel
- * is collapsed. The personal assistant's actions (resources, its status and pages, voice notes) retired with it
- * (retired-words.ts).
+ * (`BINDING_ACTION_API_VERSION`).
  */
 // #1928 (API 43, bound-schedules.ts): `schedules` / `schedules:control`, the schedules of the agent the conversation is with.
-export const CONVERSATION_BINDING_ACTIONS = ['unread', 'files', 'draft', 'surface', 'schedules', 'schedules:control'] as const;
+export const CONVERSATION_BINDING_ACTIONS = ['unread', 'files', 'draft', 'schedules', 'schedules:control'] as const;
 export type ConversationBindingAction = (typeof CONVERSATION_BINDING_ACTIONS)[number];
 export const BINDING_ACTION_CAPABILITY = {
-  unread: 'chat:unread', files: 'chat:files', draft: 'chat:draft', surface: 'chat:surface',
+  unread: 'chat:unread', files: 'chat:files', draft: 'chat:draft',
   schedules: 'chat:schedules', 'schedules:control': 'chat:schedules:control',
 } as const;
 /** The first App API that lets a binding declare more than `unread`. */
 const BINDING_ACTIONS_API_VERSION = 40;
-/** The first App API of each action beyond `unread` (40 files and draft, 41 surface, 43 schedules). */
+/** The first App API of each action beyond `unread` (40 files and draft, 43 schedules). */
 export const BINDING_ACTION_API_VERSION = {
   files: BINDING_ACTIONS_API_VERSION, draft: BINDING_ACTIONS_API_VERSION,
-  surface: 41,
   // bound-schedules.ts's BOUND_SCHEDULES_API_VERSION (it imports BINDING_NAME from here, so not imported back).
   schedules: 43, 'schedules:control': 43,
 } as const satisfies Record<Exclude<ConversationBindingAction, 'unread'>, number>;
 export const BINDING_NAME = /^[a-z][a-z0-9-]{0,47}$/;
-
-/**
- * Where the main page goes beside the bound conversation (#1925). One layout only: the conversation is the main column and
- * the page is the collapsible panel on its right, the frame the built-in assistant page draws.
- */
-export const CONVERSATION_SURFACE_PLACEMENTS = ['side-panel'] as const;
-
-
-/**
- * The top-right corner of the App's page that the host's 收起面板 control covers while the panel is open (#1925): `right`
- * px in from the page's right edge, `top` px down from its top, the control centred in that band — the built-in assistant
- * panel's top row (52px high, its control 16px in from the edge). The same at every panel width. A page drawing its own top
- * row (its name, its tabs) lines up with the built-in by making that row `top` px high and keeping `right` px clear.
- */
-export const CONVERSATION_SURFACE_PANEL_INSET: Readonly<{ top: number; right: number }> = Object.freeze({ top: 52, right: 48 });
-
-
-/**
- * `gugu.bindings.surface(name)` (41, `chat:surface`): whether the bound conversation is drawn beside this page now, in the
- * `side-panel` layout — whether this page's panel is collapsed, and the corner of the page the host's control covers
- * (`panel.inset`).
- * `unbound` says only that it is not: no chosen conversation, the grant withdrawn, the account switched or out of it, or
- * the page shown elsewhere. Never the chat, its messages or its people.
- */
-export type AppBindingSurface = { name: string; state: 'unbound' }
-  | { name: string; state: 'bound'; layout: 'side-panel'; panel: { collapsed: boolean; inset: { top: number; right: number } } };
 
 /** A stored target is host data and never part of the App's answer. */
 export const storedUnreadBindingSchema = z.strictObject({
@@ -63,13 +33,6 @@ export const storedUnreadBindingSchema = z.strictObject({
   handle: z.string().uuid(),
 });
 export type StoredUnreadBinding = z.infer<typeof storedUnreadBindingSchema>;
-/**
- * #1925 A binding the trusted window may draw beside the App's page, with `authority`: host data that stays the same while
- * this App's installation, switch, grants, selection and the account do, and is new once any of them changed.
- */
-export type GrantedSurfaceBinding = StoredUnreadBinding & {
-  authority: string;
-};
 export type AppUnreadBinding = { name: string; state: 'unbound'; actions: readonly ConversationBindingAction[] }
   | { name: string; state: 'bound'; handle: string; actions: readonly ConversationBindingAction[] };
 

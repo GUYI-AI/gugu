@@ -195,6 +195,37 @@ it('asks before shell commands in OpenCode’s plan tier, as in edit', () => {
   }
 });
 
+describe.each(['acp', 'tui'] as const)('OpenCode own mode on %s', surface => {
+  const native = {
+    permission: { edit: 'deny' },
+    agent: { general: { permission: { bash: 'ask' } }, explore: { permission: { read: 'deny' } } },
+  };
+  it.each([{}, native])('preserves native OpenCode permissions: %j', settings => {
+    const input = bundle();
+    input.env = { ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(settings) };
+    const { env } = pluginRegistry.get('opencode')!.behavior.sessionBundle!
+      .materialize({ surface, lifecycle: 'fresh', cwd: CWD, harnessVersion: '1.19.6' }, { ...input, autonomy: { permissionMode: 'own' } });
+    const { permission, agent } = JSON.parse(env.OPENCODE_CONFIG_CONTENT!);
+    expect({ permission, agent }).toEqual(settings);
+  });
+});
+
+it('denies what OpenCode 1.x would ask for in a subagent, and leaves 2.x and full access alone', () => {
+  const agents = (harnessVersion: string, permissionMode: 'edit' | 'full-access', surface: 'acp' | 'tui' = 'acp') => {
+    const { env } = pluginRegistry.get('opencode')!.behavior.sessionBundle!
+      .materialize({ surface, lifecycle: 'fresh', cwd: CWD, harnessVersion }, { ...bundle(), autonomy: { permissionMode } });
+    return JSON.parse(env.OPENCODE_CONFIG_CONTENT!).agent;
+  };
+  expect(agents('1.19.6', 'edit')).toMatchObject({
+    general: { description: expect.stringContaining('OpenCode 2.x'), permission: { bash: 'deny', read: { '*.env': 'deny' } } },
+    explore: { permission: { bash: 'deny' } },
+  });
+  for (const other of [agents('2.4.3', 'edit'), agents('1.19.6', 'full-access'), agents('1.19.6', 'edit', 'tui')]) {
+    expect(other).not.toHaveProperty('general');
+    expect(other).not.toHaveProperty('explore');
+  }
+});
+
 describe.each([
   ['opencode', 'OPENCODE_CONFIG_CONTENT', 'task', ['plan', 'build']],
   ['mimocode', 'MIMOCODE_CONFIG_CONTENT', 'actor', ['plan', 'build']],
@@ -230,5 +261,41 @@ describe.each([
       expect(agent['full-access']).toMatchObject({ mode: 'primary', hidden: true });
       expect(agent['full-access']).not.toHaveProperty('permission');
     }
+  });
+});
+
+describe('approval tier boundaries after the plan migration', () => {
+  const build = (id: string, surface: HarnessSessionSurface, permissionMode: 'read-only' | 'edit' | 'full-access') =>
+    pluginRegistry.get(id)!.behavior.sessionBundle!
+      .materialize({ surface, lifecycle: 'fresh', cwd: CWD }, { ...bundle(), autonomy: { permissionMode } });
+
+  it('does not run a saved Kilo read-only session as the writable code agent', () => {
+    expect(build('kilocode', 'acp', 'read-only').sessionCreatePatch).toEqual({ agent: 'ask' });
+    expect(build('kilocode', 'acp', 'full-access').sessionCreatePatch).toEqual({ agent: 'full-access' });
+    for (const tier of ['read-only', 'full-access'] as const) {
+      const config = JSON.parse(build('kilocode', 'acp', tier).env.KILO_CONFIG_CONTENT!);
+      expect(config.agent.ask.permission).toMatchObject({ edit: 'deny', notebook_edit: 'deny' });
+      expect(config.agent['full-access'].permission).toMatchObject({ '*': 'allow' });
+    }
+  });
+
+  it('asks before OpenCode edits on both legs, including the return from Full', () => {
+    for (const surface of ['tui', 'acp'] as const) {
+      const config = JSON.parse(build('opencode', surface, 'read-only').env.OPENCODE_CONFIG_CONTENT!);
+      expect(config.permission).toMatchObject({ edit: 'ask', bash: 'ask' });
+    }
+    const full = JSON.parse(build('opencode', 'acp', 'full-access').env.OPENCODE_CONFIG_CONTENT!);
+    expect(full.permission).toBe('allow');
+    expect(full.agent.build.permission).toMatchObject({ edit: 'ask', task: 'deny' });
+  });
+
+  it('keeps the native MiMo modes and the current Full IDs of Kimi and CodeBuddy', () => {
+    const modes = (id: string) => {
+      const approval = pluginRegistry.get(id)!.capabilities.autoApprove;
+      return approval.kind === 'supported' ? approval.modes : undefined;
+    };
+    expect(modes('mimocode')).toEqual({ plan: { id: 'plan' }, edit: { id: 'build' }, 'full-access': { id: 'full-access' } });
+    expect(modes('kimi')?.['full-access']?.id).toBe('auto');
+    expect(modes('codebuddy')?.['full-access']?.id).toBe('fullAccess');
   });
 });

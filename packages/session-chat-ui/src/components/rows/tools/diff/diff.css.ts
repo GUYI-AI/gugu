@@ -82,7 +82,7 @@ export const diffDelsCount = style({
   fontSize: vars.typeBodyFontSize,
 });
 /**
- * 行尾那一组(失败原因 / 失败记号 / 等授权记号)的第一个靠右。
+ * 失败原因靠右；没有原因时，失败记号靠右。
  *
  * ❌ 用一个 `flex: 1` 的空格把它们顶过去:失败原因那颗片会长进剩下的地方(`givesWayFirst`),
  * 和空格各分一半 —— 原因在半行处就被截,旁边空着半行(#7316)。auto 外边距只拿伸缩分完之后剩下的,
@@ -93,12 +93,6 @@ const diffStatusIcon = style({
   display: 'flex',
   flexShrink: 0,
 });
-export const diffPermissionIcon = style([
-  diffStatusIcon,
-  {
-    color: vars.fgPermission,
-  },
-]);
 export const diffErrorIcon = style([
   diffStatusIcon,
   {

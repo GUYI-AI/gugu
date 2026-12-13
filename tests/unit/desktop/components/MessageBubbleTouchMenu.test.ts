@@ -302,10 +302,12 @@ describe('MessageBubble touch menu', () => {
   it.each([true, false])('offers no keep or make-temporary on one\'s own file: the file\'s details set how long it is kept (mobile=%s)', async compactMobile => {
     // Control (the parent commit 8ae201b8a): 「设为临时」「持续保存」 sat between 「多选」 and 「删除」 (owner: users cannot tell what they mean).
     await renderMessage(undefined, compactMobile, vi.fn(), { content: '[附件] notes.txt (text/plain)\n[Size] 12\n[Kind] file', file: { id: '12345678-1234-1234-1234-123456789abc' }, isMine: true, onEnterSelectMode: vi.fn() })
-    if (compactMobile) await longPress()
+    // Download is offered only on a press on the file itself.
+    const file = messageBubble().querySelector<HTMLElement>('[data-message-file]')!
+    if (compactMobile) await longPress(file)
     else {
+      await act(async () => { file.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 2 })) })
       await contextMenu()
-      await clickElement(document.querySelector('[data-testid="message-action-more"]')!)
     }
     expect(actionKeys()).toContain('download')
     expect(actionKeys().filter((key) => key.startsWith('keep'))).toEqual([])
@@ -443,7 +445,7 @@ describe('MessageBubble touch menu', () => {
     expect(tokensCss).toMatch(/--font-prose-phone:\s*calc\(15px \* var\(--text-scale, 1\)\)/)
     expect(tokensCss).toMatch(/--lh-prose-phone:\s*calc\(20px \* var\(--text-scale, 1\)\)/)
     expect(bubbleColumn?.style.maxWidth).toBe('calc(100% - 90px)')
-    expect(bubble.style.padding).toBe('calc(6px + var(--message-density-padding, 0px)) calc(10px + var(--message-density-padding, 0px))')
+    expect(bubble.style.padding).toBe('6px 10px')
     // 名字在气泡第一行,比正文小一号(14/20);时间是标注那一档(12/18)。
     expect(bubble.contains(sender), 'the sender name sits inside the bubble').toBe(true)
     expect(sender?.classList.contains('msg-sender')).toBe(true)

@@ -1,0 +1,203 @@
+import { act } from 'react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import type { FileProgress } from '@gugu/core/shared/fileResolver'
+import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract'
+import { bytesToBase64 } from '@shared/lib/base64'
+import { readWorkspaceFileBytes } from '@renderer/features/sessions/workspace-backend/read-workspace-bytes'
+import { MessageFilePreview } from '@/components/chat/MessageFilePreview'
+import { getLocaleSnapshot, setLocalePreference } from '@/i18n'
+import { iosPlatform } from '@/platform/ios'
+import { webPlatform } from '@/platform/web'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@/i18n/registerMessagingCatalog'
+import '@/styles/tokens.css'
+
+const externalFileOpen = vi.hoisted(() => ({ value: true }))
+vi.mock('@/platform', async original => {
+  const { platform } = await original<typeof import('@/platform')>()
+  return { platform: { ...platform, capabilities: { ...platform.capabilities, get externalFileOpen() { return externalFileOpen.value } } } }
+})
+
+const readChunk = vi.hoisted(() => vi.fn())
+vi.mock('@renderer/features/sessions/workspace-backend/workspace-backend', async original => ({
+  ...await original<object>(), workspaceRpc: () => ({ files: { readChunk } }),
+}))
+
+const resolve = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/fileAccess', async original => ({
+  ...await original<object>(), mainKeepsFiles: true, fileReader: () => ({ accountId: 'test' }), resolveFile: resolve,
+  knownFileRecord: async () => null,
+  fileMetadata: async () => ({ status: 'ready', revision: { source: 'managed-object', sha256: null, file_name: 'notes.txt', content_type: 'text/plain', size_bytes: size } }),
+}))
+
+let host: ReturnType<typeof createReactHarness>
+const locale = getLocaleSnapshot().preference
+const loading = () => host.container.querySelector('[data-testid="message-file-preview-loading"]')
+const bar = () => host.container.querySelector('progress')
+const size = 3_879_731
+
+afterEach(() => {
+  host?.cleanup()
+  resolve.mockReset()
+  readChunk.mockReset()
+  externalFileOpen.value = webPlatform.capabilities.externalFileOpen
+  setLocalePreference(locale)
+})
+
+async function show(width: number, video = true, bytes = size) {
+  await page.viewport(width, 740)
+  const mobile = width === 375
+  setLocalePreference(mobile ? 'zh-CN' : 'en-US')
+  host = createReactHarness()
+  const file = { kind: 'file' as const, fileName: video ? 'Project walkthrough.mp4' : 'Readme.txt',
+    mimeType: video ? 'video/mp4' : 'text/plain', sizeBytes: bytes, source: { kind: 'message' as const, messageId: 'm' } }
+  const preview = <MessageFilePreview fill file={file} mobile={mobile} onClose={() => {}} />
+  await renderWithAppProviders(host, preview)
+}
+
+// Yield individual chunks from the file provider. No progress can advance while the reader has no new bytes.
+function transfer(total: number) {
+  let input: ReadableStreamDefaultController<Uint8Array>
+  const stream = new ReadableStream<Uint8Array>({ start(controller) { input = controller } })
+  const revision = { source: 'local', content_type: 'video/mp4', sha256: null }
+  let done = 0
+  resolve.mockImplementation((_ref, _actor, options: { progress?: FileProgress }) => ({
+    status: 'ready', revision, dispose: async () => {},
+    async *stream() {
+      const reader = stream.getReader()
+      for (;;) {
+        const chunk = await reader.read()
+        if (chunk.done) return
+        done += chunk.value.byteLength
+        options.progress?.(done, total)
+        yield chunk.value
+      }
+    },
+  }))
+  return async (length: number) => {
+    expect(stream.locked).toBe(true)
+    const received = done + length
+    await act(async () => { input.enqueue(new Uint8Array(length)); await until('provider emitted the bytes', () => done === received) })
+  }
+}
+
+it.each([1100, 375])('reports bytes, not a guessed total, while reading a video at %ipx', async width => {
+  const receive = transfer(size)
+  await show(width)
+  await until('slow read is visible', () => !!loading()?.textContent || !!host.container.querySelector('[role="alert"]'))
+  const waiting = loading()?.textContent
+  expect(bar()).toBeNull()
+  await receive(512 * 1024)
+  const first = loading()?.textContent
+  expect(bar()?.value).toBeCloseTo(512 * 1024 / size)
+  await receive(512 * 1024)
+  expect(bar()?.value).toBeCloseTo(1024 * 1024 / size)
+  expect.soft(waiting).toContain('3.7 MB')
+  expect.soft(first).toContain('512.0 KB')
+  expect(loading()?.textContent).toContain('1.0 MB / 3.7 MB')
+})
+
+it.each([1100, 375])('does not invent a percentage with no total at %ipx', async width => {
+  const receive = transfer(0)
+  await show(width, true, 0)
+  await until('slow read is visible', () => !!loading()?.textContent || !!host.container.querySelector('[role="alert"]'))
+  await receive(512 * 1024)
+  expect(bar()).toBeNull()
+  expect(loading()?.textContent).not.toContain('%')
+  expect(loading()?.textContent).toContain('512.0 KB')
+})
+
+it.each([1100, 375])('explains a failed transfer and retries on request at %ipx', async width => {
+  resolve.mockRejectedValue(Object.assign(new Error('private response'), { status: 503 }))
+  await show(width, false, 0)
+  const alert = () => host.container.querySelector('[role="alert"]')
+  await until('automatic retries exhausted', () => !!alert())
+  const reason = alert()?.textContent
+  resolve.mockResolvedValue({ status: 'ready', revision: { sha256: null, content_type: 'text/plain' },
+    async *stream() { yield new TextEncoder().encode('recovered') }, dispose: async () => {} })
+  expect(resolve).toHaveBeenCalledTimes(4)
+  await page.getByRole('button', { name: width === 375 ? '重新读取' : 'Read again' }).click()
+  await until('new bytes shown', () => !!host.container.textContent?.includes('recovered'))
+  expect(alert()).toBeNull()
+  expect(reason).not.toContain('private response')
+  expect(reason).toContain(width === 375 ? '服务暂时不可用' : 'service is temporarily unavailable')
+})
+
+it('keeps signed video playback on the range path without reporting unobserved bytes', async () => {
+  const address = Promise.withResolvers<{ url: string; expiresAt: number }>()
+  const release = vi.fn(async () => {})
+  resolve.mockResolvedValue({ status: 'ready', revision: { source: 'managed-object', sha256: null },
+    content: () => address.promise, dispose: release })
+  await show(1100)
+  await until('waiting for playback address', () => !!loading()?.textContent)
+  const waiting = loading()?.textContent
+  expect(bar()).toBeNull()
+  await host.render(null)
+  await act(async () => { address.resolve({ url: 'about:blank', expiresAt: Infinity }) })
+  await until('late video address released', () => release.mock.calls.length === 1)
+  expect(resolve).toHaveBeenCalledTimes(1)
+  expect(waiting).toContain('Preparing')
+  expect(waiting).not.toContain('0 B')
+})
+
+it.each(['web', 'ios'] as const)('keeps byte progress and honors external-open capability on %s', async device => {
+  // Keep the visible preview layout identical so the capability, not the layout, decides the action.
+  const canOpen = device === 'ios' ? iosPlatform.capabilities.externalFileOpen : webPlatform.capabilities.externalFileOpen
+  expect(canOpen).toBe(device === 'web')
+  externalFileOpen.value = canOpen
+  const receive = transfer(size)
+  await show(1100)
+  const external = page.getByRole('button', { name: 'Open externally', exact: true })
+  await until('slow read is visible', () => !!loading()?.textContent)
+  await receive(512 * 1024)
+  expect(bar()?.value).toBeCloseTo(512 * 1024 / size)
+  expect(loading()?.textContent).toContain('512.0 KB')
+  expect(external.elements()).toHaveLength(canOpen ? 1 : 0)
+})
+
+it('ignores late workspace chunks both during backoff and after the next attempt starts', async () => {
+  await page.viewport(1100, 740)
+  setLocalePreference('en-US')
+  host = createReactHarness()
+  const bytes = new Uint8Array(REMOTE_WORKSPACE_CHUNK_BYTES)
+  const first = { size: 4 * bytes.length, etag: 'v1', bytes, ms: 1 }
+  const reply = { success: true, data: { size: first.size, etag: first.etag, data: bytesToBase64(bytes) } }
+  const late = Promise.withResolvers<typeof reply>()
+  const later = Promise.withResolvers<typeof reply>()
+  readChunk.mockRejectedValueOnce(new Error('interrupted')).mockReturnValueOnce(late.promise)
+    .mockReturnValueOnce(later.promise).mockImplementation(() => new Promise(() => {}))
+  const read = (progress?: FileProgress) => readWorkspaceFileBytes('p', 'w', 'plan.pdf', true,
+    { reader: null, first: Promise.resolve(first) }, progress)
+  const file = { kind: 'file' as const, fileName: 'plan.pdf', mimeType: 'application/pdf', sizeBytes: first.size,
+    source: { kind: 'hosted' as const, key: 'plan', read } }
+  await renderWithAppProviders(host, <MessageFilePreview fill file={file} onClose={() => {}} />)
+  const retry = 'Trying to read the file again'
+  await until('retrying', () => !!loading()?.textContent?.includes(retry))
+  expect(readChunk).toHaveBeenCalledTimes(3)
+  await act(async () => { late.resolve(reply) })
+  const duringBackoff = loading()?.textContent
+  await until('next read shows its first chunk', () => readChunk.mock.calls.length === 6 && bar()?.value === 0.25)
+  await act(async () => { later.resolve(reply) })
+  expect.soft(duringBackoff).toContain(retry)
+  expect(bar()?.value).toBe(0.25)
+})
+
+it('shows fresh byte progress instead of the old folder error on manual retry', async () => {
+  await page.viewport(375, 740)
+  setLocalePreference('zh-CN')
+  host = createReactHarness()
+  resolve.mockRejectedValue(Object.assign(new Error('unavailable'), { status: 503 }))
+  const file = { kind: 'file' as const, fileName: 'notes.txt', mimeType: 'text/plain', sizeBytes: size,
+    source: { kind: 'item' as const, itemId: 'notes' } }
+  await renderWithAppProviders(host, <MessageFilePreview mobile fill file={file} onClose={() => {}} />)
+  const alert = () => host.container.querySelector('[role="alert"]')
+  await until('automatic retries exhausted', () => !!alert())
+  const receive = transfer(size)
+  await page.getByRole('button', { name: '重新读取' }).click()
+  await until('manual read started', () => resolve.mock.calls.length === 5)
+  await receive(512 * 1024)
+  expect(alert()).toBeNull()
+  expect(loading()?.textContent).toContain('512.0 KB')
+})

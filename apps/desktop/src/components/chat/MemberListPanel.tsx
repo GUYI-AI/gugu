@@ -1,3 +1,4 @@
+import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 // @@@5856 成员面板 —— 产品预期见 product spec「成员与响应档位」。
 //
@@ -10,11 +11,8 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 //
 // 数据与 fail-loud(❌ 不写死、❌ 不编占位值):
 //   · 名单由宿主的 groupRoster 读模型提供(hooks/useRoomCollab):已有快照先画,权威刷新不清空字段。
-//   · 引擎:权威快照的 group_agent_states.client 目前全产品没有写者(永远 null),所以引擎退回**联系人档**
-//     的 agent_type —— 与单聊头栏取引擎的来源是同一个(ChatAreaPanel「单聊 Agent 的联系人档」)。
-//     这条来源**只覆盖主人自己的 agent**:别人的 agent 不在主人通讯录里,那一格就空着。
-//   · 模型:agent presence 的 model_name(#3938,宿主按模型清单的叫法上报,别人的 agent 也读得到);
-//     group_agent_states.model_source 没有写者,❌ 再读它。模型/设备取不到 ⇒ **那一格不渲染**,让「空」看得出是空。
+//   · 引擎:agent presence 的 agent_type(@@@agent-engine,各界面同一个来源;这一行订着 presence,别人的 agent 也读得到)。presence 还没到 ⇒ 那一格空着。
+//   · 模型:agent presence 的 model_name(#3938,宿主按模型清单的叫法上报,别人的 agent 也读得到)。模型/设备取不到 ⇒ **那一格不渲染**,让「空」看得出是空。
 //     ❌ 不拿「未知引擎」「默认模型」这类占位值糊上去 —— 空得看得出是空,才知道是数据缺了。
 //   · 在线态复用 agent presence 这份现成真值(useAgentDisplayStatuses → Avatar 角标),#2178 ②。
 //     **人这一段没有在线态**:产品里压根没有「某个人在不在线」的真值(聊天列表、通讯录的绿点都只画 agent),
@@ -52,17 +50,17 @@ import type {
   ListenMode,
 } from '@gugu/core/shared/types/chat'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
-import { getAgentTypeLabel, nullableAgentType } from '@gugu/core/shared/enums/agentTypeModels'
+import { getAgentTypeLabel } from '@gugu/core/shared/enums/agentTypeModels'
 import { Avatar } from '../Avatar'
 import { AgentOwnerLabel } from '../AgentOwnerLabel'
 import { groupAgentDisplayStatus } from '../../lib/groupAgentStatus'
-import type { DisplayIdentity } from '../../lib/displayIdentity'
+import type { Identity } from '../../lib/displayIdentity'
 import { useAgentDisplayStatuses } from '../../hooks/useAgentDisplayStatus'
-import { useAgentModelNames } from '../../hooks/useAgentModelName'
+import { useReadShownProfiles } from '../../hooks/useReadShownProfiles'
+import { useAgentEngineTypes, useAgentModelNames } from '../../hooks/useAgentModelName'
 import { useShownAgentStatus } from './useAgentsOnCloudComputer'
 import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
-import { useContactsStore } from '../../store/contactsContext'
 import { useDevicesStore } from '../../store/devicesContext'
 import { agentOwnerDisplayName, toAgentProfile } from '../memberProfileModels'
 import type { UnifiedMember } from './groupMemberModels'
@@ -70,6 +68,8 @@ import { useUnifiedMembers } from './useUnifiedMembers'
 import { useListenModeEditControls } from './useListenModeEditControls'
 import { ChevronRight } from '../../lib/icons'
 import type { RoomCollabError } from '../../hooks/useRoomCollab'
+import { AwaitingNetwork } from '../connection/LinkDown'
+import { Unknown } from '../ui/Unknown'
 // gugu-dev#181「我的 agent」那一行的折叠箭头:放在计数后面,分区名留在和行、搜索、标题同一条左边线上。
 const myAgentsChevronStyle = (open: boolean): React.CSSProperties => ({
   width: 14, height: 14, flexShrink: 0, transform: open ? 'rotate(90deg)' : undefined,
@@ -161,7 +161,7 @@ function MemberRow({
   actions,
 }: {
   memberId: string
-  identity: DisplayIdentity | undefined
+  identity: Identity | undefined
   isAgent: boolean
   roleLabel: string | null
   statusBadge?: AgentDisplayStatus
@@ -231,16 +231,19 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const { t } = useTranslation('messaging')
   const { t: tContacts } = useTranslation('contacts')
   const { user } = useAuth()
-  const { identitiesById: identities } = useChatStore('identitiesById')
+  const { identitiesById: identities, profilesById } = useChatStore('identitiesById', 'profilesById')
   const { devices } = useDevicesStore()
-  const { contacts } = useContactsStore()
   // The conversation owns the roster. Opening this drawer only requests a quiet refresh.
   useEffect(() => { void load() }, [load])
 
   const agents = useMemo<GroupAgentItem[]>(() => snapshot?.agents ?? [], [snapshot])
   const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents])
+  // Where somebody else's agent lives is in its profile: read as the panel opens (@@@profile-read-on-show).
+  const othersAgents = useMemo(() => agentIds.filter((id) => identities[id] && identities[id].owner_user_id !== user?.id), [agentIds, identities, user?.id])
+  useReadShownProfiles(othersAgents)
   const agentStatuses = useAgentDisplayStatuses(agentIds)
   const agentModels = useAgentModelNames(agentIds)
+  const agentEngines = useAgentEngineTypes(agentIds)
   const shownAgent = useShownAgentStatus() // #7199 角标 / 资料画的那一格:宿主闲时收回着 ≠ 不在线
   const unified = useUnifiedMembers(snapshot)
   const people = useMemo(() => unified.filter((member) => member.type === 'human'), [unified])
@@ -281,17 +284,16 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
 
   // 管理能力来自服务端;话题参与角色不授予改名权。
   const canRenameTopic = chatKind === 'topic' && settings?.can_manage === true
-  // 引擎:先认权威快照,取不到再退回主人的联系人档(见文件头「引擎」那条)。
+  // 引擎:presence 的 agent_type(这一行本来就订着它);没有就不画,❌ 默认成某个引擎。
   const engineLabel = useCallback((agent: GroupAgentItem): string | null => {
-    if (agent.client) return agent.client
-    const agentType = nullableAgentType(contacts.find((contact) => contact.id === agent.id)?.agent_type)
+    const agentType = agentEngines[agent.id]
     return agentType ? getAgentTypeLabel(agentType) : null
-  }, [contacts])
+  }, [agentEngines])
 
-  const deviceLabel = useCallback((identity: DisplayIdentity | undefined): string | null => {
+  const deviceLabel = useCallback((agentId: string): string | null => {
     // 与聊天标题栏、会话列表同一个判据与叫法(本机 / 咕咕云 / 设备名)。
-    return agentLocationText(resolveAgentLocation(identity?.device_id, devices), t)
-  }, [devices, t])
+    return agentLocationText(resolveAgentLocation(profilesById[agentId]?.device_id, devices), t)
+  }, [devices, profilesById, t])
 
   // 普通成员不写「成员」(人人都是);只有群主、管理员这类特殊角色才标。
   const roleLabel = useCallback((role: GroupMemberRole): string | null => (
@@ -332,9 +334,13 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
           {nothingMatches ? (
             <div data-testid="member-list-no-match" style={MEMBER_LIST_EMPTY_STYLE}>{t('group.memberList.noMatches', { query: query.trim() })}</div>
           ) : null}
-          {memberListPeople(shownPeople, needle, { identities, scroller, roleLabel, group, t })}
-
-          {memberListAgents({ myAgents, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t })}
+          {/* Not read yet, and nothing held to draw: the rows' places (@@@unknown-slot), ❌ an empty panel. */}
+          {!snapshot ? (error ? null : <AwaitingNetwork><div aria-busy="true" data-testid="member-list-pending" className="flex flex-col gap-2 px-3 py-2">
+            {['w-[40%]', 'w-[32%]', 'w-[46%]'].map(width => <Unknown key={width} className={`block h-8 ${width}`} />)}
+          </div></AwaitingNetwork>) : <>
+            {memberListPeople(shownPeople, needle, { identities, scroller, roleLabel, group, t })}
+            {memberListAgents({ myAgents, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t })}
+          </>}
         </div>
       </div>
       {group.overlays}
@@ -343,12 +349,12 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
 }
 
 type MemberListTranslate = TFunction<'messaging'>
-type MemberIdentities = Readonly<Record<string, DisplayIdentity>>
+type MemberIdentities = Readonly<Record<string, Identity>>
 type MemberRowLabels = {
   identities: MemberIdentities
   currentUserId: string | undefined
   engineLabel: (agent: GroupAgentItem) => string | null
-  deviceLabel: (identity: DisplayIdentity | undefined) => string | null
+  deviceLabel: (agentId: string) => string | null
   agentModels: ReturnType<typeof useAgentModelNames>
 }
 type MemberRowControls = Pick<ReturnType<typeof useGroupMemberPanelControls>, 'profileTrigger' | 'rowActions'>
@@ -358,21 +364,18 @@ function visibleMemberRoster(
   agentMembers: UnifiedMember[],
   { query, identities, currentUserId, engineLabel, deviceLabel, agentModels }: MemberRowLabels & { query: string },
 ) {
-  const needle = query.trim().toLowerCase()
-  const matchesQuery = (values: ReadonlyArray<string | null | undefined>) => (
-    !needle || values.some((value) => value?.toLowerCase().includes(needle))
-  )
-  const shownPeople = people.filter((member) => matchesQuery([identities[member.id]?.display_name]))
-  const shownAgents = agentMembers.filter((member) => {
+  const needle = query.trim()
+  const shownPeople = rankPickMatches(people, needle, member => [identities[member.id]?.display_name])
+  const shownAgents = rankPickMatches(agentMembers, needle, member => {
     const agent = member.raw as GroupAgentItem
     const identity = identities[agent.id]
-    return matchesQuery([
+    return [
       identity?.display_name,
       identity ? agentOwnerDisplayName(identity, identities) : null,
       engineLabel(agent),
       agentModels[agent.id],
-      deviceLabel(identity),
-    ])
+      deviceLabel(agent.id),
+    ]
   })
   const nothingMatches = Boolean(needle) && shownPeople.length === 0 && shownAgents.length === 0
   // gugu-dev#181:一个任务一个 agent,群里我的 agent 越开越多 ⇒ 收成一组「我的 agent · N」,点开再看;搜索时摊开。
@@ -392,7 +395,7 @@ function memberListAgentRow(member: UnifiedMember, {
 }) {
   const agent = member.raw as GroupAgentItem
   const identity = identities[agent.id]
-  const device = deviceLabel(identity)
+  const device = deviceLabel(agent.id)
   const engine = engineLabel(agent)
   const controls = identity
     ? resolveEditControls(toAgentProfile(

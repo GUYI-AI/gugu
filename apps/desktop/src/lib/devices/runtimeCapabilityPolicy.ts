@@ -6,11 +6,11 @@ import { dataClient } from '../supabase'
 export const runtimeCapabilityPolicy = replica({
   name: 'runtimeCapabilityPolicy',
   scope: 'account',
-  read: async (): Promise<number> => {
+  networkRead: async ({ signal }): Promise<number> => {
     const { data, error } = await dataClient
       .schema('identity')
       .from('gugu_runtime_capability_policy')
-      .select('min_critical_capability')
+      .select('min_critical_capability').abortSignal(signal)
       .single()
     // The badge is not drawn while the policy is unknown; the failed read is logged with the model.
     if (error || typeof data?.min_critical_capability !== 'number') throw error ?? new Error('min_critical_capability is not a number')

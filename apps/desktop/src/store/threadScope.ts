@@ -42,3 +42,9 @@ export function deriveThreadScope(input: {
     loading: isOpen ? (input.loadingThread ?? false) : (input.loadingMessages ?? false),
   }
 }
+
+/** A thread as it was read, with the rows of mine that are still on their way (seq < 0): their failure and retry stay on screen. */
+export function withPendingRows(read: MessageItem[], shown: readonly MessageItem[]): MessageItem[] {
+  const pending = shown.filter(row => row.seq < 0 && !read.some(other => other.id === row.id))
+  return pending.length ? [...read, ...pending] : read
+}

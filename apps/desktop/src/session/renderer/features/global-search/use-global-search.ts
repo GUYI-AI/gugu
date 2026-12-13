@@ -14,10 +14,9 @@ import { excerpt, type SessionTurnHit, type SessionTurnIndexStatus } from '@shar
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
-import { rankPaletteMatches } from '../command-palette/palette-rank'
+import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { relevance, type RankFacts } from './search-rank'
 import type { SearchChip, SearchFacet } from './search-session'
-import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { composerCardLine } from '@/lib/composerCardCopy'
 import { markdownPlainText } from '@/lib/markdownPlainText'
 import { subscribeStarChange, watchMessageStars } from '@/lib/messages/messageStar'
@@ -47,6 +46,8 @@ export interface SearchView {
   /** With an in: chip: how many hits the same words have in every other conversation (null: not counted yet). */
   elsewhere: { count: number; capped: boolean } | null
   loading: boolean
+  /** The cloud has not answered for these words. */
+  awaitsCloud: boolean
   error: Error | null
   sessionIndex?: SessionTurnIndexStatus
   /** Hits and counts are the previous words' while these words' are on their way. */
@@ -66,6 +67,7 @@ const messageSearch = replica({
   },
   fresh: 5_000,
   keep: 30_000,
+  toldBy: 'events',
   watch: watchMessageStars(() => { void messageSearch.refresh() }),
 })
 
@@ -146,11 +148,11 @@ function resolveSearchText(text: string, chips: readonly SearchChip[],
     const [, key, value] = scope
     if (!value) continue
     if (key.toLowerCase() === 'in') {
-      const chat = rankPaletteMatches([...summaries], value, ([, summary]) => [summary.name, summary.alias]).at(0)
+      const chat = rankPickMatches([...summaries], value, ([, summary]) => [summary.name, summary.alias]).at(0)
       if (chat) scopes.push({ kind: 'in', chatId: chat[0] })
       else unresolved = word
     } else {
-      const person = rankPaletteMatches(Object.entries(identities), value, ([, identity]) => [identity.display_name]).at(0)
+      const person = rankPickMatches(Object.entries(identities), value, ([, identity]) => [identity.display_name]).at(0)
       if (person) scopes.push({ kind: 'from', userId: person[0], name: person[1].display_name })
       else unresolved = word
     }
@@ -192,7 +194,6 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const summaries = useChatSummaries()
   const identities = useIdentities()
   const me = useSelfId()
-  const online = useNetworkOnline()
   const { query, scopes, unresolved, inChat, inSession, from, kinds, runnable } = resolveSearchText(text, chips, summaries, identities)
   const messagesApply = runnable && !inSession
   const turnsAnswer = runnable && !!query && sessions && !from && kinds.length === 0
@@ -220,7 +221,6 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   }
   const error = () => {
     if (messagesApply && messageSearch.key(query, null, null, false, []) === null) return new Error(translateSessionMessage('globalSearch.signedOut'))
-    if (messagesApply && !online && messages.state === 'unknown') return new Error(translateSessionMessage('globalSearch.offline'))
     return (messagesApply ? refreshFailure(messages) : null) ?? refreshFailure(everywhere) ?? (turnsApply ? refreshFailure(turns) : null)
   }
   const visible = () => {
@@ -257,6 +257,6 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
       stale: runnable && known && previous,
     }
   }
-  return { query, scopes, unresolved, ...visible(), elsewhere: hiddenHits(), error: error(),
+  return { query, scopes, unresolved, ...visible(), elsewhere: hiddenHits(), error: error(), awaitsCloud: messagesApply && messages.state === 'unknown',
     sessionIndex: turnsApply && turns.state === 'value' ? turns.value.index : undefined }
 }

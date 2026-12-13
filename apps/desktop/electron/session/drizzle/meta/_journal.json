@@ -470,6 +470,27 @@
       "when": 1794787600000,
       "tag": "0067_codex_subscription_model_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "6",
+      "when": 1796745600000,
+      "tag": "0068_plan_mode_out_of_tiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1797102606846,
+      "tag": "0069_drop_im_message_claimed_revision",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "6",
+      "when": 1797102609103,
+      "tag": "0070_message_store_off_the_log",
+      "breakpoints": true
     }
   ]
 }

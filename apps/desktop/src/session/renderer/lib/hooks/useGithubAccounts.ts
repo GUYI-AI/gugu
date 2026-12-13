@@ -13,7 +13,6 @@ const githubAccounts = replica({
   scope: 'device',
   read: (_owner, hostKey: string): Promise<GitHubAccountSummary[]> => libraryHostOf(hostKey).github.listAccounts(),
   fresh: 30_000,
-  refreshOnFocus: true,
 });
 
 /** Whether this host can be asked now: its store is there (connection metadata), its machine online. */

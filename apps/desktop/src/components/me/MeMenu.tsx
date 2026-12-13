@@ -20,6 +20,7 @@ import { Popover } from '../ui/Popover'
 import { Button } from '../ui/Button'
 import { Unknown } from '../ui/Unknown'
 import { Avatar } from '../Avatar'
+import { NameOrNotConnected, NotConnectedDot } from '@/components/connection/LinkDown'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { followLink } from '../../lib/guguLinks'
 import { Hint } from '../ui/Tooltip'
@@ -228,8 +229,9 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
           <span className="relative flex">
             {face(36)}
             {pendingContactsCount > 0 && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
+            <NotConnectedDot alone={rail} />
           </span>
-          {!rail && <span className="gg-me-trigger-name">{name}</span>}
+          {!rail && <NameOrNotConnected name={name} />}
         </Popover.Trigger>
       </Hint>
       <Popover.Portal><Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8}>

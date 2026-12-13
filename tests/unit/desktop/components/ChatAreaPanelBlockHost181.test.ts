@@ -2,6 +2,7 @@
 // gugu-dev#181 群聊画在会话页一块里(blockHost):块的页签条就是头 —— 这里不画群聊头,头上那排图标画进页签条右端那一格,
 // The title slot keeps the conversation name; the shared members action owns its count in every layout.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindRoomsFor } from '../../../support/rosterCells'
 import { act } from 'react'
 import { composerSlotClass, composerSlotInnerClass } from '@gugu/session-chat-ui/composer-layout'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
@@ -38,17 +39,6 @@ vi.mock('../../../../apps/desktop/src/lib/topics', () => ({
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getMessages: vi.fn(async () => []),
-    getGroupCollab: vi.fn(async () => ({
-      snapshot: {
-        scheduler: { chat_id: 'group-1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-10-22T00:00:00.000Z' },
-        humans: [
-          { id: 'user-1', role: 'owner', type: 'human', account_status: null },
-          { id: 'user-2', role: 'member', type: 'human', account_status: null },
-        ],
-        agents: [], sessions: [],
-      },
-      identities: [],
-    })),
     getOtherMembersReadSeqs: vi.fn(async () => ({})),
     getThreadMessages: vi.fn(async () => []),
     getGroupChatSettings: vi.fn(async () => ({ chat_id: 'group-1', my_role: 'owner', can_manage: true, can_dissolve: true, can_archive_topic: true, max_members: 500, allow_member_invite: true, invite_link_enabled: false, agent_join_approval: false, join_mode: 'open', group_prompt: null, description: null, public_id: null, join_token: null })),
@@ -61,7 +51,9 @@ let withdrawOpener = () => {}
 let actions: HTMLElement
 let title: HTMLElement
 
+let unbindRooms = () => {}
 beforeEach(async () => {
+  unbindRooms = bindRoomsFor('user-1', ['user-2'])
   // The assertions use Chinese labels; persist the same locale that settings writes read.
   setLocalePreference('zh-CN')
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -75,7 +67,7 @@ beforeEach(async () => {
   title = document.body.appendChild(document.createElement('span'))
 })
 
-afterEach(() => {
+afterEach(() => { unbindRooms();
   vi.unstubAllGlobals()
   withdrawOpener(); repository.close()
   harness.cleanup()
@@ -83,10 +75,9 @@ afterEach(() => {
   title.remove()
 })
 
-async function renderPanel(blockHost?: { actions: HTMLElement | null; icon?: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, inSlot = false, hideRunningStatus = false) {
+async function renderPanel(blockHost?: { actions: HTMLElement | null; icon?: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, inSlot = false) {
   shell.mobile = mobile
-  const chrome = hideRunningStatus ? { placeholder: 'Chat', attachGlyph: null, hideRunningStatus: true } : undefined
-  const panel = createNode(ChatAreaPanel, { openNonce: 0, blockHost, mobile, ...(chrome ? { chrome } : {}) })
+  const panel = createNode(ChatAreaPanel, { openNonce: 0, blockHost, mobile })
   await renderWithAppProviders(harness, inSlot ? createNode(InChatSlot.Provider, { value: true }, panel) : panel, {
     chat: {
       getImRepository: getImRepositoryMock,
@@ -296,13 +287,6 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
     const row = dock.querySelector('[data-running-bar-slot]')
     expect(row !== null).toBe(reserved)
     if (row) expect(dock.firstElementChild!.contains(row)).toBe(true)
-  })
-
-  // owner 10-26「这些空白空间」:助理和面板里的任务聊天不显示运行条(assistant-app 10-19),那一行就不该留着 ——
-  // 留着就是输入框上面一条 42px 的空带。
-  it('reserves no running bar row when the chat hides running status (assistant)', async () => {
-    await renderPanel(undefined, 'agent', false, false, true)
-    expect(harness.container.querySelector('[data-running-bar-slot]')).toBeNull()
   })
 
   it('keeps the agent avatar and title in the block strip; the folder is in 详情 (第 16 版)', async () => {

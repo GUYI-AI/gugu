@@ -1,3 +1,4 @@
+import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { isImeComposing } from '@/lib/ime'
 import { useNativeAgentChats } from '@/hooks/useNativeAgentChats'
 import { createChatMembershipProjection } from '@/lib/chatRowDerivations'
@@ -49,6 +50,7 @@ import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
 import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
+import { AwaitingNetwork, NotConnected } from '@/components/connection/LinkDown'
 
 
 const chatListLog = rendererLogger('chat/list')
@@ -149,10 +151,10 @@ export function ChatListPanel({
   const sidebarView = useSidebarChatView()
   const { t } = useTranslation('messaging')
   const { t: tMain } = useTranslation('main')
-  const { chats: imChats, identitiesById, activeChatId, setActiveChatId, openUnreadChat, loadingChats, chatsLoadFailed, refreshChats, pinChat, hideConversation, setChatNotificationLevel, drafts } = useChatStore('chats', 'identitiesById', 'activeChatId', 'setActiveChatId', 'openUnreadChat', 'loadingChats', 'chatsLoadFailed', 'refreshChats', 'pinChat', 'hideConversation', 'setChatNotificationLevel', 'drafts')
+  const { chats: imChats, identitiesById, profilesById, activeChatId, setActiveChatId, openUnreadChat, loadingChats, chatsLoadFailed, refreshChats, pinChat, hideConversation, setChatNotificationLevel, drafts } = useChatStore('chats', 'identitiesById', 'profilesById', 'activeChatId', 'setActiveChatId', 'openUnreadChat', 'loadingChats', 'chatsLoadFailed', 'refreshChats', 'pinChat', 'hideConversation', 'setChatNotificationLevel', 'drafts')
   // The list read failed with nothing to show: that is a failure, not "no conversations" (same rule as the contacts sections).
   const listReadFailed = chatsLoadFailed && imChats.length === 0
-  const chats = useNativeAgentChats(useLiveSidebarChats(imChats, identitiesById))
+  const chats = useNativeAgentChats(useLiveSidebarChats(imChats, identitiesById, profilesById))
   useOwnedAgentEntries()
   const membershipProjection = useMemo(createChatMembershipProjection, [])
   const membership = membershipProjection(chats, identitiesById)
@@ -221,14 +223,12 @@ export function ChatListPanel({
   // Topics share their source group's row for both the highlight and keyboard navigation.
   const rowIdOf = (chatId: string | null) => chats.find((chat) => chat.id === chatId && chat.kind === 'topic')?.source_chat_id ?? chatId
   const selectedRowId = rowIdOf(selectedChatId)
-  const matchesSearch = (chat: ChatItem) => {
-    const query = listQuery.trim().toLocaleLowerCase()
-    if (!query) return true
-    // @@@5856 话题和群一样有自己的名字(搜索按名字走);私聊才回落到对端名。
-    const name = chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name)
-    return `${name} ${chat.name} ${chatPreviewText(chat)}`.toLocaleLowerCase().includes(query)
-  }
   const hasSearchQuery = listQuery.trim().length > 0
+  const found = hasSearchQuery ? rankPickMatches(chats, listQuery, chat => [
+    chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name), chat.name, chatPreviewText(chat),
+  ], { recentAt: activityOf }) : null
+  const matchIds = found && new Set(found.map(chat => chat.id))
+  const matchesSearch = (chat: ChatItem) => !matchIds || matchIds.has(chat.id)
   // 普通列表走 isChatListed；搜索是明确的指名道姓，不受此约束。
   // 手机消息列表一段对话一行，话题只从对话页签进入(#446)。
   const shownAsLead = lead ? leadChatId : null
@@ -240,13 +240,16 @@ export function ChatListPanel({
       && oneListShows(chat, listedByActivity(chat), agentHomes)
   // A topic is never a row of this list: the desktop one list leaves it to the inner column (oneListShows), the phone to
   // the conversation's own picker (#446); its calls are counted on its source row (chatLineCalls).
-  const isTopLevel = (c: ChatItem) => isListed(c) && matchesSearch(c)
   // #2548 one list: the pinned agents' DM rows sit at the very top, newest interaction first, above the pinned conversations.
   const sidebarPinned = oneList ? sidebarPinnedRows(chats.filter((chat) => chat.id !== shownAsLead), sidebarPins, hasSearchQuery ? matchesSearch : null) : []
   const pinOf = new Map(sidebarPinned.map(({ chat, pin }) => [chat.id, pin]))
   // B3: while the pointer is over the list a row does not move out from under it; the newest-first order returns on leaving.
-  const pinnedChats = useHeldOrder(sidebarPinned.map(({ chat }) => chat).concat(chats.filter((c) => c.is_pinned && isTopLevel(c) && !pinOf.has(c.id)).sort(byTime)), chatIdOf, pointer.held)
-  const normalChats = useHeldOrder(chats.filter((c) => !c.is_pinned && isTopLevel(c) && !pinOf.has(c.id)).sort(byTime), chatIdOf, pointer.held)
+  const section = (pinned: boolean) => {
+    const rows = (found ?? chats).filter(c => !!c.is_pinned === pinned && isListed(c) && !pinOf.has(c.id))
+    return found ? rows : rows.sort(byTime)
+  }
+  const pinnedChats = useHeldOrder(sidebarPinned.map(({ chat }) => chat).concat(section(true)), chatIdOf, pointer.held)
+  const normalChats = useHeldOrder(section(false), chatIdOf, pointer.held)
   const joinedGroups = inSidebar ? sidebarView.groups : NO_JOINED_GROUPS
   const pinnedRows = joinRows(pinnedChats.filter(matchesFilters), (chat) => blockKey.chat(chat.id), joinedGroups)
   const normalLines = joinRows(normalChats.filter(matchesFilters), (chat) => blockKey.chat(chat.id), joinedGroups)
@@ -544,7 +547,7 @@ export function ChatListPanel({
       {/* #6158 列表行不再按 tab 卸载:聊天面在别的 tab 上由 MainLayout 隐藏而非卸载,行留着滚动位置才在。 */}
       {loadingChats && (
         <div style={LOADING_STATE_STYLE}>
-          {t('common.loading')}
+          <AwaitingNetwork>{t('common.loading')}</AwaitingNetwork>
         </div>
       )}
 
@@ -613,7 +616,7 @@ export function ChatListPanel({
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
       <PaneHeader
-        title={tMain(mobile ? 'shell.messagesMobile' : 'shell.chats')}
+        title={mobile ? <span className="flex items-baseline gap-2"><span className="shrink-0">{tMain('shell.messagesMobile')}</span><NotConnected /></span> : tMain('shell.chats')}
         leading={headerLeading}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}
