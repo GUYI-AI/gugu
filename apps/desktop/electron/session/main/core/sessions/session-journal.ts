@@ -51,7 +51,19 @@ export function journalLineId(turn: Pick<TranscriptTurn, 'id' | 'startedAt'>): s
   return `${turn.id}@${turn.startedAt ?? 0}`;
 }
 
-const queued = keyedSerialQueue();
+const serial = keyedSerialQueue();
+const writtenListeners = new Set<(sessionId: string) => void>();
+
+/** Every change to a session's journal goes through here, and its readers are told once it is on disk. */
+function queued<T>(sessionId: string, change: () => Promise<T>): Promise<T> {
+  return serial(sessionId, change).finally(() => { for (const listener of writtenListeners) listener(sessionId); });
+}
+
+/** Told the session whose journal changed: what drives an open journal's reads (it is opened with no poll of its own). */
+export function onJournalWritten(listener: (sessionId: string) => void): () => void {
+  writtenListeners.add(listener);
+  return () => writtenListeners.delete(listener);
+}
 
 /** The journal exists (empty if nothing was written yet), so a reader can tail it from the start. */
 export async function ensureJournal(sessionId: string): Promise<void> {

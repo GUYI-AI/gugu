@@ -9,7 +9,7 @@ import { log } from '@main/lib/logger';
 import {
   dropTimelineArchive,
 } from './archive-store';
-import { ensureJournal, journalHasTurns, journalLocator } from '../sessions/session-journal';
+import { ensureJournal, journalHasTurns, journalLocator, onJournalWritten } from '../sessions/session-journal';
 import { creationMessageId } from '@shared/core/sessions/session-life';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
@@ -33,6 +33,13 @@ export { entries } from './timeline-entry-cache';
 export type { TimelineEntry } from './timeline-entry-cache';
 
 const IDLE_DISPOSE_MS = 60_000;
+
+// An open timeline reads its journal on when the host wrote it, never on a clock.
+onJournalWritten((conversationId) => {
+  const entry = entries.get(conversationId);
+  if (!entry) return;
+  entry.timeline.catchUp().catch((error: unknown) => log.warn('sessionTimeline: journal catch-up failed', { conversationId, error: String(error) }));
+});
 
 export type SessionTimelineFailure = { code: string; message: string; admission?: SessionInputAdmission };
 export type SessionTimelineResult<T> =

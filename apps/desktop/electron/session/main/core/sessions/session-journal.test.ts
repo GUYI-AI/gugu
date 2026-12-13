@@ -14,7 +14,7 @@ vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error:
 vi.mock('./native-prompt-receipts', () => ({ keepNativePromptReceipts: (sessionId: string, turn: unknown) => mocks.receipts.push({ sessionId, turn }) }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { commitLeftRunningTurns, journalCommittedTurn, journalLocator, journalTurns, keepHistoryAcrossRestart, keepRunningTurn, revertJournal } = await import('./session-journal');
+const { commitLeftRunningTurns, journalCommittedTurn, journalLocator, journalTurns, keepHistoryAcrossRestart, keepRunningTurn, onJournalWritten, revertJournal } = await import('./session-journal');
 
 beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); mocks.receipts = []; });
 afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
@@ -196,6 +196,24 @@ const restartLine = (engine: string, at: number) => ({ id: `restart@${engine}`, 
 const line = (turn: TranscriptTurn, recorded = false) => ({ id: `${turn.id}@${turn.startedAt}`, at: turn.startedAt, turn, ...(recorded ? { recorded: true } : {}) });
 /** What `keepHistoryAcrossRestart` writes for a turn it copies: the line id is the turn id. */
 const copied = (turn: TranscriptTurn) => ({ id: turn.id, at: turn.startedAt, turn });
+
+// A journal is read with no poll of its own: the host that writes it says when, and a reader catches up then.
+it('tells its readers once a change is on disk, and a journal read with no poll follows the commit then', async () => {
+  await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+  await writeFile(join(mocks.userData, 'session-journal', 'S.jsonl'), '');
+  const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('S')), {
+    sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S'), { tailDriver: 'external' }),
+  });
+  const told: string[] = [];
+  const caught: Promise<void>[] = [];
+  const stop = onJournalWritten((sessionId) => { told.push(sessionId); caught.push(timeline.catchUp()); });
+  try {
+    await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) });
+    expect(told).toEqual(['S']);
+    await Promise.all(caught);
+    expect(timeline.getSnapshot().turns.map((turn) => turn.id)).toEqual(['S:turn:7']);
+  } finally { stop(); timeline.dispose(); }
+});
 
 async function drawnFromJournal(lines: readonly object[]): Promise<string[]> {
   await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });

@@ -62,7 +62,8 @@ export async function openFold(request: FoldRequest, options: {
   const reading = options.live ? {} : { tailDriver: 'external' as const };
   const sources = () => ({
     source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
-    journal: request.journal ? createSessionRecordSource(request.journal, reading) : null,
+    // The host that writes the journal says when it did (`onJournalWritten`): the fold reads it on when asked to catch up.
+    journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external' }) : null,
   });
   const startedAt = Date.now();
   const checkpoint = await readCheckpoint(request.checkpoint);

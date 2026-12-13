@@ -65,7 +65,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
       readRecordImage,
       sessionId,
       ...(hostTurnEnds ? { hostTurnEnds } : {}),
-      ...(journal ? { journal: createSessionRecordSource(journal) } : {}),
+      ...(journal ? { journal: createSessionRecordSource(journal, { tailDriver: 'external' }) } : {}),
       ...(journalPrimary && journal ? { journalPrimary: true } : {}),
       ...(answerableQuestions ? { answerableQuestions } : {}),
       hostPrompts: (digest) => nativePromptReceipt(sessionId, digest),
