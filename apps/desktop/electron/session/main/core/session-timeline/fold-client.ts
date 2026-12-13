@@ -1,6 +1,6 @@
-import { Worker } from 'node:worker_threads';
+import type { Worker } from 'node:worker_threads';
 import type { TimelineArchive } from '@gugu/session-core/session-record';
-import { desktopWorkerPath } from '../../worker-manifest';
+import { startDesktopWorker } from '../../worker-manifest';
 import type { FoldReply, FoldRequest } from './fold';
 import type { FoldLane } from './fold-schedule';
 
@@ -38,11 +38,10 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
   };
   function start(): Worker {
     // @@@fold-heap - three folds run at most (`fold-schedule.ts`), and a fold's heap does not grow with its record: a fold
-    // of a 3 GB record peaks at 108–136 MB under this limit. Without a limit of its own, this thread's heap grows as if
-    // memory were free (~320 MB for that same fold, ~500 MB measured once), and the process ran out of memory with the
-    // main thread at 2.9 GB and folds side by side at 0.8 GB.
-    const own = new Worker(desktopWorkerPath('session-timeline-fold'), { name: 'session-timeline-fold',
-      resourceLimits: { maxOldGenerationSizeMb: 512 } });
+    // of a 3 GB record peaks at 108–136 MB under its cap (`heapMb`, @@@worker-heap). Without a cap, this thread's heap
+    // grows as if memory were free (~320 MB for that same fold, ~500 MB measured once), and the process ran out of memory
+    // with the main thread at 2.9 GB and folds side by side at 0.8 GB.
+    const own = startDesktopWorker('session-timeline-fold');
     own.on('message', (reply: FoldReply) => {
       if ('warning' in reply) { warn('sessionTimeline: fold thread', { warning: reply.warning }); return; }
       const request = pending.get(reply.id);

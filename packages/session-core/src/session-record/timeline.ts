@@ -1,5 +1,6 @@
 import { endedTurnIds, ranFrom, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
+import { journalSkeleton } from './journal-skeleton';
 import { drawnWith, insertTurn, saidIn, withoutRanInserts, type HeldInsert } from './inserts';
 import { InsertEchoes } from './insert-echoes';
 import { guguToolEvent } from '../acp/transport/gugu-tool-identity';
@@ -25,6 +26,7 @@ import type {
   RecordCursor,
   RecordEntry,
   RecordImageRef,
+  RecordLine,
   RecordResetReason,
   SessionRecordResume,
   SessionRecordSource,
@@ -292,6 +294,22 @@ class RecordTimeline implements SessionTimeline {
   private picturedTurns = new WeakMap<TranscriptTurn, { recorded: readonly TranscriptTurn[]; value: TranscriptTurn }>();
   /** The journal's turns by key, in journal order; read again with the journal, never archived. */
   private journalTurns = new Map<string, TranscriptTurn>();
+  /**
+   * @@@journal-paged - a journal turn whose line can be read back (`RecordEntry.line`, `readCommitted`) is kept in
+   * `journalTurns` as its skeleton (`journalSkeleton`), and whole only while it is resident: placed at or after the stored
+   * record turns. A page that holds older ones reads them back from their lines for that read only, at most
+   * `JOURNAL_WINDOW_BYTES` at a time. Resident journal turns count toward `drain`, so the record's segments leave for them
+   * too; those placed in its last, partial segment or after it stay whole. Held whole, a 1.5 GB journal took 1.5 GB of heap
+   * in the chat and again in the search index, and the app ran out of memory (Beta 12-12/13).
+   */
+  private journalWhole = new Map<string, TranscriptTurn>();
+  private journalLines = new Map<string, RecordLine>();
+  private journalKeys = new WeakMap<TranscriptTurn, string>();
+  /** Resident journal turns drawn as their skeleton until read back (`loadJournal`); lines that could not be read back. */
+  private journalWanted = new Set<string>();
+  private journalUnreadable = new Set<string>();
+  private journalLoading: Promise<void> | null = null;
+  private latestStored: { stored: StoredTurns; start: number | null } | null = null;
   private liveReplyDirty = false;
   private terminals: readonly TerminalState[] = [];
   private terminalsDirty = false;
@@ -378,16 +396,19 @@ class RecordTimeline implements SessionTimeline {
         onEntries: (entries) => {
           // A new map for each change: what is placed by it (`journalPlaces`) is kept until it is replaced.
           this.journalTurns = new Map(this.journalTurns);
-          for (const entry of entries) if (entry.committed) {
-            this.journalTurns.set(entry.key, entry.committed);
-            this.echoes.wrote(entry.key, entry.committed);
-          }
+          for (const entry of entries) if (entry.committed) this.keepJournalTurn(entry.key, entry.committed, entry.line);
+          // Resident journal turns are whole: past a store's worth, the record's oldest segments leave, and they with them.
+          if (this.journalWhole.size >= RESIDENT_TURNS + TIMELINE_SEGMENT_TURNS) this.drain();
           this.recorded = null;
           this.needsPublish = true;
           this.publish();
         },
         onReset: () => {
           this.journalTurns = new Map();
+          this.journalWhole.clear();
+          this.journalLines.clear();
+          this.journalWanted.clear();
+          this.journalUnreadable.clear();
           this.echoes.reset('journal');
           this.recorded = null;
           this.needsPublish = true;
@@ -397,6 +418,7 @@ class RecordTimeline implements SessionTimeline {
     } finally {
       this.suspended = false;
     }
+    this.trimJournal();
     // Register only after a successful read, and refresh any boundary recorded during that read.
     const hostEnds = this.deps.hostTurnEnds;
     this.hostEnds = hostEnds?.read() ?? [];
@@ -655,6 +677,7 @@ class RecordTimeline implements SessionTimeline {
     const limit = until === undefined ? input.limit ?? this.defaultLimit : READ_TO_TURNS;
     const reached = (turn: TranscriptTurn) => turn.id === until || turn.items.some((item) => item.id === until || messageReferenceId(turn, item.id) === until);
     const epoch = this.epochValue;
+    await this.journalDrawn();
     const resident = this.currentTurns();
     const revision = this.echoes.revision;
     const at = resident.findIndex((turn) => turn.id === input.beforeTurnId);
@@ -663,14 +686,15 @@ class RecordTimeline implements SessionTimeline {
     // ❌ 不退回去从头给一段 —— 那一段接不到手里那份上。
     if (before === undefined || (at === 0 && this.stored.count === 0)) return { epoch, turns: [], hasOlder: false };
     let turns = resident.filter((turn) => turn.seq < before);
-    let rows = Math.min(this.stored.count, this.rowsBefore(before));
+    // Read back up to `before` itself, not to its record turn's segment: journal turns placed just before that turn come
+    // between the two.
+    let back = { rows: Math.min(this.stored.count, this.rowsBefore(before)), edge: Math.min(before, this.residentFrom()) };
     let found = until === undefined ? -1 : turns.findLastIndex(reached);
-    while (found < 0 && turns.length < limit && rows > 0) {
-      const from = Math.floor((rows - 1) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS;
-      const read = (await this.storedTurns(from, rows)).filter((turn) => turn.seq < before);
-      if (until !== undefined) found = read.findLastIndex(reached);
-      turns = [...read, ...turns];
-      rows = from;
+    while (found < 0 && turns.length < limit && back.edge > 0) {
+      const read = await this.readBack(back);
+      if (until !== undefined) found = read.turns.findLastIndex(reached);
+      turns = [...read.turns, ...turns];
+      back = read.next;
     }
     if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
     // An earlier segment can retire a placeholder already collected further down this very page.
@@ -680,7 +704,19 @@ class RecordTimeline implements SessionTimeline {
     }
     const page = turns.slice(found >= 0 ? found : Math.max(0, turns.length - limit));
     for (const turn of page) if (turn.seq < this.residentFrom()) this.knownSeq.set(turn.id, turn.seq);
-    return { epoch, turns: page, hasOlder: turns.length > page.length || rows > 0 };
+    return { epoch, turns: page, hasOlder: turns.length > page.length || back.edge > 0 };
+  }
+
+  /**
+   * The stored turns just before seq `edge` (record turns before row `rows`), one journal window of a segment (`journalWindows`),
+   * and where the part not yet read then ends.
+   */
+  private async readBack({ rows, edge }: { rows: number; edge: number }): Promise<{ turns: TranscriptTurn[]; next: { rows: number; edge: number } }> {
+    const from = Math.max(0, Math.floor((rows - 1) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS);
+    const windows = this.journalWindows(this.seqStart(from), edge);
+    const [start] = windows.at(-1)!;
+    const turns = await this.storedTurns(from, rows, [start, edge]);
+    return { turns, next: windows.length > 1 ? { rows, edge: start } : { rows: from, edge: this.seqStart(from) } };
   }
 
   /** Every turn, oldest first: the stored ones a segment at a time, then the resident ones. */
@@ -689,19 +725,23 @@ class RecordTimeline implements SessionTimeline {
     let rows = 0;
     while (rows < this.stored.count) {
       const to = rows + TIMELINE_SEGMENT_TURNS;
-      const turns = await this.storedTurns(rows, to);
-      if (this.epochValue !== epoch) throw new Error('The session record was replaced while its turns were read');
-      yield turns;
+      for (const window of this.journalWindows(this.seqStart(rows), this.seqStart(to))) {
+        const turns = await this.storedTurns(rows, to, window);
+        if (this.epochValue !== epoch) throw new Error('The session record was replaced while its turns were read');
+        yield turns;
+      }
       rows = to;
     }
     const from = this.seqStart(rows);
+    await this.journalDrawn();
     yield this.currentTurns().filter((turn) => turn.seq >= from);
   }
 
   /** The seq of a stored turn found by id, the newest segment first; undefined when no turn has that id. */
   private async storedSeqOf(turnId: string): Promise<number | undefined> {
     for (let rows = this.stored.count; rows > 0; rows -= TIMELINE_SEGMENT_TURNS) {
-      const turn = (await this.storedTurns(rows - TIMELINE_SEGMENT_TURNS, rows)).find((one) => one.id === turnId);
+      // Ids only: the journal's turns as their skeletons, none read back.
+      const turn = (await this.storedTurns(rows - TIMELINE_SEGMENT_TURNS, rows, undefined, false)).find((one) => one.id === turnId);
       if (turn) return turn.seq;
     }
     return undefined;
@@ -947,6 +987,7 @@ class RecordTimeline implements SessionTimeline {
     this.subscribers.clear();
     this.source.stop();
     this.deps.journal?.stop();
+    this.journalWhole.clear();
   }
 
   // ─── 内部 ──────────────────────────────────────────────────────────────────
@@ -994,12 +1035,17 @@ class RecordTimeline implements SessionTimeline {
    * (`edge`). A settled turn is not changed by a later line: a subagent's lines go to its registry entry
    * (`subagent_update`, `subagent_stream`), and a completion for a call no longer held is dropped by the reducer, not
    * put elsewhere. So a turn with a call still running stays, until `HOLD_TURNS` newer turns are held.
+   * The journal's turns placed among them count too (@@@journal-paged): a journal turn is whole while it is resident, and a
+   * journal can hold any number of turns beside a few of the record's.
    */
   private drain(): void {
     const store = this.deps.turnStore;
     const committed = this.parser.history;
-    if (!store || committed.length < RESIDENT_TURNS + TIMELINE_SEGMENT_TURNS) return;
-    let keep = committed.length - RESIDENT_TURNS;
+    if (!store) return;
+    const { places } = this.journalPlaces();
+    const residents = (cut: number) => committed.length - cut + places.length - countBelow(places, this.stored.count + cut);
+    let keep = 0;
+    while (keep + TIMELINE_SEGMENT_TURNS <= committed.length && residents(keep) >= RESIDENT_TURNS + TIMELINE_SEGMENT_TURNS) keep += TIMELINE_SEGMENT_TURNS;
     const running = committed.findIndex((turn) => hasRunningItem(turn.items));
     if (running >= 0 && committed.length - running <= HOLD_TURNS) keep = Math.min(keep, running);
     const cut = keep - (keep % TIMELINE_SEGMENT_TURNS);
@@ -1029,6 +1075,7 @@ class RecordTimeline implements SessionTimeline {
       this.published.delete(id);
       this.knownSeq.set(id, entry.turn.seq);
     }
+    this.trimJournal();
   }
 
   /** A stored segment: still being written, read lately, or read from the store. */
@@ -1047,9 +1094,10 @@ class RecordTimeline implements SessionTimeline {
   /**
    * The turns of record turns `from`…`to` (stored ones) as the timeline shows them: with what the host knows of them,
    * the journal's turns among them. Read with a few turns either side, so a turn joined across the cut and a journal end
-   * beside it come out the same as in any other read; a shown turn belongs to the read its `seq` falls in.
+   * beside it come out the same as in any other read; a shown turn belongs to the read its `seq` falls in. `seqs`: only
+   * the turns placed there (a journal window, `journalWindows`); `whole` false: the journal's turns as their skeletons.
    */
-  private async storedTurns(from: number, to: number): Promise<TranscriptTurn[]> {
+  private async storedTurns(from: number, to: number, seqs?: readonly [number, number], whole = true): Promise<TranscriptTurn[]> {
     const epoch = this.epochValue;
     const lo = Math.max(0, from - EDGE_TURNS);
     const resident = this.residentRows();
@@ -1060,10 +1108,12 @@ class RecordTimeline implements SessionTimeline {
       rows.push(...(await this.segment(segment)).turns.slice(Math.max(0, lo - base), hi - base));
     }
     rows.push(...resident.slice(0, Math.max(0, hi - this.stored.count)));
+    const [seqFrom, seqTo] = seqs ?? [this.seqStart(from), this.seqStart(to)];
+    const read = whole ? await this.readJournal(this.journalKeysIn(seqFrom, seqTo).map(({ key }) => key)) : null;
     // A reset while a segment was in flight must not teach the new branch an old echo.
     if (epoch !== this.epochValue) return [];
     const revision = this.echoes.revision;
-    const turns = this.assemble(rows, lo, this.seqStart(from), this.seqStart(to));
+    const turns = this.assemble(rows, lo, seqFrom, seqTo, read);
     if (revision !== this.echoes.revision) this.publish();
     return turns.filter(turn => !this.hiddenInsert(turn));
   }
@@ -1319,16 +1369,154 @@ class RecordTimeline implements SessionTimeline {
    * its turns are resident. A matched journal end and a turn joined into the one before (`HostPrompts.restore`) leave
    * their place unused.
    */
-  private assemble(rows: readonly TranscriptTurn[], lo: number, from: number, to: number): TranscriptTurn[] {
+  private assemble(rows: readonly TranscriptTurn[], lo: number, from: number, to: number,
+    read?: ReadonlyMap<string, TranscriptTurn> | null): TranscriptTurn[] {
     const { lines, places } = this.journalPlaces();
     const folded = this.recordTurns(rows.map((turn, index) => this.withSeq(turn, this.rowSeq(lo + index))));
     // Every journal turn, resident or not: a record turn one of them covers is not drawn here, wherever that one is.
-    const placed = lines.map((line, index) => this.withSeq(line, places[index]! + index));
+    // Those drawn here are whole; the others place and cover as their skeletons (@@@journal-paged).
+    const placed = lines.map((line, index) => {
+      const seq = places[index]! + index;
+      return this.withSeq(seq >= from && seq < to && read !== null ? this.wholeJournalTurn(line, read) : line, seq);
+    });
+    this.loadJournal();
     const turns = withJournalTurns(folded, placed.filter(turn => !this.undelivered.has(turn.id)), uncovered =>
       this.echoes.read(lo, to === Infinity ? Infinity : lo + rows.length, uncovered, seq => this.rowsBefore(seq)));
     // A running turn or a later page can supply an echo without changing this cached ordering.
     const undelivered = placed.filter(turn => this.undelivered.has(turn.id));
     return [...turns, ...undelivered].filter((turn) => turn.seq >= from && turn.seq < to).sort((a, b) => a.seq - b.seq);
+  }
+
+  /** A journal line read: kept as its skeleton when it can be read back, and whole while it is resident (@@@journal-paged). */
+  private keepJournalTurn(key: string, turn: TranscriptTurn, line: RecordLine | undefined): void {
+    const paged = line !== undefined && this.deps.journal?.readCommitted !== undefined;
+    const kept = paged ? journalSkeleton(turn) : turn;
+    this.journalTurns.set(key, kept);
+    this.journalKeys.set(kept, key);
+    this.echoes.wrote(key, kept);
+    this.journalUnreadable.delete(key);
+    if (!paged) {
+      this.journalLines.delete(key);
+      this.journalWhole.delete(key);
+      return;
+    }
+    this.journalLines.set(key, line);
+    // Resident: it goes after every stored record turn, so after the latest of their starts (`journalPlaces`).
+    const latest = this.latestStoredStart();
+    if (latest === null || (ranFrom(turn) ?? -Infinity) >= latest) this.journalWhole.set(key, turn);
+    else this.journalWhole.delete(key);
+  }
+
+  private latestStoredStart(): number | null {
+    if (this.latestStored?.stored !== this.stored) {
+      let start: number | null = null;
+      for (const one of this.stored.startedAt) if (one !== null && (start === null || one > start)) start = one;
+      this.latestStored = { stored: this.stored, start };
+    }
+    return this.latestStored.start;
+  }
+
+  /** A journal turn whole: as read for this page, as kept while resident, or (still being read back) its skeleton. */
+  private wholeJournalTurn(line: TranscriptTurn, read?: ReadonlyMap<string, TranscriptTurn>): TranscriptTurn {
+    const key = this.journalKeys.get(line);
+    if (key === undefined || !this.journalLines.has(key)) return line;
+    const whole = read?.get(key) ?? this.journalWhole.get(key);
+    if (whole) return whole;
+    if (!this.journalUnreadable.has(key)) this.journalWanted.add(key);
+    return line;
+  }
+
+  /** Reads back the resident journal turns drawn as skeletons, then draws them again. */
+  private loadJournal(): void {
+    if (this.journalLoading || this.journalWanted.size === 0 || this.disposed) return;
+    const keys = [...this.journalWanted];
+    this.journalWanted.clear();
+    this.journalLoading = this.readJournal(keys).then((read) => {
+      for (const [key, turn] of read) this.journalWhole.set(key, turn);
+      this.journalLoading = null;
+      if (read.size > 0 && !this.disposed) {
+        this.recorded = null;
+        this.needsPublish = true;
+        this.publish();
+      }
+      this.loadJournal();
+    });
+  }
+
+  /** The resident journal turns all whole (`loadJournal` done), for a reader that takes them as they are drawn. */
+  private async journalDrawn(): Promise<void> {
+    for (;;) {
+      this.currentTurns();
+      if (!this.journalLoading && this.journalWanted.size === 0) return;
+      this.loadJournal();
+      await this.journalLoading;
+    }
+  }
+
+  /** The journal turns placed at seqs `from`…`to` that are not kept whole, in seq order: their keys, seqs and line sizes. */
+  private journalKeysIn(from: number, to: number): { key: string; seq: number; bytes: number }[] {
+    const { lines, places } = this.journalPlaces();
+    const keys: { key: string; seq: number; bytes: number }[] = [];
+    lines.forEach((line, index) => {
+      const seq = places[index]! + index;
+      const key = this.journalKeys.get(line);
+      const read = key === undefined || this.journalWhole.has(key) ? undefined : this.journalLines.get(key);
+      if (seq >= from && seq < to && read) keys.push({ key: key!, seq, bytes: read.bytes });
+    });
+    return keys;
+  }
+
+  /**
+   * Seqs `from`…`to` cut into windows that each read back at most `JOURNAL_WINDOW_BYTES` of journal lines (or one line,
+   * when a line alone is more): a segment of the record can hold any number of journal turns (@@@journal-paged).
+   */
+  private journalWindows(from: number, to: number): [number, number][] {
+    const cuts = [from];
+    let bytes = 0;
+    for (const one of this.journalKeysIn(from, to)) {
+      if (bytes > 0 && bytes + one.bytes > JOURNAL_WINDOW_BYTES) {
+        cuts.push(one.seq);
+        bytes = 0;
+      }
+      bytes += one.bytes;
+    }
+    cuts.push(to);
+    return cuts.slice(1).map((end, index) => [cuts[index]!, end]);
+  }
+
+  /**
+   * Journal turns read back from their lines. One whose line now holds another (a revert rewrote the journal, and the new
+   * file is being read) is skipped: its new line replaces its skeleton. One that cannot be read is drawn as its skeleton.
+   */
+  private async readJournal(keys: readonly string[]): Promise<Map<string, TranscriptTurn>> {
+    const read = new Map<string, TranscriptTurn>();
+    const readCommitted = this.deps.journal?.readCommitted;
+    if (!readCommitted) return read;
+    for (const key of keys) {
+      const line = this.journalLines.get(key);
+      const kept = this.journalTurns.get(key);
+      if (!line || !kept) continue;
+      const found = await readCommitted(line).catch((error: unknown) => { this.deps.onError?.(error); return null; });
+      if (this.journalTurns.get(key) !== kept) continue;
+      if (found?.key === key) read.set(key, found.committed);
+      else {
+        this.journalUnreadable.add(key);
+        this.deps.onError?.(new Error(`timeline: journal line of ${key} could not be read back`));
+      }
+    }
+    return read;
+  }
+
+  /** Journal turns no longer resident leave memory whole; their skeletons stay (@@@journal-paged). */
+  private trimJournal(): void {
+    if (this.journalWhole.size === 0) return;
+    const { lines, places } = this.journalPlaces();
+    const from = this.residentFrom();
+    lines.forEach((line, index) => {
+      if (places[index]! + index >= from) return;
+      const key = this.journalKeys.get(line);
+      if (key !== undefined && this.journalLines.has(key)) this.journalWhole.delete(key);
+    });
   }
 
   /**
@@ -1738,6 +1926,8 @@ const RESIDENT_TURNS = 64;
 const HOLD_TURNS = 256;
 /** Stored turns read beside the ones asked for (`storedTurns`): a joined turn or a journal end across the cut. */
 const EDGE_TURNS = 8;
+/** At most this much of the journal is read back whole for one read of older turns (`journalWindows`). */
+const JOURNAL_WINDOW_BYTES = 16 * 1024 * 1024;
 /** How many turns one read back to a turn gathers before it answers with what it has (`getOlder`'s `until`). */
 const READ_TO_TURNS = 1024;
 

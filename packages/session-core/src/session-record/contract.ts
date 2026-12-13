@@ -174,11 +174,16 @@ export type RecordBoundary = { messageId?: string } & (
 export type RecordEntry =
   | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
   | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
-  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never };
+  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never; line?: RecordLine };
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
 // through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`withJournalTurns`).
 // `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
 // is also the turn's id. A turn a record opens otherwise takes the key of the entry that opened it.
+// `line`: where a committed turn's line is in its file, so the turn can leave memory and be read back
+// (`SessionRecordSource.readCommitted`).
+
+/** A line of a record file: its first byte and its length in bytes. */
+export type RecordLine = { readonly path: string; readonly start: number; readonly bytes: number };
 
 /**
  * Where a timeline keeps the turns that left memory (`SessionTimelineDeps.turnStore`): segments of
@@ -268,6 +273,8 @@ export interface SessionRecordSource {
   recordPath?(): Promise<string | null>;
   /** Changes whenever the record can have grown or been replaced; null = cannot tell (always read). */
   stamp?(): Promise<string | null>;
+  /** The committed turn at `line` (`RecordEntry.line`) read back, with its key; null when that line is gone. */
+  readCommitted?(line: RecordLine): Promise<{ key: string; committed: TranscriptTurn } | null>;
 }
 
 // ─── 时间线 ───────────────────────────────────────────────────────────────

@@ -22,6 +22,7 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
   return createJsonlTailSource<null>(locator, options, {
     name: 'gugu',
     resumeVersion: 1,
+    committedLines: true,
     resolve: () => resolveJournal(locator),
     initial: () => null,
     decode: (line) => {

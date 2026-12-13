@@ -1,10 +1,10 @@
 import Database from 'better-sqlite3';
-import { Worker } from 'node:worker_threads';
+import type { Worker } from 'node:worker_threads';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { SessionTimeline } from '@gugu/session-core/session-record';
 import { sqlite } from '@main/db/client';
 import { resolveDatabasePath } from '@main/db/path';
-import { desktopWorkerPath } from '@main/worker-manifest';
+import { startDesktopWorker } from '@main/worker-manifest';
 import { log } from '@main/lib/logger';
 import { readIndexState, sessionIndexPath, type TurnRow } from './store';
 import type { IndexCommand, IndexReply, IndexSource } from './worker';
@@ -17,12 +17,23 @@ let indexReady = false;
 let nextId = 0;
 const waiters = new Map<number, Waiter>();
 const followers = new Set<() => void>();
+// A thread that ended (out of its heap: @@@worker-heap) is started again by the next request, after a wait that doubles
+// with each end in a row, so a read that ends it every time does not end it in a loop.
+const RESTART_MS = 1000;
+const RESTART_MAX_MS = 60_000;
+let ends = 0;
+let restartAt = 0;
 
 function startWorker(): Worker {
-  const own = new Worker(desktopWorkerPath('session-index'), { workerData: { database: resolveDatabasePath() }, name: 'session-index' });
+  const own = startDesktopWorker('session-index', { workerData: { database: resolveDatabasePath() } });
   const fail = (error: Error) => {
     if (worker !== own) return;
     worker = undefined;
+    ends += 1;
+    const wait = Math.min(RESTART_MS * 2 ** (ends - 1), RESTART_MAX_MS);
+    restartAt = Date.now() + wait;
+    log.warn('sessionIndex: worker ended; the next request starts another', {
+      error: error.message, code: (error as NodeJS.ErrnoException).code, ends, restartInMs: wait, pending: waiters.size });
     for (const waiter of waiters.values()) waiter.reject(error);
     waiters.clear();
   };
@@ -33,6 +44,7 @@ function startWorker(): Worker {
     if ('error' in reply) waiter.reject(Object.assign(new Error(reply.error), { name: reply.name }));
     else {
       indexReady = true;
+      ends = 0;
       waiter.resolve(reply.result);
     }
   });
@@ -43,6 +55,8 @@ function startWorker(): Worker {
 }
 
 async function run(command: IndexCommand): Promise<IndexResult> {
+  const wait = worker ? 0 : restartAt - Date.now();
+  if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
   const own = worker ??= startWorker();
   const id = ++nextId;
   return new Promise((resolve, reject) => {

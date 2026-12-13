@@ -7,6 +7,7 @@ import type { TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordSource, SessionTimeline, TimelineArchive, TimelineSegment, TimelineTurnStore } from './index';
 import { createSessionTimeline } from './index';
 import { createCodexJsonlSource } from './sources/codex-jsonl';
+import { createGuguJournalSource } from './sources/gugu-journal';
 
 // @@@resident-turns: a long record's settled turns leave memory for the turn store, and every reader still sees the
 // timeline a whole read in memory shows: the same turns, ids and seqs, however often it was archived and restored.
@@ -261,4 +262,63 @@ it('drops native evidence on a new branch, even if the pending id survives', asy
   sink.onReset('source_replaced');
   sink.onEntries([{ key: 'changed', event: { kind: 'message', messageId: 'other', role: 'user', text: 'sent' }, at: START + 1 }]);
   expect(timeline.getSnapshot().turns.map(t => t.id)).toContain('pending:' + id + ':turn');
+});
+
+/** Gugu's journal as a file: `count` turns started at `startAt(index)`, each with a tool call carrying 20 KB, as a real one carries output. */
+async function journalFile(count: number, startAt: (index: number) => number): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'resident-journal-'));
+  disposers.push(() => rm(root, { recursive: true, force: true }));
+  const lines = Array.from({ length: count }, (_, index) => {
+    const startedAt = startAt(index);
+    const id = `note-${index}`;
+    return JSON.stringify({ id, at: startedAt, turn: { id, seq: 0, initiator: 'agent', startedAt, endedAt: startedAt + 1000, outcome: { kind: 'done' }, items: [
+      { kind: 'message', id: `${id}:message:ask`, seq: 0, role: 'user', text: `ask ${index}` },
+      { kind: 'execute-tool-call', id: `${id}:tool:call-${index}`, seq: 1, toolCallId: `note-call-${index}`, title: 'run', status: 'done',
+        toolName: 'Bash', rawInput: 'x'.repeat(20_000), command: `step ${index}` },
+      { kind: 'message', id: `${id}:message:reply`, seq: 2, role: 'assistant', text: `reply ${index}` },
+    ] } });
+  });
+  await writeFile(join(root, 'S.jsonl'), lines.join('\n') + '\n');
+  return root;
+}
+
+/**
+ * The same record and journal read twice: paged (its lines read back) and held whole (a source that cannot read a line
+ * back). Every reader sees the same turns; the paged one keeps whole only its resident journal turns, at most a store's worth.
+ */
+async function expectPagedJournal(records: number, count: number, startAt: (index: number) => number): Promise<void> {
+  const { root } = await stage(records);
+  const journalRoot = await journalFile(count, startAt);
+  const paged = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+  const read: number[] = [];
+  const counted: SessionRecordSource = { ...paged, readCommitted: async (line) => { read.push(line.start); return paged.readCommitted!(line); } };
+  const { readCommitted: _whole, ...held } = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+
+  const whole = await open(root, { store: memoryStore(), journal: held });
+  const stored = await open(root, { store: memoryStore(), journal: counted });
+  const expected = await allPages(whole);
+  expect(expected).toHaveLength(records + count);
+  expect(expected.filter((turn) => turn.id.startsWith('note-')).every((turn) => JSON.stringify(turn).includes('x'.repeat(20_000)))).toBe(true);
+  const kept = (stored as unknown as { journalWhole: Map<string, TranscriptTurn> }).journalWhole;
+  expect(kept.size).toBeGreaterThan(0);
+  expect(kept.size).toBeLessThan(64 * 2);
+  const { cursor: _a, ...wholeSnapshot } = whole.getSnapshot();
+  const { cursor: _b, ...storedSnapshot } = stored.getSnapshot();
+  expect(storedSnapshot).toEqual(wholeSnapshot);
+  expect(await allPages(stored)).toEqual(expected);
+  // Scrolled back, a journal turn placed just before a stored record turn is there too.
+  expect(await scrolledBack(stored, 20)).toEqual(expected);
+  expect(await scrolledBack(whole, 20)).toEqual(expected);
+  // Older turns were read back for those reads, and did not stay.
+  expect(read.length).toBeGreaterThanOrEqual(count - kept.size);
+  expect(kept.size).toBeLessThan(64 * 2);
+}
+
+it('pages a long journal: only its resident turns stay whole, and every reader sees what a whole journal shows', async () => {
+  await expectPagedJournal(300, 300, (index) => START + index * 60_000 + 30_000);
+});
+
+it('pages a journal crowded among few record turns: the record\'s oldest segment leaves, and the journal turns before its end', async () => {
+  // 127 record turns are too few to leave on their own; 300 journal turns ran among turns 10 to 85, four a minute.
+  await expectPagedJournal(127, 300, (index) => START + (10 + Math.floor(index / 4)) * 60_000 + (10 + (index % 4) * 12) * 1000);
 });
