@@ -66,7 +66,7 @@ const all = (root: ParentNode, selector: string) => [...root.querySelectorAll<HT
 const drawn = (element: HTMLElement) => isElementVisible(element) && element.offsetHeight > 0;
 /** One message of an agent's transcript is drawn as several blocks that carry its id. */
 const keyOf = (row: HTMLElement): string | HTMLElement => row.dataset.itemId ?? row;
-/** The main chat heads its topics (shuxue 12-13): the head row sits above the section, outside it. */
+/** The main chat heads its topics (owner 12-13): the head row sits above the section, outside it. */
 function headOf(frame: HTMLElement): HTMLElement | null {
   if (frame.dataset.innerSidebarSection !== 'topics') return null;
   const head = frame.closest('[data-region="inner-sidebar"]')?.querySelector<HTMLElement>(HEAD_ROW);
@@ -242,10 +242,13 @@ const OPEN_WAIT_FRAMES = 120;
 
 /**
  * Enter on the group's head row: the main chat opens in the pane beside the column, and the keyboard goes on to its
- * newest message, as moving right from the topics does. The pane shows it once the head row is the current page.
+ * newest message (its message box when it has none). The column and the pane are drawn apart: wait for the pane to hold
+ * the group's own chat.
  */
 function openMainChat(head: HTMLElement, topics: HTMLElement): void {
   const doc = head.ownerDocument;
+  const chatId = head.closest<HTMLElement>('[data-inner-head]')?.dataset.innerHead;
+  if (!chatId) throw new Error('the head row is outside its group');
   head.click();
   let frames = OPEN_WAIT_FRAMES;
   const settle = () => {
@@ -253,9 +256,9 @@ function openMainChat(head: HTMLElement, topics: HTMLElement): void {
     if (lit.get()?.row !== head && focused(doc) !== head) return;
     const regions = regionsOf(doc);
     const pane = regions[regions.indexOf(topics) + 1];
-    const shown = head.isConnected && head.getAttribute('aria-current') === 'page' && pane?.matches(PANE) && rowsIn(pane).some((row) => row.matches(MESSAGE_ROW));
-    if (shown) focusNewest(pane, () => !taken(doc));
-    else if (--frames > 0) doc.defaultView!.requestAnimationFrame(settle);
+    if (pane?.matches(PANE) && pane.querySelector(`[data-chat-slot="${CSS.escape(chatId)}"]`)) {
+      if (!focusNewest(pane, () => !taken(doc))) enter(pane);
+    } else if (--frames > 0) doc.defaultView!.requestAnimationFrame(settle);
     else throw new Error('the main chat did not open beside its topics');
   };
   doc.defaultView!.requestAnimationFrame(settle);

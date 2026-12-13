@@ -147,15 +147,20 @@ describe('from region to region', () => {
   });
 
   it("walks up from the topics to the group's own row; Enter there opens the main chat on its newest message", async () => {
-    const head = document.createElement('button');
+    const group = document.createElement('div');
+    group.dataset.innerHead = 'g';
+    const head = group.appendChild(document.createElement('button'));
     head.dataset.innerHeadOpen = '';
     head.textContent = 'Group';
-    // The real head row opens the main chat, which then marks it the current page.
+    // The real head row opens the main chat: the pane draws the group's chat a little later, and the row is the current page.
     head.addEventListener('click', () => {
       $('[data-topic-row="t1"]').removeAttribute('aria-current');
-      setTimeout(() => head.setAttribute('aria-current', 'page'), 50);
+      head.setAttribute('aria-current', 'page');
+      const slot = document.createElement('div');
+      slot.dataset.chatSlot = 'g';
+      setTimeout(() => $('[data-screen-block="b"] [data-pane-content]').prepend(slot), 50);
     });
-    $('[data-region="inner-sidebar"]').prepend(head);
+    $('[data-region="inner-sidebar"]').prepend(group);
     composer().focus();
     await press(prev, 'k', 'k');
     expect(document.activeElement).toBe(head);
