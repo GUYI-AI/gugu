@@ -1,6 +1,8 @@
 import { retrySessionInput, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
 import { useTranslation } from 'react-i18next'
 import { readMessageQuote } from '@gugu/core/shared/ui/messageQuote'
+import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
+import { fileImageLinks, withoutFileImages } from '@gugu/session-core/acp/inline-file-images'
 import { conversationQuoteText } from '@session-chat/state/conversation-quote-text'
 import { inputSendLook } from '@session-chat/state/pending-prompt'
 import { MessageSendingIndicator } from './MessageSendingIndicator'
@@ -35,7 +37,7 @@ export function SessionInputQueue({ sessionId, waitingForConnection, inTranscrip
       return <div key={input.id} className="flex flex-col items-end gap-1" data-native-input-id={input.id}>
         <div className="flex items-end justify-end gap-1">
           <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[var(--radius-thread)] bg-[var(--chat-bubble-user)] px-4 py-2 text-[length:var(--font-body)] text-[var(--chat-bubble-user-fg)]">
-            {conversationQuoteText(readMessageQuote(input.text)?.body ?? input.text)}
+            {inputWords(input.text)}
           </div>
           {inputSendLook(delivery) === 'sending' ? <MessageSendingIndicator label={t('message.sendStatus.sending')}
             title={delivery.reason ? `${t('message.sendStatus.sending')}: ${delivery.reason}` : t('message.sendStatus.sending')} /> : null}
@@ -47,4 +49,12 @@ export function SessionInputQueue({ sessionId, waitingForConnection, inTranscrip
       </div>
     })}
   </div>
+}
+
+/** Its words as the queue above the composer shows them (`queuedPromptView`): its files by name after them, never their links. */
+function inputWords(text: string): string {
+  const linked = readFileLinkLines(readMessageQuote(text)?.body ?? text)
+  const words = conversationQuoteText(withoutFileImages(linked.text, () => true))
+  const names = [...fileImageLinks(linked.text).map(link => link.label), ...linked.files.map(file => file.name)].join(', ')
+  return [words, names].filter(Boolean).join(' · ')
 }
