@@ -46,12 +46,12 @@ export function PhoneComposerControl({ label, icon, active, mark, disabled, onCl
   </Button>
 }
 
-export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className }: {
+export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className, taskPicker = false }: {
   open: boolean; onClose: () => void; title: string; titleCount?: number; children: ReactNode; footer?: ReactNode; testId: string
   /** Child navigation returns one level; the persistent top-right Close dismisses the whole panel. */
   onBack?: () => void
   /** A short model/device menu grows above its row; long lists use the bottom sheet. */
-  anchor?: RefObject<HTMLButtonElement | null>; className?: string
+  anchor?: RefObject<HTMLButtonElement | null>; className?: string; taskPicker?: boolean
 }) {
   const { t } = useTranslation('mobileCreateControls')
   const shade = useRef<HTMLDivElement | null>(null)
@@ -63,19 +63,20 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
     const width = viewport?.width ?? innerWidth, height = viewport?.height ?? innerHeight
     const anchorTop = anchor?.current?.getBoundingClientRect().top ?? 0
     const rowLeft = anchor?.current?.closest('[data-phone-composer-controls]')?.getBoundingClientRect().left
-    const inset = compact && rowLeft !== undefined ? Math.max(12, rowLeft - left) : 12
+    const edge = taskPicker ? 8 : 12
+    const inset = compact && rowLeft !== undefined ? Math.max(edge, rowLeft - left) : edge
     // When the keyboard leaves little room above the row, use the visible viewport's bottom.
     const above = anchorTop - top - 20, anchored = compact && above >= 144
     const geometry = [
       [shade.current, { left, top, width, height }],
       [popup.current, { left: left + inset, top: anchored ? anchorTop - 8 : top + height - 8,
-        width: Math.max(0, Math.min(compact ? 320 : Infinity, width - inset - 12)),
+        width: Math.max(0, Math.min(compact ? 320 : Infinity, width - inset - edge)),
         'max-height': Math.min(compact ? 440 : 500, Math.max(0, anchored ? above : height - 24)) }],
     ] as const
     for (const [element, values] of geometry) {
       for (const [name, value] of Object.entries(values)) element?.style.setProperty(`--phone-control-${name}`, `${value}px`)
     }
-  }, [anchor, compact])
+  }, [anchor, compact, taskPicker])
   const setShade = useCallback((element: HTMLDivElement | null) => { shade.current = element; measure() }, [measure])
   const setPopup = useCallback((element: HTMLDivElement | null) => { popup.current = element; measure() }, [measure])
   useBackLayer(onBack ?? onClose, open)
@@ -98,7 +99,7 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
     {open ? <Dialog.Portal>
       <div ref={setShade} className="gg-phone-composer-shade"
         onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onClose} />
-      <Dialog.Popup ref={setPopup} className={['gg-phone-composer-sheet', className].filter(Boolean).join(' ')} data-testid={testId} data-compact={compact || undefined}
+      <Dialog.Popup ref={setPopup} className={['gg-phone-composer-sheet', taskPicker && 'gg-phone-task-picker', className].filter(Boolean).join(' ')} data-testid={testId} data-compact={compact || undefined}
         initialFocus={true} finalFocus={false} aria-modal={false}
         onPointerDownCapture={preservePanelComposerFocus} onMouseDownCapture={preservePanelComposerFocus}>
         {!compact && <div className="gg-phone-composer-sheet-handle" aria-hidden="true" />}

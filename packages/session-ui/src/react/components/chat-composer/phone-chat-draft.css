@@ -1,6 +1,11 @@
 /* Only the phone chat host with an in-flow attachment picker uses this draft layout. */
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] { --gg-phone-draft-inline-end: 116px; -webkit-font-smoothing: auto; }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-draft-send] { --gg-phone-draft-inline-end: 152px; }
+/* The phone queue is a row on the opaque dock, not a second rounded input card. */
+[data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-queued-prompts'] {
+  background: var(--bg);
+  border-radius: 0;
+}
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft] [data-slot='composer-bar'] {
   border-radius: 24px;
   background: var(--muted);
@@ -121,13 +126,13 @@
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-bar'] {
   top: calc(var(--phone-editor-viewport-top) + env(safe-area-inset-top));
   height: calc(var(--phone-editor-viewport-height) - env(safe-area-inset-top));
-  padding: 0 12px calc(8px + env(safe-area-inset-bottom));
+  padding: 0 12px calc(8px + env(safe-area-inset-bottom) + var(--gg-phone-expanded-session-row, 0px));
   border-radius: 0;
   animation: none; /* growPhoneEditor moves it from the compact card */
 }
 [data-slot='composer'][data-phone-capsule][data-phone-chat-draft][data-phone-expanded] [data-slot='composer-phone-chat-tools'] {
   right: 16px;
-  bottom: calc(12px + env(safe-area-inset-bottom));
+  bottom: calc(12px + env(safe-area-inset-bottom) + var(--gg-phone-expanded-session-row, 0px));
 }
 
 /* Paint a true circle independently of the action target. */

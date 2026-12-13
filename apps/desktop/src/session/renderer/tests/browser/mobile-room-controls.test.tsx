@@ -70,7 +70,9 @@ it('marks a topic that calls you in red and other unread with the grey dot, then
  // The shared menu, from its button: 300 wide, 8 px above it, no title, close button or search for two topics.
  expect(panel.getBoundingClientRect().width).toBe(300)
  expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(8,0)
- expect(panel.getBoundingClientRect().left).toBeCloseTo(button.getBoundingClientRect().left,0)
+ // Honour the trigger's horizontal anchor unless the shared menu must shift inside its 8px viewport edge.
+ const anchoredLeft = Math.min(button.getBoundingClientRect().left, window.innerWidth - 8 - panel.getBoundingClientRect().width)
+ expect(panel.getBoundingClientRect().left).toBeCloseTo(anchoredLeft,0)
  expect(panel.querySelector('h2, input, [aria-label="关闭"]')).toBeNull()
  expect(panel.textContent).not.toContain('›')
  const called=document.querySelector('[data-topic-id="topic-0"] .gg-chip')!,news=document.querySelector('[data-topic-id="topic-1"] .gg-chip')!

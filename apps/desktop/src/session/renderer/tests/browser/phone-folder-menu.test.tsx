@@ -86,7 +86,7 @@ it.each([8, 20])('with no folder used yet and %i computers, the first screen is 
   expect(treeRows().filter(row => inside(row, row.closest('.overflow-auto')!)).length).toBeGreaterThanOrEqual(6)
   expect(rows('phone-task-computer').map(row => row.textContent)).toEqual(['build-host-east-2'])
   expect(inside(use(), sheet())).toBe(true)
-  expect([sheet().getBoundingClientRect().left, innerWidth - sheet().getBoundingClientRect().right]).toEqual([12, 12])
+  expect([sheet().getBoundingClientRect().left, innerWidth - sheet().getBoundingClientRect().right]).toEqual([8, 8])
 
   await page.getByTestId('phone-task-computer').click()
   expect(rows('phone-task-browse-folder')).toHaveLength(count)

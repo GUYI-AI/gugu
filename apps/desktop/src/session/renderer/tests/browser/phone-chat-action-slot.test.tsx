@@ -89,8 +89,10 @@ function PhoneShell({ children }: { children: ReactNode }) {
   </PhoneViewportShell>
 }
 
-async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: boolean) {
-  await page.viewport(phone ? 347 : 1000, phone ? 704 : 670)
+async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: boolean, {
+  height = phone ? 704 : 670, width = phone ? 347 : 1000, queued = false,
+} = {}) {
+  await page.viewport(width, height)
   setLocalePreference('zh-CN')
   writeThemePreference(theme)
   writeExpressionPreferences('user-1', { recent: [] })
@@ -120,10 +122,12 @@ async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: bo
   }
   const im = <ChatAreaPanel imPage chatId={active.id} mobile={phone} navigationTarget onBack={() => {}} />
   const agent = <AgentWatchScreen title="Codex" testId="agent-watch-timeline-page" bodyFill onBack={() => {}}>
-    <SessionConversation timeline={timeline()} deviceId="wechat-fixture-host" sessionId={sessionId} agentName="Codex" agentUserId="fixture-agent" harness="codex"
+    <SessionConversation timeline={{ ...timeline(), queuedPrompts: queued ? [
+      { id: 'sample-queued', text: '再核一次 347 宽的设置页。' },
+    ] : [] }} deviceId="wechat-fixture-host" sessionId={sessionId} agentName="Codex" agentUserId="fixture-agent" harness="codex"
       // The phone page's own arrangement: Work below the draft owns permissions even during editing.
       sessionRuntime="acp" permissionsInWork={phone} composerControls={phone ? () => <PhoneComposerControlRow><PhoneComposerControl data-session-work="" label="Work" testId="agent-watch-create-model-device" onClick={() => {}} /></PhoneComposerControlRow> : undefined} respondingItemId={null} onRespond={vi.fn()} onSend={onAgentSend} pendingSends={[]} sending={false}
-      agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} nativeRecord />
+      agentWorking={queued} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} nativeRecord />
   </AgentWatchScreen>
   const phonePage = surface === 'im' ? <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false}
     place={active.id} onBack={() => {}}><div className="flex min-h-0 min-w-0 flex-[1_1_auto]">{im}</div></PhoneChatPage> : agent
@@ -198,6 +202,50 @@ const capture = (key: string) => captureStage && page.screenshot({ path: '__scre
 const variants = (['im', 'agent'] as const).flatMap(surface => (['light', 'dark'] as const).map(theme => ({ surface, theme })))
 /** A key with two meanings draws both glyphs; this is the one on show. */
 const shownGlyph = (key: Element) => key.querySelector(`[data-phone-glyphs='alt'] > :last-child svg, [data-phone-glyphs='main'] > :first-child svg`)!
+
+
+// These small captures use the actual composer and isolated sample state, not the HTML prototype.
+it('C F38–40: captures the draft and both real pickers at the 348 × 694 measured viewport', async () => {
+  const { root } = await mount('im', 'light', true, { width: 348, height: 694 })
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+  const u = view(root)
+  await setText(u.editor, '请核对键盘的发送键。<br>保持附件入口可用。')
+  expect(u.get('[data-slot="composer"]').hasAttribute('data-phone-multiline')).toBe(true)
+  await capture('C-F38-348x694')
+  await setText(u.editor, '')
+  await page.elementLocator(u.expression()).click()
+  await expect.element(page.getByTestId('chat-composer-expression-panel')).toBeVisible()
+  const tablist = page.getByRole('tablist')
+  await expect.element(tablist).toBeVisible()
+  expect(tablist.element().querySelectorAll('[role="tab"]')).toHaveLength(3)
+  await waitForEntranceSettled(page.getByTestId('chat-composer-phone-panel').element())
+  await capture('C-F39-emoji-348x694')
+  const tabs = tablist.element().querySelectorAll<HTMLElement>('[role="tab"]')
+  for (const [index, name] of [[2, 'pack'], [1, 'favorites']] as const) {
+    await page.elementLocator(tabs[index]).click()
+    await until(name + ' is selected', () => tabs[index].getAttribute('aria-selected') === 'true')
+    await capture('C-F39-' + name + '-348x694')
+  }
+  await page.elementLocator(u.attach()).click()
+  const panel = page.getByTestId('chat-composer-attach-panel')
+  await expect.element(panel).toBeVisible()
+  await waitForEntranceSettled(page.getByTestId('chat-composer-phone-panel').element())
+  for (const entry of ['photos', 'camera', 'file']) await expect.element(page.getByTestId('chat-composer-attach-' + entry)).toBeVisible()
+  await capture('C-F40-348x694')
+})
+
+it('C F50: a queued prompt is distinct from the composer at the 348 × 694 measured viewport', async () => {
+  const { root } = await mount('agent', 'light', true, { width: 348, height: 694, queued: true })
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+  const u = view(root)
+  const band = u.get('[data-slot="composer-queued-prompts"]')
+  const bar = u.get('[data-slot="composer-bar"]')
+  expect(band.textContent).toContain('再核一次 347 宽的设置页。')
+  expect(band.getBoundingClientRect().bottom).toBeLessThan(bar.getBoundingClientRect().top)
+  expect(getComputedStyle(band).borderRadius).toBe('0px')
+  expect(band.scrollWidth).toBe(band.clientWidth)
+  await capture('C-F50-348x694')
+})
 
 it.each([
   { width: 347, theme: 'light' as const }, { width: 347, theme: 'dark' as const },

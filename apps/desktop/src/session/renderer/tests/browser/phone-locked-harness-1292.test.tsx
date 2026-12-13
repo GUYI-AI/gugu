@@ -114,7 +114,8 @@ it.each([false, true])(
       expect(harness.container.querySelector('button[aria-label="停止生成"]')).not.toBeNull()
     } else {
       expect(attachment).not.toBeNull()
-      expect(attachment.getBoundingClientRect().top).toBeGreaterThanOrEqual(editor.getBoundingClientRect().bottom)
+      expect(attachment.getBoundingClientRect().left).toBeGreaterThanOrEqual(editor.getBoundingClientRect().right)
+      expect(attachment.getBoundingClientRect().top).toBeLessThan(editor.getBoundingClientRect().bottom)
       expect(harness.container.querySelector('button[aria-label="发送消息"]')).toBeNull()
       // The group's tray: photos, camera and File, and File is the session's own picker.
       const chooseFile = vi.spyOn(harness.container.querySelector<HTMLInputElement>('input[type="file"]:not([accept="image/*"])')!, 'click').mockImplementation(() => {})
@@ -192,10 +193,11 @@ it.each([false, true])(
     const tools = () => [...harness.container.querySelectorAll('[data-slot="composer-phone-chat-tools"] button')]
     expect(harness.container.querySelector('[data-composer-locked-agent]')).toBeNull()
     expect(harness.container.querySelector('[data-phone-send]')).toBeNull()
-    // The group's one composer in any chat: empty, the input, then microphone, expressions and the paperclip in the row under it.
+    // Empty and single-line drafts keep the tools inline; multiline drafts move the same keys below the text.
     expect(tools().map(button => button.hasAttribute('data-voice-microphone'))).toEqual([true, false, false])
     expect(clip.right).toBeLessThanOrEqual(bar.getBoundingClientRect().right)
-    expect(clip.top).toBeGreaterThanOrEqual(harness.container.querySelector('[data-slot="composer-input"]')!.getBoundingClientRect().bottom)
+    expect(clip.left).toBeGreaterThanOrEqual(editor.getBoundingClientRect().right)
+    expect(clip.top).toBeLessThan(editor.getBoundingClientRect().bottom)
     const engine = (editor as HTMLElement & { editor: { commands: { setContent: (html: string) => void } } }).editor
     engine.commands.setContent('<p>文字</p>')
     await until('Send joins the keys', () => !!bar.querySelector('[data-phone-send]'))
@@ -203,6 +205,13 @@ it.each([false, true])(
     expect(tools().map(button => button.hasAttribute('data-voice-microphone'))).toEqual([true, false, false, false])
     expect(bar.querySelector('[data-phone-send]')!.getBoundingClientRect().left).toBeGreaterThanOrEqual(
       harness.container.querySelector('[data-testid="chat-composer-attach-menu"]')!.getBoundingClientRect().right)
+    const singleLine = bar.querySelector('[data-phone-send]')!.getBoundingClientRect()
+    expect(singleLine.top).toBeCloseTo(clip.top, 0)
+    engine.commands.setContent('<p>第一行</p><p>第二行</p>')
+    const composer = bar.closest('[data-slot="composer"]')!
+    await until('the two-line draft stacks its keys', () => composer.hasAttribute('data-phone-multiline'))
+    const stacked = bar.querySelector('[data-phone-send]')!.getBoundingClientRect()
+    expect(stacked.top).toBeGreaterThanOrEqual(editor.getBoundingClientRect().bottom)
     await page.screenshot({
       path: `${out}/${group ? 'phone-group-control' : 'phone-dm-control'}.png`
     })

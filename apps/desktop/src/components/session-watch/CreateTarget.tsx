@@ -34,7 +34,7 @@ export type CreationConfiguration = {
 }
 
 /**
- * The mobile row above the input: a new Agent's place (its folder, which says the computer — the desktop's one picker,
+ * The mobile row below the input: a new Agent's place (its folder, which says the computer — the desktop's one picker,
  * owner 12-06) and its agent and model; an existing session's model and device.
  */
 export function CreateTarget({ machine, machineLabel: label, busy, configuration, place, existingSession, controlsExtra, nativeSkills, liveControl, scopeChatId, conversationKey }: {
@@ -111,7 +111,7 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
     {/* New agent choices open full-width sheets; a session's chip keeps the small menu above it. */}
     <PhoneComposerSheet open={workOpen} onClose={() => setView(null)} title={title}
       onBack={workOpen && view !== 'device' ? () => setView('device') : undefined}
-      anchor={place ? undefined : modelButton} testId="agent-watch-create-controls-sheet">
+      anchor={place ? undefined : modelButton} taskPicker={!!place} testId="agent-watch-create-controls-sheet">
       {view === 'device' && <>
         {existingSession && <Summary dimension="machine" title={t('device')} value={machineName} readOnly onClick={() => {}} />}
         {(!phone || existingSession) && <Summary dimension="harness" title={t('agent')} value={existingSession?.agentName ?? selectedHarness?.name ?? tf('noMachine')} readOnly={!!existingSession} disabled={!configuration?.options} onClick={() => setView('harness')} />}

@@ -19,8 +19,7 @@ const canBrowse = (row: CreateMachine) => row.device.is_online && row.available
 const folderName = (path: string) => basenameFromAnyPath(path) || path
 
 /**
- * The new task's folder menu, the desktop's (ComposerFolderPicker) in the phone's sheet: folders first, each with its
- * computer under it, and one fixed row for a folder not listed. That row, or a list with nothing in it, goes straight to
+ * The new task's folder menu, the desktop's (ComposerFolderPicker) in the phone's sheet: folders first, with each computer named on the same row, and one fixed row for a folder not listed. That row, or a list with nothing in it, goes straight to
  * the folders of the computer used last; the computer is one line over them, and the computers are behind that line.
  */
 export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onClose, computers, last, onBrowse }: {
@@ -65,7 +64,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
       detail={deviceName(deviceId)} where={twin ? shortHome(parentOf(path)) : undefined} why={why(rowOf(deviceId)?.device)} />
   }
 
-  const sheet = { open: true, testId: 'phone-task-folder-card', onClose: close } as const
+  const sheet = { open: true, taskPicker: true, testId: 'phone-task-folder-card', onClose: close } as const
   if (step === 'browse' && computer) {
     const deviceId = computer.device.device_id
     return <PhoneComposerSheet {...sheet} title={translateSessionMessage('groupAgent.chooseFolder')} className="gg-phone-place-sheet gg-phone-place-browse" onBack={offered.length ? () => go('folders') : undefined}>
@@ -77,7 +76,7 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
   if (step === 'folders') return <PhoneComposerSheet {...sheet} {...searchedList({ title: translateSessionMessage('groupAgent.chooseFolder'), hint: t('searchFolders'), none: translateSessionMessage('groupAgent.noFoldersMatch'), search, setSearch,
     rows: offered.map(place => ({ words: isPhone(place) ? machineLabel(place.phone.device) : `${place.folder.path} ${deviceName(place.folder.deviceId)}`, row: folderRow(place) })),
     more: first && <Button variant="ghost" className="gg-phone-composer-choice" data-testid="phone-task-other-folder" onClick={() => go('browse')}>
-      <span aria-hidden className="w-5 shrink-0" /><span className="min-w-0 flex-1 text-[var(--fg)]">{translateSessionMessage('groupAgent.otherFolder')}</span><ChevronRight />
+      <Folder aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{translateSessionMessage('groupAgent.otherFolder')}</span><ChevronRight />
     </Button> })} />
   return <PhoneComposerSheet {...sheet} onBack={() => go('browse')} {...searchedList({ title: t('chooseComputer'), hint: t('searchComputers'), none: t('noComputersMatch'), search, setSearch,
     rows: [...computers].sort((a, b) => Number(canBrowse(b)) - Number(canBrowse(a))).map(row => ({ words: machineLabel(row.device), row: <PlaceRow key={row.device.device_id} id={row.device.device_id}
@@ -112,10 +111,12 @@ function PlaceRow({ id, testId, icon, name, detail, where, selected, off, why, d
   return <Button variant="ghost" className="gg-phone-composer-choice" data-testid={testId} data-option-id={id}
     {...(drill ? {} : { role: 'radio', 'aria-checked': !!selected })} data-selected={selected || undefined} disabled={off} onClick={onClick}>
     {icon}
-    <span className="flex min-w-0 flex-1 flex-col text-[var(--fg)]"><NameEnds>{name}</NameEnds>
-      {detail && <span className="flex min-w-0 text-xs text-[var(--muted-fg)]"><span className="flex min-w-0 max-w-full shrink-0"><NameEnds>{detail}</NameEnds></span>
-        {where && <span className="min-w-0 truncate whitespace-pre"> · {where}</span>}</span>}
-    </span>
-    {off ? <span className="shrink-0 text-xs">{why}</span> : drill ? <ChevronRight /> : selected && <Check />}
+    <span className="flex min-w-0 flex-1"><NameEnds>{name}</NameEnds></span>
+    {(detail || off) && <span className="gg-phone-place-detail">
+      {detail && <NameEnds>{detail}</NameEnds>}
+      {where && <span className="truncate"> · {where}</span>}
+      {off && <span className="gg-phone-place-status">{detail && ' · '}{why}</span>}
+    </span>}
+    {drill ? <ChevronRight /> : !off && selected && <Check />}
   </Button>
 }
