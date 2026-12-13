@@ -63,9 +63,9 @@ export function AliasInput({ alias, onSave, className, ...input }: {
       placeholder={t('profile.addAlias')}
       aria-invalid={!!failed || undefined}
       title={failed || input.title}
-      className={cn('min-w-0 rounded-[var(--radius-document)] border-0 bg-transparent outline-none [font-family:inherit] placeholder:text-[var(--faint-fg)] hover:bg-[var(--bg-secondary)] focus:bg-[var(--bg-secondary)] focus:text-[var(--fg)]', className)}
-      // Inline, so it wins over any host colour: the failure keeps the value's look, only in the danger colour.
-      style={failed ? { ...input.style, color: 'var(--danger-fg)', boxShadow: 'inset 0 -1px 0 var(--danger-fg)', borderRadius: 0 } : input.style}
+      className={cn('min-w-0 rounded-[var(--radius-document)] border-0 bg-transparent outline-none [font-family:inherit] placeholder:text-[var(--faint-fg)] hover:bg-[var(--bg-secondary)] focus:bg-[var(--bg-secondary)] focus:text-[var(--fg)]', className,
+        // Last, so it wins over the host's colour: the value's own look, in the danger colour over a thin line.
+        failed && 'rounded-none text-[var(--danger-fg)] shadow-[inset_0_-1px_0_var(--danger-fg)] focus:text-[var(--danger-fg)]')}
       onChange={(event) => { setDraft(event.target.value); setFailure(null) }}
       onBlur={() => void save()}
       onKeyDown={(event) => {
