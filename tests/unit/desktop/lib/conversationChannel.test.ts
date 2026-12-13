@@ -709,7 +709,9 @@ describe('what reaches only me on user:', () => {
   it('a conversation given up on recovers on its own traffic once the store is back, one open at a time and not on the clock', async () => {
     vi.useFakeTimers()
     try {
-      const r = rig()
+      // The server replays what came after the open's answer (its events while the store was gone were not kept).
+      const numbered = [6, 7, 8, 9, 10, 11].map(n => readConversationEvent(CHAT, 'message', message(n + 1, n), B))
+      const r = rig(undefined, async ev => ({ truncated: false, events: numbered.filter(event => 'ev' in event && event.ev > ev) as never }))
       r.subscribed(); await vi.advanceTimersByTimeAsync(0)
       const bus = topicBus()
       vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -725,11 +727,38 @@ describe('what reaches only me on user:', () => {
       expect(r.ports.open.mock.calls.length).toBe(given + 1)
       await vi.advanceTimersByTimeAsync(600_000)
       expect(r.ports.open.mock.calls.length).toBe(given + 1)
-      // Back: the next message it hears opens it, as of everything said since, and it is current again.
-      r.ports.open.mockImplementation(async () => ({ ...(await opens()), ev: 11 }))
+      // Back: the next message it hears opens it, what it missed is replayed, and it is current again.
+      r.ports.open.mockImplementation(opens)
       r.emit('message', message(12, 11))
       await vi.advanceTimersByTimeAsync(1_000)
       expect(r.ports.open.mock.calls.length).toBe(given + 2)
+      expect(heldConversationEv(B, CHAT)).toBe(11)
+      stop()
+      r.stop()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a conversation given up on, reopened by its traffic as of before what it missed, replays it and lands each once, in order', async () => {
+    vi.useFakeTimers()
+    try {
+      // The server's numbered events after an open as of 5: all but the last were said before it heard anything again.
+      const numbered = [6, 7, 8, 9, 10, 11].map(n => readConversationEvent(CHAT, 'message', message(n + 1, n), B))
+      const r = rig(undefined, async ev => ({ truncated: false, events: numbered.filter(event => 'ev' in event && event.ev > ev) as never }))
+      r.subscribed(); await vi.advanceTimersByTimeAsync(0)
+      const bus = topicBus()
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const lost = () => new Error('Connection to Indexed Database server lost. Refresh the page to try again')
+      const stop = attachMyCopies(B, bus.listen, async () => { throw lost() })
+      const opens = r.ports.open.getMockImplementation()!
+      r.ports.open.mockImplementation(async () => { throw lost() })
+      bus.emit(`user:${B}`, 'call', { chat_id: CHAT, ev: 4, row: row(3, 4, { is_whisper: true, to_user_ids: [B] }), reason: 'named', preview: {} })
+      await vi.advanceTimersByTimeAsync(600_000)
+      r.landed.length = 0
+      r.ports.open.mockImplementation(opens) // the store is back; the open answers as of 5, behind the one message it hears
+      r.emit('message', message(12, 11))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+      expect(r.landed.flatMap(span => span.evs)).toEqual([6, 7, 8, 9, 10, 11])
       expect(heldConversationEv(B, CHAT)).toBe(11)
       stop()
       r.stop()
