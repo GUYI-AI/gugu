@@ -20,6 +20,7 @@ import { rendererLogger } from '../../lib/log'
 import { platform } from '../../platform'
 import { holderText, unreadableHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
+import { link } from '../../lib/connection/link'
 import { useToast } from '../toastContext'
 import { MessageFilePreviewPanel } from './MessageFilePreviewPanel'
 import { classifyDocumentPreview, UNKNOWN_TEXT_MAX_BYTES, unknownFileText, type DocumentPreviewKind } from './documentPreview'
@@ -130,7 +131,7 @@ function unavailableReason(error: unknown, status: number | undefined, t: TFunct
   return t(previewErrorKey.failed)
 }
 
-function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead {
+function failureOf(error: unknown, t: TFunction<'messaging'>): PreviewRead {
   if (error instanceof FileReadRevokedError && (error.reason === 'access' || error.reason === 'revision')) return { content: null, errorStatus: 'failed', error: t(error.reason === 'access' ? 'attachmentView.fileNoAccess' : 'attachmentView.fileUpdated') }
   // The same bytes come again on a retry: not retryable.
   if (isFileIntegrityError(error)) return { content: null, errorStatus: 'failed', retryable: false, error: t('attachmentView.fileIntegrity') }
@@ -140,8 +141,12 @@ function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead 
   const status = (error as { status?: number } | null)?.status
   const retryable = errorStatus === 'failed' && !(status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429)
   const reason = retryable ? unavailableReason(error, status, t) : t(previewErrorKey[errorStatus])
-  // What the reader is told, and the one log line of it (name and code; never the server's prose).
-  return { content: null, errorStatus, retryable, error: messageForUser(error, { fallback: reason, scope: 'chat/file-open' }) }
+  return { content: null, errorStatus, retryable, error: reason }
+}
+/** A failed read as the reader is told it, and the one log line of it (name and code; never the server's prose). */
+function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead {
+  const read = failureOf(error, t)
+  return { ...read, error: messageForUser(error, { fallback: read.error!, scope: 'chat/file-open' }) }
 }
 /** Only a server refusal takes already shown bytes down; a network/5xx failure says nothing about them. */
 function previewRefusal(error: unknown): Error | null {
@@ -258,6 +263,9 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     else setAttempt(n => n + 1)
   }
   useHolderBack(waitingFor, () => { setWaitingFor(null); setBesideOffline(null); setAttempt((n) => n + 1) })
+  // A read the line or a busy server failed is read again by itself once the link is back: no timer guesses when.
+  const failedOnTheLine = !!read?.error && read.retryable === true && !waitingFor && openedFile.source.kind !== 'hosted'
+  useEffect(() => failedOnTheLine ? link.onReadAgain(() => setAttempt((n) => n + 1)) : undefined, [failedOnTheLine])
   const itemId = file.source.kind === 'item' ? file.source.itemId : null
   const at = useFilePlace(itemId)
   const hostedHtml = file.source.kind === 'hosted' ? file.source.registerHtml : undefined
@@ -301,9 +309,10 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
         throw error
       }
     }, { retry: (failures, error) => {
-      // Read again by itself only when the line or a busy server failed it (the file reads' own rule): any other failure
-      // comes the same way again, and is said at once.
-      if (!live || failures >= 3 || error instanceof OfflinePreviewRead || !isTransientFileReadError(error)) return false
+      // @@@one-retry-layer - a chat file's reads already read again past a dropped line or a busy server, inside the transfer
+      // (retryFileDownload): what reaches here is its last word, said at once; the preview reads it again when the link is
+      // back (below). Only a file its opener hosts (another machine's workspace) has no layer below this one.
+      if (!live || source.kind !== 'hosted' || failures >= 3 || error instanceof OfflinePreviewRead || !failureOf(error, t).retryable) return false
       setProgress('retrying')
       return true
     } }).then(

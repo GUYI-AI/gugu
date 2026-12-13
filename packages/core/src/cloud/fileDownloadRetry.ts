@@ -6,8 +6,9 @@ const log = coreLogger('attachment-download')
 const RETRY_WINDOW_MS = 90_000
 export function isDownloadConnectionError(error: unknown): boolean {
   if ((error as { name?: unknown } | null)?.name === 'AbortError' || typeof (error as { status?: unknown } | null)?.status === 'number') return false
-  // A terminated undici response body carries its socket cause rather than "fetch failed".
-  return isTransientNetworkError(error) || transientNetworkErrorCode(error) === 'UND_ERR_SOCKET' ||
+  // A terminated undici response body carries its socket cause rather than "fetch failed". NETWORK_ERROR: the code a
+  // FileDownloadFailure gives a connection error, which is all of it a read in another process (desktop main) hands back.
+  return isTransientNetworkError(error) || ['UND_ERR_SOCKET', 'NETWORK_ERROR'].includes(transientNetworkErrorCode(error) ?? '') ||
     error instanceof TypeError && /failed to fetch|load failed|networkerror/i.test(error.message)
 }
 /**
