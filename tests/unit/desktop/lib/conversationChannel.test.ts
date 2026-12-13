@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
-const { COPY_REREADS, SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationOpened, conversationRoster, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+const { BEHIND_GRACE_MS, COPY_REREADS, SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationBehind, conversationOpened, conversationRoster, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 const { createClock } = await import('../../../../apps/desktop/src/lib/connection/clock')
 type Connection = Parameters<typeof attachConversationChannel>[2]
 type Ports = Parameters<typeof attachConversationChannel>[3]
@@ -518,6 +518,92 @@ describe('a conversation\'s channel', () => {
     r.stop()
     expect(r.bus.topics()).toEqual([])
   })
+})
+
+// @@@behind - the list hears of a message on another channel (a group's head, my user channel). An open conversation that
+// lost it on its own channel, with nothing after it to show the gap, reads from the number it holds once the grace passed.
+describe('a message its list knows of and its own channel lost (@@@behind)', () => {
+  const run = async (body: (r: ReturnType<typeof rig>) => Promise<void>) => {
+    vi.useFakeTimers()
+    try {
+      const r = rig({ ev: 5, room: ROOM, latestSeq: 3 } as never, async () => ({ events: [readConversationEvent(CHAT, 'message', message(4, 6), B)] as never[], truncated: false }))
+      r.subscribed(); await vi.advanceTimersByTimeAsync(0)
+      try { await body(r) } finally { r.stop() }
+    } finally { vi.useRealTimers() }
+  }
+
+  it('is read from the number held once the grace passed, and not asked again', () => run(async (r) => {
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS - 1)
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+    expect(r.landed.at(-1)).toEqual({ from: 5, to: 6, evs: [6] })
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince).toHaveBeenCalledTimes(1)
+  }))
+
+  it('its own channel brings it within the grace: nothing more is read', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(200)
+    r.emit('message', message(4, 6))
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.landed.at(-1)).toEqual({ from: 5, to: 6, evs: [6] })
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+  }))
+
+  it('after one its own channel brought within the grace, a later lost one is still read', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(200)
+    r.emit('message', message(4, 6))
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    conversationBehind(B, CHAT, 5)
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[6]])
+  }))
+
+  it('two messages its own channel brings 200 ms after the list, 900 ms apart: the first landing retires its wait, nothing is read', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(200)
+    r.emit('message', message(4, 6))
+    await vi.advanceTimersByTimeAsync(700)
+    conversationBehind(B, CHAT, 5)
+    await vi.advanceTimersByTimeAsync(200)
+    r.emit('message', message(5, 7))
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.landed.at(-1)).toEqual({ from: 6, to: 7, evs: [7] })
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+  }))
+
+  it('hints every 900 ms on a silent channel: the first hint\'s deadline still holds, and one read asks for the newest', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(900)
+    conversationBehind(B, CHAT, 5)
+    await vi.advanceTimersByTimeAsync(99)
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince).toHaveBeenCalledTimes(1)
+  }))
+
+  it('a hint newer than what the read that makes it current brings is compared once it is current, and read', () => run(async (r) => {
+    r.join() // fell and stood again: not current
+    conversationBehind(B, CHAT, 5)
+    r.answer(`chat:${CHAT}`); await vi.advanceTimersByTimeAsync(0) // its read brings seq 4 and it is current
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5], [6]])
+  }))
+
+  it('not current (its channel fell and stands again unread): left to the read already owed, not asked twice', () => run(async (r) => {
+    r.join() // fell and stood again: not current until its wave is answered and it is read
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+  }))
 })
 
 describe('what reaches only me on user:', () => {

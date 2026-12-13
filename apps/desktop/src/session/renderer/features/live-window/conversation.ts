@@ -33,7 +33,7 @@ export class LiveWindowConversation {
 
   constructor(context: LiveWindowContext, platform: 'desktop' | 'phone', private transport: LiveWindowTransport, private report: (error: unknown) => void) {
     this.context = { ...context, shown: false };
-    this.model = new LiveWindowModel(platform); this.model.activate(this.context);
+    this.model = new LiveWindowModel(platform, id => this.startPictures(id)); this.model.activate(this.context);
     this.offModel = this.model.subscribe(() => this.inputState());
   }
   getContext() { return this.context; }
@@ -142,11 +142,12 @@ export class LiveWindowConversation {
     });
     this.model.observe(this.context, sources);
   }
-  private startPictures(): void {
+  private startPictures(requestedId?: string): void {
     if (!this.context.shown || this.context.connected === false || this.disposed || this.sourceTab === 'page'
       || this.model.getSnapshot().presentation?.mode === 'closed') return;
     const displayed = new Set(this.model.getSnapshot().sources.map(source => source.id));
     for (const picture of this.pictures.values()) {
+      if (requestedId !== undefined && picture.source.id !== requestedId) continue;
       if (!picture.present || !displayed.has(picture.source.id) || picture.view || picture.opening) continue;
       const epoch = ++picture.epoch;
       const host = this.transport.picture(picture.descriptor, page => {
