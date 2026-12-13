@@ -329,3 +329,30 @@ it('pages a journal crowded among few record turns: the record\'s oldest segment
   // 127 record turns are too few to leave on their own; 300 journal turns ran among turns 10 to 85, four a minute.
   await expectPagedJournal(127, 300, (index) => START + (10 + Math.floor(index / 4)) * 60_000 + (10 + (index % 4) * 12) * 1000);
 });
+
+it('reads a journal turn back whole only as its segment is written: segments queued behind a slow store stay skeletons', async () => {
+  // 12-14 juma3: a 1.9 GB journal's first read drained segment after segment faster than the disk took them, each built
+  // (its turns read back whole) at once, and the fold thread ran out of heap holding them.
+  const { root } = await stage(20);
+  const journalRoot = await journalFile(400, (index) => START + 30_000 + index * 2_000);
+  const paged = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+  const read: number[] = [];
+  const counted: SessionRecordSource = { ...paged, readCommitted: async (line) => { read.push(line.start); return paged.readCommitted!(line); } };
+  const store = memoryStore();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let writes = 0;
+  const slow: TimelineTurnStore = { ...store, async write(generation, segment, data) { writes += 1; await gate; await store.write(generation, segment, data); } };
+  const opening = open(root, { store: slow, journal: counted });
+  await expect.poll(() => writes).toBe(1);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  // Read back whole: the first segment, to be written, and the resident tail (at most 127 turns); the segments queued
+  // behind the first one wait as skeletons.
+  expect(read.length).toBeLessThanOrEqual(64 + 127);
+  release();
+  const timeline = await opening;
+  const { readCommitted: _whole, ...held } = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
+  const expected = await allPages(await open(root, { store: memoryStore(), journal: held }));
+  expect(expected.filter((turn) => turn.id.startsWith('note-'))).toHaveLength(400);
+  expect(await allPages(timeline)).toEqual(expected);
+});

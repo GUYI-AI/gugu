@@ -829,10 +829,12 @@ export class TurnFold {
       const index = (this.stored.count + at) / TIMELINE_SEGMENT_TURNS;
       const parts = leaving.slice(at, at + TIMELINE_SEGMENT_TURNS).map(({ rows, line }, offset) =>
         ({ turn: tail[at + offset]!, line: line === null ? null : lines[line]!, records: rows.map((row) => committed[row]!) }));
-      const built = this.segmentOf(parts, origins);
+      // Built (its journal turns read back whole) only when the segment before it is written: built at once, every
+      // segment queued behind the writes would hold its turns whole, and a first read of a large journal outruns the disk.
+      const built = this.writes.then(() => this.segmentOf(parts, origins));
       this.writing.set(index, built);
       // Once written, what named its record turns goes too: they are not folded again but from the start.
-      this.writes = this.writes.then(() => built).then((segment) => store.write(generation, index, segment)).then(
+      this.writes = built.then((segment) => store.write(generation, index, segment)).then(
         () => { if (this.stored.generation === generation) { this.writing.delete(index); this.sent.forget(parts.flatMap(({ records }) => records)); } },
         (error: unknown) => this.deps.onError?.(error));
     }
