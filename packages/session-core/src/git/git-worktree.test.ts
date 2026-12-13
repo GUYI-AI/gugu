@@ -646,12 +646,15 @@ describe('GitWorktree', () => {
       await execFileAsync('git', ['add', '报告.txt'], { cwd: repo });
       await writeFile(file, 'before\nb\nc\n');
       const lease = await runtime.openWorktree(repo);
-      await expect(lease.value.getStatus()).resolves.toMatchObject({
-        kind: 'ok', stagedAdded: 1, stagedDeleted: 0,
-        staged: [{ path: file, additions: 1, deletions: 0 }],
-        unstaged: [{ path: file, additions: 2, deletions: 1 }],
-      });
-      await lease.release();
+      try {
+        await expect(lease.value.getStatus()).resolves.toMatchObject({
+          kind: 'ok', stagedAdded: 1, stagedDeleted: 0,
+          staged: [{ path: file, additions: 1, deletions: 0 }],
+          unstaged: [{ path: file, additions: 2, deletions: 1 }],
+        });
+      } finally {
+        await lease.release();
+      }
     } finally {
       await runtime.dispose();
       await rm(repo, { recursive: true, force: true });
