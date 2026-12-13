@@ -17,7 +17,7 @@ vi.mock('@/platform', async original => {
 const { openPath, notify } = vi.hoisted(() => ({ openPath: vi.fn(), notify: vi.fn() }))
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openPath, showItemInFolder: vi.fn() } } }))
 vi.mock('@/lib/notices', () => ({ notify }))
-vi.mock('@renderer/lib/machine-paths', () => ({ homeDirectory: { peekValue: () => '/Users/me', prefetch: vi.fn(async () => {}) } }))
+vi.mock('@renderer/lib/machine-paths', () => ({ homeDirectory: { name: 'homeDirectory', key: () => null, peekValue: () => '/Users/me' } }))
 
 const { placedFile, senderFilePlace } = await import('./messageLink')
 const { openPathWithFailureToast } = await import('@renderer/lib/local-file-actions')
