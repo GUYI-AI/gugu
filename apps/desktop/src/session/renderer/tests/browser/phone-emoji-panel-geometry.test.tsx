@@ -6,7 +6,7 @@ import { REACTIONS } from '@gugu/core/shared/ui/reactionCatalog'
 import ComposerExpressionPicker from '@/components/chat/ComposerExpressionPicker'
 import { PhoneComposerPanel } from '@/components/chat/PhoneComposerPanel'
 import { LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n'
-import { findComposerFluentEmoji } from '@/lib/stickers/composerFluentEmojiCatalog'
+import { composerFluentEmoji } from '@/lib/stickers/composerFluentEmojiCatalog'
 import { readExpressionPreferences, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@gugu/session-ui/styles/global'
@@ -23,7 +23,7 @@ vi.mock('@/lib/stickers/stickerLibraryRepository', async original => ({
   ...await original<object>(), listStickerPage: async () => ({ items: [], next: null }),
 }))
 
-const catalog = findComposerFluentEmoji('')
+const catalog = composerFluentEmoji
 const account = 'phone-emoji-geometry-fixture'
 const saved = readExpressionPreferences(account)
 const locale = getLocaleSnapshot().preference
@@ -47,7 +47,7 @@ async function mount(width: number, theme: string, recentCount = 5, height = 296
   const close = vi.fn()
   const render = async (height: number) => act(async () => root!.render(<LocalizationProvider>
     <PhoneComposerPanel id="emoji-geometry" onClose={close} height={height} occupied={0}>
-      <ComposerExpressionPicker accountId={account} shelfUserId={account} canStage mobile onClose={close} onEmoji={pick} onSticker={async () => false} />
+      <ComposerExpressionPicker accountId={account} shelfUserId={account} mobile onClose={close} onEmoji={pick} onSticker={async () => false} />
     </PhoneComposerPanel>
   </LocalizationProvider>))
   await render(height)

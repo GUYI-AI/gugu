@@ -53,19 +53,19 @@ beforeEach(async () => {
 })
 afterEach(() => { root.unmount(); host.remove(); publishRendererSession('SIGNED_OUT', null); document.documentElement.removeAttribute('data-phone-shell') })
 
-it('inserts a searched emoji at the caret; only submitting the draft sends it', async () => {
+it('inserts a picked emoji at the caret; only submitting the draft sends it', async () => {
   mount()
   await editor().fill('A B')
   await userEvent.keyboard('{End}{ArrowLeft}{ArrowLeft}')
   await trigger().click()
   await expect.element(dialog()).toBeVisible()
   expect(dialog().getByRole('tab', { name: 'Favorites', exact: true }).elements()).toHaveLength(0)
-  const search = dialog().getByRole('searchbox')
-  await search.fill('love')
-  await userEvent.keyboard('{ArrowDown}{Enter}')
+  expect(dialog().getByRole('searchbox').elements()).toHaveLength(0)
+  const love = dialog().getByRole('button', { name: 'Add Love to draft', exact: true })
+  await love.click()
   await until('emoji is inserted between the existing letters', () => editor().element().textContent === 'A❤️ B')
   await expect.element(dialog()).toBeVisible()
-  await userEvent.keyboard('{Enter}')
+  await love.click()
   await until('a second pick appends at the same caret', () => editor().element().textContent === 'A❤️❤️ B')
   expect(send).not.toHaveBeenCalled()
   await userEvent.keyboard('{Escape}')
@@ -79,7 +79,6 @@ it('hides the empty recent section and shows Unicode picks there on reopen', asy
   await trigger().click()
   await expect.element(dialog().getByRole('heading', { name: 'All emoji', exact: true })).toBeVisible()
   expect(dialog().getByRole('region', { name: 'Recently used', exact: true }).elements()).toHaveLength(0)
-  await dialog().getByRole('searchbox').fill('love')
   await dialog().getByRole('button', { name: 'Add Love to draft', exact: true }).click()
   await expect.element(dialog()).toBeVisible()
   await userEvent.keyboard('{Escape}')
@@ -180,28 +179,6 @@ it('opens from the dedicated phone toolbar button, and respects native back', as
   pressBack()
   await until('native back closes only the picker', () => phonePicker().elements().length === 0)
   await expect.element(trigger()).toHaveAttribute('aria-expanded', 'false')
-  expect(send).not.toHaveBeenCalled()
-  expect(attach).not.toHaveBeenCalled()
-})
-
-it('finds precise Emoji aliases in the phone group composer but only stages a Unicode draft', async () => {
-  await page.viewport(390, 844)
-  document.documentElement.setAttribute('data-phone-shell', '')
-  mount({ chatId: 'expression-phone-alias', isGroupChat: true, onSendAttachments: attach })
-  await trigger().click()
-  const picker = phonePicker()
-  await expect.element(picker).toBeVisible()
-  const search = picker.getByRole('searchbox')
-  const buttons = picker.getByRole('toolbar', { name: 'Emoji', exact: true }).getByRole('button')
-  for (const [alias, expected] of [['通过', '✅'], ['不通过', '❌'], ['松一口气', '😅']]) {
-    await search.fill(alias)
-    await until('only the intended Emoji matches', () => {
-      const options = buttons.elements()
-      return options.length === 1 && options[0]?.textContent?.trim() === expected
-    })
-  }
-  await buttons.first().click()
-  await until('Emoji is only in the editor', () => editor().element().textContent === '😅')
   expect(send).not.toHaveBeenCalled()
   expect(attach).not.toHaveBeenCalled()
 })

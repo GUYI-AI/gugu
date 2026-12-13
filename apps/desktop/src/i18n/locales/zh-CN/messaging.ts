@@ -4,8 +4,6 @@ export default {
   "composerExpressions": {
     "keyboard": "显示键盘",
     "findStickers": "搜索表情包",
-    "findEmoji": "搜索表情",
-    "empty": "没有匹配结果",
     "all": "所有表情",
     "recent": "最近使用",
     "title": "表情与表情包",

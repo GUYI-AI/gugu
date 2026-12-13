@@ -49,7 +49,7 @@ it('offers the ordered, virtualized local pack without Favorites and sends exact
   mounted = mount({ onSendAttachments: send, whisperTarget: { userId: 'pigeon-peer', displayName: 'Synthetic peer' } })
   await open()
   expect(picker().getByRole('tab').elements().map(tab => tab.getAttribute('aria-label'))).toEqual(['Emoji', label])
-  await expect.element(picker().getByRole('searchbox', { name: 'Search emoji' })).toBeVisible()
+  expect(picker().getByRole('searchbox').elements()).toHaveLength(0)
   const emojiTab = picker().getByRole('tab', { name: 'Emoji', exact: true })
   const packTab = picker().getByRole('tab', { name: label })
   expect(packTab.element().querySelector('img')?.getAttribute('src')).toBe(item.thumbnail)
@@ -85,11 +85,11 @@ it('offers the ordered, virtualized local pack without Favorites and sends exact
   await expect.element(picker()).not.toBeInTheDocument()
 }, 15_000)
 
-it('keeps emoji-only scope unchanged without attachment permission', async () => {
+it('shows the same tabbed picker with only the emoji tab without attachment permission', async () => {
   mounted = mount()
   await open()
-  expect(picker().getByRole('tab').elements()).toHaveLength(0)
-  await expect.element(picker().getByRole('searchbox', { name: 'Search emoji' })).toBeVisible()
+  expect(picker().getByRole('tab').elements().map(tab => tab.getAttribute('aria-label'))).toEqual(['Emoji'])
+  expect(picker().getByRole('searchbox').elements()).toHaveLength(0)
   await expect.element(picker().getByRole('heading', { name: 'All emoji' })).toBeVisible()
 }, 15_000)
 

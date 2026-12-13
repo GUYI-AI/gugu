@@ -4,8 +4,6 @@ export default {
   "composerExpressions": {
     "keyboard": "Show keyboard",
     "findStickers": "Search stickers",
-    "findEmoji": "Search emoji",
-    "empty": "No matches",
     "all": "All emoji",
     "recent": "Recently used",
     "title": "Emoji & stickers",
