@@ -102,6 +102,8 @@ export type SessionTimelineDeps = {
    * 能 ⇒ 提问结算带上整份 `questions`(契约里「有 questions 就能代答」)。
    */
   answerableQuestions?: boolean;
+  /** The journal is the session's turns, the record only fills them in (`TurnFoldDeps.journalPrimary`). */
+  journalPrimary?: boolean;
   /** Gugu's journal of this session (`sources/gugu-journal.ts`), folded with the record (@@@one-fold). */
   journal?: SessionRecordSource | null;
   /** What the person sent with the prompts the record holds as sent natively (`host-prompts.ts`), kept by the host. */
@@ -163,6 +165,7 @@ export async function createSessionTimeline(source: SessionRecordSource, deps: S
     ...(deps.hostPrompts ? { hostPrompts: deps.hostPrompts } : {}),
     ...(deps.promptTurns ? { promptTurns: deps.promptTurns } : {}),
     ...(deps.answerableQuestions ? { answerableQuestions: true } : {}),
+    ...(deps.journalPrimary ? { journalPrimary: true } : {}),
     ...(deps.checkpoint ? { checkpoint: deps.checkpoint } : {}),
     ...(deps.readRecordImage ? { readRecordImage: deps.readRecordImage } : {}),
     ...(deps.onError ? { onError: deps.onError } : {}),

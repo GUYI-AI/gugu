@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
-import type { FoldCheckpoint, SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
+import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
 import { createSessionTimeline } from './index';
 import { createCodexJsonlSource } from './sources/codex-jsonl';
 import { createGuguJournalSource } from './sources/gugu-journal';
+import { SessionRecordNotFoundError } from './sources/shared';
 
 // The timeline a session's record and journal fold into, turn for turn as dev (before #5519's rewrite) showed it: every
 // scenario's turns were read whole by the dev build and kept here (`timeline-equivalence.golden.json`: their ids, and
@@ -105,20 +106,35 @@ function memoryStore(): TimelineTurnStore {
   };
 }
 
-type Open = { store?: TimelineTurnStore; residentTurns?: number; checkpoint?: FoldCheckpoint | null };
+type Open = { store?: TimelineTurnStore; residentTurns?: number; checkpoint?: FoldCheckpoint | null; journalPrimary?: true; notWritten?: () => boolean };
 
 async function open(records: string, journalRoot: string | null, options: Open = {}): Promise<SessionTimeline> {
-  const sources = () => ({ source: createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [records] }),
+  const codex = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [records] });
+  // As an agent whose record is a file named for the session (Claude's) says of one not written yet.
+  const notWritten = options.notWritten;
+  const sources = () => ({ source: notWritten ? lateRecord(codex(), notWritten) : codex(),
     journal: journalRoot ? createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] }) : null });
   const { source, journal } = sources();
   const timeline = await createSessionTimeline(source, {
     sessionId: 'S', newEpoch: () => 'e', turnStore: options.store ?? memoryStore(), reopen: sources,
     ...(options.residentTurns ? { residentTurns: options.residentTurns } : {}),
     ...(options.checkpoint ? { checkpoint: options.checkpoint } : {}),
+    ...(options.journalPrimary ? { journalPrimary: true } : {}),
     ...(journal ? { journal } : {}),
   });
   disposers.push(() => timeline.dispose());
   return timeline;
+}
+
+function lateRecord(source: SessionRecordSource, notWritten: () => boolean): SessionRecordSource {
+  return {
+    ...source,
+    async start(events, resume) {
+      if (notWritten()) throw new SessionRecordNotFoundError('not written yet', []);
+      await source.start(events, resume);
+    },
+    recordPath: async () => notWritten() ? null : source.recordPath!(),
+  };
 }
 
 async function allPages(timeline: SessionTimeline): Promise<TranscriptTurn[]> {
@@ -214,4 +230,30 @@ it('acp: the runtime ran turns 10 on, the record before them is imported, a few 
 
 it('acp: the journal runs ahead of the record by a few turns', async () => {
   await expectScenario('acp-ahead', 100, Array.from({ length: 106 }, (_, index) => ran(index)));
+});
+
+// An ACP session's turns are its journal's: one whose agent has not written its record yet opens from the journal, and
+// the record, once written, fills its turns in as if it had been there from the start, stored turns or not.
+for (const [name, count, residentTurns] of [['nothing stored', 6, undefined], ['turns stored', 140, 8]] as const) {
+  it(`acp: a record written after the session opened is folded in (${name})`, async () => {
+    const lines = Array.from({ length: count }, (_, index) => ran(index));
+    const journalRoot = await journal(lines);
+    const records = await dir('equivalence-late-record-');
+    let written = false;
+    const timeline = await open(records, journalRoot, { journalPrimary: true, notWritten: () => !written, ...(residentTurns ? { residentTurns } : {}) });
+    expect((await allPages(timeline)).map((turn) => turn.items.at(-1))).toEqual(lines.map((line) => line.turn.items.at(-1)));
+
+    const day = join(records, '2026', '06', '18');
+    await mkdir(day, { recursive: true });
+    await writeFile(join(day, `rollout-2026-06-18T07-00-00-${THREAD_ID}.jsonl`), turnLines(0, count));
+    written = true;
+    await timeline.catchUp();
+    const both = await open(await record(count), journalRoot, { journalPrimary: true, ...(residentTurns ? { residentTurns } : {}) });
+    expect(await allPages(timeline)).toEqual(await allPages(both));
+  });
+}
+
+it('pty: a record not written yet still fails, the journal being no session of its own', async () => {
+  const journalRoot = await journal([note(0, START)]);
+  await expect(open(await dir('equivalence-no-record-'), journalRoot, { notWritten: () => true })).rejects.toMatchObject({ name: 'SessionRecordNotFoundError' });
 });

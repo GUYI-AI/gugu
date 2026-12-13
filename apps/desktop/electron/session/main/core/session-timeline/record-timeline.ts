@@ -51,7 +51,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
   const row = readSessionRow(sessionId, { includeArchived: true });
   const pty = row && row.runtime !== 'acp';
   const hostTurnEnds = pty && locator ? ptyTurnEnds(sessionId, locator.providerSessionId) : undefined;
-  const request = foldRequest({ locator, journal: journal ?? null, sessionId, parentLineage, answerableQuestions });
+  const request = foldRequest({ locator, journal: journal ?? null, sessionId, parentLineage, answerableQuestions, journalPrimary: !!row && row.runtime === 'acp' });
   let timeline: SessionTimeline;
   if (request) {
     const feed = await openFeed({ ...request, ...(hostTurnEnds ? { hostEnds: hostTurnEnds.read() } : {}) }, hostTurnEnds, onError);
@@ -92,7 +92,7 @@ const client = () => foldClient ??= createFoldClient((message, detail) => log.wa
 
 /** What the fold thread folds a session from; null when there is no place for its checkpoint. */
 function foldRequest(input: { locator: SessionRecordLocator | null; journal: SessionRecordLocator | null; sessionId: string;
-  parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean }): FoldRequest | null {
+  parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean; journalPrimary?: boolean }): FoldRequest | null {
   const checkpoint = timelineArchiveFile(input.sessionId);
   const turns = timelineTurnsDir(input.sessionId);
   if (!checkpoint || !turns) return null;
@@ -104,6 +104,7 @@ function foldRequest(input: { locator: SessionRecordLocator | null; journal: Ses
     turns,
     ...(input.parentLineage ? { parentLineage: input.parentLineage } : {}),
     ...(input.answerableQuestions ? { answerableQuestions: true } : {}),
+    ...(input.journalPrimary ? { journalPrimary: true } : {}),
   };
 }
 
@@ -136,7 +137,7 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
     async folded() {
       const source = plain();
       const request = foldRequest({ locator: source.locator, journal: source.journal, sessionId: row.id,
-        ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}) });
+        ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}), journalPrimary: row.runtime === 'acp' });
       if (!request || (!source.locator && !source.journal)) return source;
       const folded = { checkpoint: request.checkpoint, turns: request.turns };
       try {

@@ -1,4 +1,5 @@
-import { foldJournal, type FoldedTurn } from './journal-turns';
+import { emptyRecordSource, foldJournal, type FoldedTurn } from './journal-turns';
+import { SessionRecordNotFoundError } from './sources/shared';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts } from './host-prompts';
 import { applyHostTurnEnd, type HostTurnEnd } from './host-turn-end';
 import { ownIds, ranFrom } from './runtime-turn';
@@ -67,6 +68,8 @@ export type FoldCheckpoint = {
   readonly recentActions: readonly RecentAction[];
   /** Pictures of the tail's tool calls, left in the record: item id → their places. */
   readonly images: readonly (readonly [string, readonly RecordImageRef[]])[];
+  /** The journal was folded without the record, which its agent had not written yet (`TurnFoldDeps.journalPrimary`). */
+  readonly recordAbsent?: true;
 };
 
 /**
@@ -90,6 +93,11 @@ export type TurnFoldDeps = {
    */
   reopen?: () => { source: SessionRecordSource; journal: SessionRecordSource | null };
   hostTurnEnds?: () => readonly HostTurnEnd[];
+  /**
+   * The journal is the session's turns and the record only fills them in (an ACP session): a record its agent has not
+   * written yet is folded without, and looked for again as the journal goes on (needs `reopen`).
+   */
+  journalPrimary?: boolean;
   hostPrompts?: HostPromptReceipts;
   promptTurns?: PromptTurnReceipts;
   answerableQuestions?: boolean;
@@ -159,6 +167,9 @@ export class TurnFold {
   private writing = new Map<number, Promise<TimelineSegment>>();
   private writes: Promise<void> = Promise.resolve();
   private segments = new Map<number, TimelineSegment>();
+  /** Folded without the record its agent has not written yet (`journalPrimary`); `looking`: looking for it again. */
+  private recordAbsent = false;
+  private looking: Promise<void> | null = null;
   /** Why the checkpoint begun from could not be gone on from, when its store had lost its turns. */
   notResumed: unknown = null;
   private listeners = new Set<(change: FoldChange) => void>();
@@ -198,7 +209,7 @@ export class TurnFold {
    * sends once it is no longer this fold's (`refold` replaced it) is not read.
    */
   private async read(checkpoint: FoldCheckpoint | undefined): Promise<void> {
-    const record = this.record;
+    let record = this.record;
     const journal = this.journalSource;
     this.suspended = true;
     try {
@@ -209,11 +220,15 @@ export class TurnFold {
         onError: (error) => this.deps.onError?.(error),
       }, checkpoint?.journalResume ?? undefined);
       this.reading = true;
-      await record.start({
-        onEntries: (entries) => { if (record === this.record) this.apply(entries); },
-        onReset: (reason) => { if (record === this.record) this.reset('record', reason); },
-        onError: (error) => this.deps.onError?.(error),
-      }, checkpoint?.resume ?? undefined);
+      try {
+        await this.startRecord(record, checkpoint?.recordAbsent ? undefined : checkpoint?.resume ?? undefined);
+      } catch (error) {
+        if (!this.foldsWithout(error)) throw error;
+        record.stop();
+        record = this.record = emptyRecordSource(record.locator);
+        this.recordAbsent = true;
+        await this.startRecord(record);
+      }
     } finally {
       if (record === this.record) {
         this.reading = false;
@@ -227,6 +242,64 @@ export class TurnFold {
     await this.wholeTail();
     this.pending = null;
     this.resetPending = null;
+  }
+
+  private startRecord(record: SessionRecordSource, resume?: SessionRecordResume): Promise<void> {
+    return record.start({
+      onEntries: (entries) => { if (record === this.record) this.apply(entries); },
+      onReset: (reason) => { if (record === this.record) this.reset('record', reason); },
+      onError: (error) => this.deps.onError?.(error),
+    }, resume);
+  }
+
+  /** A record not written yet, of a session whose turns are its journal's: folded without it for now. */
+  private foldsWithout(error: unknown): boolean {
+    return !!this.deps.journalPrimary && !!this.journalSource && !!this.deps.reopen && error instanceof SessionRecordNotFoundError;
+  }
+
+  /**
+   * Looks again for the record folded without (`recordAbsent`). Found, it is folded in: read beside the journal's turns
+   * while none is stored, or both folded again once some are (a stored turn is not read back to fill it in).
+   */
+  private lookForRecord(): Promise<void> {
+    if (!this.recordAbsent || this.restarting || this.disposed) return Promise.resolve();
+    return this.looking ??= (async () => {
+      const fresh = this.deps.reopen!();
+      fresh.journal?.stop();
+      const found = await fresh.source.recordPath?.().catch(() => null);
+      if (!found || !this.recordAbsent || this.restarting || this.disposed) { fresh.source.stop(); return; }
+      this.recordAbsent = false;
+      if (this.stored.count > 0) {
+        fresh.source.stop();
+        this.restarting = this.refold('source_replaced');
+        return;
+      }
+      this.record.stop();
+      const record = this.record = fresh.source;
+      this.clearRecord();
+      this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
+      this.epochValue = this.stored.generation;
+      this.merged = null;
+      this.reading = true;
+      try {
+        await this.startRecord(record);
+      } catch (error) {
+        if (record !== this.record) return;
+        if (!this.foldsWithout(error)) throw error;
+        // Named, not written yet: looked for again later.
+        record.stop();
+        this.record = emptyRecordSource(record.locator);
+        this.recordAbsent = true;
+      } finally {
+        if (record === this.record || this.recordAbsent) {
+          this.reading = false;
+          this.merged = null;
+        }
+      }
+      if (this.disposed) return;
+      this.drain();
+      this.changed({ reset: 'source_replaced' });
+    })().catch((error: unknown) => this.deps.onError?.(error)).finally(() => { this.looking = null; });
   }
 
   /** The generation of the store this fold writes: a new one each time it starts over. */
@@ -360,6 +433,8 @@ export class TurnFold {
   /** Reads both sources on to where they are written now. */
   async catchUp(): Promise<void> {
     while (this.restarting) await this.restarting;
+    await this.lookForRecord();
+    while (this.restarting) await this.restarting;
     await this.record.catchUp?.();
     await this.journalSource?.catchUp?.();
   }
@@ -393,6 +468,7 @@ export class TurnFold {
       questions: [...this.questionMap.values()],
       recentActions: [...this.recent.values()],
       images,
+      ...(this.recordAbsent ? { recordAbsent: true as const } : {}),
     };
   }
 
@@ -410,7 +486,12 @@ export class TurnFold {
     // Its turns are in a store this fold cannot read: fold from the start.
     if (checkpoint.stored.count > 0 && !this.deps.turnStore) return false;
     // A record that cannot be read on, or a journal without its cursor, is read from the start, and so is all of it.
-    if (!checkpoint.resume && this.record.resumePoint) return false;
+    if (checkpoint.recordAbsent) {
+      // Folded without the record: one written since is read from its start, beside the journal's turns, while none is
+      // stored; with turns stored, both are folded again.
+      if (!this.deps.journalPrimary) return false;
+      if (checkpoint.stored.count > 0 && await this.record.recordPath?.().catch(() => null)) return false;
+    } else if (!checkpoint.resume && this.record.resumePoint) return false;
     if (!!this.journalSource !== !!checkpoint.journalResume) return false;
     // Its store must still hold its turns (a generation is removed whole): the newest segment is read, and kept.
     const { generation, count } = checkpoint.stored;
@@ -498,6 +579,8 @@ export class TurnFold {
     this.merged = null;
     this.drain();
     this.changed({});
+    // A turn the journal now holds: its agent may have written its record by now.
+    if (this.recordAbsent && !this.suspended) void this.lookForRecord();
   }
 
   /**

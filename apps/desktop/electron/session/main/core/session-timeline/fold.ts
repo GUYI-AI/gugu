@@ -22,6 +22,8 @@ export type FoldRequest = {
   parentLineage?: readonly RecordLineageNode[];
   sessionId: string;
   answerableQuestions?: boolean;
+  /** An ACP session: its journal is its turns, its record (written later, or never) fills them in. */
+  journalPrimary?: boolean;
   /** The host's PTY engine ends when asked (`pty-turn-ends.ts`); a live fold is told when they change. */
   hostEnds?: readonly HostTurnEnd[];
   /** The checkpoint file: read before the fold, written as it goes. */
@@ -78,6 +80,7 @@ export async function openFold(request: FoldRequest, options: {
     ...(hostEnds ? { hostTurnEnds: hostEnds } : {}),
     ...options.receipts,
     ...(request.answerableQuestions ? { answerableQuestions: true } : {}),
+    ...(request.journalPrimary && request.journal ? { journalPrimary: true } : {}),
   });
   try { await fold.begin(); } catch (error) { fold.dispose(); throw error; }
   if (options.started) {
