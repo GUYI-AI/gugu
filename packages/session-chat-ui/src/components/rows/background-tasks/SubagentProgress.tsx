@@ -18,7 +18,7 @@ export function SubagentProgress(props: { calls: readonly SubagentCall[] }) {
 
 function SubagentStep(props: { call: SubagentCall }) {
   const translate = useChatTranslator();
-  const label = () => toolRunLabel({ [props.call.category]: 1 }, translate);
+  const label = () => toolRunLabel(props.call.tally, translate) || toolRunLabel({ tool: 1 }, translate);
   const [clipped, setClipped] = createSignal(false);
   const [open, setOpen] = createSignal(false);
   let summary!: HTMLSpanElement;

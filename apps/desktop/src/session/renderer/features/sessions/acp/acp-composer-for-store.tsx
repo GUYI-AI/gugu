@@ -1,3 +1,4 @@
+import { recordedPermissionOptionId } from '@shared/session-permission-options';
 import { appState } from '@renderer/lib/stores/app-state-ref';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
@@ -1230,7 +1231,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         } : undefined}
         // While planning, the selector shows the tier the session returns to (plan is the chip beside it).
         selectedPermissionMode={selectedPermissionModeId(
-          (planning ? tierModeId : store.permissionMode) ?? (store.recordedPermissionTier ? providerPermissionModeMap?.[store.recordedPermissionTier]?.id : undefined),
+          (planning ? tierModeId : store.permissionMode) ?? recordedPermissionOptionId(store.recordedPermissionTier, providerPermissionModeMap),
           sessionPermissionOptions,
           providerPermissionModeMap
         )}

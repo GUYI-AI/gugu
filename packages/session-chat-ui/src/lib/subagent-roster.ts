@@ -1,5 +1,5 @@
 import type { ToolNode, TranscriptItem, TranscriptTurn } from './../model';
-import { toolRunCategory, type ToolRunCategory } from '@session-chat/state/tool-run';
+import { tallyToolRun, type ToolRunTally } from '@session-chat/state/tool-run';
 import { toolStepDetail } from './tool-step-detail';
 
 /**
@@ -98,8 +98,8 @@ export type SubagentCall = {
   toolCallId: string;
   /** 供应商给这次调用起的名字。拿不到就是空串 —— ❌ 不编。 */
   title: string;
-  /** The observed tool kind, localized when rendered rather than parsed from its title. */
-  category: ToolRunCategory;
+  /** The observed result, localized when rendered rather than parsed from its title. */
+  tally: ToolRunTally;
   /** Full real arguments; the compact row only clips their visual presentation. */
   detail: string;
   status: ToolNode['status'];
@@ -121,7 +121,7 @@ function collectCalls(
       byId.set(callId, {
         toolCallId: callId,
         title: ('title' in item ? item.title : undefined) ?? '',
-        category: toolRunCategory(item, true) ?? 'tool',
+        tally: tallyToolRun([item], true),
         detail: toolStepDetail(item) ?? item.title,
         status: item.status,
         seq: item.seq,
@@ -221,7 +221,7 @@ export function collectSubagentRoster(
       byId.set(step.toolCallId, {
         toolCallId: step.toolCallId,
         title: step.title ?? '',
-        category: toolRunCategory(step, true) ?? 'tool',
+        tally: tallyToolRun([step], true),
         detail: toolStepDetail(step) ?? step.title,
         status: step.status,
         seq: step.seq,

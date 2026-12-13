@@ -146,5 +146,5 @@ export function toolRunRow(rows: readonly ChatItem[], runId: string, turnId: str
     ...(toolNames.length ? { toolNames } : {}),
     ...(live ? { live: true as const } : {}),
     ...(now ? { now } : {}),
-  }, 'label', toolRunLabel, [tallyToolRun(rows, ctx.agentConversation), (ctx.rowPresentation ?? ctx).translate]);
+  }, 'label', toolRunLabel, [tallyToolRun(rows, ctx.agentConversation, ctx.pendingToolCallIds()), (ctx.rowPresentation ?? ctx).translate]);
 }

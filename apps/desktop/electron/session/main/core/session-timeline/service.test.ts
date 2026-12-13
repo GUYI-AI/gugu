@@ -199,6 +199,9 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
         ...(id === 'hermes'
           ? { autoApprove: { kind: 'supported', modes: { edit: { id: 'default' }, 'full-access': { id: 'yolo' } } } }
           : {}),
+        ...(id === 'three-tier'
+          ? { autoApprove: { kind: 'supported', modes: { 'read-only': { id: ':read-only' }, 'ai-review': { id: 'auto-review' }, 'full-access': { id: ':danger-full-access' } } } }
+          : {}),
         ...(id === 'review-provider'
           ? { autoApprove: { kind: 'supported', modes: { edit: { id: 'edit-native' }, 'ai-review': { id: 'review-native' } } } }
           : {}),
@@ -913,6 +916,14 @@ describe('session timeline service', () => {
       mode: { ...permissionOptions, selected: 'edit-native' }, permissionAgentName: 'host-name-of-review-provider',
       modeMap: { edit: { id: 'edit-native' }, 'ai-review': { id: 'review-native' } },
     } });
+  });
+
+  it('projects a recorded edit tier onto the available Ask row when the host has no live selection', async () => {
+    state.rows = [row({ provider: 'three-tier', runtime: 'pty', config: { permissionMode: 'edit' } })];
+    state.createModels.mockResolvedValueOnce({ ok: false, error: { code: 'create_models_failed', message: 'catalog unavailable' } });
+    expect(await service.sessionOptions({ conversationId: 'conv-1' })).toMatchObject({
+      ok: true, value: { mode: { selected: ':read-only' } },
+    });
   });
 
   it('keeps the recorded selection and disables review when the permission catalog fails', async () => {

@@ -1,4 +1,4 @@
-import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE } from '@shared/session-permission-options';
+import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE, recordedPermissionOptionId } from '@shared/session-permission-options';
 import { nativePublicationFailures, nativePublicationResult } from '../sessions/native-publication-host';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { turnAnnotationSchema, promptAttachmentSchema } from '@gugu/session-core/acp/client';
@@ -397,8 +397,7 @@ async function withModelMenu(
         ...(read && !read.ok ? { review: { allowed: false, reason: PERMISSION_OPTIONS_UNREADABLE } } : {}),
       });
       if (!group) return null;
-      const mode = row.config?.permissionMode;
-      return { ...group, selected: options.mode?.selected ?? (mode ? declared[mode]?.id ?? null : null) };
+      return { ...group, selected: options.mode?.selected ?? recordedPermissionOptionId(row.config?.permissionMode, declared) ?? null };
     };
     options = { ...options, mode: reviewPermissionOptions() };
   }

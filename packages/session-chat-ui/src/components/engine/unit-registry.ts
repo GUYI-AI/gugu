@@ -182,7 +182,7 @@ const genericPresenter: ToolPresenter = { kind: 'tool', read: toolFromItem };
 const toolPresenter = (tool: ToolNode) => toolPresenters.get(tool.kind) ?? genericPresenter;
 
 function stepData(tool: Exclude<ToolNode, { kind: 'tool-group' }>, ctx: SegmentCtx) {
-  return conversationStepData(tool, ctx.translate);
+  return conversationStepData(tool, ctx.translate, ctx.pendingToolCallIds());
 }
 
 function failedStep(tool: Exclude<ToolNode, { kind: 'tool-group' }>, ctx: SegmentCtx) {

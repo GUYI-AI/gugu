@@ -1,10 +1,16 @@
-import { GUGU_PERMISSION_MODES, type ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
+import { GUGU_PERMISSION_MODES, resolveDeclaredPermissionMode, type GuguPermissionMode, type ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
 import type { SessionOptionGroup } from '@gugu/session-core/session-record/contract';
 
 /** Why Auto mode is off when the host's options could not be read at all (a failed read, not an unfinished one). */
 export const PERMISSION_OPTIONS_UNREADABLE = 'taskConfig.reviewOptionsUnreadable';
 
 type NativePermissionChoice = { id: string; name: string; description?: string };
+
+// Display only: project a saved tier onto the provider's current choices, never infer a missing record.
+export function recordedPermissionOptionId(recorded: GuguPermissionMode | null | undefined, modes?: ProviderPermissionModeMap) {
+  const tier = recorded && resolveDeclaredPermissionMode(recorded, modes);
+  return tier ? modes?.[tier]?.id : undefined;
+}
 
 /** The only permission-option assembler. Lifecycle is deliberately not an input. */
 export function buildSessionPermissionOptions(input: {

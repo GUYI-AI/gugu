@@ -24,6 +24,7 @@
  * 只有 Stop 钩子在回复后开启新段，由 conversation-segments 处理；其他钩子不切段。
  * 经典布局保留两条起折的既有规则。
  */
+import { changedFilePaths, projectToolContent } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';
 import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
 import { agentSendOf } from '@gugu/session-core/session-record/reply-process';
@@ -37,6 +38,9 @@ export type ToolRunCategory =
   | 'search'
   | 'read'
   | 'edit'
+  | 'processing'
+  | 'operation'
+  | 'operationFailed'
   | 'execute'
   | 'fetch'
   | 'mcp'
@@ -57,6 +61,9 @@ const CATEGORY_ORDER: readonly ToolRunCategory[] = [
   'search',
   'read',
   'edit',
+  'processing',
+  'operation',
+  'operationFailed',
   'execute',
   'fetch',
   'mcp',
@@ -112,26 +119,37 @@ export function toolRunCategory(item: ChatItem, conversation = false): ToolRunCa
 
 export type ToolRunTally = Partial<Record<ToolRunCategory, number>>;
 
-export function tallyToolRun(items: readonly ChatItem[], conversation = false): ToolRunTally {
+type EditItem = Extract<ChatItem, { kind: 'file-op' | 'diff' | 'patch-tool-call' }>;
+
+function editResult(item: EditItem, pending?: ReadonlySet<string>) {
+  if (item.status === 'error') return 'operationFailed';
+  if (item.status === 'running' || ('awaitingPermission' in item && item.awaitingPermission)
+    || ('toolCallId' in item && pending?.has(item.toolCallId))) return 'processing';
+  if (item.status !== 'done') return 'operation';
+  const files = item.kind === 'file-op' ? item.ops.map(op => op.path).filter(Boolean)
+    : changedFilePaths(item.kind === 'diff' ? item.patches : projectToolContent(item.contentBlocks ?? []).diffs);
+  return files.length ? files : 'operation';
+}
+
+export function tallyToolRun(items: readonly ChatItem[], conversation = false, pending?: ReadonlySet<string>): ToolRunTally {
   const tally: ToolRunTally = {};
-  for (const item of items) {
-    // `tool-group` is a layout wrapper (for example the read-batch emitted for
-    // three adjacent reads), not a tool call of its own. Counting the wrapper
-    // as `tool` produced summaries such as "ran 3 commands, used 1 tool" even
-    // though the hidden children were all file reads. Walk the leaves so the
-    // sentence reports the same calls that expansion reveals.
-    if (item.kind === 'tool-group') {
-      const childTally = tallyToolRun(item.children, conversation);
-      for (const category of CATEGORY_ORDER) {
-        const count = childTally[category];
-        if (!count) continue;
-        tally[category] = (tally[category] ?? 0) + count;
-      }
-      continue;
+  const paths = new Set<string>();
+  function visit(item: ChatItem): void {
+    // A layout wrapper is not another call. Its leaves share the whole run's set of changed files.
+    if (item.kind === 'tool-group') return item.children.forEach(visit);
+    if (item.kind === 'patch-tool-call' || item.kind === 'diff' || (item.kind === 'file-op' && item.op !== 'read')) {
+      const result = editResult(item, pending);
+      if (typeof result === 'string') tally[result] = 1;
+      else for (const path of result) paths.add(path);
+      return;
     }
     const category = toolRunCategory(item, conversation);
-    if (!category) continue;
-    tally[category] = (tally[category] ?? 0) + 1;
+    if (category) tally[category] = (tally[category] ?? 0) + 1;
+  }
+  items.forEach(visit);
+  if (paths.size) {
+    tally.edit = paths.size;
+    delete tally.operationFailed;
   }
   return tally;
 }
@@ -141,6 +159,9 @@ const ONE_KEYS: Record<ToolRunCategory, string> = {
   search: 'transcript.toolRun.searchOne',
   read: 'transcript.toolRun.readOne',
   edit: 'transcript.toolRun.editOne',
+  processing: 'transcript.toolRun.processing',
+  operation: 'transcript.toolRun.operation',
+  operationFailed: 'transcript.toolRun.operationFailed',
   execute: 'transcript.toolRun.executeOne',
   fetch: 'transcript.toolRun.fetchOne',
   mcp: 'transcript.toolRun.mcpOne',
@@ -161,6 +182,9 @@ const MANY_KEYS: Record<ToolRunCategory, string> = {
   search: 'transcript.toolRun.search',
   read: 'transcript.toolRun.read',
   edit: 'transcript.toolRun.edit',
+  processing: 'transcript.toolRun.processing',
+  operation: 'transcript.toolRun.operation',
+  operationFailed: 'transcript.toolRun.operationFailed',
   execute: 'transcript.toolRun.execute',
   fetch: 'transcript.toolRun.fetch',
   mcp: 'transcript.toolRun.mcp',

@@ -40,3 +40,10 @@ it('lets registry steps replace stored copies and preserves a zero completion co
     { toolCallId: 'later', status: 'done' },
   ] }]);
 });
+
+it('does not report a file change for a running child edit', () => {
+  const child: ToolNode = { kind: 'patch-tool-call', id: 'child', title: 'Edit', seq: 1,
+    toolCallId: 'child', parentToolCallId: 'active', status: 'running' };
+  const active = turn([launch('active', { children: [child] })], 100);
+  expect(collectSubagentRoster([], active, 'Helper', 150)[0].calls[0]).toMatchObject({ tally: { processing: 1 } });
+});

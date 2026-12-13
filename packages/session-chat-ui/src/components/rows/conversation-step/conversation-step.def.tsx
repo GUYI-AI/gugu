@@ -31,11 +31,11 @@ function stateLabel(item: Step, translate: ChatTranslator): string | null {
   return null;
 }
 /** Localized labels are shared by measurement and rendering. */
-export function conversationStepData(item: Step, translate: ChatTranslator): ConversationStepData {
+export function conversationStepData(item: Step, translate: ChatTranslator, pending?: ReadonlySet<string>): ConversationStepData {
   const prefix = item.kind === 'background-command-done-tool-call' ? 'command' : 'subagent';
   const outcome = completion(item) && 'outcome' in item ? item.outcome : undefined;
   const actionLabel = completion(item) ? translate(`transcript.${prefix}${outcome === 'stopped' ? 'Stopped' : outcome !== 'completed' ? 'Failed' : 'Done'}`)
-    : toolRunLabel(tallyToolRun([item], true), translate);
+    : toolRunLabel(tallyToolRun([item], true, pending), translate);
   return { ...item, actionLabel, stateLabel: stateLabel(item, translate) };
 }
 function canExpand(item: ConversationStepData, ctx: MeasureCtx): boolean {

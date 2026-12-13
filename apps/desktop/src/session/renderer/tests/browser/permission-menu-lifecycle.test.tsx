@@ -85,15 +85,18 @@ afterEach(() => {
 });
 
 async function mountPanel(lifecycle: string, qualification: string, reported?: string[]) {
-  const providerId = reported ? 'opencode' : 'claude';
-  const modes = reported ? { 'read-only': { id: 'build' }, 'full-access': { id: 'full-access' } } : modeMap;
+  const legacy = qualification === 'legacy' || qualification === 'missing';
+  const providerId = legacy ? 'codex' : reported ? 'opencode' : 'claude';
+  const modes = legacy ? {
+    'read-only': { id: ':read-only' }, 'ai-review': { id: 'auto-review' }, 'full-access': { id: ':danger-full-access' },
+  } : reported ? { 'read-only': { id: 'build' }, 'full-access': { id: 'full-access' } } : modeMap;
   registerSessionLocaleResources();
   setLocalePreference('zh-CN');
   await page.viewport(1100, 740);
   const id = 'permission-menu-' + lifecycle + '-' + qualification;
   active.knownConnection = qualification !== 'connection-unknown';
   active.agents = [{
-    id: providerId, name: reported ? 'OpenCode' : 'Claude', status: 'available', reading: 'installed', command: providerId,
+    id: providerId, name: legacy ? 'Codex' : reported ? 'OpenCode' : 'Claude', status: 'available', reading: 'installed', command: providerId,
     capabilities: {
       acp: { kind: 'supported', liveSettings: { permission: { channel: 'acp-config-option' } } },
       autoApprove: { kind: 'supported', modes }, models: { kind: 'none' }, effort: { kind: 'none' },
@@ -103,12 +106,12 @@ async function mountPanel(lifecycle: string, qualification: string, reported?: s
   } as unknown as AgentPayload];
   active.source = { sessions: new Map([[id, {
     status: 'idle', markSeen: async () => {},
-    data: { id, providerId, model: 'opus', permissionMode: 'full-access', platformModel: null },
+    data: { id, providerId, model: 'opus', permissionMode: legacy ? (qualification === 'legacy' ? 'edit' : undefined) : 'full-access', platformModel: null },
   }]]) };
   if (qualification === 'unreadable') active.read.mockRejectedValue(new Error('Native catalog unavailable'));
   else if (qualification === 'failed') active.read.mockResolvedValue({ ok: false, error: { code: 'create_models_failed', message: 'Secure secret storage is unavailable on this system.' } });
   else active.read.mockResolvedValue({
-    ok: true, value: { permissionOptions: buildSessionPermissionOptions({ modeMap: modes, native: reported ? undefined : native, review: { allowed: qualification === 'allowed', reason: 'taskConfig.reviewNativeUnavailable' } }) },
+    ok: true, value: { permissionOptions: buildSessionPermissionOptions({ modeMap: modes, native: reported || legacy ? undefined : native, review: { allowed: qualification === 'allowed', reason: 'taskConfig.reviewNativeUnavailable' } }) },
   });
   store = new AcpChatStore(id, 'project');
   active.store = store;
@@ -228,4 +231,18 @@ it('keeps the OpenCode picker when the host confirms it is stopped', async () =>
   await until('stopped catalog read', () => active.read.mock.calls.length > 0);
   await page.getByText('完全访问', { exact: true }).click();
   await until('stopped tier choices', () => !!document.querySelector('[role=option] [data-permission-mode-id=build]'));
+});
+
+it.each([
+  { record: 'legacy', label: '每次询问', checked: ['每次询问'] },
+  { record: 'missing', label: '加载中…', checked: [] },
+])('shows the same Codex tier on the trigger and in the menu on first open: $record', async ({ record, label, checked }) => {
+  await mountPanel('stopped', record);
+  await until('permission trigger visible', () => !!document.querySelector('[data-slot=composer-permission-mode]'));
+  const trigger = document.querySelector('[data-slot=composer-permission-mode]')!;
+  await userEvent.click(trigger);
+  await until('three Codex rows', () => document.querySelectorAll('[role=option]').length === 3);
+  expect(trigger.getAttribute('title')).toBe(label);
+  expect(trigger.textContent).toBe(label);
+  expect(Array.from(document.querySelectorAll('[role=option][aria-selected=true]'), row => row.textContent)).toEqual(checked);
 });
