@@ -24,6 +24,7 @@ vi.mock('@main/db/path', async original => ({
   ...await original<typeof import('@main/db/path')>(), resolveDatabasePath: () => fixture.sqlite.name,
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
+vi.mock('../sessions/session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('@main/worker-manifest', () => ({ desktopWorkerPath: () => join(root, 'index.cjs') }));
 
 it('search keeps just the creation message when the first index read falls between the Codex record and journal', async ({ onTestFinished }) => {
