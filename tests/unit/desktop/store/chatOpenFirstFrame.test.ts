@@ -1293,6 +1293,7 @@ describe('roster deltas keep the rings current with no read', () => {
   // the store opened) and while its opening fails and is retried, the stored roster version is already the floor.
   it.each(['cold start', 'store opening failed once'])('the first open after a %s takes no answer older than the stored roster', async mode => {
     const { bindRosters } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+    const { requests } = await import('../../../../apps/desktop/src/lib/connection/clock')
     const id = 'q-store-floor-' + mode.split(' ')[0]
     list.rows = [{ ...chatA, id, kind: 'group' }]
     messagesByChat = { [id]: [mine('m2', id, 2), mine('m3', id, 3)] }
@@ -1323,9 +1324,11 @@ describe('roster deltas keep the rings current with no read', () => {
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
       expect(isConversationCurrent('user1', id)).toBe(false)
       for (const frame of framesOf(id)) expect(frame.memberReadSeqs).not.toEqual({ a: 3, b: 3 }) // the v0 answer not drawn
-      if (mode !== 'cold start') return // its retry is the clock's, as any other's (the cases above)
       rosterV.current = 1
-      freshLink() // this harness's unrelated replica reads fail their network and park the clock; the link is back
+      // In this harness an unrelated read (readableTopic) fails its network and marks the link down, which parks every retry
+      // until the link is back (@@@parked); here it comes back, with the retry kept (freshLink would clear the clock).
+      expect(requests.waiting('conversation:' + id)).toBe(true)
+      link.socketEnded(false, link.proofs()); link.os(true)
       await vi.waitFor(() => expect(answers).toHaveLength(2), { timeout: 4_000 })
       await act(async () => { answers[1]!.resolve({ a: 3, b: 3, c: 0 }); await conversationOpened('user1', id) })
       await vi.waitFor(() => expect(sharedAccess.read(id).memberReadSeqs).toEqual({ a: 3, b: 3, c: 0 }), WAIT)
