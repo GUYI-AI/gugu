@@ -113,6 +113,9 @@ it('shows the phone scanner permission sheet with a separate cancel and enable a
   await waitForEntranceSettled(sheet);
   await expect.element(page.getByTestId('camera-permission-sheet')).toBeVisible();
   await until('the camera sheet focuses the dialog frame', () => document.activeElement === sheet);
+  const description = sheet.querySelector('.gg-camera-permission-header')!.nextElementSibling!;
+  expect(getComputedStyle(description).fontSize).toBe('15px');
+  expect(getComputedStyle(description).lineHeight).toBe('20px');
   await capture('F03');
   await userEvent.keyboard('{Tab}');
   expect(document.activeElement).toBe(sheet.querySelector('.gg-camera-permission-header button'));
@@ -186,6 +189,9 @@ it('opens existing phone request and add-contact pages from Partners', async () 
   await capture('F12');
   await requests.getByRole('button', { name: i18n.t('contacts:common.back') }).click();
   await page.getByTestId('phone-partners-add').click();
+  const input = document.querySelector('[data-partner-page="add"] [data-slot="search-field-input"]')!;
+  expect(getComputedStyle(input).fontSize).toBe('15px');
+  expect(getComputedStyle(input).lineHeight).toBe('20px');
   await expect.element(page.getByTestId('friend-search-my-id')).toBeVisible();
   await capture('F13');
 });

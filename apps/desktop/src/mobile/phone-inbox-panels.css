@@ -20,11 +20,16 @@
   --font-caption: var(--phone-label);
   --lh-caption: var(--phone-label-line);
 }
+/* The actual heading and input specify their own typography; the sheet wrapper cannot inherit over them. */
+:root[data-phone-root] [data-testid='create-group-modal'] :is(h3, [data-slot='search-field-input'], [data-slot='field-input']),
+:root[data-phone-root] [data-testid='share-intake-sheet'] [data-slot='search-field-input'] {
+  font-size: var(--phone-name);
+  line-height: var(--phone-name-line);
+}
 :root[data-phone-root] [data-testid='create-group-modal'] [data-slot='field-input'] {
   min-height: 44px;
   background: var(--muted);
   border-radius: 20px;
-  font-size: var(--phone-name);
 }
 :root[data-phone-root] [data-testid='create-group-modal'] [role='option'] {
   min-height: 48px;

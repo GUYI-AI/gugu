@@ -106,7 +106,7 @@
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
-[data-phone-shell] .gg-partner-page :is(.nfp-reqbody, [data-slot='search-field']) {
+[data-phone-shell] .gg-partner-page :is(.nfp-reqbody, [data-slot='search-field-input']) {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
 }
