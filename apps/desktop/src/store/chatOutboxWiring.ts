@@ -435,6 +435,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     return queueing
   }
   const followingQueued = new Map<string, Promise<void>>()
+  /** After the send itself is queued: a queueing that fails here is done again before the send is delivered. */
+  const queueFollowingLater = (record: OutboxRecord) => queueFollowingComments(record).catch((error: unknown) =>
+    rendererLogger('chat/outbox').warn({ messageId: record.clientMessageId, error: String(error) }, 'following comments not queued yet'))
 
   async function queueFollowing(record: OutboxRecord): Promise<void> {
     const [first, ...rest] = commentBatches(record)
@@ -639,7 +642,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         : { kind: 'nativeAttachment', commit, file: diskFileOf(prepared.local) }
       if ('local' in prepared) nativeFiles.set(message.id, prepared.local)
       const record = outboxRecordForMessage(message, operation, dependsOn)
-      if (await outbox.commitUpload(record)) await queueFollowingComments(record)
+      if (await outbox.commitUpload(record)) await queueFollowingLater(record)
       else nativeFiles.delete(message.id)
     },
     async failAttachmentUpload(messageId, error, reason, retry) {
@@ -747,7 +750,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       try {
         await outbox.enqueue(record)
         if (!active) chatSendTimings.delete(input.id)
-        else await queueFollowingComments(record)
       } catch (err) {
         finishChatSendTiming(input.id)
         // enqueue 拒绝 ⇒ outbox 无归属:撤掉 chat.tsx 先行插入的同 id 乐观行(否则留下永远「发送中」
@@ -755,6 +757,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         if (active) removeRow(record)
         throw err
       }
+      if (active) await queueFollowingLater(record)
     },
     restoreAndWatch() {
       if (!active) return () => {}

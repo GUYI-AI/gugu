@@ -872,6 +872,37 @@ describe('a send whose comments one message cannot hold', () => {
     second.wiring.dispose()
   })
 
+  it('an app that dies after queueing the send but before its later comments are on disk sends 1, 2, 3, 4 after the restart, none twice', async () => {
+    vi.useFakeTimers()
+    const storage = memoryStorage()
+    box.dispose()
+    box = createOutbox({ storage, account: fakeAccount('owner-1') })
+    ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
+    const later = followers('review', 3)
+    // The process dies inside the first write of a later comment: that write never lands, and nothing runs after it.
+    storage.beforeWrite = async puts => { if (puts.some(item => later.includes(item.id))) await new Promise(() => {}) }
+    const { stored } = server()
+    vi.mocked(chatService.sendMessage).mockClear()
+    const first = wiringHarness('review')
+    void first.wiring.enqueue({ ...enqueueInput('review'), annotations: review(4) })
+    await vi.waitFor(() => expect([...storage.rows.keys()].some(key => key.endsWith('/review'))).toBe(true))
+    await new Promise(resolve => realTimeout(resolve, 20))
+    expect([...storage.rows.values()].map(item => item.id)).toEqual(['review'])
+    expect(chatService.sendMessage).not.toHaveBeenCalled()
+    first.wiring.dispose()
+    storage.beforeWrite = undefined
+    box.dispose()
+    box = createOutbox({ storage, account: fakeAccount('owner-1') })
+    ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box
+    const next = wiringHarness('review')
+    next.wiring.restoreAndWatch()
+    await drain()
+    expect(queued()).toEqual([])
+    expect(stored).toEqual([{ id: 'review', comments: [1] }, ...later.map((id, i) => ({ id, comments: [i + 2] }))])
+    expect(vi.mocked(chatService.sendMessage).mock.calls.map(call => call[3])).toEqual(['review', ...later])
+    next.wiring.dispose()
+  })
+
   /** The outbox over `storage` as a new run finds it: the window closed, the app started again. */
   function reopen(storage: ReturnType<typeof memoryStorage>) {
     box.dispose()
