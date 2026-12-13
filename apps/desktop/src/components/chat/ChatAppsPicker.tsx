@@ -30,7 +30,7 @@ export function ChatAppsPicker({ chatId, onOpen, mobile, anchor, onClose }: {
   const { t } = useTranslation('messaging')
   const installed = useInstalledApps(HERE_HOST)
   const body = (
-    <div data-testid={AUTOMATION_TEST_IDS.chatAppsPicker}>
+    <div data-testid={AUTOMATION_TEST_IDS.chatAppsPicker} className={mobile ? 'gg-room-apps' : undefined}>
       <div className="flex items-center justify-between gap-2 px-3 pb-2">
         <h2 className="flex-1 text-[length:var(--font-body)] font-medium">{t('header.apps')}</h2>
         <IconButton size="sm" aria-label={t('common.close')} onClick={onClose}><X /></IconButton>

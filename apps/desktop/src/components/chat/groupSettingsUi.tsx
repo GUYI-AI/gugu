@@ -2,9 +2,10 @@ import type { CSSProperties, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { DUR_FAST_MS, tween } from '@/styles/motion'
-import { ChevronLeft, ChevronRight } from '@/lib/icons'
+import { ChevronLeft, ChevronRight, PhoneChatChevronLeft } from '@/lib/icons'
 import { IconButton } from '../ui/IconButton'
 import { useBackLayer } from '../ui/sheetStack'
+import './phone-details.css'
 import { Switch } from '../ui/Switch'
 import {
   settingsRowStyle,
@@ -24,7 +25,7 @@ const subpageHeadStyle: CSSProperties = { ...headStyle, padding: '0 16px 0 8px' 
 // @@@panel-chrome The bottom rule stays on the phone only: a pushed phone page (back arrow) separates its fixed
 // head from the scrolling page with a rule, like the conversation head and the other pushed pages; root pages have
 // none. On desktop the head sits under the tab strip, where the only line is the pane seam, so it has no rule.
-const mobileHeadStyle: CSSProperties = { ...headStyle, height: 'auto', padding: '6px 12px 6px 4px', gap: 2, borderBottom: '1px solid var(--border)' }
+const mobileHeadStyle: CSSProperties = { ...headStyle, height: 'auto', minHeight: 64, padding: '8px 12px', gap: 8, fontSize: '.9375rem', lineHeight: '1.25rem' }
 // 标题区撑满返回与动作之间:成员页的话题改名框(flex:1)要住得下。
 const headTitleStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }
 const headTitleTextStyle: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
@@ -84,9 +85,9 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile }: {
   const back = onBack ?? (mobile ? onClose : undefined)
   useBackLayer(back, mobile)
   return (
-    <div style={mobile ? mobileHeadStyle : onBack ? subpageHeadStyle : headStyle}>
+    <div className={mobile ? 'gg-room-page-head' : undefined} style={mobile ? mobileHeadStyle : onBack ? subpageHeadStyle : headStyle}>
       <div style={headTitleStyle}>
-        {back ? <IconButton size={mobile ? 'lg' : 'sm'} aria-label={t('common.back')} onClick={back}><ChevronLeft /></IconButton> : null}
+        {back ? <IconButton size={mobile ? 'lg' : 'sm'} aria-label={t('common.back')} onClick={back}>{mobile ? <PhoneChatChevronLeft /> : <ChevronLeft />}</IconButton> : null}
         {typeof title === 'string' ? <span style={headTitleTextStyle}>{title}</span> : title}
       </div>
       <div style={headActionsStyle}>
@@ -103,19 +104,21 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile }: {
 }
 
 /** 进入下一层的行:标题 + 右侧摘要 + chevron。没有 onClick 时是字段行:值本身是控件(备注输入框),不带 chevron。 */
-export function SettingsNavRow({ title, value, onClick, testId }: {
+export function SettingsNavRow({ title, value, onClick, testId, icon }: {
+  icon?: ReactNode
   title: string
   value?: ReactNode
   onClick?: () => void
   testId?: string
 }) {
   return (
-    <div className={onClick ? 'gg-row' : undefined} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} data-testid={testId}
+    <div className={onClick ? 'gg-row gg-room-row' : 'gg-room-row'} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} data-testid={testId}
       style={onClick ? navRowStyle : fieldRowStyle} onClick={onClick}
       onKeyDown={onClick ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick() } } : undefined}>
-      <span style={navTitleStyle}>{title}</span>
-      <span style={navValueStyle}>{typeof value === 'string' ? <span className="min-w-0 line-clamp-2 text-start">{value}</span> : value}</span>
-      {onClick ? <ChevronRight size={16} style={chevronStyle} /> : null}
+      {icon}
+      <span className="gg-room-row-label" style={navTitleStyle}>{title}</span>
+      <span className="gg-room-row-end" style={navValueStyle}>{typeof value === 'string' ? <span className="min-w-0 line-clamp-2 text-start">{value}</span> : value}</span>
+      {onClick ? <ChevronRight className="gg-room-chevron" size={16} style={chevronStyle} /> : null}
     </div>
   )
 }
@@ -128,7 +131,7 @@ export function SettingsToggleRow({ title, description, ariaLabel, checked, onCh
   onChange: (next: boolean) => void
 }) {
   return (
-    <div style={settingsRowStyle}>
+    <div className="gg-room-setting" style={settingsRowStyle}>
       <div>
         <div style={settingsRowTitleStyle}>{title}</div>
         {description ? <div style={settingsRowSubtitleStyle}>{description}</div> : null}

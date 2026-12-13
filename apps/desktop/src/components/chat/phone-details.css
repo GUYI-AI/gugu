@@ -1,0 +1,78 @@
+/* Only the conversation drawer and popups opt in. The desktop details tab
+   uses the same actions without the phone geometry. */
+.gg-room-page-head {
+  color: var(--fg);
+  background: var(--bg);
+}
+.gg-room-page-head .gg-icon-btn {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--card) 80%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+  box-shadow: var(--shadow-lift);
+}
+.gg-room-page-head .gg-icon-btn svg { width: 22px; height: 22px; }
+.gg-room-page-head .gg-icon-btn:active { transform: scale(.96); }
+
+.gg-room-name { display: flex; align-items: center; gap: 8px; padding: 8px; min-width: 0; }
+.gg-room-name > :last-child { flex: 1; justify-content: flex-start; }
+.gg-room-name [data-testid='group-name-display'] { width: 100%; padding: 0; text-align: start; font-size: .9375rem; line-height: 1.25rem; }
+.gg-room-name [data-testid='group-name-display'] > :first-child { flex: 1; }
+.gg-room-name [data-testid='group-name-edit'] { height: 44px; width: 44px; align-items: center; justify-content: center; }
+.gg-room-name [data-testid='group-name-edit'] svg { width: 20px; height: 20px; }
+.gg-room-topic-mark { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--muted); }
+.gg-room-identity small { display: block; margin-block: 4px; font-size: .75rem; line-height: 1rem; color: var(--muted-fg); }
+.gg-room-faces { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.gg-room-faces > div { min-width: 52px; max-width: 100%; }
+.gg-room-faces span { line-height: 1rem; }
+
+[data-phone-details] .gg-room-row,
+.gg-room-page-head ~ * :is(.gg-room-row, .gg-room-setting) {
+  padding: 8px 0 !important;
+  min-height: 48px;
+  margin-inline: 0 !important;
+  gap: 12px !important;
+  align-items: center !important;
+}
+[data-phone-details] .gg-room-row-label, .gg-room-page-head ~ * .gg-room-row-label {
+  min-width: 0;
+  max-width: 65%;
+  font-size: .9375rem !important;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+[data-phone-details] .gg-room-row-end, .gg-room-page-head ~ * .gg-room-row-end {
+  font-size: .75rem !important;
+  line-height: 1rem;
+}
+[data-phone-details] .gg-room-row-end > span.line-clamp-2 { text-align: end; }
+[data-phone-details] .gg-room-chevron { flex: none; }
+.gg-room-notification { display: flex; flex-direction: column; gap: 4px; padding-block-start: 8px; }
+.gg-room-pin { display: flex; align-items: center; min-height: 48px; justify-content: space-between; gap: 12px; }
+.gg-room-levels {
+  display: flex;
+  gap: 8px;
+  padding: 8px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.gg-room-levels button {
+  flex: none;
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: 20px;
+  white-space: nowrap;
+  font-size: .75rem;
+  font-weight: 500;
+  line-height: 1rem;
+  color: var(--fg);
+}
+.gg-room-levels button[aria-pressed='true'] { background: var(--fg); color: var(--bg); }
+[data-phone-member-card] .gg-pop-ph { padding: 12px 0; gap: 12px; }
+[data-phone-member-card] :is(.gg-pop-pacts, .gg-pop-fields) { padding-inline: 0; }
+[data-phone-member-card] .gg-pop-field-row { padding-block: 8px; font-size: .9375rem; line-height: 1.25rem; }
+[data-phone-member-card] .gg-pop-field-label { color: var(--fg); }
+[data-phone-member-card] .gg-pop-lm { margin-inline: 0; }

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { ChevronLeft, LogOut } from '@/lib/icons'
+import { ChevronLeft, LogOut, MessageSquare } from '@/lib/icons'
 import { chatService } from '@/lib/chat'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -96,7 +96,13 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
   </>
   const actions = { activeChat: chat, onSetNotificationLevel, onTogglePinned }
   if (onClose) return <PhoneChatDetails {...actions} onClose={onClose} footer={exit}>
-    {hero}
+    <div className="gg-room-identity">
+      <div className="gg-room-name">
+        <span className="gg-room-topic-mark"><MessageSquare size={20} aria-hidden /></span>
+        <TopicNameEdit hero chatId={chat.id} name={name} canEdit={settings?.can_manage === true} />
+      </div>
+      {sourceName && <small>{t(source?.kind === 'dm' ? 'groupDetails.directTopicSource' : 'groupDetails.topicSource', { name: sourceName })}</small>}
+    </div>
     <GroupMembersRow {...members} />
   </PhoneChatDetails>
   return (

@@ -125,7 +125,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
       // Mobile title metadata uses an extension and a known size. An unread size must not look like an empty file.
       const extension = /\.([A-Za-z0-9]{1,8})$/.exec(file.fileName)?.[1]?.toUpperCase()
       const meta = [extension, file.sizeBytes > 0 ? formatAttachmentSize(file.sizeBytes) : undefined].filter(Boolean).join(metadataSeparator())
-      return <PaneHeader mobile divider title={selection.buttons || <span className="gg-pane-title-stack">
+      return <PaneHeader mobile divider className="gg-phone-file-head" title={selection.buttons || <span className="gg-pane-title-stack">
         <h2 className="gg-pane-title">{file.fileName}</h2>
         {(meta || connection) ? <span data-testid="message-file-preview-meta" className="gg-pane-meta">
           {meta && <span>{meta}</span>}{meta && connection ? ' ' : null}{connection}</span> : null}

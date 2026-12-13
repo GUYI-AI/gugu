@@ -1,0 +1,101 @@
+/* Let a short name stay at the centre of the viewport, but lend a long name the
+   space opposite the second action. The minimums protect all three tap targets. */
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header] {
+  --font-title: .9375rem;
+  --lh-title: 1.25rem;
+  --font-weight-semibold: 600;
+  --icon-md: 22px;
+  --icon-lg: 22px;
+  --room-trailing: 44px;
+  height: auto;
+  min-height: 60px;
+  padding: 8px 12px;
+  border: 0;
+  gap: 8px;
+  grid-template-columns: minmax(44px, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
+}
+[data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-chat-area-header]:has(.gg-room-create) {
+  --room-trailing: 92px;
+  padding-inline: 8px;
+  gap: 4px;
+}
+[data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading { min-width: 0; }
+[data-phone-chat-surface] [data-chat-area-header] .gg-pane-heading-copy { align-items: center; }
+[data-phone-chat-surface] [data-chat-area-header] .gg-pane-title { overflow: visible; max-width: 100%; }
+[data-phone-chat-surface] [data-chat-area-header] :is(.gg-room-chip, [data-slot='icon-button']) {
+  color: var(--fg);
+  border-radius: 100px;
+  background: color-mix(in oklab, var(--card) 80%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+  box-shadow: var(--shadow-lift), inset 0 1px 0 color-mix(in oklab, var(--color-white) 40%, transparent), inset 0 -1px 0 var(--border);
+}
+[data-theme='dark'] [data-phone-chat-surface] [data-chat-area-header] :is(.gg-room-chip, [data-slot='icon-button']) {
+  box-shadow: var(--shadow-lift), inset 0 1px 0 color-mix(in oklab, var(--color-white) 8%, transparent), inset 0 -1px 0 var(--border);
+}
+[data-phone-shell] [data-phone-chat-surface] [data-chat-area-header] .gg-icon-btn[data-slot='icon-button'] {
+  width: 44px;
+  height: 44px;
+  color: var(--fg);
+  justify-self: start;
+}
+[data-phone-chat-surface] [data-chat-area-header] .gg-icon-btn svg { width: 22px; height: 22px; }
+[data-phone-chat-surface] [data-chat-area-header] :is(.gg-room-chip, .gg-icon-btn):active { transform: scale(.96); }
+.gg-room-chip {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px 8px 8px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  font-size: var(--font-title);
+  line-height: var(--lh-title);
+  font-weight: 600;
+  align-items: center;
+}
+[data-phone-chat-surface] [data-chat-area-header]:has(.gg-room-create) .gg-room-chip { gap: 4px; padding-inline-end: 4px; }
+.gg-room-chip > svg { opacity: .74; }
+.gg-room-chip [data-phone-header-source] { font-size: .75rem; line-height: 1rem; color: var(--muted-fg); font-weight: 400; }
+.gg-room-card, .gg-room-more[data-slot] {
+  overflow-y: auto;
+  max-height: min(var(--available-height, 80dvh), 80dvh);
+  background: var(--card);
+  color: var(--fg);
+  border-radius: 24px;
+  box-shadow: var(--shadow-lift);
+  font-size: .9375rem;
+  line-height: 1.25rem;
+  padding: 16px;
+  width: min(328px, calc(100vw - 24px));
+}
+.gg-room-more[data-slot] { width: min(252px, calc(100vw - 24px)); padding: 8px; }
+.gg-room-more .gg-menu-item, .gg-room-apps [data-app-id] {
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: .9375rem;
+  line-height: 1.25rem;
+}
+.gg-room-more .gg-menu-item-label { white-space: normal; overflow-wrap: anywhere; }
+.gg-room-more .gg-menu-item-icon, .gg-room-more .gg-menu-item-icon svg { width: 20px; height: 20px; }
+.gg-room-shortcuts { display: flex; padding-block: 12px 8px; gap: 8px; margin-top: 12px; border-top: 1px solid var(--border); }
+.gg-room-shortcuts button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 16px; padding: 12px; background: var(--muted); font-size: .75rem; line-height: 1rem; }
+.gg-room-shortcuts button[aria-checked='true'] { background: var(--row-active, var(--border)); font-weight: 600; }
+.gg-room-shortcuts svg { width: 20px; height: 20px; }
+
+[data-phone-shell] .gg-pane-header[data-mobile].gg-phone-file-head {
+  min-height: 64px;
+  height: auto;
+  padding-inline: 4px;
+  gap: 0;
+}
+.gg-phone-file-head .gg-pane-actions { gap: 0; }
+.gg-phone-file-head .gg-pane-title { font-size: .9375rem; line-height: 1.25rem; font-weight: 500; }
+.gg-phone-file-head .gg-pane-meta { font-size: .75rem; line-height: 1rem; }
+.gg-phone-file-head [data-slot='icon-button'] {
+  flex: none;
+  width: 36px;
+  height: 44px;
+  min-width: 0;
+  box-shadow: none;
+}

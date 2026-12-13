@@ -78,7 +78,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
 
   return (
     <Sheet onClose={onClose} {...MEMBER_PICKER_SHEET} ariaLabel={t('group.picker.title')}>
-      <MemberPicker
+      <MemberPicker underlineMobileSources
         title={t('group.picker.title')}
         confirmLabel={(count) => (count > 0 ? t('group.picker.addWithCount', { count }) : t('group.picker.add'))}
         busy={busy}

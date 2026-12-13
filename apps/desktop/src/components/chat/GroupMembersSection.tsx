@@ -19,6 +19,7 @@ import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { AnnouncementDrawer } from './AnnouncementDrawer'
 import { firstLine, groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
 import { isManagePage, useSettingsPages, type OpenablePage } from './useSettingsPages'
+import { Settings } from '@/lib/icons'
 import { SettingsNavRow, SettingsPageFrame, SettingsPageHead } from './groupSettingsUi'
 import {
   settingsBodyStyle,
@@ -201,9 +202,8 @@ function renderGroupMainSettings({
         {renderGroupExit({ canExit, confirmExit, viewerRole, busy, handleExit, setConfirmExit, mobileShell, t })}
         {errorLine}
       </>}>
-      <GroupHeader chat={chat} name={groupName} settings={settings} agents={snapshot ? snapshot.agents.length : null}
-        memberIds={unifiedMembers.map((member) => member.id)} setAvatarUrl={setAvatarUrl}
-        onAvatarError={setActionError} onRename={handleRename} />
+      <GroupHeader mobile chat={chat} name={groupName} settings={settings} agents={snapshot ? snapshot.agents.length : null}
+        memberIds={unifiedMembers.map((member) => member.id)} setAvatarUrl={setAvatarUrl} onAvatarError={setActionError} onRename={handleRename} />
 
       <GroupMembersRow chatId={chatId} settings={settings} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} onOpen={() => push('members')} />
       <GroupChatFolderRow chatId={chatId} />
@@ -213,7 +213,7 @@ function renderGroupMainSettings({
       <SettingsNavRow title={t('group.settings.description')} testId="group-settings-description" value={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} onClick={() => openTextPage('description')} />
       <GroupAliasRow mobile chat={chat} />
       {viewerIsManager && settings ? (
-        <SettingsNavRow title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />
+        <SettingsNavRow icon={<Settings size={20} aria-hidden />} title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />
       ) : null}
     </PhoneChatDetails>
   )

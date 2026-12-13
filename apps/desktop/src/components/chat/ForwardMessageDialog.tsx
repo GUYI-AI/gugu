@@ -198,13 +198,13 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
   const only = targets.length === 1 ? targets.at(0) : undefined
   const face = (chat: ChatItem) => {
     const avatar = chatAvatar(chat, name(chat), identitiesById)
-    return avatar ? <Avatar {...avatar} size="md" /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
+    return avatar ? <Avatar {...avatar} size={mobile ? 32 : 'md'} /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
   }
   return (
     <Sheet onClose={onBack} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
       <div className={cn('flex flex-col gap-3', mobile ? '!p-4' : '!p-5')}>
         <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('forward.sendTo')}</div>
-        {only ? (
+        {only && !mobile ? (
           <div className="flex min-w-0 items-center gap-3" data-forward-to={only.id}>
             {face(only)}
             <span className="min-w-0 truncate text-[length:var(--font-body)] font-medium text-[var(--fg)]">{name(only)}</span>
@@ -212,9 +212,9 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
         ) : (
           <div className="flex flex-wrap gap-2">
             {targets.map((chat) => (
-              <div key={chat.id} data-forward-to={chat.id} className="flex w-14 flex-col items-center gap-1" title={name(chat)}>
+              <div key={chat.id} data-forward-to={chat.id} className={cn('flex flex-col items-center gap-1', mobile ? 'min-w-0 max-w-20' : 'w-14')} title={name(chat)}>
                 {face(chat)}
-                <span className="w-full truncate text-center text-[length:var(--font-caption)] text-[var(--muted-fg)]">{name(chat)}</span>
+                <span className={cn('w-full truncate text-center', mobile ? 'text-xs font-medium' : 'text-[length:var(--font-caption)] text-[var(--muted-fg)]')}>{name(chat)}</span>
               </div>
             ))}
           </div>
@@ -229,7 +229,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
         </div>
         <ForwardNoteEditor chat={only ?? null} onChange={setNote} />
         {error ? <p role="alert" className="!m-0 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</p> : null}
-        <div className="flex justify-end gap-3">
+        <div className={cn('flex justify-end gap-3', mobile && '[&>button]:min-h-11 [&>button]:rounded-2xl [&>button]:text-xs')}>
           <Button variant="secondary" onClick={onBack} data-testid="forward-cancel">{t('common.cancel')}</Button>
           <Button variant="primary" onClick={() => void send()} disabled={sending} data-testid="forward-send">
             {sending ? t('forward.forwarding') : t('forward.send')}

@@ -182,7 +182,7 @@
 [data-phone-chat-list] [data-avatar-track] [data-profile-member-id] > div { background: var(--bg); }
 
 /* Ordinary phone prose follows the fitted text column; code and other block renderers retain their own alignment. */
-[data-phone-chat-bubble] { -webkit-font-smoothing: auto; --gg-md-tail-room: calc(6px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(38px + var(--msg-star-space, 0px)); }
+[data-phone-chat-bubble] { --lh-prose-phone: calc(19px * var(--text-scale, 1)); -webkit-font-smoothing: auto; --gg-md-tail-room: calc(6px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(38px + var(--msg-star-space, 0px)); }
 [data-phone-fit-text] .gg-md { --md-gap: 8px; --md-indent: 20px; --md-li-gap: 0px; }
 [data-phone-chat-bubble][data-message-reply-footer] { --gg-md-tail-room: calc(6px + 14px + 4px + var(--msg-star-space, 0px)); --gg-phone-tail-min: calc(56px + var(--msg-star-space, 0px)); }
 [data-phone-chat-bubble] .msg-time { line-height: 16px; color: var(--muted-fg); }

@@ -66,7 +66,7 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
   const actionSize = density ? 'sm' : 'md'
   return <Popover.Root open={popup.kind === 'apps' && !mobile} modal={false} onOpenChange={(open) => open ? openPopup('apps') : closePopup()}>
     {onCreateAgent ? (
-      <IconButton aria-label={t('chatList.createAgent')} title={t('chatList.createAgent')} onClick={onCreateAgent}>
+      <IconButton className={mobile ? 'gg-room-create' : undefined} aria-label={t('chatList.createAgent')} title={t('chatList.createAgent')} onClick={onCreateAgent}>
         {mobile ? <PhoneChatSquarePen /> : <SquarePen />}
       </IconButton>
     ) : null}
@@ -91,7 +91,7 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
         {t('header.memberList')}{memberCount == null ? '' : ` (${memberCount})`}
       </MenuItem> : null}
       {appsInMore && <MenuItem icon={<LayoutGrid size={16} />} onClick={() => openPopup('apps')}>{t('header.apps')}</MenuItem>}
-      {hasFoldedItems && <MenuSeparator />}
+      {hasFoldedItems && !mobile && <MenuSeparator />}
     </ChatHeaderMenu>
     {activeChatId && popup.kind === 'apps' && <ChatAppsPicker chatId={activeChatId} onOpen={(app) => openApp(app.extensionId, activeChatId)} mobile={mobile} anchor={showApps ? appsButton : moreButtonRef} onClose={closePopup} />}
   </Popover.Root>

@@ -85,7 +85,7 @@ function PhoneMenuBody({ bubble, touchY, mine, top, more, reactionsDisabled, onR
     const observer = new ResizeObserver(measure)
     for (const el of [frameRef.current, reactionsRef.current, listRef.current]) if (el) observer.observe(el)
     return () => observer.disconnect()
-  }, [expanded, touchY, mine])
+  }, [expanded, showMore, touchY, mine])
   const grid = phoneMenuGrid(top, more)
   const cells = grid.cells.length + (grid.more.length > 0 ? 1 : 0)
   return <>

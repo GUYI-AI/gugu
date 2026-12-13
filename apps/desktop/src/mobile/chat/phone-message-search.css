@@ -7,3 +7,38 @@
 
 [data-phone-message-search] [data-search-close] { display: block; }
 [data-phone-message-search] [data-search-keyboard-hints] { display: none; }
+
+/* The conversation scope and author chips share this field with the query.
+   The other search entry points own their own layouts. */
+[data-phone-message-search] [data-testid='global-search'] > :has(> [data-search-close]) {
+  gap: 4px;
+  height: auto;
+  padding: 4px 8px 4px 16px;
+}
+[data-phone-message-search] [data-search-close] {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: .75rem;
+  line-height: 1rem;
+  font-weight: 500;
+}
+[data-phone-message-search] div:has(> [data-testid='global-search-input']) {
+  height: 40px;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[data-phone-message-search] [data-testid='global-search-input'] {
+  flex: 1;
+  min-width: 36px;
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+[data-phone-message-search] div:has(> [data-testid='global-search-input']) > span {
+  min-width: 40px;
+  max-width: 46%;
+  flex-shrink: 1;
+  font-size: .75rem;
+  line-height: 1rem;
+  font-weight: 500;
+}

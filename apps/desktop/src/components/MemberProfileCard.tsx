@@ -218,7 +218,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
 
   return (
     <>
-    <div className={cn(fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
+    <div data-phone-member-card={phone || undefined} className={cn(fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
       {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel, phone })}
 

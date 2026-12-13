@@ -124,11 +124,39 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   return { host, rows, onTogglePinned, onSetNotificationLevel }
 }
 
+it.each(['light', 'dark'] as const)('keeps the phone conversation identity and actions clear at 347px (%s)', async theme => {
+  const { host } = await mount('group', 'messages', true, 'zh-CN', theme)
+  await page.viewport(347, 754)
+  const header = host.querySelector<HTMLElement>('[data-chat-area-header]')!
+  const chip = header.querySelector<HTMLElement>('.gg-phone-conversation-heading')!
+  const actions = [...header.querySelectorAll<HTMLElement>('[data-slot="icon-button"]')]
+  expect(actions).toHaveLength(3)
+  expect(header.getBoundingClientRect().height).toBe(60)
+  const typography = getComputedStyle(chip)
+  expect([typography.fontSize, typography.lineHeight, typography.fontWeight]).toEqual(['15px', '20px', '600'])
+  const bounds = chip.getBoundingClientRect()
+  expect(bounds.height).toBe(44)
+  expect(Math.abs(bounds.x + bounds.width / 2 - header.getBoundingClientRect().width / 2)).toBeLessThan(1)
+  for (const action of actions) {
+    const hit = action.getBoundingClientRect()
+    const glyph = action.querySelector('svg')!.getBoundingClientRect()
+    expect([hit.width, hit.height, glyph.width, glyph.height]).toEqual([44, 44, 22, 22])
+    expect(hit.right <= bounds.left || hit.left >= bounds.right).toBe(true)
+  }
+  await userEvent.click(chip)
+  expect(document.querySelector('[data-testid="phone-conversation-details"]')).toBeTruthy()
+  await userEvent.keyboard('{Escape}')
+  await until('quick settings closed', () => !document.querySelector('[data-testid="phone-conversation-details"]'))
+})
+
 it.each(['group', 'topic', 'dm'] as const)('shows the same phone detail controls for %s', async kind => {
   const { host, onTogglePinned, onSetNotificationLevel } = await mount(kind, 'details')
   const pin = host.querySelector<HTMLElement>(`[data-testid="${ids.chatDrawerPinSwitch}"]`)!
   expect(pin).toBeTruthy()
-  expect(getComputedStyle(pin.parentElement!).paddingTop).toBe('13px')
+  expect(pin.parentElement!.getBoundingClientRect().height).toBeGreaterThanOrEqual(48)
+  const levels = host.querySelector<HTMLElement>(`[data-testid="${ids.chatDrawerNotifyLevel}"]`)!
+  expect(levels.querySelectorAll('[aria-pressed]')).toHaveLength(3)
+  expect(levels.getBoundingClientRect().bottom).toBeLessThanOrEqual(pin.getBoundingClientRect().top)
   await userEvent.click(pin)
   expect(onTogglePinned).toHaveBeenCalledWith(true)
   await userEvent.click(host.querySelector<HTMLElement>(`[data-testid="${ids.chatDrawerNotifyLevelImportant}"]`)!)

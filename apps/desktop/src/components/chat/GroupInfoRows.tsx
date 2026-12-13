@@ -15,14 +15,14 @@ import { GroupAddMenu } from './GroupAddMenu'
 import { TopicAddButton } from './RoomCardActions'
 import { SettingsNavRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
-import { ChevronRight, Pencil, Tag } from '@/lib/icons'
+import { ChevronRight, Folder, Pencil, Tag } from '@/lib/icons'
 
 // 群信息主页上的行:群成员(头像、「+」、人数)、这个群的文件夹、我给它的备注。从 GroupMembersSection 拆出来,各自只做一件事。
 
 // The faces give way on a narrow row: whole ones that do not fit wrap onto a second line this box does not show (paddingLeft
 // keeps the first face's -6px overlap inside it); 「+」 and the count keep their room.
-const memberStackStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', minWidth: 0, height: 24, overflow: 'hidden', paddingLeft: 6, marginRight: 8 }
-const memberStackItemStyle: CSSProperties = { display: 'inline-flex', marginLeft: -6, borderRadius: 'var(--radius-circle)' }
+const memberStackStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', minWidth: 0, height: 24, overflow: 'hidden', paddingLeft: 4, marginRight: 8 }
+const memberStackItemStyle: CSSProperties = { display: 'inline-flex', marginLeft: -4, borderRadius: 'var(--radius-circle)' }
 const inviteSlotStyle: CSSProperties = { display: 'inline-flex', marginRight: 8 }
 const MEMBER_PREVIEW_COUNT = 5
 
@@ -70,7 +70,7 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen, to
 
 /** The mobile info page's shortcut to this chat's shared files tab. */
 export function GroupChatFolderRow({ chatId }: { chatId: string }) {
-  return <SettingsNavRow title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
+  return <SettingsNavRow icon={<Folder size={20} aria-hidden />} title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
 }
 
 /**
