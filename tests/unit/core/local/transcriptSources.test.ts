@@ -19,6 +19,7 @@ const profileHome = vi.hoisted(() => ({ dir: '' }))
 vi.mock('node:os', async (importOriginal) => {
   const os = await importOriginal<typeof import('node:os')>()
   const userInfo = (() => {
+    if (profileHome.dir === 'unavailable') throw new Error('no profile folder for this account')
     const info = os.userInfo()
     return profileHome.dir ? { ...info, homedir: profileHome.dir } : info
   }) as unknown as typeof os.userInfo
@@ -400,6 +401,19 @@ describe('扫描根来自插件的 nativeHome（B3）', () => {
     const unset = (await listLocalTranscriptFiles(transcriptScanOptions({ GUGU_HOME: join(dir, 'gugu') }, home)))
       .filter((job) => job.source === 'codex').map((job) => job.path)
     expect(unset).toEqual([old])
+  })
+
+  it('一家的根算不出来(账户没有 profile 目录)时只把这一家排除在扫描外,其它照常', () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    profileHome.dir = 'unavailable'
+    try {
+      const options = transcriptScanOptions({ GUGU_HOME: join(dir, 'gugu') }, join(dir, 'home'))
+      expect([options.nativeHomes.codex, options.managedHomes?.codex]).toEqual([[], []])
+      expect(options.nativeHomes['claude-code']).toEqual([join(dir, 'home', '.claude')])
+    } finally {
+      Object.defineProperty(process, 'platform', platform)
+    }
   })
 
   it('环境变量指向默认目录时只留一份', () => {

@@ -57,15 +57,23 @@ export function harnessOsHome(
   return spec.osHome === 'profile' && platform === 'win32' ? profileDir() : osHomeDir;
 }
 
-let profileDirCache: string | undefined;
 /** The account's profile folder; throws loudly when the account has none (e.g. a service account without a loaded profile). */
 function accountProfileDir(): string {
-  return profileDirCache ??= userInfo().homedir;
+  return userInfo().homedir;
 }
 
 /** A harness's own default root (`<harnessOsHome>/<userPath>`), for a reader that has no exported variable to use. */
 export function nativeDefaultRoot(spec: { userPath: string; osHome?: NativeOsHome }, osHomeDir: string): string {
   return join(harnessOsHome(spec, osHomeDir), spec.userPath);
+}
+
+/** The root a harness uses now: its exported variable, else its default. The default is resolved only when needed. */
+export function nativeHomeRoot(
+  nativeHome: { envVar: string; userPath: string; osHome?: NativeOsHome },
+  env: Record<string, string | undefined>,
+  osHomeDir: string
+): string {
+  return env[nativeHome.envVar]?.trim() || nativeDefaultRoot(nativeHome, osHomeDir);
 }
 
 /**

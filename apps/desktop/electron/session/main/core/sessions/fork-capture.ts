@@ -4,7 +4,7 @@ import type { Dirent } from 'node:fs';
 import { open, readdir, realpath, stat, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { nativeHomeRoots } from '@gugu/session-core/agents/plugins/helpers';
+import { nativeHomeRoot } from '@gugu/session-core/agents/plugins/helpers';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '@main/db/client';
@@ -276,7 +276,7 @@ async function captureCodexForks(
   if (managedCodexThreadIds.length === 0) return;
 
   // codex 现在写 rollout 的那一份配置根 = 候选的第一个。
-  const [codexHome] = nativeHomeRoots(requireNativeHome('codex'), env, homedir());
+  const codexHome = nativeHomeRoot(requireNativeHome('codex'), env, homedir());
   const files = await listCodexRolloutsSince(
     path.join(codexHome, 'sessions'),
     managedCodexThreadIds

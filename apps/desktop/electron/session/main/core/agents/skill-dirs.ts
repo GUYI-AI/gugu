@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionBundleDescriptor } from '@gugu/session-core/agents/plugins';
-import { harnessOsHome, nativeHomeRoots, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { harnessOsHome, nativeHomeRoot, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { loginShellEnv } from '@main/utils/userEnv';
 import { readSkillFolders, type SkillFolder } from './skill-folders';
@@ -17,8 +17,8 @@ type HarnessSkillDirs = { dirs: HarnessSkillDir[]; builtIn: string[] };
 
 /** The config root this harness reads in a session: Gugu's managed one when it manages it, else the person's own. */
 function harnessConfigRoot(bundle: SessionBundleDescriptor, env: Record<string, string | undefined>, osHome = homedir()): string | null {
-  if (bundle.configRoot) return nativeHomeRoots(bundle.configRoot, env, osHome)[0] ?? null;
-  if (bundle.nativeHome) return nativeHomeRoots(bundle.nativeHome, env, osHome)[0] ?? null;
+  if (bundle.configRoot) return nativeHomeRoot(bundle.configRoot, env, osHome);
+  if (bundle.nativeHome) return nativeHomeRoot(bundle.nativeHome, env, osHome);
   if (bundle.acpConfigRoot) {
     const root = env[bundle.acpConfigRoot.envVar]?.trim()
       || (process.env.GUGU_HOME ? join(process.env.GUGU_HOME, ...bundle.acpConfigRoot.guguHomePath) : null);
