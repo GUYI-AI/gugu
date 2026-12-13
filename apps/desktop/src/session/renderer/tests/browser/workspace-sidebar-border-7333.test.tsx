@@ -77,8 +77,4 @@ it('the actual project sidebar has no full-height border behind the inset readin
   for (const x of [target.left + 1, target.right - 1]) {
     expect(document.elementFromPoint(x, target.top + target.height / 2)).toBe(resize);
   }
-  // The list keeps its own last pixels: its scrollbar is drawn there, and a drag on it scrolls the list.
-  const edge = sidebar.getBoundingClientRect().right;
-  for (const x of [edge - 3.5, edge - 1]) expect(sidebar.contains(document.elementFromPoint(x, target.top + target.height / 2))).toBe(true);
-  expect(target.left).toBeCloseTo(edge);
 });
