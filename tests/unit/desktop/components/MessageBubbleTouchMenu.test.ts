@@ -48,7 +48,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('MessageBubble touch menu', () => {
-  it('applies trailing-time alignment only to sent bubbleless messages, and on a phone to every sent time on a line of its own', () => {
+  it('ends every time on a line of its own at its bubble\'s right, and keeps a received bubbleless time on its sender\'s side', () => {
     const chrome = postcss.parse(readFileSync('apps/desktop/src/components/chat/messageBubbleChrome.css', 'utf8'))
     const timeJustification: string[] = []
     chrome.walkRules(rule => {
@@ -56,8 +56,8 @@ describe('MessageBubble touch menu', () => {
       rule.walkDecls('justify-content', declaration => { timeJustification.push(`${rule.selector}: ${declaration.value}`) })
     })
     expect(timeJustification).toEqual([
-      '[data-message-bubbleless] > .msg-time[data-mine]:not([data-inline]): flex-end',
-      ':where(:root[data-phone-root]) .msg-time[data-mine]:not([data-inline]): flex-end',
+      '.msg-time:not([data-inline]): flex-end',
+      '[data-message-bubbleless] > .msg-time:not([data-mine]):not([data-inline]): flex-start',
     ])
   })
 
