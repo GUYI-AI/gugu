@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronLeft, Copy, FileText, MessageSquare, MoreHorizontal, Reply } from '@/lib/icons'
+import { Copy, FileText, MessageSquare, MoreHorizontal, Reply } from '@/lib/icons'
 import { formatHotkeyText } from '@/session/renderer/lib/ui/shortcut-format'
 import type { RendererContentContextMenu } from '@/lib/contentContextMenu'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -8,7 +8,7 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { contentMenuLayout, type ContentMenuItem } from '@/session/shared/content-context-menu'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { Avatar } from './Avatar'
-import { Menu, MenuFold, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu, useMenuSearch } from './ui/Menu'
+import { Menu, MenuBackRow, MenuFold, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu, useMenuSearch } from './ui/Menu'
 import { useMobileShell } from '../hooks/useMobileShell'
 import { useOpenInApps } from '@renderer/lib/hooks/useOpenInApps'
 import { OpenInAppIcon } from '@renderer/lib/components/titlebar/open-in-app-icon'
@@ -75,7 +75,7 @@ function PhoneRows({ items, onAction }: RowsProps) {
 function PhoneLevel({ items, onAction, onOpen, back }: RowsProps & { onOpen: (row: Row) => void; back?: { label: string; go: () => void } }) {
   const { search, shown } = useMenuSearch(items, labelOf)
   return <>
-    {back && <><MenuItem icon={<ChevronLeft size={16} />} closeOnClick={false} onClick={back.go}>{back.label}</MenuItem><MenuSeparator /></>}
+    {back && <MenuBackRow label={back.label} onBack={back.go} />}
     {back && search && <MenuSearch {...search} className="mt-0" />}
     <Rows items={back ? shown : items} onAction={onAction} onOpen={onOpen} />
   </>
