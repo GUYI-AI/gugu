@@ -314,6 +314,7 @@ export default {
     "title": "联系人"
   },
   "profile": {
+    "addAlias": "添加",
     "myAgentLabel": "我的智能体",
     "agentOwnerUnavailable": "主人信息不可用",
     "agentOwnerLabel": "{{owner}} 的智能体",

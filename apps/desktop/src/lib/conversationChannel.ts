@@ -5,6 +5,7 @@ import type { Channels } from './connection/channels'
 import type { Clock } from './connection/clock'
 import type { Link } from './connection/link'
 import { rendererLogger } from './log'
+import { readRosterSeats, type RosterSeat } from './sync/rosterSeats'
 
 /**
  * @@@conversation-channel — an open conversation kept current by its own channel `chat:<id>` (delivery contract §3.4).
@@ -22,16 +23,18 @@ import { rendererLogger } from './log'
 export const ROOM_KINDS = ['roster', 'settings', 'tasks', 'announcements'] as const
 export type RoomKind = (typeof ROOM_KINDS)[number]
 export type RoomVersions = Record<RoomKind, number>
-
 export type NumberedEvent =
   | { kind: 'message'; ev: number; message: ChannelMessage }
   | { kind: 'hidden'; ev: number; seq: number }
 type ConversationEvent = NumberedEvent
   | { kind: 'read'; user_id: string; last_read_seq: number }
-  | { kind: 'room'; room: RoomKind; v: number }
+  | { kind: 'room'; room: RoomKind; v: number; seats?: RosterSeat[] }
 
 /** How long the first rows of a send wait for the rest of it (one transaction's rows come milliseconds apart). */
 export const SEND_HOLD_MS = 300
+class OlderAnswer extends Error {}
+/** What an open's answer replays at most (reads and room events that came while it was out); past it, it is read again. */
+const EARLY_LIMIT = 1_000
 const log = rendererLogger('chat/conversation-channel')
 
 export function requireConversationRecord(value: unknown, what: string): Record<string, unknown> {
@@ -64,7 +67,8 @@ export function readConversationEvent(chatId: string, event: string, payload: un
     }
     case 'room': {
       if (!(ROOM_KINDS as readonly unknown[]).includes(raw.kind)) throw new Error(`${what} has an unknown kind: ${String(raw.kind)}`)
-      return { kind: 'room', room: raw.kind as RoomKind, v: requireConversationCount(raw, 'v', what) }
+      const v = requireConversationCount(raw, 'v', what)
+      return raw.kind === 'roster' && raw.seats !== undefined ? { kind: 'room', room: 'roster', v, seats: readRosterSeats(raw.seats, what) } : { kind: 'room', room: raw.kind as RoomKind, v }
     }
     default:
       throw new Error(`unknown conversation channel event: ${event}`)
@@ -72,15 +76,31 @@ export function readConversationEvent(chatId: string, event: string, payload: un
 }
 
 type ConversationPorts = {
-  /** Read the conversation once (open_chat), landing what it answers; resolves to the number and room versions it is as of. */
-  open: () => Promise<{ ev: number; room: RoomVersions }>
+  /**
+   * Read the conversation once (open_chat), landing its rows; resolves to the number and room versions it is as of.
+   * `roster`: the version it must be as of (@@@roster-floor); an older one is not taken.
+   */
+  open: (roster: number) => Promise<{ ev: number; room: RoomVersions }>
+  /**
+   * The last open's members and reads are who sits now: said only once it is caught up (@@@caught-up). One behind what
+   * is known lands its rows only, and no membership it cannot confirm is drawn.
+   */
+  take?: () => void
+  /** The newest roster version the account has of it, with the window closed too and across a sign-in (rosterVersion). */
+  floor?: () => number
+  /** Settles once the account's store is open, so `floor` says what it holds (its rosters restored, its events bound). */
+  ready?: () => Promise<unknown>
   /** Land events from just after `from` through `to`, gapless, in order. */
   land: (span: { from: number; to: number; events: readonly NumberedEvent[] }) => Promise<void>
   /** The numbered events after `ev` (events_since); `truncated` when there are more than it gives. */
-  eventsSince: (ev: number) => Promise<{ events: NumberedEvent[]; truncated: boolean }>
+  eventsSince: (ev: number) => Promise<{ events: NumberedEvent[]; truncated: boolean; room?: RoomVersions }>
   read: (userId: string, lastReadSeq: number) => void
-  /** Room information of this kind moved past what the open read (to `v`): read it again. */
-  room: (kind: RoomKind, v: number) => void
+  /**
+   * Room information of this kind moved past what the open read (to `v`). A roster with `seats` is the whole change from
+   * the version before; a roster without them is not known here and the conversation is being opened again. `covered`:
+   * seats of an event the last open's answer already has, said after it in the order they came.
+   */
+  room: (kind: RoomKind, v: number, seats?: readonly RosterSeat[], covered?: true) => void
   /** Something outside the contract or a failed read: said loudly; the conversation is opened again on its next use. */
   failed: (error: unknown) => void
   /** It is current again (@@@current): what asks for that may go now. */
@@ -91,7 +111,7 @@ type ConversationPorts = {
 export type ConversationConnection = Pick<Channels, 'listen' | 'stands' | 'onSettled'> & { link: Pick<Link, 'onLook' | 'breaks'>; clock: Clock }
 
 type Attached = {
-  held: () => number | null; isCurrent: () => boolean; opened: Promise<void>
+  held: () => number | null; isCurrent: () => boolean; opened: Promise<void>; roster: () => number | null
   reopen: () => Promise<boolean> | undefined; refused: (error: unknown) => void
 }
 /** Each attached conversation, by viewer and chat. */
@@ -99,6 +119,8 @@ const attached = new Map<string, Attached>()
 const entryOf = (viewerId: string, chatId: string) => attached.get(`${viewerId}:${chatId}`)
 /** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
 export const heldConversationEv = (viewerId: string, chatId: string): number | null => entryOf(viewerId, chatId)?.held() ?? null
+/** The roster version its members and reads are as of (what came while an open is out waits unapplied); null: none yet. */
+export const conversationRoster = (viewerId: string, chatId: string): number | null => entryOf(viewerId, chatId)?.roster() ?? null
 /** @@@current - it was read since its channel last stood, and the channel stands: what is stored of it is all there is. */
 export const isConversationCurrent = (viewerId: string, chatId: string): boolean => entryOf(viewerId, chatId)?.isCurrent() ?? false
 /** Settles when an attached conversation's first open has answered (or failed, or it was stopped); at once if not attached. */
@@ -119,10 +141,26 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   let stopped = false
   let held: number | null = null
   let rooms: RoomVersions | null = null
+  /** The roster version the members drawn are as of: an answer taken, then each seat event applied on it (@@@seed-seat). */
+  let seated: number | null = null
   /** @@@current. The read that will make it so while that is out. */
   let current: boolean | Promise<void> = false
   const pending = new Map<number, NumberedEvent>()
-  const earlyRooms: Array<{ room: RoomKind; v: number }> = []
+  // @@@roster-delta - who sits in it and how far each has read, in the order the channel said it. While an open is out
+  // (the first, or one reading a roster gap) neither is known as of now: what comes meanwhile is kept in order and replayed
+  // on its answer. A roster event the answer already covers only puts its seats back as the answer has them.
+  let answering = true
+  let early: Array<{ read: [string, number] } | { room: RoomKind; v: number; seats?: RosterSeat[] }> = []
+  /** More came while it was out than is kept: the answer is read again instead of replaying a part of it. */
+  let overflowed = false
+  /** The newest roster version heard and not applied (a skipped one, or one dropped past the bound). */
+  let lacking = -1
+  /** What came is dropped unread: the rosters among it are owed by the next answer, and said so the account keeps that. */
+  const drop = (said: typeof early) => { for (const one of said) if ('room' in one && one.room === 'roster') owe(one.v) }
+  const keep = (said: (typeof early)[number]) => {
+    if (early.length < EARLY_LIMIT) early.push(said)
+    else { drop([...early, said]); early = []; overflowed = true }
+  }
   let work: Promise<void> = Promise.resolve()
   let settleOpened = () => {}
   const opened = new Promise<void>(resolve => { settleOpened = resolve })
@@ -134,19 +172,70 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       held = null
       if (current === true) current = false
       pending.clear()
-      ports.failed(error)
+      // An answer older than a roster already heard is no failure of the conversation: it is read again on the clock.
+      if (error instanceof OlderAnswer) log.warn({ chatId, roster: error.message }, 'an open answered from before a roster it had heard')
+      else ports.failed(error)
       at.clock.failed(retryKey, () => void read())
     })
     return work
   }
 
+  /**
+   * @@@caught-up - the one condition on which what came while an open was out is let go (reads, the line current): this
+   * answer and the seats that follow on from it in order reach every roster version known, the line's (heard and not
+   * applied, or kept since) and the account's (rosterVersion), as of now.
+   */
+  const caughtUp = (said: typeof early): 'yes' | 'older' | 'gap' => {
+    let reach = rooms!.roster, queued = -1
+    for (const one of said) {
+      if (!('room' in one) || one.room !== 'roster') continue
+      if (one.seats && one.v === reach + 1) reach = one.v
+      queued = Math.max(queued, one.v)
+    }
+    // Behind what was known apart from this open (heard before, or the account's): older, read again on the clock. Behind
+    // only a roster that came while it was out: a gap, read again now, as a gap met live is.
+    return reach < Math.max(lacking, ports.floor?.() ?? -1) ? 'older' : reach < queued ? 'gap' : 'yes'
+  }
+  /** A version said by what reads it (events_since) and not applied: owed by the next answer, and said to the account. */
+  const owe = (v: number) => {
+    if (v <= Math.max(rooms?.roster ?? -1, lacking)) return
+    lacking = v
+    ports.room('roster', v, undefined)
+  }
+
   const open = async () => {
-    const opened = await ports.open()
+    answering = true
+    await ports.ready?.()
+    // @@@roster-floor - an answer is taken only as of a roster no older than any this line applied or heard and could not
+    // apply, nor any the account has of it (its roster cell: what an earlier line, the head channel or a stored read had).
+    const atLeast = Math.max(rooms?.roster ?? -1, lacking, ports.floor?.() ?? -1)
+    const opened = await ports.open(atLeast)
     if (stopped) return
+    if (opened.room.roster < atLeast) throw new OlderAnswer(`${opened.room.roster} < ${atLeast}`)
     held = opened.ev
     rooms = { ...opened.room }
+    answering = false
     for (const ev of [...pending.keys()]) if (ev <= opened.ev) pending.delete(ev)
-    for (const early of earlyRooms.splice(0)) noteRoom(early.room, early.v)
+    const said = early
+    early = []
+    if (overflowed) { drop(said); overflowed = false; answering = true; void reopen() }
+    else if (caughtUp(said) !== 'yes') {
+      // Not caught up: its rows stand, not its members and reads; what came stays kept, and it is read again.
+      early = said
+      answering = true
+      if (caughtUp(said) === 'older') throw new OlderAnswer(`${rooms.roster} behind what is known`)
+      for (const one of said) if ('room' in one && one.room === 'roster') owe(one.v)
+      void reopen()
+    } else {
+      ports.take?.()
+      seated = rooms.roster
+      for (const [i, one] of said.entries()) {
+        if (answering) { early = said.slice(i); break } // a roster it could not carry on from after all: the rest waits
+        if ('read' in one) ports.read(...one.read)
+        else if (one.room === 'roster' && one.v <= rooms.roster) { if (one.seats) ports.room('roster', one.v, one.seats, true) }
+        else noteRoom(one.room, one.v, one.seats)
+      }
+    }
     settleOpened()
     await drain()
   }
@@ -206,18 +295,26 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       if (filled) throw new Error(`conversation ${chatId} still has a gap after ${held} once events_since answered`)
       const since = await ports.eventsSince(held)
       if (stopped) return
-      if (since.truncated) { pending.clear(); held = null; await open(); return }
+      if (since.truncated) { if (since.room) owe(since.room.roster); pending.clear(); held = null; await open(); return }
       for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
+      heardRooms(since.room)
       filled = true
     }
   }
 
-  const noteRoom = (room: RoomKind, v: number) => {
-    if (!rooms) { earlyRooms.push({ room, v }); return }
+  // Each roster event is one version past the last, with the seats that changed: applied as it comes. A skipped version
+  // or one without seats (too many to carry) is read once; its answer is the next base, and what came since goes after it.
+  const noteRoom = (room: RoomKind, v: number, seats?: RosterSeat[]) => {
+    if (answering || !rooms) { keep({ room, v, seats }); return }
     if (v <= rooms[room]) return
+    if (room === 'roster' && (!seats || v !== rooms.roster + 1)) { answering = true; lacking = Math.max(lacking, v); ports.room(room, v, undefined); void reopen(); return }
     rooms[room] = v
-    ports.room(room, v)
+    if (room === 'roster') seated = v
+    ports.room(room, v, seats)
   }
+
+  // Room events carry no number: what moved while events were missed is known only from the versions events_since answers.
+  const heardRooms = (room?: RoomVersions) => { if (room) for (const kind of ROOM_KINDS) noteRoom(kind, room[kind]) }
 
   const onEvent = (name: string, payload: unknown) => {
     if (stopped) return
@@ -227,8 +324,13 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       refused(error)
       return
     }
-    if (event.kind === 'read') { if (event.user_id !== viewerId) ports.read(event.user_id, event.last_read_seq); return }
-    if (event.kind === 'room') { noteRoom(event.room, event.v); return }
+    if (event.kind === 'read') {
+      if (event.user_id === viewerId) return
+      if (answering) keep({ read: [event.user_id, event.last_read_seq] })
+      else ports.read(event.user_id, event.last_read_seq)
+      return
+    }
+    if (event.kind === 'room') { noteRoom(event.room, event.v, event.seats); return }
     if (held !== null && event.ev <= held) return
     pending.set(event.ev, event)
     if (held !== null) void serial(drain)
@@ -239,7 +341,8 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     if (held === null) { await open(); return }
     const since = await ports.eventsSince(held)
     if (stopped || held === null) return
-    if (since.truncated) { pending.clear(); held = null; await open(); return }
+    if (since.truncated) { if (since.room) owe(since.room.roster); pending.clear(); held = null; await open(); return }
+    heardRooms(since.room)
     for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
     await drain()
   }
@@ -268,7 +371,8 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   // read: the number is dropped and the conversation is opened again on the clock.
   const refused = (error: unknown) => { void serial(() => Promise.reject(error)) }
   const key = `${viewerId}:${chatId}`
-  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused, reopen: () => at.stands(topic)
+  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused,
+    roster: () => seated, reopen: () => at.stands(topic)
     ? opened.then(() => held === null ? read().then(() => true) : false) : undefined }
   attached.set(key, entry)
   const stops = [

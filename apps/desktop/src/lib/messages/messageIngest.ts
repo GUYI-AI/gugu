@@ -84,7 +84,20 @@ async function commitMessages(accountId: string, batch: ImMessageBatch | 'clear'
 async function publishWindows(accountId: string, chatIds: string[], from = store()): Promise<void> {
   if (!chatIds.length) return
   const rows = await from.windows(accountId, chatIds, MAX_WINDOW)
-  for (const chatId of chatIds) setMessageWindow(accountId, chatId, null, rows.filter(row => row.chat_id === chatId))
+  for (const chatId of chatIds) {
+    const window = rows.filter(row => row.chat_id === chatId)
+    setMessageWindow(accountId, chatId, null, window, await startsAcrossHole(accountId, chatId, window, from))
+  }
+}
+
+// @@@contiguous-window - a window starting past the newest row published before starts across a hole only when no range
+// the store covers joins the two: a burst larger than the window, or numbers thread replies took, leave none.
+async function startsAcrossHole(accountId: string, chatId: string, rows: readonly MessageItem[], from: MessageStore): Promise<boolean> {
+  const seqs = (list: readonly MessageItem[]) => list.filter(row => !row.thread_root_id && row.seq > 0).map(row => row.seq)
+  const before = Math.max(0, ...seqs(messageWindow(accountId, chatId) ?? [])), start = Math.min(...seqs(rows))
+  if (!before || start <= before + 1) return false
+  const { ranges } = await from.coverage(accountId, chatId)
+  return !ranges.some(range => !range.threadRootId && range.fromSeq <= before && range.toSeq >= start)
 }
 
 export async function prefetchMessages(accountId: string, chatIds: string[]): Promise<void> {

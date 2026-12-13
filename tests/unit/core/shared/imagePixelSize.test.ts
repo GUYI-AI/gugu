@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { imagePixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
+import { imagePixelSize, svgPixelSize } from '../../../../packages/core/src/shared/imagePixelSize'
 
 const ascii = (text: string) => Array.from(text, (character) => character.charCodeAt(0))
 
@@ -50,5 +50,41 @@ describe('image dimensions from upload headers', () => {
     expect(imagePixelSize(webp.subarray(0, 29))).toBeNull()
     webp[16] = 9
     expect(imagePixelSize(webp)).toBeNull()
+  })
+})
+
+describe('svgPixelSize', () => {
+  const svg = (attributes: string) => new TextEncoder().encode(`<?xml version="1.0"?>\n<!-- drawn -->\n<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>\n<rect width="10" height="10"/></svg>`)
+
+  it('reads width and height, else the viewBox, keeping its shape', () => {
+    expect(svgPixelSize(svg('width="120" height=\'60px\''))).toEqual({ width: 120, height: 60 })
+    // Only a viewBox: no size of its own, drawn 0×0 when its message carries none.
+    expect(svgPixelSize(svg('viewBox="0 0 400 200"'))).toEqual({ width: 400, height: 200 })
+    expect(svgPixelSize(svg('width="100" viewBox="0,0,400,200"'))).toEqual({ width: 100, height: 50 })
+    expect(svgPixelSize(svg('width="50%"\n  viewBox="0 0 30 90.4"'))).toEqual({ width: 30, height: 90 })
+  })
+
+  it('says nothing when the markup states no size', () => {
+    expect(svgPixelSize(svg(''))).toBeNull()
+    expect(svgPixelSize(svg('width="2em" height="1em"'))).toBeNull()
+    expect(svgPixelSize(new TextEncoder().encode('not a picture'))).toBeNull()
+    expect(svgPixelSize(svg('width="0" height="10"'))).toBeNull()
+    expect(svgPixelSize(svg('viewBox="0 0 -400 200"'))).toBeNull()
+    expect(svgPixelSize(svg('width="-100" viewBox="0 0 400 200"'))).toBeNull()
+    expect(svgPixelSize(svg('width="10" height="-1"'))).toBeNull()
+  })
+
+  // The same table as gugu-supabase attachmentsDirect's SVG settle case: the root tag as an XML parser reads it.
+  it('reads the root tag whole: values over lines or holding a >, none from another value or a sample tag in a comment', () => {
+    expect(svgPixelSize(svg('\n  width="120"\n  viewBox="0 0\n    400 200"'))).toEqual({ width: 120, height: 60 })
+    expect(svgPixelSize(svg('aria-label="Revenue > Forecast" viewBox="0 0 400 200"'))).toEqual({ width: 400, height: 200 })
+    expect(svgPixelSize(svg(`data-note=' width="10" height="10"' viewBox="0 0 400 200"`))).toEqual({ width: 400, height: 200 })
+    expect(svgPixelSize(new TextEncoder().encode('<!-- e.g. <svg width="10" height="10"> -->\n<svg viewBox="0 0 400 200"><rect/></svg>'))).toEqual({ width: 400, height: 200 })
+    // Only an <svg element is one: another root whose name starts with svg is a plain XML file to the service too.
+    expect(svgPixelSize(new TextEncoder().encode('<svgCollection width="40" height="50"/>'))).toBeNull()
+  })
+
+  it('keeps a huge size\'s shape at a size a record holds', () => {
+    expect(svgPixelSize(svg('viewBox="0 0 99999999999 49999999999.5"'))).toEqual({ width: 16384, height: 8192 })
   })
 })

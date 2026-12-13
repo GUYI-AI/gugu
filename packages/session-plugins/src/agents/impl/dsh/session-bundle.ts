@@ -72,8 +72,7 @@ export const dshSessionBundleDescriptor = {
   customModel: { modelOptional: true, evidence: 'DSH can use DEEPSEEK_BASE_URL and DEEPSEEK_API_KEY with the CLI default model.' },
   credentialLifecycle: {
     'acp': {
-      delivery: 'process-config',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-proxy',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',

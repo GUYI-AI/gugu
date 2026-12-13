@@ -45,7 +45,8 @@ function assertFields() {
   const values = [...fields.querySelectorAll<HTMLElement>('.gg-pop-field-value, [data-profile-alias-input]')]
   expect(labels.length).toBe(values.length)
   expect(labels.length).toBe(5)
-  const lefts = values.map((value) => value.getBoundingClientRect().left)
+  // Where each value's text starts: the alias input's tint reaches past its text by its padding.
+  const lefts = values.map((value) => value.getBoundingClientRect().left + parseFloat(getComputedStyle(value).paddingLeft))
   expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThan(1)
   for (const [index, label] of labels.entries()) {
     const range = document.createRange()
@@ -92,7 +93,7 @@ it('keeps the alias editor and the normal message action operational', async () 
   const onOpenChat = vi.fn()
   await i18n.changeLanguage('en-US')
   await renderWithAppProviders(h, <MemberProfileCard member={member} onOpenChat={onOpenChat} aliasControls={{ alias: 'Old alias', onSave }} />, { contacts: {} })
-  await page.getByPlaceholder('Not set', { exact: true }).fill('New alias')
+  await page.getByPlaceholder('Add', { exact: true }).fill('New alias')
   await userEvent.keyboard('{Enter}')
   expect(onSave).toHaveBeenCalledExactlyOnceWith('New alias')
   await page.getByTestId('member-profile-send-message-button').click()

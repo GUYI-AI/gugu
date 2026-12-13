@@ -5,7 +5,7 @@ import { useAppActive } from '@/lib/onScreenChat'
 import { useAuth } from '@/store/auth'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { holdMessageFigureViews, messageFigureSlots, useMessageFigureRows } from './messageFigureRetention'
-import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref } from 'react'
+import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEvent } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
@@ -21,7 +21,6 @@ import { useLocale } from '@/i18n/useLocale'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
 import { Button } from '../ui/Button'
-import { IconButton } from '../ui/IconButton'
 import { X } from '@/lib/icons'
 import type { MentionPill } from './useMentionJump'
 import { Chip } from '../ui/Chip'
@@ -34,7 +33,7 @@ import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { TopicAnchorCard } from './TopicAnchorCard'
 import { shouldShowTimeDivider } from './messageRowTime'
 import { visibleReplyQuoteIds } from './replyQuoteVisibility'
-import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
+import { MESSAGE_SEEN_THRESHOLDS, messageSeen, observeSeenArea } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
 import { useLongPress } from '@/hooks/useLongPress'
 import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
@@ -108,7 +107,7 @@ export interface MessageListRowProps {
   /** Who each of my messages is for (useMessageDelivery): denominators of its read receipt. */
   recipientFacts: MessageRecipientFacts
   // 私聊/AI 没有 thread surface；群聊 thread 由右侧 panel 承载。
-  isGroupChat: boolean
+  isRoomChat: boolean
   memberProfiles: Record<string, MemberProfileCardModel>
   onReaction: (messageId: string, emoji: string) => void
   // @@@1345 已读圆环是父层「谁已读/谁未读」名单的 Trigger(稳定 handle，避免 reader 列表作对象 prop 破 memo)。
@@ -203,7 +202,7 @@ type RowView = {
 /** What every row of the list shares; changes re-render every row, so only list-wide settings go here. */
 type ListShared = {
   mobile: boolean
-  isGroupChat: boolean
+  isRoomChat: boolean
   selectMode: boolean
   bubbleMemberProfiles: Record<string, MemberProfileCardModel>
   readReceiptHandle: ReadReceiptHandle | undefined
@@ -221,8 +220,8 @@ const RowStoreContext = createContext<SelectStore<ListView> | null>(null)
 
 function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps, albums: ReadonlyMap<string, readonly MessageItem[]>, quoteIds: ReadonlySet<string>, previous: ReadonlyMap<string, RowView>): Map<string, RowView> {
   const views = new Map<string, RowView>()
-  // The signed phone group draws today's first normal message with its bubble clock only.
-  const phoneToday = props.mobile && props.isGroupChat ? new Date() : undefined
+  // Every phone conversation draws today's first normal message with its bubble clock only.
+  const phoneToday = props.mobile ? new Date() : undefined
   rows.forEach((row, index) => {
     const msg = row.message
     const album = albums.get(msg.id)
@@ -273,7 +272,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
   // 一次按下只 @ 一次:安卓上 contextmenu 和长按计时都会到。
   const sender = view?.memberProfile
   const mention = handlers.onMentionMember
-  const mentionTarget = view && sender && mention && shared.isGroupChat && !view.msg.is_mine && sender.membership !== 'former'
+  const mentionTarget = view && sender && mention && shared.isRoomChat && !view.msg.is_mine && sender.membership !== 'former'
     ? { id: sender.id, name: sender.displayName } : null
   const mentionedThisPress = useRef(false)
   const mentionSender = () => {
@@ -302,13 +301,14 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       report()
       return () => { seenRows.delete(id) }
     }
-    // Measured against the message scroller, so "fills the view" means the chat column, not the window.
-    const observer = new IntersectionObserver((entries) => {
+    // Measured against what the message scroller shows (@@@seen-inset), so "fills the view" means the chat column, not the
+    // window, and a row behind the composer is not read.
+    const observer = observeSeenArea(node.closest<HTMLElement>('[data-unread-stream-surface]'), (entries) => {
       if (entries.some(messageSeen)) {
         seenRows.set(id, report)
         report()
       } else seenRows.delete(id)
-    }, { root: node.closest<HTMLElement>('[data-unread-stream-surface]'), threshold: [...MESSAGE_SEEN_THRESHOLDS] })
+    }, [...MESSAGE_SEEN_THRESHOLDS])
     observer.observe(node)
     return () => { observer.disconnect(); seenRows.delete(id) }
   }, [handlers, id, reported, seenRows])
@@ -316,11 +316,14 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
   // @@@virtuoso-oob-guard (#461) - 行由 rows.slice 给出、不会越界;这一行只为收窄类型。
   if (!view) return null
   const { msg, memberProfile, selected: isSelected } = view
-  const { isGroupChat, selectMode, bubbleMemberProfiles } = shared
+  const { isRoomChat, selectMode, bubbleMemberProfiles } = shared
   const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种由气泡里的 SystemMessageNotice 画
   const onSenderAvatar = (event: { target: EventTarget }) => (event.target as Element).closest('[data-message-sender-id]') !== null
   const mentionGestures = mentionTarget ? {
     ...avatarLongPress,
+    onTouchStart: (event: TouchEvent<HTMLDivElement>) => {
+      if (onSenderAvatar(event)) avatarLongPress.onTouchStart(event)
+    },
     onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
       if (!onSenderAvatar(event)) return
       mentionedThisPress.current = false
@@ -333,7 +336,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
     },
   } : undefined
   const bubble = (
-    <MessageSenderProvider message={msg} group={isGroupChat}>
+    <MessageSenderProvider message={msg} group={isRoomChat}>
     <MessageBubble
       msg={msg}
       showReplyQuote={view.showReplyQuote}
@@ -351,7 +354,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       onForward={whole?.forward ?? handlers.onForward}
       onDelete={whole?.delete ?? handlers.onDelete}
       isAgent={memberProfile?.type === 'agent'}
-      isGroup={isGroupChat}
+      isGroup={isRoomChat}
       // 场所型会话里的 agent 消息保留发送者头像
       memberProfile={memberProfile}
       memberProfileOpener={shared.memberProfileOpener}
@@ -430,16 +433,16 @@ const LIST_FRAME_STYLE: CSSProperties = { position: 'relative', display: 'flex',
 // gg-chat-list: the chat's width, which decides how many message action buttons show (messageBubbleChrome.css @@@message-actions).
 const LIST_SCROLLER_STYLE: CSSProperties = { flex: 1, minHeight: 0, position: 'relative', overflowX: 'hidden', overflowY: 'auto', outline: 'none', container: 'gg-chat-list / inline-size' }
 // 与底部「N 条新消息 ↓」同一身份(强调色药丸 + 浮层阴影),位置照微信放右上角。
-const UNREAD_ABOVE_PLACE: CSSProperties = { position: 'absolute', top: 'var(--spacing-md)', right: 'var(--spacing-md)', zIndex: 'var(--z-float)', display: 'flex', alignItems: 'center', gap: 'var(--spacing-xs)' }
-const UNREAD_ABOVE_STYLE: CSSProperties = { borderRadius: 'var(--radius-xl)', fontSize: 'var(--font-caption)', boxShadow: 'var(--shadow-lift)' }
-const UNREAD_DISMISS_STYLE: CSSProperties = { borderRadius: 'var(--radius-xl)', background: 'var(--bg)', boxShadow: 'var(--shadow-lift)' }
+const UNREAD_ABOVE_PLACE: CSSProperties = { position: 'absolute', top: 'var(--spacing-md)', right: 'var(--spacing-md)', zIndex: 'var(--z-float)', display: 'flex', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-lift)' }
 
 /**
  * The 「↑ New messages」 pill (@@@6530) and its ×. While calls are left (`mentions`) it says how many and which way the
- * next is, and each press goes to the next; then it is the plain pill again, shown while the first unread is above.
+ * next is, and each press goes to the next; then it is the plain pill again, shown while the first unread is above. Until
+ * the server answers how many there are, neither.
  */
 function UnreadAbovePill({ unreadAbove, shown, mentions }: { unreadAbove: UnreadAbove | null | undefined; shown: boolean; mentions: MentionPill | null | undefined }) {
   const { t } = useTranslation('messaging')
+  if (mentions?.count === null) return null
   const pill = mentions
     ? { label: t(mentions.below ? 'chatArea.unreadMentionsBelow' : 'chatArea.unreadMentionsAbove', { count: mentions.count }), calls: 0,
         onJump: mentions.onJump, onDismiss: mentions.onDismiss, busy: mentions.busy }
@@ -448,11 +451,13 @@ function UnreadAbovePill({ unreadAbove, shown, mentions }: { unreadAbove: Unread
   return (
     <div style={UNREAD_ABOVE_PLACE}>
       <Button variant="primary" size="sm" data-unread-above="" data-unread-mention={mentions ? '' : undefined} aria-busy={pill.busy || undefined}
-        style={UNREAD_ABOVE_STYLE} onClick={() => { if (!pill.busy) pill.onJump() }}>
+        className="rounded-[inherit] border-0 text-[length:var(--font-caption)] not-last:rounded-r-none not-last:pr-1" onClick={() => { if (!pill.busy) pill.onJump() }}>
         {pill.label}<TopicAttention calls={pill.calls} unread={false} />
       </Button>
-      {pill.onDismiss && <IconButton size="sm" data-unread-dismiss="" aria-label={t('chatArea.dismissUnread')} title={t('chatArea.dismissUnread')}
-        style={UNREAD_DISMISS_STYLE} onClick={pill.onDismiss}><X /></IconButton>}
+      {pill.onDismiss && <Button variant="primary" size="sm" data-unread-dismiss="" aria-label={t('chatArea.dismissUnread')} title={t('chatArea.dismissUnread')}
+        className="w-[var(--control-h-sm)] justify-end rounded-[inherit] rounded-l-none border-0 px-0 max-[719px]:w-[var(--control-h-touch)]" onClick={pill.onDismiss}>
+        <X className="h-[var(--icon-sm)] w-[var(--control-h-sm)]" />
+      </Button>}
     </div>
   )
 }
@@ -476,7 +481,6 @@ export function MessageList({
   initialTopMostItemIndex = OPEN_AT_LATEST,
   onAtBottomChange,
   followTail = true,
-  onStartReached,
   style,
   unreadAbove,
   mentions,
@@ -491,7 +495,6 @@ export function MessageList({
   initialTopMostItemIndex?: ListLanding | null // null = 落点还没定(恢复位置的锚点还在载入):先藏着,别露出最新处(#6595)
   onAtBottomChange?: (atBottom: boolean) => void
   followTail?: boolean
-  onStartReached?: () => void
   style?: CSSProperties
   /** @@@6530 这次打开时的第一条未读:在视口上方时右上角出「↑ 新消息」,点了跳过去。 */
   /** The first unread (or first call) above the viewport; calls > 0 shows their count, as the list's red number. */
@@ -522,9 +525,14 @@ export function MessageList({
     scrollerRef?.(element)
   }, [scrollerRef])
   const rowIds = useMemo(() => rows.map((row) => row.message.id), [rows])
-  // A list hidden while it waits for its landing is not on screen, though its rows still intersect the scroller.
+  // A list waiting for its landing is not landed: its rows report no reads, though they still intersect the scroller.
   const landedRef = useRef(false)
   landedRef.current = initialTopMostItemIndex !== null
+  // It waits hidden for its first landing (a saved place still loading, #6595). Once drawn, it stays drawn while a reveal
+  // waits for its message: the rows on screen stay until the window that holds it lands, with no blank frame between.
+  const drawnScopeRef = useRef<string | null>(null)
+  const hidden = initialTopMostItemIndex === null && drawnScopeRef.current !== scope
+  if (!hidden) drawnScopeRef.current = scope
   // Rows call the latest handlers through these stable ones: a parent's fresh closure must not re-render every row.
   const latest = useRef(rowProps)
   latest.current = rowProps
@@ -553,7 +561,7 @@ export function MessageList({
   const currentRows = useCallback(() => rowStore.get().rows, [rowStore])
   const held = useMessageFigureRows(contentRef, scope, accountId, shown, currentRows)
   const shared = useShallowShared<ListShared>({
-    mobile: rowProps.mobile, isGroupChat: rowProps.isGroupChat, selectMode: rowProps.selectMode,
+    mobile: rowProps.mobile, isRoomChat: rowProps.isRoomChat, selectMode: rowProps.selectMode,
     bubbleMemberProfiles, readReceiptHandle: rowProps.readReceiptHandle, memberProfileOpener: rowProps.memberProfileOpener, handlers, readOnly,
   })
   const listView = useMemo<ListView>(() => ({
@@ -568,7 +576,7 @@ export function MessageList({
   const [seenRows] = useState<SeenRows>(() => new Map())
   const appActive = useAppActive()
   useEffect(() => { if (appActive) for (const report of [...seenRows.values()]) report() }, [appActive, rowProps.onVisible, seenRows])
-  const { start, end } = useFlowList({ scrollerRef: ownScrollerRef, contentRef, resetKey: scope, rowIds, landing: initialTopMostItemIndex, followTail, atBottomThreshold: 80, onAtBottomChange, onStartReached, handleRef: listRef })
+  const { start, end } = useFlowList({ scrollerRef: ownScrollerRef, contentRef, resetKey: scope, rowIds, landing: initialTopMostItemIndex, followTail, atBottomThreshold: 80, onAtBottomChange, handleRef: listRef })
   // Each mounted row's place and the count are written here: as row props, every row element would re-render on each new
   // message (the count grows, and a full loaded window slides by one, which moves every row's position). Only a value that
   // changed is written: a new message under a window that does not slide moves no row's place.
@@ -596,7 +604,7 @@ export function MessageList({
     } else if (rows.length > 0 && rows[0].message.seq > unreadAbove.messageSeq) unreadAt = -1
   }
   const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
-  const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex])
+  const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: hidden ? 'hidden' : undefined }), [style, hidden])
   return (
     <RowStoreContext.Provider value={rowStore}>
     <MessageAlbumContext.Provider value={albums}>

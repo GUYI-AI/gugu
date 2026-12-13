@@ -212,6 +212,10 @@ export class AcpChatStore {
    * 顶层条数不变 ⇒ `messageCount` 不动;后台列表的步数与悬停时间线跟它走就一直停在打开会话那一刻。
    */
   transcriptRevision = 0;
+  isSettledSeed?: (text: string) => boolean;
+  get hasPendingDraft(): boolean { return this._pendingDraftRev !== null; }
+  // The host can acknowledge a local edit before the device/account needed for its durable slot arrives.
+  draftAwaitingSlot = false;
   draftText = '';
   queuedEditDraft: { id: string; text: string } | null = null;
   queueEditPending = false;
@@ -1332,6 +1336,7 @@ export class AcpChatStore {
   setDraftText(text: string): void {
     this.renewDraftSubmission();
     if (text === this.draftText) return;
+    this.draftAwaitingSlot = true;
     this.draftText = text;
     this._draftRev += 1;
     this._pendingDraftRev = this._draftRev;
@@ -2166,9 +2171,9 @@ export class AcpChatStore {
           this._syncMessageCount();
         })
       ),
-      session.draft.onChange((draft) =>
+      session.draft.onChange((draft, meta) =>
         runInAction(() => {
-          this._applyDraftSnapshot(draft);
+          this._applyDraftSnapshot(draft, meta.kind);
         })
       ),
       session.onDraftSyncReady(() => runInAction(() => this._resumeDraftSync(session)))
@@ -2209,11 +2214,12 @@ export class AcpChatStore {
     this._scheduleDraftWrite(this.draftText, this._draftRev);
   }
 
-  private _applyDraftSnapshot(draft: PromptDraft | null | undefined): void {
-    if (draft === undefined) return;
+  private _applyDraftSnapshot(draft: PromptDraft | null | undefined, kind: 'seed' | 'update' = 'seed'): void {
+    if (draft === undefined || (draft && kind === 'seed' && this.isSettledSeed?.(draft.text))) return;
     if (this._pendingDraftRev !== null && this.session && !this.session.canSyncDraft()) return;
     if (draft === null) {
-      if (this._pendingDraftRev === null) {
+      // A new host starts empty. Only a live clear, not its initial snapshot, can discard the local text.
+      if (kind === 'update' && this._pendingDraftRev === null) {
         this._draftRev += 1;
         this.draftText = '';
       }

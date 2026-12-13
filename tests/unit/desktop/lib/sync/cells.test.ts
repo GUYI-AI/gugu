@@ -386,6 +386,24 @@ describe('announced once, by a push only', () => {
     expect(table.write(push)).toHaveLength(0)
   })
 
+  it('files sent at once that call me count as one call, as the server counts them', () => {
+    const server = world(), table = createCellTable(ME)
+    stand(table); settle(server, table)
+    const calls = () => lineOf(table.get('g1')!).calls, before = calls()
+    const send = (group: string | null, files: number) => {
+      for (let i = 0; i < files; i += 1) {
+        const said = server.message('g1', 'ann', true).flatMap(changesOf)
+        table.write(said.map(change => change.kind === 'message' ? { ...change, message: { ...change.message, send_group_id: group } } : change))
+      }
+    }
+    send('s1', 6)
+    expect(calls()).toBe(before + 1)
+    send('s2', 5)
+    expect(calls()).toBe(before + 2)
+    send(null, 2)
+    expect(calls()).toBe(before + 4)
+  })
+
   it('a read that brings the message first does not silence its push', () => {
     const server = world(), table = readyTable(server), push = message(server)
     table.write([ask(server, table, null)()])

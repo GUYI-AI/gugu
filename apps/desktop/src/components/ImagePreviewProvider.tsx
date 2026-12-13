@@ -699,7 +699,11 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const openPswp = viewer?.pswp
-  const imageBounds = useCallback(() => openPswp?.currSlide?.content.element?.getBoundingClientRect(), [openPswp])
+  const viewerPicture = useCallback(() => {
+    const rect = openPswp?.currSlide?.content.element?.getBoundingClientRect(), view = openPswp?.element?.getBoundingClientRect()
+    // Whole = nothing of the picture lies outside the viewer (half a pixel for subpixel layout).
+    return rect && view ? { rect, whole: rect.left >= view.left - .5 && rect.top >= view.top - .5 && rect.right <= view.right + .5 && rect.bottom <= view.bottom + .5 } : undefined
+  }, [openPswp])
   // 开着的查看器与 Sheet 同进一个栈:返回键 / Esc 只归栈顶,MainLayout 见 isSheetOpen() 就不动下面的页面
   const isTopLayer = useBackLayer(openPswp ? () => editing ? setEditing(null) : openPswp.close() : undefined)
   useEffect(() => {
@@ -746,7 +750,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
     <>
       {children}
       {viewer ? createPortal(editing ? <Suspense fallback={chrome}>
-        <UiPortalContainerProvider value={viewer.root}><AnnotateEditor item={editing} imageBounds={imageBounds} mobile={mobile} onCancel={() => setEditing(null)} onDone={() => viewer.pswp.close()} /></UiPortalContainerProvider>
+        <UiPortalContainerProvider value={viewer.root}><AnnotateEditor item={editing} viewerPicture={viewerPicture} mobile={mobile} onCancel={() => setEditing(null)} onDone={() => viewer.pswp.close()} /></UiPortalContainerProvider>
       </Suspense> : chrome, viewer.root) : null}
     </>
   )

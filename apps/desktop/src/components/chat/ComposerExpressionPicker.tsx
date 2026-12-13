@@ -2,11 +2,9 @@ import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Tabs } from '@base-ui/react/tabs'
 import { useTranslation } from 'react-i18next'
 import { readExpressionPreferences, RECENT_LIMIT, writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
-import { Dialog } from '../ui/Dialog'
 import { PopoverContent, PopoverTitle } from '../ui/Popover'
 import { Heart, PhoneChatHeart, PhoneChatSmile, Smile } from '@/lib/icons'
 import { Hint } from '../ui/Tooltip'
-import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
 import { SearchField } from '../ui/SearchField'
 import { PigeonStickerShelf } from './sticker-library/PigeonStickerShelf'
@@ -20,8 +18,9 @@ import './sticker-library/stickerPicker.css'
 type Tab = 'stickers' | 'emoji' | 'pigeon'
 type PackReader = (signal: AbortSignal) => Promise<File>
 type Props = {
-  accountId?: string | null; shelfUserId?: string | null; canStage: boolean; mobile: boolean; onClose: () => void
-  inFlow?: boolean; measuredSlot?: boolean
+  accountId?: string | null; shelfUserId?: string | null; canStage: boolean; onClose: () => void
+  /** On the phone the picker fills the composer's tray, in the keyboard's measured place; elsewhere it is a popover. */
+  mobile: boolean
   onEmoji: (emoji: string) => void; onSticker: (id: string, signal: AbortSignal) => Promise<boolean>
   onPackSticker?: (read: PackReader, signal: AbortSignal) => Promise<boolean>
 }
@@ -30,14 +29,14 @@ function pigeonTab(canStage: boolean, send: Props['onPackSticker']) {
   return canStage && send && cover ? { send, cover } : null
 }
 
-function expressionIcons(measuredSlot?: boolean) {
-  return measuredSlot ? { EmojiIcon: PhoneChatSmile, FavoritesIcon: PhoneChatHeart } : { EmojiIcon: Smile, FavoritesIcon: Heart }
+function expressionIcons(mobile: boolean) {
+  return mobile ? { EmojiIcon: PhoneChatSmile, FavoritesIcon: PhoneChatHeart } : { EmojiIcon: Smile, FavoritesIcon: Heart }
 }
 
-export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, onPackSticker, inFlow, measuredSlot }: Props) {
+export default function ComposerExpressionPicker({ accountId, shelfUserId, canStage, mobile, onClose, onEmoji, onSticker, onPackSticker }: Props) {
   const { t, i18n } = useTranslation('messaging')
   const tr = (k: string) => t('composerExpressions.' + k)
-  const { EmojiIcon, FavoritesIcon } = expressionIcons(measuredSlot)
+  const { EmojiIcon, FavoritesIcon } = expressionIcons(mobile)
   const favorites = !!shelfUserId && canStage
   const pack = pigeonTab(canStage, onPackSticker)
   const hasTabs = favorites || !!pack
@@ -54,7 +53,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     const item = all.find(e => 'emoji:' + e.emoji === key)
     return item ? [item] : []
   })
-  usePhoneEmojiRows(emojiGrid, hasTabs && !!measuredSlot && tab === 'emoji', recent.length, all.length)
+  usePhoneEmojiRows(emojiGrid, hasTabs && mobile && tab === 'emoji', recent.length, all.length)
   const total = recent.length + all.length
   const finish = () => { picked.current = true; onClose() }
   const move = (event: KeyboardEvent) => {
@@ -82,7 +81,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     </div>
   </section>
   const emoji = <div ref={emojiGrid} role="toolbar" aria-label={tr('emoji')} onKeyDown={move}
-    className={inFlow ? undefined : 'max-h-[min(21rem,44dvh)] overflow-y-auto'}>
+    className={mobile ? undefined : 'max-h-[min(21rem,44dvh)] overflow-y-auto'}>
     {recent.length > 0 && section('recent', recent, 0)}
     {section('all', all, recent.length)}
   </div>
@@ -91,7 +90,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     onKeyDown={event => {
       if (event.key === 'ArrowDown') { event.preventDefault(); emojiGrid.current?.querySelector('button')?.focus() }
     }} />
-  const body = hasTabs ? <Tabs.Root data-phone-flow-expression-tabs={measuredSlot || undefined} value={tab} onValueChange={next => {
+  const body = hasTabs ? <Tabs.Root data-phone-flow-expression-tabs={mobile || undefined} value={tab} onValueChange={next => {
     if (next === tab || !(next === 'emoji' || (next === 'stickers' && favorites) || (next === 'pigeon' && pack))) return
     setTab(next); setQuery(''); setActive(0)
   }}>
@@ -133,9 +132,7 @@ export default function ComposerExpressionPicker({ accountId, shelfUserId, canSt
     finalFocus={() => !picked.current} aria-label={tr('title')} className="w-[min(26rem,calc(100vw-1rem))] p-0 pt-2">
     <PopoverTitle className="sr-only">{tr('title')}</PopoverTitle>{body}
   </PopoverContent>
-  if (inFlow) return <section aria-label={tr('title')} data-testid="chat-composer-expression-panel">{body}</section>
-  return <Sheet titleId={id + '-title'} mobileFitContent focusFrame onClose={onClose}>
-    <Dialog.Header className="px-3 py-2" closeLabel={tr('close')}><Dialog.Title id={id + '-title'}>{tr('title')}</Dialog.Title></Dialog.Header>{body}</Sheet>
+  return <section aria-label={tr('title')} data-testid="chat-composer-expression-panel">{body}</section>
 }
 
 

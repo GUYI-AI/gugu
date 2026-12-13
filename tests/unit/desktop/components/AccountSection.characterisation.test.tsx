@@ -46,7 +46,8 @@ const owner: AuthUser = { id: 'account-editor', email: 'person@example.test', ni
 const editKey = { conversation: '', panel: 'settings/account', persist: false }
 function Editor() {
   const [user, setUser] = useState(owner)
-  return <AccountSection user={user} logout={fixtures.logout} updateUser={next => { fixtures.updateUser(next); setUser(next) }} />
+  return <AccountSection user={user} logout={fixtures.logout}
+    updateUser={(userId, fields) => { fixtures.updateUser(userId, fields); setUser(current => ({ ...current, ...fields })) }} />
 }
 
 let harness: ReturnType<typeof createReactHarness>
@@ -91,7 +92,7 @@ it('ignores composition Enter and saves the edited name and bio in order', async
   expect(fixtures.updateNickname).toHaveBeenCalledExactlyOnceWith(owner.id, 'Updated')
   expect(fixtures.updateBio).toHaveBeenCalledExactlyOnceWith(owner.id, '  Updated bio  ')
   expect(fixtures.updateNickname.mock.invocationCallOrder[0]).toBeLessThan(fixtures.updateBio.mock.invocationCallOrder[0])
-  expect(fixtures.updateUser).toHaveBeenCalledExactlyOnceWith({ ...owner, nickname: 'Updated', bio: 'Updated bio' })
+  expect(fixtures.updateUser).toHaveBeenCalledExactlyOnceWith(owner.id, { nickname: 'Updated', bio: 'Updated bio' })
   expect(name.value).toBe('Updated')
   expect(button('account.save').disabled).toBe(true)
 })
@@ -128,7 +129,7 @@ it('applies the uploaded avatar to the current profile', async () => {
   Object.defineProperty(picker, 'files', { value: [file], configurable: true })
   await act(async () => { picker.dispatchEvent(new Event('change', { bubbles: true })) })
   expect(fixtures.updateAvatar).toHaveBeenCalledExactlyOnceWith(owner.id, file)
-  expect(fixtures.updateUser).toHaveBeenCalledExactlyOnceWith({ ...owner, avatarUrl: 'avatar.png' })
+  expect(fixtures.updateUser).toHaveBeenCalledExactlyOnceWith(owner.id, { avatarUrl: 'avatar.png' })
 })
 
 it('identifies sign-out rather than quitting the app while the request is pending', async () => {
