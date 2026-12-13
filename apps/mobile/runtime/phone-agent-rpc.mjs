@@ -8,7 +8,7 @@ import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest, deviceRpcChannelNa
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '../../../packages/core/src/cloud/serverMachineHealth.ts'
 
 /** A single private-channel endpoint handles both task-host and existing device actions. */
-export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, provider, onCommand, warn, onConnectivity }) {
+export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, sessionHost, provider, onCommand, warn, onConnectivity }) {
   let alive = true
   const opened = new Set()
   const subscriptions = new Set()
@@ -115,7 +115,7 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, pro
   const closePeer = async (id) => {
     const peer = peers.get(id)
     if (!peer) return
-    peers.delete(id); peer.actions.dispose()
+    peers.delete(id); peer.actions.dispose(); sessionHost?.closeOwner(peer)
     const topic = await peer.topic.catch(() => null)
     if (topic) { await send(topic, { type: DEVICE_RPC_DETACHED }).catch(() => undefined); await topic.close() }
   }
@@ -134,6 +134,12 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, pro
         let result = peer.requests.get(request.request_id)
         if (!result) {
           result = (async () => {
+            // A reader's session-host window (and a call that says its protocol) is the frame host's; its heartbeat frames are
+            // what keep this peer asked, so an open window is never let go for quiet.
+            const framed = request.type !== 'taskhost.call' || typeof request.payload?.protocol === 'number'
+              ? await sessionHost?.handle(request.type, request.payload, { owner: peer, source: { kind: 'device-rpc' }, publish: async (payload) => send(await peer.topic, payload) })
+              : null
+            if (framed) return framed
             if (request.type === 'taskhost.call') {
               const body = request.payload
               if (!body || typeof body.channel !== 'string' || !Array.isArray(body.args)) return { error: { code: 'invalid_payload', message: 'channel and args are required' } }
@@ -207,10 +213,6 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, pro
         void peer.topic.then((topic) => send(topic, { type: DEVICE_RPC_ALIVE })).catch((error) => warn(error.message))
       }
     }, 60_000)
-    /** An event for every viewer attached to this host (`TIMELINE_CHANGED_EVENT`): each reads what it watches. */
-    const publish = (payload) => {
-      for (const peer of peers.values()) void peer.topic.then((topic) => send(topic, payload)).catch((error) => warn(error.message))
-    }
-    return { requester, close, publish }
+    return { requester, close }
   } catch (error) { await close(); throw error }
 }

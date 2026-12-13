@@ -1,10 +1,11 @@
-import { callDeviceRpc, subscribeDeviceRpcEvents } from '@/lib/deviceRpc'
-import { unwrapPayload } from '@gugu/core/cloud/payload'
+import { callDeviceRpc } from '@/lib/deviceRpc'
+import type { DeviceRpcDeps } from '@/lib/devices/remoteSessionHost'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { getCurrentAuthUserId } from '@/lib/supabase'
+import { getRendererSession } from '@/lib/sessionPublication'
 import { thisPhoneDeviceId } from '../phone-device/phoneDeviceSettings'
 import { nativeAgent, phoneAgentAvailable } from './nativeAgent'
-import { bindIOSLocalHostRoute, listenIOSLocalHost } from '../ios-host/iosLocalHostRoute'
+import { bindIOSLocalHostRoute } from '../ios-host/iosLocalHostRoute'
 import { sessionFlowText } from '@/components/session-watch/session-flow-catalog'
 
 const STARTUP_READS = new Set(['sessionTimeline.sessionCreateOptions', 'sessionTimeline.sessionCreateModels'])
@@ -67,27 +68,29 @@ export async function invokePhoneHost<T>(deviceId: string, channel: string, args
   return reply.result.value
 }
 
-/** The phone host's event naming a session whose timeline changed (`TIMELINE_CHANGED_EVENT` in the phone runtime). */
-const TIMELINE_CHANGED_EVENT = 'taskhost.timeline'
-
 /**
- * A phone host's timeline pushes, over the same route `invokePhoneHost` takes: `changed(sessionId)` names a session
- * whose timeline changed, `changed(null)` says any may have (the iOS host's state changed, or the line came back and
- * pushes may have been missed meanwhile). Returns the stop.
+ * This phone's own host, when `deviceId` is it: the device RPC that a session-host window and its calls take there, over
+ * the native plugin (`host_call` into the phone runtime's session host, its pushes back as `hostFrame`), ❌ a round trip
+ * through the cloud to itself. Null for any other device.
  */
-export async function watchPhoneHost(deviceId: string, changed: (sessionId: string | null) => void): Promise<() => void> {
-  const ownerId = await getCurrentAuthUserId()
-  const ios = listenIOSLocalHost(ownerId, deviceId, () => changed(null))
-  if (ios) {
-    const stop = await ios
-    return () => { void stop() }
+export function localPhoneHostRoute(deviceId: string): Pick<DeviceRpcDeps, 'call' | 'subscribe' | 'waitForTunnel'> | null {
+  const ownerId = getRendererSession()?.user.id
+  if (!ownerId || !phoneAgentAvailable() || thisPhoneDeviceId(ownerId) !== deviceId) return null
+  const call = (async (_deviceId: string, type: string, payload: unknown, options?: { timeoutMs?: number; signal?: AbortSignal }) =>
+    await localCall(ownerId, deviceId, crypto.randomUUID(), type, [payload], options?.timeoutMs, options?.signal)) as DeviceRpcDeps['call']
+  const subscribe: DeviceRpcDeps['subscribe'] = (_deviceId, listener) => {
+    const heard = (frame: { ownerId: string; payload: unknown }) => { if (frame.ownerId === ownerId) listener(frame.payload) }
+    hostFrameListeners.add(heard)
+    return () => { hostFrameListeners.delete(heard) }
   }
-  if (phoneAgentAvailable() && thisPhoneDeviceId(ownerId) === deviceId) {
-    const handle = await nativeAgent.addListener('timelineChanged', (change) => { if (change.ownerId === ownerId) changed(change.sessionId) })
-    return () => { void handle.remove() }
-  }
-  return subscribeDeviceRpcEvents(deviceId, (payload) => {
-    const body = unwrapPayload(payload)
-    if (body.type === TIMELINE_CHANGED_EVENT && typeof body.sessionId === 'string') changed(body.sessionId)
-  }, { onChannelResubscribed: (rejoin) => { if (rejoin) changed(null) } })
+  // Heard before the window is asked open: its first frame may be pushed before the answer to the open is back.
+  return { call, subscribe, waitForTunnel: () => listenHostFrames() }
+}
+
+const hostFrameListeners = new Set<(frame: { ownerId: string; payload: unknown }) => void>()
+let hostFrames: Promise<unknown> | null = null
+function listenHostFrames(): Promise<void> {
+  hostFrames ??= nativeAgent.addListener('hostFrame', (frame) => { for (const listener of [...hostFrameListeners]) listener(frame) })
+    .catch((error: unknown) => { hostFrames = null; throw error })
+  return hostFrames.then(() => undefined)
 }
