@@ -92,6 +92,41 @@ export function applyMigrations(
   recordDatabaseSpaceChange(connection, pending.map(m => m.tag).join(', '), spaceBefore);
 }
 
+/** kv key prefix → receipt kind, as builds before 0071 kept them (`<prefix><session id>:<key>`). */
+const LEGACY_PROMPT_RECEIPTS = [
+  ['native-prompt:', 'prompt'], ['native-prompt-turn:', 'turns'], ['native-prompt-turn-id:', 'turn-id'], ['session-context-sent:', 'context-sent'],
+] as const;
+
+/**
+ * @@@legacy-receipts - Prompt receipts were kv keys until 0071 moved them to `session_prompt_receipts`, which goes with
+ * the session row. A failed version switch runs the previous build on this same database (0043 @@@rollback-title), and
+ * that build writes them as kv keys again. So every start adopts whatever kv receipts it finds: a session that still
+ * exists gets them in the table (the later write wins), a deleted session's are dropped. The previous build reads none of
+ * the moved ones; it falls back to the agent's own text for those prompts. A start with none to adopt costs four index
+ * range reads. What stays in kv is rebuilt into a fresh table rather than deleted row by row (~140k rows on a
+ * long-lived host: seconds against a fraction of one). Retire this with rollback to builds before 0071.
+ */
+function adoptLegacyPromptReceipts(connection: BetterSqlite3.Database): void {
+  const ranges = LEGACY_PROMPT_RECEIPTS.map(([prefix, kind]) => ({ prefix, kind, end: prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1) }));
+  const legacy = ranges.reduce((n, { prefix, end }) =>
+    n + (connection.prepare('SELECT count(*) AS n FROM kv WHERE key >= ? AND key < ?').get(prefix, end) as { n: number }).n, 0);
+  if (legacy === 0) return;
+  const before = databaseSpace(connection);
+  connection.transaction(() => {
+    const adopt = connection.prepare(`INSERT OR REPLACE INTO session_prompt_receipts (session_id, kind, key, value)
+      SELECT substr(rest, 1, instr(rest, ':') - 1), ?, substr(rest, instr(rest, ':') + 1), value
+      FROM (SELECT substr(key, ?) AS rest, value FROM kv WHERE key >= ? AND key < ?)
+      WHERE instr(rest, ':') > 1 AND substr(rest, 1, instr(rest, ':') - 1) IN (SELECT id FROM sessions)`);
+    for (const { prefix, kind, end } of ranges) adopt.run(kind, prefix.length + 1, prefix, end);
+    const outside = ranges.map(() => '(key >= ? AND key < ?)').join(' OR ');
+    connection.exec(`CREATE TABLE __new_kv (key text PRIMARY KEY NOT NULL, value text NOT NULL, updated_at integer DEFAULT CURRENT_TIMESTAMP NOT NULL)`);
+    connection.prepare(`INSERT INTO __new_kv (key, value, updated_at) SELECT key, value, updated_at FROM kv WHERE NOT (${outside})`)
+      .run(...ranges.flatMap(({ prefix, end }) => [prefix, end]));
+    connection.exec('DROP TABLE kv; ALTER TABLE __new_kv RENAME TO kv; CREATE UNIQUE INDEX idx_kv_key ON kv (key);');
+  })();
+  recordDatabaseSpaceChange(connection, 'legacy prompt receipts adopted', before);
+}
+
 const SEARCH_INDEX_VERSION = '11';
 /**
  * Creates the FTS5 full-text search virtual table used by the command palette.
@@ -249,6 +284,7 @@ export async function initializeDatabase(
   conn.exec(`DROP TRIGGER IF EXISTS session_turns_text_insert; DROP TRIGGER IF EXISTS session_turns_text_update;
     DROP TRIGGER IF EXISTS session_turns_text_delete;`);
   applyMigrations(conn, bundledMigrations());
+  adoptLegacyPromptReceipts(conn);
   ensureSearchIndex(conn);
   ensureFileIndex(conn);
   return conn;

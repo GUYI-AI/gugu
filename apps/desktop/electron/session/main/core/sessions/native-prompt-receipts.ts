@@ -3,6 +3,7 @@ import { indexNativePrompts, indexPromptTurns, nativePromptDigest, sameHostPromp
 import { db, type AppDb } from '@main/db/client';
 import { sessionPromptReceipts } from '@main/db/schema';
 import { and, eq } from 'drizzle-orm';
+import { sessionWasPermanentlyDeleted } from './session-tombstones';
 
 type Tx = Pick<AppDb, 'select' | 'insert'>;
 type Kind = typeof sessionPromptReceipts.$inferSelect['kind'];
@@ -29,6 +30,8 @@ const read = (value: string): HostPrompt | null => {
  * (null), as `indexNativePrompts` does.
  */
 export function keepNativePromptReceipts(sessionId: string, turn: TranscriptTurn, tx: Tx = db): void {
+  // A late turn of a session deleted since (`@@@journal-closed`): its receipts went with its row and are not kept again.
+  if (sessionWasPermanentlyDeleted(sessionId)) return;
   for (const [digest, prompt] of indexNativePrompts(turn.items)) {
     const kept = readKept(tx, sessionId, 'prompt', digest);
     keep(tx, sessionId, 'prompt', digest, JSON.stringify(kept !== undefined && !sameHostPrompt(read(kept), prompt) ? null : prompt));

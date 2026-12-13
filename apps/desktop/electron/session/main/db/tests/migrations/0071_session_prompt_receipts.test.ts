@@ -39,4 +39,31 @@ describe('0071 session prompt receipts', () => {
     sql.prepare("DELETE FROM sessions WHERE id = 'live'").run();
     expect(sql.prepare('SELECT count(*) AS n FROM session_prompt_receipts').get()).toEqual({ n: 0 });
   });
+  // A failed version switch runs the previous build on the upgraded database (0043 @@@rollback-title): it writes receipts
+  // as kv keys again, and deletes sessions without touching them. The next start adopts what belongs to a session.
+  it('adopts receipts a previous build wrote after a rollback; a session deleted meanwhile leaves none behind', async () => {
+    fixture = await openFixture('empty', { through: '0070_message_store_off_the_log' });
+    const sql = fixture.sqlite;
+    sql.exec(`
+      INSERT INTO projects (id, name, path) VALUES ('p', 'P', '/p');
+      INSERT INTO sessions (id, project_id) VALUES ('live', 'p'), ('deleted-on-old-build', 'p');
+      INSERT INTO kv (key, value) VALUES ('native-prompt:live:d1', '{"text":"before"}');
+    `);
+    await initializeDatabase(sql);
+    // The previous build runs: a newer receipt for 'live', one for a session it then permanently deletes.
+    sql.exec(`
+      INSERT INTO kv (key, value) VALUES ('native-prompt:live:d1', '{"text":"after rollback"}'),
+        ('native-prompt-turn-id:deleted-on-old-build:m1', '{}');
+      DELETE FROM sessions WHERE id = 'deleted-on-old-build';
+    `);
+    await initializeDatabase(sql);
+    expect(sql.prepare('SELECT session_id, kind, key, value FROM session_prompt_receipts ORDER BY session_id').all()).toEqual([
+      { session_id: 'live', kind: 'prompt', key: 'd1', value: '{"text":"after rollback"}' },
+    ]);
+    expect(sql.prepare("SELECT count(*) AS n FROM kv WHERE key >= 'native-prompt' AND key < 'native-promptz'").get()).toEqual({ n: 0 });
+    // A start with nothing to adopt leaves kv as it is.
+    const kv = sql.prepare('SELECT key, value FROM kv ORDER BY key').all();
+    await initializeDatabase(sql);
+    expect(sql.prepare('SELECT key, value FROM kv ORDER BY key').all()).toEqual(kv);
+  });
 });

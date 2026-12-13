@@ -16,7 +16,7 @@ import { publishProjectVisibility } from '../projects/operations/project-visibil
 import { dropTimelineArchive } from '../session-timeline/archive-store';
 import { viewStateService } from '../view-state/view-state-service';
 import { archiveOneLocked } from './archiveSession';
-import { sessionWasPermanentlyDeleted, tombstoneDeletedSession } from './fork-capture';
+import { sessionWasPermanentlyDeleted, tombstoneDeletedSession } from './session-tombstones';
 import { forgetSessionPlatformModel } from './platform-model-selection';
 import { serializeSessionArchival, sessionArchivalState } from './session-archival';
 import { sessionEvents } from './session-events';

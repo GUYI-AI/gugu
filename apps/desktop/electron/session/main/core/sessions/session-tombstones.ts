@@ -1,0 +1,23 @@
+import { eq } from 'drizzle-orm';
+import { db } from '@main/db/client';
+import { kv } from '@main/db/schema';
+
+/**
+ * A permanently deleted session (已归档 → 永久删除) leaves a tombstone row per id it had (its own id and its engine's):
+ * nothing brings it back — not the external-fork scan (`fork-capture`), not a late or left-over journal write
+ * (`session-journal`), not a late prompt receipt (`native-prompt-receipts`). Rows, so it holds across restarts.
+ */
+export const TOMBSTONE_PREFIX = 'fork-capture-tombstone:';
+
+/** Called by the permanent delete before the session row goes. */
+export function tombstoneDeletedSession(providerSessionIds: Array<string | null | undefined>): void {
+  const ids = [...new Set(providerSessionIds.filter((id): id is string => !!id))];
+  if (!ids.length) return;
+  db.insert(kv).values(ids.map((id) => ({ key: `${TOMBSTONE_PREFIX}${id}`, value: '1', updatedAt: Date.now() })))
+    .onConflictDoNothing().run();
+}
+
+/** This session id was permanently deleted on this machine (its tombstone row is there). */
+export function sessionWasPermanentlyDeleted(sessionId: string): boolean {
+  return !!db.select({ key: kv.key }).from(kv).where(eq(kv.key, `${TOMBSTONE_PREFIX}${sessionId}`)).get();
+}
