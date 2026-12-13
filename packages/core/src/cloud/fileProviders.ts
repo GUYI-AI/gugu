@@ -69,6 +69,8 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
       try {
         if (!lease) await (leasing ??= sign().then(apply).finally(() => { leasing = undefined }))
       } catch (error) { interrupted = isTransientFileReadError(error); throw error }
+      // @@@kept-on-offline - a chunk the retry budget refused before asking (OFFLINE: the system said so) ends the read as
+      // interrupted too, so its finished chunks stay for the next read to resume from (❌ cleared, read again from byte 0).
       return retryFileDownload(target, async () => {
         try {
           if (!reader) {
@@ -108,7 +110,7 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
         progress?.(received, size, true) // waiting on the line: said as stalled until the next bytes land
         await reset()
         if (!origin && lease?.origin_available === true) await (switching ??= sign(false, true).then(apply))
-      })
+      }).catch((error: unknown) => { if (!stop.signal.aborted && isTransientFileReadError(error)) interrupted = true; throw error })
     }
     return { first, end, chunk, reset, interrupted: () => interrupted }
   }

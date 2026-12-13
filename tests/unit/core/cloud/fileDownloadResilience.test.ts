@@ -202,6 +202,21 @@ it('gives a slow but live storage line the longer wait it earned, rather than ju
   expect(f.object.mock.calls.filter(([url]) => new URL(String(url)).host === 'oss.invalid')).toHaveLength(2)
   expect(sha(Buffer.concat([await file.read(0, 524288), await file.read(524288, bytes.length - 524288)]))).toBe(revision.sha256)
 })
+it('keeps the finished chunks of a read the system said was offline before its next chunk was asked, to resume from them', async () => {
+  const { setFileReadsOffline } = await import('../../../../packages/core/src/cloud/fileDownloadRetry')
+  let offline = false
+  setFileReadsOffline(() => offline, { before: true })
+  try {
+    const f = fixture()
+    const put = f.cache.set.bind(f.cache)
+    // The first chunk lands, then the system goes offline: the next chunk is refused before it is asked.
+    f.cache.set = (index: number, part: Uint8Array) => { offline = true; return put(index, part) }
+    f.object.mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) { controller.enqueue(bytes.slice(0, 524288 + 20)) } })))
+    const failed = await finish(f.cloud.managed(revision, context))
+    expect('error' in failed && (failed.error as { code?: string }).code).toBe('OFFLINE')
+    expect(f.cache.size).toBe(1)
+  } finally { setFileReadsOffline(() => false) }
+})
 it('does not remember a caller cancellation as CDN failure', async () => {
   const f = fixture({ origin: true }), abort = new AbortController()
   f.object.mockImplementationOnce(() => new Promise(() => {}))
