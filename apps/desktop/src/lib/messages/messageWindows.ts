@@ -15,9 +15,9 @@ const nextGeneration = (accountId: string) => generations.set(accountId, message
 const key = (chatId: string, root: string | null) => JSON.stringify([chatId, root])
 /**
  * One viewport cache per account; a rebind replaces the previous one. null rows = the conversation left. Rows only add
- * to the cache, so a deletion names its ids.
+ * to the cache, so a deletion names its ids, and so do rows the tail left behind across a hole (`behind`).
  */
-type Publish = (chatId: string, rows: MessageItem[] | null, deletedIds?: readonly string[]) => void
+type Publish = (chatId: string, rows: MessageItem[] | null, deletedIds?: readonly string[], behind?: readonly string[]) => void
 const publishers = new Map<string, Publish>()
 
 export function publishMessageWindows(accountId: string, publish: Publish): void {
@@ -31,7 +31,8 @@ export function initializeMessageWindows(accountId: string): void {
   accounts.set(accountId, new Map())
 }
 
-export function setMessageWindow(accountId: string, chatId: string, root: string | null, rows: readonly MessageItem[]): void {
+/** `acrossHole`: the store holds nothing joining this window to the one published before (@@@contiguous-window). */
+export function setMessageWindow(accountId: string, chatId: string, root: string | null, rows: readonly MessageItem[], acrossHole = false): void {
   const windows = accounts.get(accountId)
   if (!windows) return
   if (root) for (const [id, window] of windows) if (window.chatId === chatId && window.root && window.root !== root) windows.delete(id)
@@ -42,15 +43,11 @@ export function setMessageWindow(accountId: string, chatId: string, root: string
   windows.set(key(chatId, root), { chatId, root, rows: sorted })
   const unchanged = previous.length === sorted.length && sorted.every((row, index) => row === previous[index])
   if (root || unchanged) return
-  // @@@contiguous-window: the cache only adds what is published. A window that starts past the end of the one published
-  // before is a stretch across a hole: what was published before is withdrawn, so it is not shown joined to it.
-  const seqs = (list: readonly MessageItem[]) => list.filter(row => row.seq > 0).map(row => row.seq)
+  // @@@contiguous-window: the cache only adds what is published. Across a hole, what was published before is named as
+  // left behind, so it is not shown joined to the new stretch.
   const kept = new Set(sorted.map(row => row.id))
-  if (Math.min(...seqs(sorted)) > Math.max(...seqs(previous)) + 1) {
-    const withdrawn = previous.filter(row => row.seq > 0 && !kept.has(row.id)).map(row => row.id)
-    if (withdrawn.length) publishers.get(accountId)?.(chatId, [], withdrawn)
-  }
-  publishers.get(accountId)?.(chatId, sorted)
+  const behind = acrossHole ? previous.filter(row => row.seq > 0 && !kept.has(row.id)).map(row => row.id) : []
+  publishers.get(accountId)?.(chatId, sorted, undefined, behind.length ? behind : undefined)
 }
 
 /** Null means the account is not open (logged out or not yet initialized). An empty window is still authoritative. */
