@@ -23,7 +23,6 @@ import { createCodexJsonlSource } from './codex-jsonl';
 import { readRecordImage } from './record-images';
 import { sentChatMessagesOf } from '../sent-message';
 import { SessionRecordNotFoundError } from './shared';
-import { TailReader } from './tail-reader';
 
 const FIXTURE = fileURLToPath(new URL('../__fixtures__/codex-rollout.jsonl', import.meta.url));
 const THREAD_ID = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';

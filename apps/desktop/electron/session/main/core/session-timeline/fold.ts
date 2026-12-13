@@ -9,6 +9,7 @@ import {
   type FoldCheckpoint,
   type RecordLineageNode,
   type SessionRecordLocator,
+  type SessionRecordSource,
   type TurnFoldDeps,
 } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
@@ -41,6 +42,19 @@ export type OpenedFold = {
   write(): Promise<void>;
 };
 
+/** A session's two sources, opened anew each time the fold reads them from the start. */
+function foldSources(request: FoldRequest, live: boolean): () => { source: SessionRecordSource; journal: SessionRecordSource | null } {
+  const own = request.locator ?? request.journal;
+  if (!own) throw new Error(`session ${request.sessionId}: neither a record nor a journal to read`);
+  // A fold that is not live reads once and lets go: its readers start no poll or watch after their read.
+  const reading = live ? {} : { tailDriver: 'external' as const };
+  return () => ({
+    source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
+    // The host that writes the journal says when it did (`onJournalWritten`): the fold reads it on when asked to catch up.
+    journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external' }) : null,
+  });
+}
+
 /**
  * @@@fold-off-main - a session's fold (@@@one-fold: its record and journal, merged, settled turns in its store) runs
  * on the fold thread: folding a long record is seconds of reducer work (a 277 MB Claude record: 5 s), and on the main
@@ -56,15 +70,7 @@ export async function openFold(request: FoldRequest, options: {
   warn?: (message: string) => void;
   onError?: (error: unknown) => void;
 }): Promise<OpenedFold> {
-  const own = request.locator ?? request.journal;
-  if (!own) throw new Error(`session ${request.sessionId}: neither a record nor a journal to read`);
-  // A fold that is not live reads once and lets go: its readers start no poll or watch after their read.
-  const reading = options.live ? {} : { tailDriver: 'external' as const };
-  const sources = () => ({
-    source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
-    // The host that writes the journal says when it did (`onJournalWritten`): the fold reads it on when asked to catch up.
-    journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external' }) : null,
-  });
+  const sources = foldSources(request, options.live);
   const startedAt = Date.now();
   const checkpoint = await readCheckpoint(request.checkpoint);
   let failure: unknown = null;

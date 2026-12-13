@@ -1192,21 +1192,11 @@ function closePhoneHost(host) {
 }
 
 async function handlePhoneHostCommand(host, command) {
-  const { ownerId, emit, deviceId } = host
+  const { ownerId, deviceId } = host
   if (command.ownerId && command.ownerId !== ownerId) throw new Error('手机宿主消息的账号不匹配')
   if (command.type === 'host_stop') { await host.close(); return }
   if (command.type === 'cancel') return cancelPhoneHostJob(host, command)
-  // This phone's own page reads its sessions through the same session host the other devices open windows on.
-  if (command.type === 'host_call' && command.channel?.startsWith('taskhost.')) {
-    const reply = await host.sessionHost.handle(command.channel, command.args?.[0], { owner: 'native-ui', source: { kind: 'native-ui', ownerId }, publish: (payload) => emit({ type: 'host_frame', ownerId, payload }) })
-    emit({ type: 'host_result', ownerId, id: command.id, result: reply ?? { error: { code: 'unknown_method', message: `The phone host does not support ${command.channel}` } } })
-    return
-  }
-  if (command.type === 'host_call') {
-    try { emit({ type: 'host_result', ownerId, id: command.id, result: await host.invoke(command.channel, command.args, command.id, command.source === 'native-ui' ? { kind: 'native-ui', ownerId } : { kind: 'device-rpc' }) }) }
-    catch (error) { emit({ type: 'host_result', ownerId, id: command.id, error: { code: error.code ?? 'call_failed', message: error.message, admission: sessionInputAdmission(error) } }) }
-    return
-  }
+  if (command.type === 'host_call') return handlePhoneHostCall(host, command)
   if (command.type === 'configure' || command.type === 'host_start') {
     const next = command.config ?? command
     if (next.deviceId !== deviceId || next.ownerId !== ownerId) {
@@ -1226,6 +1216,18 @@ async function handlePhoneHostCommand(host, command) {
     await host.authQueue; return
   }
   throw new Error(`未知手机宿主命令 ${command.type}`)
+}
+
+async function handlePhoneHostCall(host, command) {
+  const { ownerId, emit } = host
+  // This phone's own page reads its sessions through the same session host the other devices open windows on.
+  if (command.channel?.startsWith('taskhost.')) {
+    const reply = await host.sessionHost.handle(command.channel, command.args?.[0], { owner: 'native-ui', source: { kind: 'native-ui', ownerId }, publish: (payload) => emit({ type: 'host_frame', ownerId, payload }) })
+    emit({ type: 'host_result', ownerId, id: command.id, result: reply ?? { error: { code: 'unknown_method', message: `The phone host does not support ${command.channel}` } } })
+    return
+  }
+  try { emit({ type: 'host_result', ownerId, id: command.id, result: await host.invoke(command.channel, command.args, command.id, command.source === 'native-ui' ? { kind: 'native-ui', ownerId } : { kind: 'device-rpc' }) }) }
+  catch (error) { emit({ type: 'host_result', ownerId, id: command.id, error: { code: error.code ?? 'call_failed', message: error.message, admission: sessionInputAdmission(error) } }) }
 }
 
 async function cancelPhoneHostJob(host, command) {

@@ -119,8 +119,12 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private inherited = 0;
   private ownIncrement = false;
   private consumedFiles = new Map<string, number>();
+  // Read by nothing since the archive budget went; it stays while `fullRead` (a frozen legacy whole read, see
+  // scripts/checks/native-history-reads.cjs) resets it, and goes with that read.
+  private consumedBytes = 0;
 
   private rememberConsumed(path: string, bytes: number): void {
+    this.consumedBytes += bytes - (this.consumedFiles.get(path) ?? 0);
     this.consumedFiles.set(path, bytes);
   }
 
@@ -206,6 +210,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
           this.lastUuid = null;
           this.anchors = new Set();
           this.consumedFiles.clear();
+          this.consumedBytes = 0;
           this.knownForks = [];
           this.resetTree();
           events.onReset(reason);
@@ -225,6 +230,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     // fork cursor lacks the earlier file offsets, so rebuild it once.
     if (!data.consumedFiles && data.tailPath !== path) return false;
     this.consumedFiles.clear();
+    this.consumedBytes = 0;
     for (const [file, bytes] of data.consumedFiles ?? [[path, data.tail.lineOffset]]) {
       this.rememberConsumed(file, bytes);
     }
@@ -315,6 +321,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
 
   private async fullRead(path: string): Promise<void> {
     this.consumedFiles.clear();
+    this.consumedBytes = 0;
     this.launches = {};
     this.backgroundTasks = new Set();
     this.childRoots = {};
