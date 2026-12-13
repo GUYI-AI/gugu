@@ -400,6 +400,10 @@ describe('an enqueuing host (session-life)', () => {
         await vi.advanceTimersByTimeAsync(10 * 60_000)
         expect(said).toBe(1 + 5)
         expect(pulls()).toBe(1)
+        // Reported once more after it ran out (a duplicate of the same row, a late answer): said that once, no new budget.
+        await markInboxRowsRead(AGENT, [{ row: row(1) }] as never, deps, () => { throw new Error('a spent debt was given a new budget') }).catch(() => undefined)
+        await vi.advanceTimersByTimeAsync(10 * 60_000)
+        expect(said).toBe(1 + 5 + 1)
         expect(delivered).toEqual([row(1).id])
       } finally { vi.useRealTimers() }
     })

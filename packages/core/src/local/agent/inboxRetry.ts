@@ -37,7 +37,9 @@ export function retryInboxFailure(agentUserId: string, error: unknown, pull: () 
  * its agent accepted, or the close of rows that will never arrive. It is said again with backoff, by the rows' owner
  * (`again`), NOT BY PULLING: a closed row is never pulled again, so a retry that waited for a pull would wait forever.
  * EACH DEBT KEEPS ITS OWN COUNT AND ITS OWN TIMER (`key` names the rows). ONE DEBT LANDING, FAILING OR RUNNING OUT SAYS
- * NOTHING ABOUT ANOTHER. Bounded; a debt that ran out is forgotten here and said again at the host's next start.
+ * NOTHING ABOUT ANOTHER. Bounded; a debt that ran out STAYS RUN OUT until it lands or the account's retries are reset:
+ * a late answer to a request still in flight, or the same debt reported once more, must not buy it a second budget.
+ * It is said again at the host's next start.
  */
 const RECEIPT_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000]
 const receiptRetries = new Map<string, Retry>()
@@ -48,7 +50,6 @@ export function retryInboxReceipt(key: string, error: unknown, again: () => void
   const delayMs = RECEIPT_RETRY_DELAYS_MS.at(retry.attempts)
   const err = error instanceof Error ? error.message : String(error)
   if (delayMs === undefined) {
-    receiptRetries.delete(key)
     log.error({ key, attempts: retry.attempts, err }, 'agent inbox receipt still failing; not said again until the next start')
     return
   }
