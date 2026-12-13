@@ -43,6 +43,11 @@ const wireRow = (chatId: string, m: { id: string; seq: number; sender: string; w
   created_at: new Date(1_700_000_000_000 + m.seq * 1000).toISOString(), deleted_at: null, reactions: [], deliveries: [], delivery_blocks: [], ...backend.said.get(m.id),
 })
 /** A whisper between others is only its number. */
+/** What get_agent_presence_batch answers of an agent now; an agent_presence_changed event carries the same (presences[id]). */
+export const presenceAnswer = (id: string) => ({ status: 'presence', presence: {
+  agent_user_id: id, account_status: 'active', updated_at: new Date().toISOString(), desired_status: 'online', device_status: 'online', agent_type: 'codex', model_name: backend.model,
+} })
+
 function eventsAfter(chatId: string, after: number) {
   return backend.server.chats.get(chatId)!.messages.filter(m => m.seq > after).map(m => m.whisper && m.sender !== ME && !m.call
     ? { event: 'hidden', ev: m.seq, seq: m.seq } : { event: 'message', ev: m.seq, row: wireRow(chatId, m) })
@@ -91,9 +96,7 @@ async function answerOf(name: string, args: Record<string, unknown>): Promise<An
       const after = Number(args.p_after_revision)
       return { data: { operations: backend.logged.slice(after).map((operation, i) => ({ ...operation, revision: String(after + i + 1) })), has_more: false }, error: null }
     }
-    case 'get_agent_presence_batch': return { data: { results: Object.fromEntries((args.p_agent_user_ids as string[]).map(id => [id, { status: 'presence', presence: {
-      agent_user_id: id, account_status: 'active', updated_at: new Date().toISOString(), desired_status: 'online', device_status: 'online', agent_type: 'codex', model_name: backend.model,
-    } }])) }, error: null }
+    case 'get_agent_presence_batch': return { data: { results: Object.fromEntries((args.p_agent_user_ids as string[]).map(id => [id, presenceAnswer(id)])) }, error: null }
     case 'open_chat': return { data: openChat(args.p_chat_id as string), error: null }
     case 'events_since': return { data: { events: eventsAfter(args.p_chat_id as string, args.p_ev as number), truncated: false }, error: null }
     default: throw new Error(`unexpected request ${name}`)

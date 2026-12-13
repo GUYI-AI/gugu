@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { server as sockets } from '../../../../support/realtimeServer'
-import { asked, backend, counts, goOffline, goOnline, push, resetBackend, wait } from './account'
+import { asked, backend, counts, goOffline, goOnline, presenceAnswer, push, resetBackend, wait } from './account'
 
 /** The agents on screen, over the document's real connection: what a channel that falls and stands again costs, and shows. */
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('./account')).supabaseMock())
@@ -74,13 +74,13 @@ it('an agent first looked at between the fall and the next answer: in that one b
   expect(asked.map(({ ids }) => [...ids!].sort())).toEqual([['a', 'b', 'c']])
 })
 
-it('a push: one read of the agent it names', async () => {
+it('a push: the value it carries is drawn, and nothing is read', async () => {
   counts()
   backend.model = 'after'
-  push([{ channel: EVENTS, event: 'agent_presence_changed', payload: { agent_user_ids: ['a'] } }])
+  push([{ channel: EVENTS, event: 'agent_presence_changed', payload: { agent_user_ids: ['a'], presences: { a: presenceAnswer('a') } } }])
   await wait(1_000)
   expect(drawn()).toEqual(['after', 'before'])
-  expect(asked.map(({ ids }) => ids)).toEqual([['a']])
+  expect(counts()).toEqual({})
 })
 
 it('their channel falls alone, and the whole link: one batch when it stands again, and what changed meanwhile is drawn', async () => {

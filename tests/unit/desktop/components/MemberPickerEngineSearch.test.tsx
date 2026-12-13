@@ -30,7 +30,7 @@ vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async (origi
 }))
 
 const { MemberPicker } = await import('@/components/member-picker/MemberPicker')
-const { setPresenceBusContext, subscribeAgentPresence, AGENT_PRESENCE_EVENT_WINDOW_MS } = await import('@/lib/agentPresenceStore')
+const { setPresenceBusContext, subscribeAgentPresence } = await import('@/lib/agentPresenceStore')
 
 const agents = Array.from({ length: 300 }, (_, index) => contactWithProfile({
   id: `agent-${String(index).padStart(3, '0')}`, display_name: `Helper ${index}`, type: 'agent', owner_user_id: 'me',
@@ -38,7 +38,7 @@ const agents = Array.from({ length: 300 }, (_, index) => contactWithProfile({
 // The one agent that runs Codex is the last: never drawn before the search.
 const engineOf = (id: string) => (id === 'agent-299' ? 'codex' : 'claude-code')
 const asked = () => rpc.mock.calls.map(([, args]) => (args as { p_agent_user_ids: string[] }).p_agent_user_ids)
-const windowPasses = () => new Promise(resolve => setTimeout(resolve, AGENT_PRESENCE_EVENT_WINDOW_MS + 50))
+const windowPasses = () => new Promise(resolve => setTimeout(resolve, 300))
 
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {

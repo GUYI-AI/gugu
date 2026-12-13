@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
-  AGENT_PRESENCE_EVENT_WINDOW_MS,
   getAgentPresenceSnapshot,
   setPresenceBusContext,
   subscribeAgentPresence,
@@ -17,7 +16,8 @@ const rpc = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
   dataClient: { schema: () => ({ rpc }) },
 }))
-vi.mock('../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
+const ipc = vi.hoisted(() => ({ api: undefined as undefined | { invoke: ReturnType<typeof vi.fn> } }))
+vi.mock('../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => ipc.api }))
 vi.mock('../../../../apps/desktop/src/lib/perfCounters', () => ({ recordPresenceBatch: vi.fn() }))
 const bus = vi.hoisted(() => ({
   topic: null as null | { userId: string; event: string; deliver: (payload: unknown) => void; onSubscribed?: () => void },
@@ -34,15 +34,15 @@ vi.mock('../../../../apps/desktop/src/lib/connection', () => ({
   },
 }))
 
-function wirePresence(id: string, updatedAt = '2026-11-27T01:00:00Z', model = 'Fixture model') {
+function wirePresence(id: string, updatedAt = '2026-11-27T01:00:00Z', model = 'Fixture model', device = 'device-1') {
   return {
-    agent_user_id: id, account_status: 'active', updated_at: updatedAt,
+    agent_user_id: id, account_status: 'active', updated_at: updatedAt, device_id: device,
     desired_status: 'online', device_status: 'online', agent_type: 'codex', model_name: model,
   }
 }
 
-function snapshot(id: string, updatedAt?: string, model?: string) {
-  return { status: 'presence', presence: wirePresence(id, updatedAt, model) }
+function snapshot(id: string, updatedAt?: string, model?: string, device?: string) {
+  return { status: 'presence', presence: wirePresence(id, updatedAt, model, device) }
 }
 
 function response(results: Record<string, unknown>) {
@@ -50,10 +50,13 @@ function response(results: Record<string, unknown>) {
 }
 
 /** Answers every asked id with a presence row. */
-const echo = (updatedAt?: string, model?: string) => async (_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) =>
-  response(Object.fromEntries(p_agent_user_ids.map(id => [id, snapshot(id, updatedAt, model)])))
+const echo = (updatedAt?: string, model?: string, device?: string) => async (_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) =>
+  response(Object.fromEntries(p_agent_user_ids.map(id => [id, snapshot(id, updatedAt, model, device)])))
 const asked = () => rpc.mock.calls.map(([, args]) => args.p_agent_user_ids as string[])
-const says = (...ids: string[]) => bus.topic!.deliver({ agent_user_ids: ids })
+/** An agent_presence_changed event: each id with what get_agent_presence_batch answers of it now. */
+const pushes = (ids: readonly string[], answer: (id: string) => unknown = id => snapshot(id, '2026-11-27T02:00:00Z', 'Pushed')) =>
+  bus.topic!.deliver({ agent_user_ids: ids, presences: Object.fromEntries(ids.map(id => [id, answer(id)])) })
+const says = (...ids: string[]) => pushes(ids)
 const look = (ids: readonly string[]) => { const offs = ids.map(id => subscribeAgentPresence(id, vi.fn())); return () => { for (const off of offs) off() } }
 async function listening() { const stop = subscribeAgentPresenceChanges('fixture-owner'); await vi.waitFor(() => expect(bus.topic).not.toBeNull()); return stop }
 
@@ -68,6 +71,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setPresenceBusContext({ currentUserId: null })
+  ipc.api = undefined
 })
 
 it('settles one batched read per identity, retaining distinct errors and valid values', async () => {
@@ -94,26 +98,27 @@ it('settles one batched read per identity, retaining distinct errors and valid v
   ])
 })
 
-it('a change while a read is out: that answer is drawn, and the agent is read again', async () => {
+it('a change pushed while a read is out: its value is drawn, the older answer does not undo it, and nothing more is read', async () => {
   const id = 'racing'
   const started = Promise.withResolvers<void>()
   const pending = Promise.withResolvers<ReturnType<typeof response>>()
   rpc.mockImplementationOnce(() => { started.resolve(); return pending.promise })
-  rpc.mockResolvedValueOnce(response({ [id]: snapshot(id, '2026-11-27T03:00:00Z', 'After the change') }))
   const stop = await listening(), away = look([id])
   try {
     await started.promise
-    says(id)
+    pushes([id], () => snapshot(id, '2026-11-27T03:00:00Z', 'After the change'))
+    expect(getAgentPresenceSnapshot(id)?.payload?.modelName).toBe('After the change')
     pending.resolve(response({ [id]: snapshot(id) }))
-    await vi.waitFor(() => expect(getAgentPresenceSnapshot(id)?.payload?.modelName).toBe('After the change'))
-    expect(rpc).toHaveBeenCalledTimes(2)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(getAgentPresenceSnapshot(id)?.payload?.modelName).toBe('After the change')
+    expect(rpc).toHaveBeenCalledOnce()
   } finally { away(); stop() }
 })
 
 describe('read only while looked at and not fresh', () => {
   beforeEach(() => { vi.useFakeTimers(); rpc.mockImplementation(echo()) })
   afterEach(() => vi.useRealTimers())
-  const pass = (ms = AGENT_PRESENCE_EVENT_WINDOW_MS) => vi.advanceTimersByTimeAsync(ms)
+  const pass = (ms = 10) => vi.advanceTimersByTimeAsync(ms)
 
   it('looked at again: nothing, however long ago it was read; changed meanwhile: once', async () => {
     const stop = await listening()
@@ -123,9 +128,9 @@ describe('read only while looked at and not fresh', () => {
     look(['one'])(); await pass()
     expect(asked()).toHaveLength(1)
     says('one'); await pass()
-    expect(asked(), 'nobody looks at it').toHaveLength(1)
+    expect(getAgentPresenceSnapshot('one')?.payload?.modelName, 'a push carries its value: nobody looks at it, it is drawn').toBe('Pushed')
     look(['one'])(); await pass()
-    expect(asked()).toEqual([['one'], ['one']])
+    expect(asked()).toEqual([['one']])
     stop()
   })
 
@@ -211,59 +216,63 @@ describe('read only while looked at and not fresh', () => {
   })
 })
 
-it('gathers a burst of agent_presence_changed events into one batched read per window', async () => {
-  vi.useFakeTimers()
-  const ids = Array.from({ length: 300 }, (_, index) => `burst-${index}`)
-  rpc.mockImplementation(async (_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) =>
-    response(Object.fromEntries(p_agent_user_ids.map(id => [id, snapshot(id, '2026-11-27T02:00:00Z', 'Changed')]))))
-  const unsubscribes = ids.map(id => subscribeAgentPresence(id, vi.fn()))
-  const stop = subscribeAgentPresenceChanges('fixture-owner')
-  try {
-    await vi.waitFor(() => expect(bus.topic).not.toBeNull())
-    await vi.runAllTimersAsync()
-    rpc.mockClear()
-    expect(bus.topic).toMatchObject({ userId: 'fixture-owner', event: 'agent_presence_changed' })
-    // Events of at most 50 ids, each id in three adjacent events (realtime's own `id` field is not read), one unobserved
-    // agent, and one malformed event that is logged and dropped.
-    for (let round = 0; round < 3; round++) {
-      for (let first = 0; first < ids.length; first += 50) bus.topic?.deliver({ agent_user_ids: ids.slice(first, first + 50), id: round })
-    }
-    bus.topic?.deliver({ agent_user_ids: ['never-observed'] })
-    bus.topic?.deliver({ agent_user_id: 'burst-0' })
-    expect(rpc).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS)
-    // 300 distinct observed agents: one read, split only by the server's 200-id limit.
-    expect(rpc.mock.calls.map(([, args]) => args.p_agent_user_ids.length)).toEqual([200, 100])
-    expect(getAgentPresenceSnapshot('burst-299')?.payload?.modelName).toBe('Changed')
-  } finally {
-    stop()
-    for (const unsubscribe of unsubscribes) unsubscribe()
-    vi.useRealTimers()
-  }
-})
+describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
+  beforeEach(() => { vi.useFakeTimers(); rpc.mockImplementation(echo()) })
+  afterEach(() => vi.useRealTimers())
 
-it('one event naming several agents goes into the same window as the single-id events around it', async () => {
-  vi.useFakeTimers()
-  const ids = ['several-a', 'several-b', 'several-c']
-  rpc.mockImplementation(async (_name: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) =>
-    response(Object.fromEntries(p_agent_user_ids.map(id => [id, snapshot(id)]))))
-  const unsubscribes = ids.map(id => subscribeAgentPresence(id, vi.fn()))
-  const stop = subscribeAgentPresenceChanges('fixture-owner')
-  try {
-    await vi.waitFor(() => expect(bus.topic).not.toBeNull())
+  it('a burst is drawn from its values, with no read; one agent never looked at is not kept; a malformed event is dropped whole', async () => {
+    const ids = Array.from({ length: 300 }, (_, index) => `burst-${index}`)
+    const away = look(ids), stop = await listening()
     await vi.runAllTimersAsync()
     rpc.mockClear()
-    bus.topic?.deliver({ agent_user_ids: ['several-a'] })
-    await vi.advanceTimersByTimeAsync(AGENT_PRESENCE_EVENT_WINDOW_MS - 1)
-    bus.topic?.deliver({ agent_user_ids: ['several-b', 'several-c', 'several-a'] })
+    // Events of at most 50 ids, each id in three adjacent events (realtime's own `id` field is not read).
+    for (let round = 0; round < 3; round++) {
+      for (let first = 0; first < ids.length; first += 50) {
+        const part = ids.slice(first, first + 50)
+        bus.topic!.deliver({ agent_user_ids: part, presences: Object.fromEntries(part.map(id => [id, snapshot(id, '2026-11-27T02:00:00Z', 'Changed')])), id: round })
+      }
+    }
+    pushes(['never-observed'])
+    bus.topic!.deliver({ agent_user_ids: ['burst-0'] })
+    bus.topic!.deliver({ agent_user_ids: ['burst-1', 'burst-2'], presences: { 'burst-1': snapshot('burst-1', '2026-11-27T05:00:00Z', 'Dropped') } })
+    await vi.advanceTimersByTimeAsync(1_000)
     expect(rpc).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(1)
-    expect(rpc).toHaveBeenCalledExactlyOnceWith('get_agent_presence_batch', { p_agent_user_ids: ids })
-  } finally {
-    stop()
-    for (const unsubscribe of unsubscribes) unsubscribe()
-    vi.useRealTimers()
-  }
+    expect(ids.map(id => getAgentPresenceSnapshot(id)?.payload?.modelName)).toEqual(ids.map(() => 'Changed'))
+    expect(getAgentPresenceSnapshot('never-observed')).toBeNull()
+    away(); stop()
+  })
+
+  it('an older value does not undo a newer one; a removed agent\'s answer is drawn as the read\'s is', async () => {
+    const away = look(['ordered', 'gone']), stop = await listening()
+    await vi.runAllTimersAsync()
+    pushes(['ordered'], id => snapshot(id, '2026-11-27T04:00:00Z', 'Newer'))
+    pushes(['ordered'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Older'))
+    pushes(['gone'], () => ({ status: 'not_found' }))
+    expect(getAgentPresenceSnapshot('ordered')?.payload?.modelName).toBe('Newer')
+    expect(getAgentPresenceSnapshot('gone')?.error).toBe('Agent presence not found: gone')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(asked()).toEqual([['ordered', 'gone']])
+    away(); stop()
+  })
+
+  it('on a desktop, whether it holds the agent is asked by its read: a value from the same device asks nothing, one from another device reads once', async () => {
+    ipc.api = { invoke: vi.fn(async (_channel: string, agents: Array<{ agentUserId: string }>) => Object.fromEntries(agents.map(agent => [agent.agentUserId, 'held']))) }
+    const away = look(['moving']), stop = await listening()
+    await vi.runAllTimersAsync()
+    expect(asked()).toEqual([['moving']])
+    expect(ipc.api.invoke).toHaveBeenCalledOnce()
+    pushes(['moving'], id => snapshot(id, '2026-11-27T02:00:00Z', 'Same device'))
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(getAgentPresenceSnapshot('moving')?.payload?.modelName).toBe('Same device')
+    expect(asked()).toHaveLength(1)
+    expect(ipc.api.invoke).toHaveBeenCalledOnce()
+    rpc.mockImplementation(echo('2026-11-27T03:00:00Z', 'Read on the other device', 'device-2'))
+    pushes(['moving'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Other device', 'device-2'))
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(asked()).toEqual([['moving'], ['moving']])
+    expect(ipc.api.invoke).toHaveBeenCalledTimes(2)
+    away(); stop()
+  })
 })
 
 it('reads every observed agent again whenever the topic is (re)subscribed', async () => {

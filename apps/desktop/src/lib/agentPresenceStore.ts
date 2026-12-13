@@ -90,9 +90,9 @@ type Entry = {
   state: AgentPresenceState
   listeners: Set<AgentPresenceListener>
   holding: DeviceCommandHolding | null
-  // @@@presence-fresh - the one mark: `stale` counts the times this cell stopped being fresh (created, a change named it,
-  // its channel stood again), `readOf` is the `stale` its last answered read was asked at. Fresh ⇔ equal, so a change that
-  // lands while a read is out leaves the cell not fresh after that read's answer.
+  // @@@presence-fresh - the one mark: `stale` counts the times this cell stopped being fresh (created, its channel stood
+  // again, it moved device), `readOf` is the `stale` its last answered read was asked at. Fresh ⇔ equal, so a cell made
+  // not fresh while a read is out stays not fresh after that read's answer.
   stale: number
   readOf: number
   /** In the next batch, or out: one read at a time per cell. */
@@ -137,23 +137,38 @@ export function setPresenceBusContext(ctx: { currentUserId: string | null }): vo
  * What these agents show may have changed: each is no longer fresh. One somebody looks at is read again (@@@presence-fresh),
  * any other when it is looked at next.
  */
-function noLongerFresh(changed: Iterable<Entry>, within = 0): void {
+function noLongerFresh(changed: Iterable<Entry>): void {
   for (const entry of changed) {
     entry.stale += 1
-    want(entry, within)
+    want(entry)
   }
 }
 
-// @@@presence-window — an agent's presence changes reach its viewers as `agent_presence_changed {agent_user_ids}` on their
-// user topic (one event per committing transaction and viewer, at most 50 ids each), not through the account journal.
-// A burst (hundreds a second when a device with many agents reconnects) is gathered for one window and read in one
-// batch: the window opens with the first id and is not extended, so a steady stream still reads.
-export const AGENT_PRESENCE_EVENT_WINDOW_MS = 250
+// @@@presence-pushed — an agent's presence changes reach its viewers as `agent_presence_changed` on their user topic (one
+// event per committing transaction and viewer, at most 50 ids each), each id with what get_agent_presence_batch answers of
+// it as of the commit (`presences[id]`): applied as a read's answer is, and nothing is read.
+type PresenceChange = { ids: string[]; presences: Record<string, unknown> }
 
-function readAgentPresenceChanged(raw: unknown): string[] | null {
-  const ids = raw && typeof raw === 'object' ? (raw as { agent_user_ids?: unknown }).agent_user_ids : undefined
-  if (!Array.isArray(ids) || ids.length === 0) return null
-  return ids.every((id): id is string => typeof id === 'string' && id.trim() !== '') ? ids : null
+function readAgentPresenceChanged(raw: unknown): PresenceChange | null {
+  if (!raw || typeof raw !== 'object') return null
+  const { agent_user_ids: ids, presences } = raw as { agent_user_ids?: unknown; presences?: unknown }
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every((id): id is string => typeof id === 'string' && id.trim() !== '')) return null
+  if (!presences || typeof presences !== 'object' || Array.isArray(presences) || !ids.every(id => Object.hasOwn(presences, id))) return null
+  return { ids, presences: presences as Record<string, unknown> }
+}
+
+function presenceChanged({ ids, presences }: PresenceChange): void {
+  const moved: Entry[] = []
+  for (const id of ids) {
+    const entry = entries.get(id)
+    if (!entry) continue
+    const answer = answerFor(id, presences)
+    if (typeof answer === 'string') { applyError(entry, answer); continue }
+    // Whether this computer holds it is learned by its read (agent-status-feed:holding): one on a new device is read.
+    if (desktopIpc() && entry.state.payload && entry.state.payload.deviceId !== answer.deviceId) { entry.holding = null; moved.push(entry) }
+    applyPayload(entry, answer)
+  }
+  noLongerFresh(moved)
 }
 
 let connection: Promise<typeof import('./connection')> | null = null
@@ -182,12 +197,12 @@ export function subscribeAgentPresenceChanges(userId: string): () => void {
   void (connection ??= import('./connection')).then(({ listen }) => {
     if (stopped) return
     unlisten = listen(eventsChannel(userId), 'agent_presence_changed', (raw) => {
-      const ids = readAgentPresenceChanged(raw)
-      if (!ids) {
+      const changed = readAgentPresenceChanged(raw)
+      if (!changed) {
         log.error({}, 'Malformed agent_presence_changed event')
         return
       }
-      noLongerFresh(ids.flatMap(id => entries.get(id) ?? []), AGENT_PRESENCE_EVENT_WINDOW_MS)
+      presenceChanged(changed)
     }, (state) => {
       if (state === 'fell') channelAsked = true
       else channelAnswered(state === 'stood')
