@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { TerminalState, TranscriptTurn } from '@gugu/session-core/acp';
 import { UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
+import { createSessionRecordSource, createSessionTimeline, emptyRecordSource } from '@gugu/session-core/session-record';
 
 const mocks = vi.hoisted(() => ({ userData: '', receipts: [] as unknown[] }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
@@ -13,7 +14,7 @@ vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error:
 vi.mock('./native-prompt-receipts', () => ({ keepNativePromptReceipts: (sessionId: string, turn: unknown) => mocks.receipts.push({ sessionId, turn }) }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { commitLeftRunningTurns, journalCommittedTurn, journalTurns, keepRunningTurn } = await import('./session-journal');
+const { commitLeftRunningTurns, journalCommittedTurn, journalLocator, journalTurns, keepHistoryAcrossRestart, keepRunningTurn } = await import('./session-journal');
 
 beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); mocks.receipts = []; });
 afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
@@ -160,4 +161,30 @@ it('does not discard another unfinished turn on the next write after a failed co
   await rmdir(journalFile());
   await commitLeftRunningTurns();
   expect((await journalTurns('S')).map(t => t.startedAt).sort()).toEqual([1000, 6000]);
+});
+
+const exchange = (id: string, startedAt: number, said: string, reply: string): TranscriptTurn => ({
+  id: `S:${id}`, referenceId: id, seq: 0, initiator: 'user', startedAt, endedAt: startedAt + 100, outcome: { kind: 'done' },
+  items: [
+    { kind: 'message', id: `S:${id}:user`, seq: 0, role: 'user', text: said },
+    { kind: 'message', id: `S:${id}:reply`, seq: 1, role: 'assistant', text: reply },
+  ],
+} as TranscriptTurn);
+
+// A session whose engine record is gone holds what was typed meanwhile; "continue in a new engine session" sends it there.
+// The first held message opens its turn at its send time, before the restart. The line "the engine started a new session"
+// still stands above it: that is the first message the new session received.
+it('draws the new engine session line above every message the new session received, the held ones too', async () => {
+  async function* old() { yield [exchange('old-1', 1000, 'round 1', 'R1'), exchange('old-2', 2000, 'round 2', 'R2')]; }
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(9000);
+  try { await keepHistoryAcrossRestart('S', 'old-thread', old()); } finally { clock.mockRestore(); }
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: exchange('new-1', 5000, 'first', 'A1-OK') });
+  await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: exchange('new-2', 9200, 'second', 'A2-OK') });
+  const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('S')), {
+    sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S')),
+  });
+  try {
+    const drawn = timeline.getSnapshot().turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
+    expect(drawn).toEqual(['round 1', 'R1', 'round 2', 'R2', 'context-reset', 'first', 'A1-OK', 'second', 'A2-OK']);
+  } finally { timeline.dispose(); }
 });

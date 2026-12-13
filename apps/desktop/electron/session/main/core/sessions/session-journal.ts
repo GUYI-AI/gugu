@@ -146,21 +146,28 @@ export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: s
     try {
       let hasTurns = false;
       let hasBoundary = false;
+      let lastStart: number | undefined;
       try {
         for await (const turns of pages) {
           for (const turn of turns) {
             hasTurns = true;
             hasBoundary ||= turn.id === boundaryId;
+            if (turn.startedAt !== undefined) lastStart = Math.max(lastStart ?? turn.startedAt, turn.startedAt);
             const line: JournalLine = { id: turn.id, at: turn.startedAt ?? 0, turn };
             await output.writeFile(JSON.stringify(line) + '\n');
           }
         }
         if (!hasTurns) return;
         if (!hasBoundary) {
+          // @@@restart-boundary-place - the timeline places journal turns by start, and a message held before the restart
+          // opens its turn at its send time, earlier than now. Dated now, the line would fall below the first message
+          // the new engine session received; it starts with the last kept turn instead (a tie keeps file order, and it
+          // is written after them). Kept turns with no start: none either, so it sorts with them.
           const at = Date.now();
-          const turn: TranscriptTurn = { id: boundaryId, seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
+          const turn: TranscriptTurn = { id: boundaryId, seq: 0, initiator: 'agent',
+            ...(lastStart !== undefined ? { startedAt: lastStart, endedAt: lastStart } : {}), outcome: { kind: 'done' },
             items: [{ kind: 'context-reset', id: `${boundaryId}:context-reset`, seq: 0, at, reason: 'The session continued in a new engine session.' }] };
-          await output.writeFile(JSON.stringify({ id: boundaryId, at, turn } satisfies JournalLine) + '\n');
+          await output.writeFile(JSON.stringify({ id: boundaryId, at: lastStart ?? 0, turn } satisfies JournalLine) + '\n');
         }
       } finally {
         await output.close();
