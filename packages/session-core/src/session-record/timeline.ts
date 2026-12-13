@@ -1,4 +1,4 @@
-import { endedTurnIds, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
+import { endedTurnIds, ranFrom, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
 import { drawnWith, insertTurn, type HeldInsert } from './inserts';
 import { InsertEchoes } from './insert-echoes';
@@ -1326,8 +1326,8 @@ class RecordTimeline implements SessionTimeline {
   }
 
   /**
-   * Where each journal turn and each undelivered message goes among the record's turns, by start (`withJournalTurns`; a
-   * message starts when it was sent, by the same device's clock): before the turn at its place.
+   * Where each journal turn and each undelivered message goes among the record's turns, by when it ran here (`ranFrom`;
+   * a message not yet taken, by when it was sent, by the same device's clock): before the turn at its place.
    */
   private journalPlaces(): { lines: TranscriptTurn[]; places: number[] } {
     const history = this.parser.history;
@@ -1335,20 +1335,18 @@ class RecordTimeline implements SessionTimeline {
     const key = [this.journalTurns, this.undelivered, this.stored, history, active];
     const kept = this.journalPlacing;
     if (kept && kept.key.every((part, index) => part === key[index])) return kept;
-    const journal = [...this.journalTurns.values()];
-    // keepHistoryAcrossRestart wrote the previous timeline in display order through this boundary.
-    // A held prompt can predate the click, but belongs to the replacement record, never that prefix.
-    const cut = journal.findLastIndex(turn => turn.id.startsWith('restart@') && turn.items[0]?.kind === 'context-reset') + 1;
-    const current = cut ? journal.splice(cut) : journal;
-    for (const insert of this.undelivered.values()) current.push(this.ownInsertTurn(insert));
-    current.sort((a, b) => (a.startedAt ?? -Infinity) - (b.startedAt ?? -Infinity));
-    const lines = cut ? journal.concat(current) : current;
-    const places = Array<number>(cut).fill(0);
+    // By when each ran on this device (`ranFrom`), not when its prompt was sent: a prompt held while the engine had lost
+    // the session was sent before "continue in a new engine session" was clicked, and runs after the line that click wrote
+    // (`restart@…`, dated at the click). Earlier builds sorted by send time, and a second restart on one copied that order
+    // into the journal; read by run time, every restart line goes back above the first turn its session ran.
+    const lines = [...this.journalTurns.values(), ...[...this.undelivered.values()].map((insert) => this.ownInsertTurn(insert))]
+      .sort((a, b) => (ranFrom(a) ?? -Infinity) - (ranFrom(b) ?? -Infinity));
+    const places: number[] = [];
     const starts = [...this.stored.startedAt, ...this.residentRows().map((turn) => turn.startedAt ?? null)];
     for (let row = 0; row < starts.length && places.length < lines.length; row += 1) {
       const start = starts[row];
       if (start === null || start === undefined) continue;
-      while (places.length < lines.length && (lines[places.length]!.startedAt ?? -Infinity) < start) places.push(row);
+      while (places.length < lines.length && (ranFrom(lines[places.length]!) ?? -Infinity) < start) places.push(row);
     }
     while (places.length < lines.length) places.push(starts.length);
     this.journalPlacing = { key, lines, places };

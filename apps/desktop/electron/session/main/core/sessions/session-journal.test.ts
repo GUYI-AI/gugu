@@ -163,41 +163,58 @@ it('does not discard another unfinished turn on the next write after a failed co
   expect((await journalTurns('S')).map(t => t.startedAt).sort()).toEqual([1000, 6000]);
 });
 
-const exchange = (id: string, startedAt: number, said: string, reply: string): TranscriptTurn => ({
-  id: `S:${id}`, referenceId: id, seq: 0, initiator: 'user', startedAt, endedAt: startedAt + 100, outcome: { kind: 'done' },
+const exchange = (id: string, startedAt: number, said: string, reply: string, openedAt = startedAt): TranscriptTurn => ({
+  id: `S:${id}`, referenceId: id, seq: 0, initiator: 'user', startedAt, ...(openedAt !== startedAt ? { openedAt } : {}),
+  endedAt: openedAt + 100, outcome: { kind: 'done' },
   items: [
     { kind: 'message', id: `S:${id}:user`, seq: 0, role: 'user', text: said },
     { kind: 'message', id: `S:${id}:reply`, seq: 1, role: 'assistant', text: reply },
   ],
 } as TranscriptTurn);
-
-const restartBoundary = (at: number) => ({ id: 'restart@old-thread', at, turn: {
-  id: 'restart@old-thread', seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
-  items: [{ kind: 'context-reset', id: 'restart@old-thread:context-reset', seq: 0, at, reason: 'The session continued in a new engine session.' }],
+const restartLine = (engine: string, at: number) => ({ id: `restart@${engine}`, at, turn: {
+  id: `restart@${engine}`, seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
+  items: [{ kind: 'context-reset', id: `restart@${engine}:context-reset`, seq: 0, at, reason: 'The session continued in a new engine session.' }],
 } });
-const line = (turn: TranscriptTurn, recorded = false) => ({ id: turn.referenceId ? `${turn.id}@${turn.startedAt}` : turn.id, at: turn.startedAt, turn, ...(recorded ? { recorded: true } : {}) });
+const line = (turn: TranscriptTurn, recorded = false) => ({ id: `${turn.id}@${turn.startedAt}`, at: turn.startedAt, turn, ...(recorded ? { recorded: true } : {}) });
+/** What `keepHistoryAcrossRestart` writes for a turn it copies: the line id is the turn id. */
+const copied = (turn: TranscriptTurn) => ({ id: turn.id, at: turn.startedAt, turn });
 
-// A session whose engine record is gone holds what was typed meanwhile; "continue in a new engine session" sends it there.
-// The first held message opens its turn at its send time, before the restart (even before an old turn began, on
-// another device's clock). The line "the engine started a new session" still stands above it: that is the first
-// message the new session received. Read from a journal as an earlier build wrote it: the line dated at the restart.
-it.each([
-  { case: 'sent after the old turns', firstSent: 5000 },
-  { case: 'sent before an old turn began', firstSent: 500 },
-])('draws the new engine session line above every message the new session received ($case)', async ({ firstSent }) => {
-  const lines = [
-    line(exchange('old-1', 1000, 'round 1', 'R1')), line(exchange('old-2', 2000, 'round 2', 'R2')), restartBoundary(9000),
-    line(exchange('new-1', firstSent, 'first', 'A1-OK'), true), line(exchange('new-2', 9200, 'second', 'A2-OK'), true),
-  ];
+async function drawnFromJournal(lines: readonly object[]): Promise<string[]> {
   await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
   await writeFile(join(mocks.userData, 'session-journal', 'S.jsonl'), lines.map((one) => JSON.stringify(one) + '\n').join(''));
   const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('S')), {
     sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S')),
   });
   try {
-    const drawn = timeline.getSnapshot().turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
-    expect(drawn).toEqual(['round 1', 'R1', 'round 2', 'R2', 'context-reset', 'first', 'A1-OK', 'second', 'A2-OK']);
+    return timeline.getSnapshot().turns.flatMap((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind));
   } finally { timeline.dispose(); }
+}
+
+// A session whose engine record is gone holds what was typed meanwhile; "continue in a new engine session" sends it there.
+// The first held message's turn starts at its send time, before the click (even before an old turn began, on another
+// device's clock), and opens after it. The line "the engine started a new session" stands above it: that is the first
+// message the new session received. Read from journals as the builds before this one wrote them, the line dated at the click.
+it.each([
+  { case: 'sent after the old turns', firstSent: 5000 },
+  { case: 'sent before an old turn began', firstSent: 500 },
+])('draws the new engine session line above every message the new session received ($case)', async ({ firstSent }) => {
+  expect(await drawnFromJournal([
+    line(exchange('old-1', 1000, 'round 1', 'R1')), line(exchange('old-2', 2000, 'round 2', 'R2')), restartLine('old-thread', 9000),
+    line(exchange('new-1', firstSent, 'first', 'A1-OK', 9100), true), line(exchange('new-2', 9200, 'second', 'A2-OK', 9300), true),
+  ])).toEqual(['round 1', 'R1', 'round 2', 'R2', 'context-reset', 'first', 'A1-OK', 'second', 'A2-OK']);
+});
+
+// Two restarts on a build before this one: the second copied the first's wrong order (by send time) into the journal,
+// ahead of its own line. Each line still goes back above the first message its session received, however many there were.
+it.each([
+  { case: 'sent after the old turn', firstSent: 5000 },
+  { case: 'sent before the old turn began', firstSent: 500 },
+])('puts every restart line back in place after two restarts on an earlier build ($case)', async ({ firstSent }) => {
+  const first = exchange('new-1', firstSent, 'first', 'A1-OK', 9100);
+  expect(await drawnFromJournal([
+    copied(exchange('old-1', 1000, 'round 1', 'R1')), copied(first), copied(restartLine('old-thread', 9000).turn as TranscriptTurn),
+    restartLine('middle-thread', 15000), line(exchange('new-2', 14000, 'second', 'A2-OK', 15100), true),
+  ])).toEqual(['round 1', 'R1', 'context-reset', 'first', 'A1-OK', 'context-reset', 'second', 'A2-OK']);
 });
 
 // The first held prompt keeps its send time, even though its engine turn only opens after Continue.
