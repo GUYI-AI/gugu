@@ -60,12 +60,17 @@ function attachmentMenuFile(attachment: ChatAttachment | undefined, commands: Ch
   } } : {}) };
 }
 
-/** A file's rows are a chat file's rows (`messageFileActions`): a file the task sent, or one of its own attachments. */
+/**
+ * A file's rows are a chat file's rows (`messageFileActions`): a file the task sent, or one of its own attachments. Quote and
+ * forward carry the message's words and the files it sent, never its own upload: an upload has only its bytes' rows.
+ */
 function fileTargetRows(file: string, message: ReturnType<Target['message']>, sessionId: string, commands: ChatCommands | undefined,
   options: Omit<Parameters<typeof messageFileActions>[1], 'hasWords' | 'close'>) {
   const sent = (message.sentMessages ?? []).map(row => row.session_file ? { ...row, session_file: { ...row.session_file, session_id: sessionId } } : row);
-  return messageFileActions(chatMenuFile(sent, file, false) ?? attachmentMenuFile(message.attachments?.find(one => one.id === file), commands),
-    { hasWords: !!message.text.trim(), close: () => {}, ...options });
+  const carried = chatMenuFile(sent, file, false);
+  const own = carried ? null : attachmentMenuFile(message.attachments?.find(one => one.id === file), commands);
+  const rows = messageFileActions(carried ?? own, { hasWords: !!message.text.trim(), close: () => {}, ...options });
+  return own ? { ...rows, onQuoteToComposer: undefined, onForward: undefined } : rows;
 }
 
 type TranscriptReader = { chatState: { transcript: { state: { committedTurns: readonly TranscriptTurn[]; activeTurnSnapshot?: TranscriptTurn | null } } } };
@@ -150,7 +155,6 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
           x: event.clientX, y: event.clientY, isRetracted: false, content: text.trim() ? text : quotedFiles.at(0)?.fileName ?? '', about,
           ...(acts.phone ? { lift: { bubble: menuRoot, touchY: event.clientY, mine: message.role === 'user' } } : {}),
           onCopy: about === 'image' || about === 'image-only' ? copyAttachment : usable(() => copy(text)),
-          ...fileRows,
           // Phone selections are copied only. Quotes need a durable source.
           ...(source && (selection === undefined || !acts.phone) ? { onQuoteToComposer: usable(() => {
             // The files linked after the words are the quote's files: the card shows them, so their lines go.
@@ -168,6 +172,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
           ...(editable(message, acts) ? { onEditMessage: usable(() => acts.onEdit?.(itemId)) } : {}),
           ...(acts.onForkSession ? { onForkSession: usable(acts.onForkSession) } : {}),
           ...(pieces ? { onForward: usable(() => openForward(pieces)) } : {}),
+          ...fileRows,
         });
       };
       present();

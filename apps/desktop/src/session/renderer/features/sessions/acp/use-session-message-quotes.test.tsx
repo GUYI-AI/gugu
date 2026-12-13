@@ -186,17 +186,24 @@ it('offers Finder for a linked file only when its task runs on this computer', a
   machineRegistry.forgetMachine('device-elsewhere');
 });
 
-// @@@message-menu-file: a task's own attachment, on the strip above its bubble, has a chat file's rows (no Open: a click opens it).
-it("offers a task attachment's file rows from the strip above the bubble", async () => {
+// @@@message-menu-file: a task's own attachment, on the strip above its bubble, has its bytes' rows: no Open (a click opens
+// it), no Quote or Forward (they carry the message's words, not its upload).
+it.each([
+  { id: 'attachment-1', name: 'photo.png' },
+  // Its name is the label its author wrote: its type is its path's.
+  { id: 'path:/Users/me/photo.png', name: 'photo' },
+])("offers a task attachment's file rows from the strip above the bubble: $name", async ({ id, name }) => {
   const strip = document.createElement('div');
   const chip = document.createElement('button');
-  chip.dataset.messageFile = 'attachment-1';
+  chip.dataset.messageFile = id;
   strip.append(chip);
   document.body.append(strip);
-  const withFile: ChatMessage = { ...message, attachments: [{ id: 'attachment-1', name: 'photo.png', kind: 'image' }] };
+  const withFile: ChatMessage = { ...message, attachments: [{ id, name, kind: 'image' }] };
   target = { ...target, files: strip, message: () => withFile, commands: () => ({ resolveAttachment: async () => 'data:image/png;base64,AA==' }) };
   await mount(store('files'));
   const menu = contextMenu(chip);
   expect(menu).toMatchObject({ about: 'image', onDownload: expect.any(Function), onCopy: expect.any(Function) });
+  expect(menu.onQuoteToComposer).toBeUndefined();
+  expect(menu.onForward).toBeUndefined();
   strip.remove();
 });
