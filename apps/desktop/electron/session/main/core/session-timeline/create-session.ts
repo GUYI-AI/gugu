@@ -76,7 +76,7 @@ import { clearStartFailure, recordStartFailure } from './start-failures';
  *   · **空提示词不建**:一条没有开场白的会话建出来就是个空壳,而它已经占了一个 agent 进程。
  */
 
-export type CreateSessionFailure = { code: string; message: string };
+type CreateSessionFailure = { code: string; message: string };
 export type CreateSessionResult<T> = { ok: true; value: T } | { ok: false; error: CreateSessionFailure };
 
 function fail(code: string, message: string): CreateSessionResult<never> {
@@ -273,7 +273,7 @@ async function readHarnessAuth(
   }
 }
 
-export interface CreateModelsDeps {
+interface CreateModelsDeps {
   /** 这家在这台机器上的登录读数(worker 的 refreshAuthStatus);读不出返回 null 或抛。 */
   readAuth: (
     providerId: string
@@ -427,7 +427,7 @@ export async function createModels(
   }
 }
 
-export interface CreateSessionDeps {
+interface CreateSessionDeps {
   /** 这台机器上还没装所选 harness 时先装上;默认是云端 agent.create 用的**同一个** ensureAgentInstalled。 */
   ensureAgentInstalled: (provider: string, codexLeg?: ReturnType<typeof sessionpageLegOfView>) => Promise<void>;
 }
