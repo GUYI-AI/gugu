@@ -2649,8 +2649,8 @@ function fileMenu(li, open, entry) {
     if (event.pointerType !== 'touch') return
     cancel()
     held = false
-    from = { x: event.clientX, y: event.clientY }
-    timer = setTimeout(() => { timer = null; if (li.isConnected) { held = true; show(from) } }, 500)
+    from = { x: event.clientX, y: event.clientY, pointerId: event.pointerId }
+    timer = setTimeout(() => { timer = null; if (li.isConnected) { held = true; show({ x: from.x, y: from.y }) } }, 500)
   })
   open.addEventListener('pointermove', (event) => {
     if (from && (Math.abs(event.clientX - from.x) > 8 || Math.abs(event.clientY - from.y) > 8)) cancel()
@@ -2658,6 +2658,7 @@ function fileMenu(li, open, entry) {
   open.addEventListener('pointerup', cancel)
   open.addEventListener('pointercancel', () => { cancel(); held = false })
   open.addEventListener('click', (event) => {
+    if (event.detail > 0 && event.pointerId === from?.pointerId) cancel()
     if (!held) return
     held = false
     event.stopImmediatePropagation()
