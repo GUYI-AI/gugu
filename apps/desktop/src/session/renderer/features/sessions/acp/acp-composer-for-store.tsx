@@ -13,7 +13,7 @@ import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareA
 import { useSessionInputNotice, type SessionInputNotice } from '../session-input-notice';
 import { isCodexStartupFailure, sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
-import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
+import { keepComposerDraft } from './keep-composer-draft';
 import { useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
 import { appendToDraft } from '@/store/chatContext';
 import { registerNativeComposer } from '@/lib/nativeComposerHandoff';
@@ -336,14 +336,15 @@ export const ComposerForStore = observer(function ComposerForStore({
   const inputAccount = useSessionInputAccount();
   useEffect(() => {
     if (!composerShown) return;
-    const machine = machineRegistry.machineOf(store.runtimeSessionId);
-    const kept = readNativeOfflineDraft(machine, store.runtimeSessionId);
-    if (kept) { store.setDraftText(appendToDraft(store.draftText, kept)); writeNativeOfflineDraft(machine, store.runtimeSessionId, ''); }
+    return keepComposerDraft(store, machineRegistry.machineOf(store.runtimeSessionId), inputAccount);
+  }, [store, composerShown, inputAccount]);
+  useEffect(() => {
+    if (!composerShown) return;
     return registerNativeComposer(store.runtimeSessionId, async draft => {
       await attachFiles(draft.files ?? []);
       store.setDraftText(appendToDraft(store.draftText, draft.text));
     });
-  }, [store, composerShown, inputAccount, attachFiles]);
+  }, [store, composerShown, attachFiles]);
 
   const handleAttachmentsChange = useCallback(
     (visible: ComposerAttachment[]) => {

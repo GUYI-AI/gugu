@@ -8,6 +8,8 @@ import { MessageProvider } from '@gugu/session-ui/react/components'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { registerSessionLocaleResources, translateSessionMessage } from '@renderer/localization/locale-store'
 import { sessionNavigationFocus } from '@renderer/features/sidebar/session-navigation-focus'
+import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft'
+import { state as sessionInputs } from '@/lib/outbox/kinds/sessionInput'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { requestComposerEntryFocus } from '@/lib/composerEntryFocus'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -49,7 +51,7 @@ let beside: HTMLDivElement | null = null
 let store: InstanceType<typeof AcpChatStore> | null = null
 let client: QueryClient | null = null
 
-afterEach(() => {
+function closeChat() {
   root?.unmount()
   host?.remove()
   beside?.remove()
@@ -58,7 +60,8 @@ afterEach(() => {
   root = host = beside = store = client = null
   active.store = null
   runInAction(() => { sessionNavigationFocus.focusLayer = 'composer' })
-})
+}
+afterEach(closeChat)
 
 /** The chat, mounted while the focus layer is nav, next to a file editor and a session row. */
 async function mountChat() {
@@ -220,4 +223,39 @@ it('queues with Mod+Enter and inserts with Enter while the agent works', async (
     ['Queue this prompt', false],
     ['Insert this prompt', true],
   ])
+})
+
+
+describe('saved ACP text', () => {
+  const id = 'editor-focus'
+  const accountId = 'composer-draft-test'
+  const read = () => readNativeOfflineDraft(null, id)
+
+  it.each(['typed', 'from offline'])('keeps %s text through a fresh store and clears only on edit', async source => {
+    const own = sessionInputs()
+    const before = { accountId: own.accountId, valid: own.valid }
+    Object.assign(own, { accountId, valid: () => true })
+    try {
+      const text = 'Unsent draft'
+      if (source === 'from offline') writeNativeOfflineDraft(null, id, text)
+      const first = await mountChat()
+      if (source === 'typed') await page.getByTestId('prompt-editor').fill(text)
+      await until('draft reaches composer', () => first.composer.textContent === text && store?.draftText === text)
+      expect(read()).toBe(text)
+      closeChat()
+      const next = await mountChat()
+      await until('fresh composer restores text', () => next.composer.textContent === text)
+      renderChat(false)
+      await frames(2)
+      renderChat(true)
+      await frames(2)
+      expect(next.composer.textContent).toBe(text)
+      await page.getByTestId('prompt-editor').fill('')
+      await until('draft removed', () => read() === '')
+    } finally {
+      closeChat()
+      writeNativeOfflineDraft(null, id, '')
+      Object.assign(own, before)
+    }
+  })
 })
