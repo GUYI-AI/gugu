@@ -25,7 +25,14 @@ const publishers = new Map<string, Publish>()
  */
 const stamps = new Map<string, Map<string, number>>()
 export function messageWindowStamp(accountId: string, chatId: string): number { return stamps.get(accountId)?.get(chatId) ?? 0 }
-const stamp = (accountId: string, chatId: string) => {
+/** The conversation whose main stream a write changes, if any. */
+function mainChange(write: ImMessageWrite): string | null {
+  if (write.type === 'delete' || write.type === 'deleteChat') return write.chatId
+  return write.type === 'put' && !write.message.thread_root_id ? write.message.chat_id : null
+}
+function stamp(accountId: string, write: ImMessageWrite): void {
+  const chatId = mainChange(write)
+  if (chatId === null) return
   const chats = stamps.get(accountId) ?? new Map<string, number>()
   stamps.set(accountId, chats.set(chatId, (chats.get(chatId) ?? 0) + 1))
 }
@@ -94,15 +101,14 @@ export function acceptMessageWrites(accountId: string, writes: readonly ImMessag
   const held: HeldRemovals = new Map()
   if (!windows) return { reads: [], held }
   const reads = new Map<string, { chatId: string; root: string | null }>()
-  const refilled = new Set(writes.flatMap(write => write.type === 'put' && !write.message.thread_root_id ? [write.message.chat_id] : []))
+  const refilled = new Set(writes.flatMap(write => write.type === 'put' && mainChange(write) ? [write.message.chat_id] : []))
   const remove = (chatId: string, ids: string[] | null) => {
     if (!refilled.has(chatId)) publishRemovals(accountId, chatId, ids)
     else if (ids === null) held.set(chatId, null)
     else if (held.get(chatId) !== null) held.set(chatId, [...held.get(chatId) ?? [], ...ids])
   }
   for (const write of writes) {
-    if (write.type === 'delete' || write.type === 'deleteChat') stamp(accountId, write.chatId)
-    else if (write.type === 'put' && !write.message.thread_root_id) stamp(accountId, write.message.chat_id)
+    stamp(accountId, write)
     if (write.type === 'deleteChat') {
       for (const [id, window] of windows) if (window.chatId === write.chatId) windows.delete(id)
       remove(write.chatId, null)

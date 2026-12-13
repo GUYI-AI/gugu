@@ -7,7 +7,7 @@ import { applyMigrations, bundledMigrations, initializeDatabase } from '../../in
 import { createImMessageStore } from '../../../core/im-messages/store'
 import { createMemoryLocalSyncDb } from '../../../../../../src/lib/localSyncDb'
 import { confirmSentMessage, openImRepository } from '../../../../../../src/lib/imRepository'
-import { initializeMessages, ingestMessages, prefetchMessages } from '../../../../../../src/lib/messageIngest'
+import { initializeMessages, ingestMessages, prefetchMessages, readMessageCoverage } from '../../../../../../src/lib/messageIngest'
 import { openConversation } from '../../../../../../src/lib/conversationReads'
 import { clearMessageWindows, messageWindow, publishMessageWindows } from '../../../../../../src/lib/messageWindows'
 import { chatService } from '../../../../../../src/lib/chat'
@@ -345,15 +345,33 @@ describe('0046 network sources store before they return', () => {
   const channelRow = (seq: number) => ({ ...raw(seq), id: `chat-${seq}`, sender_user_id: 'peer', reactions: [], deliveries: [], delivery_blocks: [], deleted_at: null, ev: seq })
   const room = { roster: { v: 0 }, settings: { v: 0 }, tasks: { v: 0 }, announcements: { v: 0 } }
 
-  it('a view change replaces the stored rows with one read and one write: the list is never published emptied', async () => {
-    await ingestMessages('account', { writes: [{ type: 'chatAccess', access: { chatId: 'chat', viewV: 0 } }, ...[peer(2), peer(3)].map(value => ({ type: 'put' as const, message: value }))],
-      ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 3, ev: 3 }] })
+  // The server's side of @@@view-v: a view other than mine now (1), or none with no tail, is answered from nothing.
+  const answerOpen = async (_name: string, args: { p_tail_seq: number; p_view_v: number | null }) => {
+    const fresh = (args.p_view_v !== null && args.p_view_v !== 1) || !args.p_tail_seq
+    return { error: null, data: { ev: 4, latest_seq: 3, view_v: 1, room, changed: [], reads: [], people: [], latest: fresh ? [channelRow(3)] : null } }
+  }
+  const seedView = (viewV?: number) => ingestMessages('account', {
+    writes: [...viewV === undefined ? [] : [{ type: 'chatAccess' as const, access: { chatId: 'chat', viewV } }], ...[peer(2), peer(3)].map(value => ({ type: 'put' as const, message: value }))],
+    ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 3, ev: 3 }] })
+
+  it('a view change replaces the stored rows with one request and one write: the list is never published emptied', async () => {
+    await seedView(0)
     const calls = watch()
     // I hid message 2 on another device: my view is now 1, and only 3 is in it.
-    network.rpc.mockImplementation(async (_name: string, args: { p_tail_seq: number }) => ({ error: null, data: { ev: 4, latest_seq: 3, view_v: 1, room,
-      changed: [], reads: [], people: [], latest: args.p_tail_seq ? null : [channelRow(3)] } }))
+    network.rpc.mockImplementation(answerOpen)
     await openConversation('account', 'chat')
-    expect(network.rpc.mock.calls.map(([, args]) => (args as { p_tail_seq: number }).p_tail_seq)).toEqual([3, 0])
+    expect(network.rpc.mock.calls.map(([, args]) => [(args as { p_tail_seq: number }).p_tail_seq, (args as { p_view_v: number | null }).p_view_v])).toEqual([[3, 0]])
+    expect(stored().map(row => row.seq)).toEqual([3])
+    expect(calls).toEqual([{ seqs: [], removed: ['chat-2', 'chat-3'], run: 1 }, { seqs: [3], run: 1 }])
+    expect((await readMessageCoverage('account', 'chat')).ranges.map(range => [range.fromSeq, range.toSeq])).toEqual([[1, 3]])
+  })
+
+  it('rows stored before their view was known are read again from nothing, and still replaced in one write', async () => {
+    await seedView()
+    const calls = watch()
+    network.rpc.mockImplementation(answerOpen)
+    await openConversation('account', 'chat')
+    expect(network.rpc.mock.calls.map(([, args]) => [(args as { p_tail_seq: number }).p_tail_seq, (args as { p_view_v: number | null }).p_view_v])).toEqual([[3, null], [0, null]])
     expect(stored().map(row => row.seq)).toEqual([3])
     expect(calls).toEqual([{ seqs: [], removed: ['chat-2', 'chat-3'], run: 1 }, { seqs: [3], run: 1 }])
   })

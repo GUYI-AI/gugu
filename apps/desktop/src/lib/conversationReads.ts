@@ -61,28 +61,31 @@ export function openedBatch(chatId: string, viewerId: string, answer: unknown, s
 }
 
 /**
- * Open a conversation: one request carrying what is stored, so the answer is only what changed since. If my own view
- * of it changed since the rows were stored (@@@view-v), that answer is not written: the conversation is read from
- * nothing, and that one answer replaces the stored rows (their drop and the new rows in one write), so the list is
- * never shown emptied between the two reads.
+ * Open a conversation: one request carrying what is stored, so the answer is only what changed since. It carries my
+ * view of the conversation too (@@@view-v): if that view changed since the rows were stored (I hid messages for myself),
+ * the server answers the conversation as if opened for the first time, and that one answer replaces the stored rows
+ * (their drop and the new rows in one write), so the list never shows them emptied, nor hidden rows a second read long.
+ * Rows stored before their view was known are read once more, from nothing, when the view turns out to differ.
  */
 export async function openConversation(viewerId: string, chatId: string): Promise<OpenedConversation> {
   const coverage = await readMessageCoverage(viewerId, chatId)
-  const first = await askOpen(viewerId, chatId, coverage.ranges)
-  if (first.opened.viewV === coverage.viewV || !coverage.ranges.length) return land(viewerId, first)
-  return land(viewerId, await askOpen(viewerId, chatId, []))
+  const answer = await askOpen(viewerId, chatId, coverage.ranges, coverage.viewV)
+  if (answer.opened.viewV === coverage.viewV || coverage.viewV !== null || !coverage.ranges.length) return land(viewerId, answer)
+  return land(viewerId, await askOpen(viewerId, chatId, [], null))
 }
 
 type OpenAnswer = ReturnType<typeof openedBatch> & { sent: number }
 
-async function askOpen(viewerId: string, chatId: string, ranges: readonly ImMessageRange[]): Promise<OpenAnswer> {
+async function askOpen(viewerId: string, chatId: string, ranges: readonly ImMessageRange[], viewV: number | null): Promise<OpenAnswer> {
   const stored = [...ranges].sort((a, b) => b.toSeq - a.toSeq).slice(0, OPEN_RANGES)
   const tail = Math.max(0, ...stored.filter(range => !range.threadRootId).map(range => range.toSeq))
   const sent = askPeople()
   const { data, error } = await chatDb.rpc('open_chat', { p_chat_id: chatId, p_tail_seq: tail,
-    p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })) })
+    p_ranges: stored.map(range => ({ from_seq: range.fromSeq, to_seq: range.toSeq, ev: range.ev })), p_view_v: viewV })
   if (error) throw new Error(error.message)
-  return { ...openedBatch(chatId, viewerId, data, stored), sent }
+  const answer = openedBatch(chatId, viewerId, data, stored)
+  // Answered from nothing: the stored ranges were not read, so it confirms none of them.
+  return { ...viewV !== null && answer.opened.viewV !== viewV ? openedBatch(chatId, viewerId, data, []) : answer, sent }
 }
 
 async function land(viewerId: string, { batch, opened, people, sent }: OpenAnswer): Promise<OpenedConversation> {
