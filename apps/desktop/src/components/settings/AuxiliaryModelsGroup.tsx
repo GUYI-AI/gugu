@@ -18,6 +18,7 @@ import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives';
 import { SettingsChoice } from './SettingsChoice';
 import { useMobileShell } from '@/hooks/useMobileShell';
 import { SettingsInfoTitle } from './SettingsInfoTitle';
+import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
 import { useDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences';
 import { chooseVoiceModel, voiceModels, type VoiceModelList } from '@/lib/voice/voice-models';
 
@@ -50,9 +51,10 @@ function VoiceInputModelRow() {
   const picked = useDevicePreferences().voiceInputModel;
   if (noVoiceModels(list)) return null;
   const label = translate('customModels.voiceInput');
+  const hint = translate('customModels.voiceInputHint');
   return <SettingsRow data-testid="settings-voice-input-model"
-    title={<SettingsInfoTitle label={label} hint={translate('customModels.voiceInputHint')} />}
-    control={<SettingValue reading={list} placeholder="h-8 w-[200px]">
+    title={mobile ? label : <SettingsInfoTitle label={label} hint={hint} />}
+    control={<><SettingValue reading={list} placeholder="h-8 w-[200px]">
       {(value) => {
         const { models } = value;
         const current = chooseVoiceModel(value, picked);
@@ -70,7 +72,7 @@ function VoiceInputModelRow() {
           </SelectContent>
         </Select>;
       }}
-    </SettingValue>} />;
+    </SettingValue>{mobile && <InfoTooltip label={label} content={hint} />}</>} />;
 }
 
 const PLATFORM_PREFIX = 'platform:';

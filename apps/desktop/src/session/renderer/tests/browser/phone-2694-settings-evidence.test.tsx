@@ -76,6 +76,10 @@ it.each([['F60', 'model', 'settings-model-pane'], ['F62', 'apps', 'phone-market'
     await expect.element(page.getByTestId(target)).toBeVisible()
     if (flow === 'F60') await expect.element(page.getByTestId('settings-voice-input-model')).toHaveTextContent('Qwen3 ASR')
     if (flow === 'F62') {
+      const tab = page.getByTestId('phone-market').element().querySelector('.phone-market-tabs [role="tab"][aria-selected="true"]')!
+      const { color, backgroundColor } = getComputedStyle(tab)
+      expect(backgroundColor).not.toBe(color)
+      expect(backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
       for (const name of ['Codex', 'Claude Code', 'Gemini CLI', 'Pi']) await expect.element(page.getByText(name, { exact: true })).toBeVisible()
     }
     await capture(flow)
@@ -90,5 +94,12 @@ it('shows F64 without sending feedback or collecting real diagnostics', async ()
   await expect.element(modal).toBeVisible()
   await expect.element(page.getByTestId('feedback-attachments')).toBeVisible()
   expect(modal.element().querySelector('textarea')?.value).toBe('')
+  await vi.waitFor(() => {
+    const popup = modal.element()
+    expect(popup.getBoundingClientRect().left).toBeCloseTo(8, 0)
+    expect(window.innerWidth - popup.getBoundingClientRect().right).toBeCloseTo(8, 0)
+    expect(document.activeElement).not.toBe(popup.querySelector('.gg-phone-sheet-drag-handle'))
+    expect(Number.parseFloat(getComputedStyle(popup).borderBottomLeftRadius)).toBeGreaterThan(0)
+  })
   await capture('F64')
 })

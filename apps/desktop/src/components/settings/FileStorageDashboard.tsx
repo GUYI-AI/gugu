@@ -92,6 +92,7 @@ export function FileStorageDashboard() {
     <div className="gg-usage" data-testid="file-storage-dashboard">
       <SessionUiTheme theme={theme} skin>
       <section className="gg-phone-file-meter" data-testid="file-storage-usage">
+        <span className="gg-phone-file-caption">{t('fileStorage.dashboard.title')}</span>
         <div className="gg-phone-file-summary flex flex-wrap items-end justify-between gap-4">
           <div className="gg-phone-file-totals min-w-0">
             <span className="gg-phone-file-label">{t('fileStorage.dashboard.title')}</span>
@@ -134,12 +135,14 @@ export function FileStorageDashboard() {
           {CLASSES.map((name) => (
             <span key={name} data-testid={`file-storage-legend-${name}`} className="inline-flex items-center">
               <span aria-hidden className={`mr-[6px] size-2 rounded-full ${SWATCH[name]}`} />
-              {classLabel(name)}
+              <span className="gg-phone-file-class-name">{classLabel(name)}</span>
               {name === 'kept' && <span className="ml-1 inline-flex"><InfoTooltip label={t('fileStorage.dashboard.keptRuleLabel')} contentClassName="max-w-sm"
                 content={overview.expiry ? t('fileStorage.dashboard.keptRule', { size: size(overview.expiry.large_file_bytes), days: Math.round(overview.expiry.idle_seconds / 86400) })
                   : t('fileStorage.dashboard.keptRuleNoExpiry')} /></span>}
-              <b className="ml-1 font-medium text-[var(--fg)]">{size(overview.classes[name].bytes)}</b>
-              <span className="ml-1">{t('fileStorage.dashboard.files', { count: overview.classes[name].count })}</span>
+              <span className="gg-phone-file-facts">
+                <b className="ml-1 font-medium text-[var(--fg)]">{size(overview.classes[name].bytes)}</b>
+                <span className="ml-1">{t('fileStorage.dashboard.files', { count: overview.classes[name].count })}</span>
+              </span>
             </span>
           ))}
         </div>

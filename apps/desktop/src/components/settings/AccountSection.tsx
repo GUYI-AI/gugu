@@ -165,8 +165,9 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   }
   const requestLogout = () => { void handleLogout() }
   const occupationField = () => <SettingsRow
-    stack
-    layout="field"
+    className="gg-phone-account-occupation"
+    stack={!mobile}
+    layout={mobile ? 'row' : 'field'}
     title={<label htmlFor="settings-account-occupation">{t('account.occupation')}</label>}
     description={occupation.kind === 'ready' && refreshFailure(settingsRow) ? <RefreshFailed reading={settingsRow} /> : undefined}
     control={occupation.kind !== 'ready' ? (
@@ -209,7 +210,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       </span>
     )}
   />
-  const avatarField = () => <SettingsGroup presentation="summary">
+  const avatarField = () => <SettingsGroup className="gg-account-profile-photo" presentation="summary">
     <SettingsRow
       title={user?.nickname ?? t('account.avatar')}
       description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span> : t('account.avatar')}
@@ -225,7 +226,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
           title={t('account.uploadAvatar')}
         >
           <span className="gg-avatar-upload-frame">
-            <Avatar name={resolveOrLoud(user?.nickname, `account nickname ${user?.id}`)} avatarUrl={user?.avatarUrl} seed={user?.id} isAgent={false} size="md" />
+            <Avatar name={resolveOrLoud(user?.nickname, `account nickname ${user?.id}`)} avatarUrl={user?.avatarUrl} seed={user?.id} isAgent={false} size={mobile ? 44 : 'md'} />
             {avatarUploading && (
               <span className="gg-avatar-upload-busy">
                 <span className="gg-avatar-upload-spinner" />
@@ -279,7 +280,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     </SettingsGroup>
 
     {teamAccount ? <TeamAccountMethods /> : <>
-      {user && <AccountLoginMethods key={user.id} userId={user.id} onEmailChanged={email => updateUser(user.id, { email })} />}
+      {user && <AccountLoginMethods key={user.id} userId={user.id} mobile={mobile} onEmailChanged={email => updateUser(user.id, { email })} />}
       {user && <PasswordRecoveryGroup />}
       <ReferralAccountPreview />
     </>}

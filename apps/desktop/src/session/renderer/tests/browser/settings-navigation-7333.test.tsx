@@ -17,11 +17,18 @@ import '@/i18n/registerSettingsCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
 
-const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null, storage: null as FileStorageOverview | null }));
+const tourFixture = vi.hoisted(() => ({ value: null as ProductTourState | null, storage: null as FileStorageOverview | null, phone: false }));
 vi.mock('@/lib/productTour', async original => ({ ...await original<object>(), useProductTourState: () => ({ state: 'value', value: tourFixture.value, stale: false, error: null }), saveProductTourState: vi.fn(async () => {}) }));
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>();
-  return { ...actual, platform: { ...actual.platform, kind: 'electron' } };
+  return { ...actual, platform: {
+    ...actual.platform,
+    get kind() { return tourFixture.phone ? 'capacitor' : 'electron'; },
+    get capabilities() { return tourFixture.phone ? { ...actual.platform.capabilities, notifications: true } : actual.platform.capabilities; },
+    get systemPermissions() { return tourFixture.phone ? ['notifications', 'batteryOptimization'] as const : actual.platform.systemPermissions; },
+    checkSystemPermission: (permission: Parameters<typeof actual.platform.checkSystemPermission>[0]) => tourFixture.phone
+      ? Promise.resolve('prompt' as const) : actual.platform.checkSystemPermission(permission),
+  } };
 });
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
@@ -81,6 +88,7 @@ const tier = (element: Element) => {
 beforeEach(async () => {
   tourFixture.value = null;
   tourFixture.storage = null;
+  tourFixture.phone = false;
   await page.viewport(1200, 900);
   await i18n.changeLanguage('zh-CN');
   // Production Vite supplies this build constant; keep the real About section in this test.
@@ -115,6 +123,7 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
   });
 
   it('opens the real Me, Account and General settings at the D lane reference viewport', async () => {
+    tourFixture.phone = true;
     await page.viewport(348, 694);
     harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
     const settingsUser = { ...user, nickname: 'settings-fixture', gugu_number: 104843, email: 'y@example.test' };
@@ -130,7 +139,10 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
       await page.screenshot({ path: `__screenshots__/phone-2694-D/${id}.png`, animations: 'disabled' });
     };
     await expect.element(page.getByTestId('phone-settings-me')).toBeVisible();
-    expect(page.getByTestId('phone-settings-me').element().querySelector('.gg-settings-nav-header button')).toBeNull();
+    const me = page.getByTestId('phone-settings-me').element();
+    expect(me.querySelector('.gg-settings-nav-header button')).toBeNull();
+    expect(tier(me.querySelector('.gg-settings-nav-header .gg-pane-title')!).slice(0, 2)).toEqual([15, 20]);
+    expect(getComputedStyle(me.querySelector('.gg-settings-nav-body')!).paddingInlineStart).toBe('16px');
     await expect.element(page.getByTestId('settings-nav-team')).toBeVisible();
     await capture('F54');
 
@@ -140,7 +152,11 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await expect.element(account).toBeVisible();
     const name = account.element().querySelector<HTMLInputElement>('#settings-account-name')!;
     expect(name.value).toBe('settings-fixture');
-    expect(name.getBoundingClientRect().width).toBeGreaterThan(300);
+    expect(name.getBoundingClientRect().width).toBeGreaterThan(290);
+    expect(getComputedStyle(account.element().querySelector('.gg-settings-body')!).paddingInlineStart).toBe('20px');
+    const back = account.element().querySelector('.gg-pane-header button')!;
+    expect(Math.round(back.getBoundingClientRect().width)).toBe(44);
+    expect(tier(account.element().querySelector('.gg-pane-title')!).slice(0, 2)).toEqual([15, 20]);
     await capture('F55');
 
     await userEvent.click(account.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!);
@@ -161,10 +177,17 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await capture('F56');
     await userEvent.click(files.element().querySelector<HTMLButtonElement>('.gg-pane-header button')!);
     await page.getByTestId('settings-nav-general').click();
-    await expect.element(page.getByTestId('phone-settings-general')).toBeVisible();
+    const general = page.getByTestId('phone-settings-general');
+    await expect.element(general).toBeVisible();
+    const language = page.getByTestId('settings-language');
+    await expect.element(language).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(tier(language.element()).slice(0, 2)).toEqual([12, 16]);
+    const appearance = general.element().querySelector('.gg-phone-appearance [role="tab"][aria-selected="true"]')!;
+    expect(getComputedStyle(appearance).backgroundColor).not.toBe(getComputedStyle(appearance).color);
     await capture('F57');
     const hints = page.getByTestId('settings-general-hints').element();
     hints.querySelector('.gg-settings-row')!.scrollIntoView({ block: 'start' });
+    await expect.element(page.getByTestId('settings-notifications-blocked')).toBeVisible();
     await capture('F58');
   });
 

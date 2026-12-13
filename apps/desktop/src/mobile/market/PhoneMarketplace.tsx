@@ -73,7 +73,7 @@ function MarketAreas({ area, onAreaChange, showTabs = true, children }: {
   const id = useId()
   const items = AREAS.map(value => ({ value, label: t(`phoneMarket.${value}`), panelId: `${id}-${value}` }))
   return <>
-    {showTabs && <div className="phone-market-tabs [&_[role=tablist]]:justify-start [&_[role=tablist]]:bg-transparent [&_[role=tab]]:grow-0 [&_[role=tab]]:basis-auto [&_[role=tab]]:rounded-full [&_[role=tab][data-selected]]:bg-[var(--fg)] [&_[role=tab][data-selected]]:text-[var(--bg)]">
+    {showTabs && <div className="phone-market-tabs">
       <SegmentedTabs items={items} value={area} onChange={onAreaChange} ariaLabel={t('settings.nav.apps')} />
     </div>}
     <div id={`${id}-${area}`} role="tabpanel" aria-label={t(`phoneMarket.${area}`)}>{children}</div>

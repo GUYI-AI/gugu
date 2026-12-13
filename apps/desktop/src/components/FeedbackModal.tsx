@@ -39,6 +39,17 @@ import {
 // 草稿文字和附件仅存本地，提交才上传。自动截取的窗口图可移除，也不进入草稿。
 // @@@2062 Do not upload a feedback draft. Keep pasted or selected images in local draft storage; upload to the private bucket only on submit.
 const WINDOW_SHOT = 'window'
+function feedbackFieldPresentation(mobile: boolean): {
+  addSize: React.CSSProperties; description: React.CSSProperties; counter: React.CSSProperties; titleSize: string | undefined
+} {
+  return {
+    addSize: mobile ? {} : { width: 64, height: 64, border: '1.5px dashed var(--border-strong)' },
+    description: mobile ? {} : { resize: 'vertical', padding: '9px 11px 22px', border: '1px solid var(--border-strong)' },
+    counter: mobile ? {} : { position: 'absolute', right: 10, bottom: 8 },
+    titleSize: mobile ? undefined : 'var(--font-heading)',
+  }
+}
+
 export function FeedbackModal({ context, attachments, onClose }: {
   context: FeedbackContext
   /** null: this host gathers none (web, phone). 'failed': gathering failed (logged), said in the form. */
@@ -46,6 +57,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
   onClose: () => void
 }) {
   const mobile = useMobileShell()
+  const fields = feedbackFieldPresentation(mobile)
   const { t } = useTranslation('settings')
   const { user } = useAuth()
   const { toast } = useToast()
@@ -206,9 +218,10 @@ export function FeedbackModal({ context, attachments, onClose }: {
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
+          className="gg-feedback-add-shot"
           title={t('feedback.addScreenshot')}
           aria-label={t('feedback.addScreenshot')}
-          style={{ width: 64, height: 64, borderRadius: 'var(--radius-control)', border: '1.5px dashed var(--border-strong)', background: 'transparent', color: 'var(--faint-fg)', fontSize: 22, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+          style={{ ...fields.addSize, borderRadius: 'var(--radius-control)', background: 'transparent', color: 'var(--faint-fg)', fontSize: 22, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
         >
           +
         </button>
@@ -248,7 +261,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
   )
 
   return (
-    <Sheet onClose={handleClose} mobileFitContent desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
+    <Sheet onClose={handleClose} focusFrame={mobile} mobileFitContent desktopWidth="min(440px, 100%)" desktopMaxHeight="min(88vh, calc(100dvh - 32px))" testId="feedback-modal" ariaLabel={t('feedback.title')}>
       <div onPaste={handlePaste} style={{ position: 'relative', padding: mobile ? '0 16px max(16px, env(safe-area-inset-bottom))' : '22px 22px 20px', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }}>
         {mobile && <PhoneSheetHandle onDismiss={handleClose} disabled={submitting} />}
         <button
@@ -274,22 +287,22 @@ export function FeedbackModal({ context, attachments, onClose }: {
           </div>
         ) : (
         <>
-        <h3 style={{ fontSize: mobile ? 'var(--font-title)' : 'var(--font-heading)', fontWeight: 600, color: 'var(--fg)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
+        <h3 className="gg-feedback-title" style={{ fontSize: fields.titleSize, fontWeight: 600, color: 'var(--fg)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
         {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--muted-fg)]">{context.summary}</div>}
 
         <div style={{ overflowY: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {/* 问题描述(必填,限长计数) */}
           <div style={fieldLabel}>{t('feedback.description')}{required}</div>
-          <div style={{ position: 'relative', marginBottom: 14 }}>
+          <div className="gg-feedback-description" style={{ position: 'relative', marginBottom: 14 }}>
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
               maxLength={FEEDBACK_CONTENT_MAX}
               rows={4}
               placeholder={t('feedback.descriptionPlaceholder')}
-              style={{ width: '100%', resize: 'vertical', minHeight: 88, padding: '9px 11px 22px', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
+              style={{ ...fields.description, width: '100%', minHeight: 88, borderRadius: 'var(--radius-control)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--fg)', outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit' }}
             />
-            <span style={{ position: 'absolute', right: 10, bottom: 8, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)' }}>
+            <span className="gg-feedback-count" style={{ ...fields.counter, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)' }}>
               {content.length}/{FEEDBACK_CONTENT_MAX}
             </span>
           </div>
@@ -303,6 +316,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           <Button
             variant={mobile ? 'ghost' : 'secondary'}
             size={mobile ? 'lg' : 'sm'}
+            className="gg-feedback-cancel"
             onClick={handleCancel}
           >
             {t('feedback.cancel')}
@@ -310,7 +324,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           <Button
             variant="primary"
             size={mobile ? 'lg' : 'sm'}
-            className={mobile ? "rounded-full" : undefined}
+            className={mobile ? "gg-feedback-submit rounded-full" : undefined}
             onClick={() => void handleSubmit()}
             disabled={submitting}
           >
