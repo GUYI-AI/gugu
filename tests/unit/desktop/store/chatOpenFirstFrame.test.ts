@@ -121,7 +121,7 @@ vi.mock('@gugu/core/cloud/attachmentsApi', async original => ({ ...await origina
 const { ChatProvider } = await import('../../../../apps/desktop/src/store/chat')
 const { useChatStore } = await import('../../../../apps/desktop/src/store/chatContext')
 const { useChatConversation } = await import('../../../../apps/desktop/src/store/useChatConversation')
-const { conversationOpened } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+const { conversationOpened, isConversationCurrent } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 const { chatService } = await import('../../../../apps/desktop/src/lib/chat')
 const { openConversation, conversationEventsSince } = await import('../../../../apps/desktop/src/lib/conversationReads')
 const { topicService } = await import('../../../../apps/desktop/src/lib/topics')
@@ -1191,6 +1191,31 @@ describe('roster deltas keep the rings current with no read', () => {
       expect(g.ring('m3')).toBe('3/3 read')
       expect(g.n()).toBe(1)
     } finally { g.out.resolve({}); g.harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  it('a repair answered from before the roster that asked for it draws no full ring; the next answer on the clock is drawn (Q1298)', async () => {
+    const id = 'q-older-answer'
+    const g = await opened(id, [mine('m2', id, 2)], { a: 1, b: 2 })
+    const stale = deferred<Record<string, number>>(), fresh = deferred<Record<string, number>>()
+    let n = 0
+    readSeqs.mockReset().mockImplementation(async chatId => chatId !== id ? {} : ++n === 1 ? stale.promise : fresh.promise)
+    joinSeqs.mockReset().mockImplementation((chatId): Record<string, number> => chatId === id && n > 1 ? { c: 2 } : {})
+    try {
+      await g.roster(2, [came('c', 0, 2)]) // a skipped version: repaired, at least v2
+      await vi.waitFor(() => expect(n).toBe(1), WAIT)
+      await act(async () => { await arrive(mine('m3', id, 3)) })
+      messagesByChat[id] = [mine('m2', id, 2), mine('m3', id, 3)]
+      await g.read('a', 3); await g.read('b', 3)
+      rosterV.current = 0 // a replica behind
+      await act(async () => { stale.resolve({ a: 1, b: 2 }); await stale.promise })
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+      expect(isConversationCurrent('user1', id)).toBe(false)
+      rosterV.current = 2
+      await vi.waitFor(() => expect(n).toBe(2), { timeout: 3_000 })
+      await act(async () => { fresh.resolve({ a: 1, b: 2, c: 0 }); await conversationOpened('user1', id) })
+      await vi.waitFor(() => expect(g.ring('m3')).toBe('2/3'), WAIT)
+      expect(g.drawn('m3').filter(ring => ring.endsWith('read'))).toEqual([]) // no frame drew it as read by all
+    } finally { stale.resolve({}); fresh.resolve({}); g.harness.cleanup(); readSeqs.mockReset() }
   })
 
   it('a window opened again draws its last rings at once, newcomers still out of old messages', async () => {

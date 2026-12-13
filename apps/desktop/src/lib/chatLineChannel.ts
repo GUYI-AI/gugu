@@ -85,9 +85,10 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
     if (Object.hasOwn(line.readMemberReadSeqs(), member)) line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq))
   }
   const channel = attachConversationChannel(chatId, userId, at, {
-    open: async () => {
+    open: async roster => {
       const opened = await line.open()
       openedAt ??= opened.latestSeq
+      if (opened.room.roster < roster) return opened // from before a roster already heard: its reads are not who sits now
       takeReads(line, opened)
       answer = opened
       // The version it is as of: who shows the roster reads it unless it holds that version.

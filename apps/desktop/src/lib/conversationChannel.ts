@@ -32,6 +32,7 @@ type ConversationEvent = NumberedEvent
 
 /** How long the first rows of a send wait for the rest of it (one transaction's rows come milliseconds apart). */
 export const SEND_HOLD_MS = 300
+class OlderAnswer extends Error {}
 /** What an open's answer replays at most (reads and room events that came while it was out); past it, it is read again. */
 const EARLY_LIMIT = 1_000
 const log = rendererLogger('chat/conversation-channel')
@@ -75,8 +76,11 @@ export function readConversationEvent(chatId: string, event: string, payload: un
 }
 
 type ConversationPorts = {
-  /** Read the conversation once (open_chat), landing what it answers; resolves to the number and room versions it is as of. */
-  open: () => Promise<{ ev: number; room: RoomVersions }>
+  /**
+   * Read the conversation once (open_chat), landing what it answers; resolves to the number and room versions it is as of.
+   * `roster`: the version it must be as of for its members and reads to be taken (an older answer lands its rows only).
+   */
+  open: (roster: number) => Promise<{ ev: number; room: RoomVersions }>
   /** Land events from just after `from` through `to`, gapless, in order. */
   land: (span: { from: number; to: number; events: readonly NumberedEvent[] }) => Promise<void>
   /** The numbered events after `ev` (events_since); `truncated` when there are more than it gives. */
@@ -136,6 +140,8 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   let early: Array<{ read: [string, number] } | { room: RoomKind; v: number; seats?: RosterSeat[] }> = []
   /** More came while it was out than is kept: the answer is read again instead of replaying a part of it. */
   let overflowed = false
+  /** The roster version a repair was asked for: an answer from before it does not say who sits in it now. */
+  let wanted = -1
   const keep = (said: (typeof early)[number]) => {
     if (early.length < EARLY_LIMIT) early.push(said)
     else { early = []; overflowed = true }
@@ -151,7 +157,9 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       held = null
       if (current === true) current = false
       pending.clear()
-      ports.failed(error)
+      // An answer older than a roster already heard is no failure of the conversation: it is read again on the clock.
+      if (error instanceof OlderAnswer) log.warn({ chatId, roster: error.message }, 'an open answered from before a roster it had heard')
+      else ports.failed(error)
       at.clock.failed(retryKey, () => void read())
     })
     return work
@@ -159,8 +167,9 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
 
   const open = async () => {
     answering = true
-    const opened = await ports.open()
+    const opened = await ports.open(wanted)
     if (stopped) return
+    if (opened.room.roster < wanted) throw new OlderAnswer(`${opened.room.roster} < ${wanted}`)
     held = opened.ev
     rooms = { ...opened.room }
     answering = false
@@ -246,7 +255,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   const noteRoom = (room: RoomKind, v: number, seats?: RosterSeat[]) => {
     if (answering || !rooms) { keep({ room, v, seats }); return }
     if (v <= rooms[room]) return
-    if (room === 'roster' && (!seats || v !== rooms.roster + 1)) { answering = true; ports.room(room, v, undefined); void reopen(); return }
+    if (room === 'roster' && (!seats || v !== rooms.roster + 1)) { answering = true; wanted = Math.max(wanted, v); ports.room(room, v, undefined); void reopen(); return }
     rooms[room] = v
     ports.room(room, v, seats)
   }

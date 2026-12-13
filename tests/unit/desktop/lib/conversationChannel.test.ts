@@ -117,6 +117,7 @@ describe('roster deltas (@@@roster-delta)', () => {
     expect(r.ports.eventsSince).toHaveBeenCalledTimes(1)
     expect(r.ports.room).not.toHaveBeenCalled()
     expect(r.ports.open).toHaveBeenCalledTimes(1)
+    r.ports.open.mockResolvedValue({ ev: 5, room: { ...ROOM, roster: 4 } }) // the repair answers at the roster it was asked for
     r.wake(); await settle()
     expect(r.ports.room.mock.calls).toEqual([['roster', 4, undefined], ['tasks', 2, undefined]])
     expect(r.ports.open).toHaveBeenCalledTimes(2)
@@ -177,6 +178,23 @@ describe('falling behind again while an answer replays (@@@roster-delta)', () =>
     await new Promise(resolve => setTimeout(resolve, 1_100)) // the retry clock's first step
     await answer(4)
     expect(r.ports.read.mock.calls).toEqual([[A, 7]])
+  })
+
+  it('a repair answered from before the roster that asked for it is not taken: read again on the clock, nothing replayed', async () => {
+    const { r, answer } = held()
+    r.subscribed(); await settle()
+    await answer(3)
+    r.emit('room', { kind: 'roster', v: 5 })
+    r.emit('read', { user_id: A, last_read_seq: 8 })
+    await settle()
+    expect(r.ports.open.mock.calls.at(-1)).toEqual([5])
+    await answer(3) // a replica behind: v3 < v5
+    expect(r.ports.read).not.toHaveBeenCalled()
+    expect(r.ports.failed).not.toHaveBeenCalled()
+    await new Promise(resolve => setTimeout(resolve, 1_100)) // the retry clock's first step
+    expect(r.ports.open).toHaveBeenCalledTimes(3)
+    await answer(5)
+    expect(r.ports.read.mock.calls).toEqual([[A, 8]])
   })
 
   it('more than it keeps while an open is out: none of it is replayed, the conversation is read again', async () => {
@@ -364,6 +382,7 @@ describe('a conversation\'s channel', () => {
 
   it('reads and room versions carry no number: another member\'s read lands, mine does not; a room kind is read past the open', async () => {
     const r = rig()
+    r.ports.open.mockResolvedValueOnce({ ev: 5, room: ROOM }).mockResolvedValue({ ev: 5, room: { ...ROOM, roster: 4 } })
     r.emit('room', { kind: 'roster', v: 3 })
     r.emit('room', { kind: 'roster', v: 4 })
     r.subscribed(); await settle()
