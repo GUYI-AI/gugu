@@ -328,8 +328,8 @@ export default {
     "createGroupMobile": "新建群聊",
     "disableNotifications": "关闭通知",
     "deleteFailed": "无法删除这条对话",
-    "deleteChat": "删除聊天",
-    "deleteChatConfirm": "删除和「{{name}}」的这条聊天？聊天记录将一并删除。",
+    "deleteChat": "删除对话",
+    "deleteChatConfirm": "删除与「{{name}}」的对话？聊天记录将一并删除。",
     "deleteTopic": "删除话题",
     "closeTopic": "关闭话题",
     "deleteTopicConfirm": "删除话题「{{name}}」？所有成员的列表中都将不再显示该话题。",
@@ -761,6 +761,7 @@ export default {
       "renamed": "已改名"
     },
     "settings": {
+      "operationFailed": "操作未完成，请重试",
       "notLoaded": "群设置尚未加载完成，请稍后重试",
       "manage": "群管理",
       "qrCode": "二维码",
@@ -844,6 +845,8 @@ export default {
     "topicSummary": "话题 · {{count}} 人",
     "topicSummary_one": "话题 · {{count}} 人",
     "topicSource": "来自群「{{name}}」",
+    "directTopicSource": "来自私聊「{{name}}」",
+    "backToDirect": "回到私聊",
     "backToGroup": "回到群",
     "searchHistory": "搜索聊天记录",
     "searchChat": "搜索对话",

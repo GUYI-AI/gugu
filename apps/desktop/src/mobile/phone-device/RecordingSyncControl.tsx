@@ -49,7 +49,7 @@ export function RecordingSyncControl({ ownerId }: { ownerId: string }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
-  if (!available || status?.supported === false) return null
+  if (!available || !status?.supported) return null
   const desktops = devices.filter(device => device.capabilities.host_kind === 'desktop')
   const ready = host?.ownerId === ownerId && host.ready
   const authorized = status?.permission && status.folder === folder

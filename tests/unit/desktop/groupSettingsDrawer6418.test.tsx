@@ -97,6 +97,7 @@ let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
   getSettings.mockResolvedValue(settingsRow())
+  vi.mocked(chatService.getAnnouncements).mockResolvedValue([])
 })
 afterEach(() => { harness.cleanup(); vi.clearAllMocks(); shell.mobile = false; folders.path = null })
 
@@ -171,6 +172,7 @@ describe('#6418 群聊设置 —— 即时生效', () => {
     await click(switchByLabel('允许普通成员邀请联系人'))
     await waitForCondition(() => q('[role="alert"]')?.textContent?.includes('permission denied') === true, 'error shown')
     expect(q('[role="alert"]')?.textContent).toContain('permission denied')
+    expect(q('[role="alert"] button')).toBeNull()
     expect(switchByLabel('允许普通成员邀请联系人')?.getAttribute('aria-checked')).toBe('false')
   })
 })
@@ -219,14 +221,16 @@ describe('#6418 群聊设置 —— 并发与非法输入(code review 回归)', 
 })
 
 describe('settings follow the viewer authority, not roster object identity', () => {
-  it('a roster refresh with the same roles keeps the loaded settings; a role change re-reads them', async () => {
+  it('a roster refresh with the same roles, or someone else\'s role change, keeps the loaded settings; my own role change re-reads them', async () => {
     const props = await renderDrawer('owner-1')
     expect(getSettings).toHaveBeenCalledTimes(1)
     await renderSection('owner-1', { ...props, snapshot: { ...SNAPSHOT, humans: [...SNAPSHOT.humans] } })
     expect(getSettings).toHaveBeenCalledTimes(1)
     expect(q('[data-testid="group-settings-manage"]')).not.toBeNull()
     await renderSection('owner-1', { ...props, snapshot: { ...SNAPSHOT, humans: [humanItem('owner-1', 'owner'), humanItem('member-1', 'admin')] } })
-    await waitForCondition(() => getSettings.mock.calls.length === 2, 'settings re-read after a role change')
+    expect(getSettings).toHaveBeenCalledTimes(1)
+    await renderSection('owner-1', { ...props, snapshot: { ...SNAPSHOT, humans: [humanItem('owner-1', 'admin'), humanItem('member-1', 'admin')] } })
+    await waitForCondition(() => getSettings.mock.calls.length === 2, 'settings re-read after my role change')
   })
   it('the first roster load after opening is not a role change', async () => {
     const props = await renderDrawer('owner-1', { snapshot: { ...SNAPSHOT, humans: [] } })
@@ -252,6 +256,22 @@ describe('settings held above the panel (the chat area): opening the panel reads
     contacts: { contacts: [] },
   })
   const rules = () => q('[data-testid="group-settings-rules"]')?.textContent ?? ''
+
+  it.each([
+    ['EgressError: egress connect: fixture.invalid', '网络连接失败，请检查网络后重试'],
+    ['Unexpected response from fixture.invalid', '操作未完成，请重试'],
+  ])('keeps internal diagnostics out of a failed read and reloads on retry (%s)', async (message, reason) => {
+    getSettings.mockRejectedValue(new Error(message))
+    await renderHost(true)
+    await waitForCondition(() => !!q('[role="alert"]'), 'failed read')
+    expect(q('[role="alert"]')?.textContent).toContain('群设置加载失败：' + reason)
+    expect(document.body.textContent).not.toMatch(/egress|fixture\.invalid/i)
+    getSettings.mockResolvedValue(settingsRow())
+    await click(q('[role="alert"] button'))
+    await waitForCondition(() => rules().includes('先写 spec'), 'retried read')
+    expect(q('[role="alert"]')).toBeNull()
+    expect(updateSettings).not.toHaveBeenCalled()
+  })
 
   it('a failed first read recovers when the panel opens, and its error line goes', async () => {
     getSettings.mockRejectedValueOnce(new Error('offline'))
@@ -341,6 +361,15 @@ describe('#6418 群聊设置 —— 谁看得到什么', () => {
 })
 
 describe('群成员 / 群公告是设置栈里的一页', () => {
+  it('uses the same network guidance in group announcements', async () => {
+    vi.mocked(chatService.getAnnouncements).mockRejectedValue(new Error('egress timeout: fixture.invalid'))
+    await renderDrawer('member-1')
+    await click(q('[data-testid="group-settings-announcement"]'))
+    await waitForCondition(() => /网络连接失败|fixture\.invalid/.test(document.body.textContent ?? ''), 'announcement failure')
+    expect(document.body.textContent).toContain('网络连接失败')
+    expect(document.body.textContent).not.toMatch(/egress|fixture\.invalid/i)
+  })
+
   const backButton = () => q('[aria-label="返回"]')
   const closeButton = () => q('[aria-label="关闭"]')
 

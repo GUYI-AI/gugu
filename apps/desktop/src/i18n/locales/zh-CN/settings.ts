@@ -385,7 +385,14 @@ export default {
       "manualReconnect": "处理后重新连接",
       "pause": "在本机断开"
     },
-    "bootTaskFailed": "有智能体恢复失败，其他智能体仍可使用。",
+    "boot": {
+      "afterUpdate": "更新后未能继续工作。",
+      "status": "未能恢复会话状态。",
+      "model": "未能重新连接模型。",
+      "delivery": "未能恢复消息投递。",
+      "registration": "未能在此设备上登记智能体。",
+      "open": "打开「{{name}}」"
+    },
     "longOffline": "长期离线",
     "configurations": "版本",
     "configurationUnknown": "版本未知",

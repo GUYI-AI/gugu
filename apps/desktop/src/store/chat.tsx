@@ -110,9 +110,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     cache.update(chatId, updater)
   }, [cache])
   const memberReadPorts = useCallback((chatId: string) => ({
-    memberReadSeqsChatRef: { current: chatId as string | null },
-    setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, reader: string | null) =>
-      cache.patchView(chatId, { memberReadSeqs: update(cache.view(chatId).memberReadSeqs) }, reader),
+    setMemberReadSeqs: (update: (prev: Record<string, number>) => Record<string, number>, joins?: (prev: Record<string, number>) => Record<string, number>) => {
+      const view = cache.view(chatId)
+      cache.patchView(chatId, { memberReadSeqs: update(view.memberReadSeqs), ...(joins ? { memberJoinSeqs: joins(view.memberJoinSeqs) } : {}) })
+    },
     readMemberReadSeqs: () => cache.view(chatId).memberReadSeqs,
   }), [cache])
   const setThreadMessagesFor = useCallback((chatId: string, updater: SetStateAction<MessageItem[]>) => {
@@ -321,14 +322,14 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (!userId) return () => undefined
     let cancelled = false
     unreadNavigationRef.current?.beginChatOpen(chatId)
-    cache.patchView(chatId, { openSettled: false, loading: !cache.get(chatId)?.length })
+    cache.patchView(chatId, { openSettled: false, openCovered: false, loading: !cache.get(chatId)?.length })
     const ready = (error?: Error) => {
       if (cancelled) return
-      cache.patchView(chatId, { openSettled: true, loading: false })
+      cache.patchView(chatId, { openSettled: true, loading: false, ...error ? {} : { openCovered: true } })
       unreadNavigationRef.current?.finishChatOpen(chatId, error)
     }
     const stop = attachChatLine({
-      userId, chatId, noteCommittedMessages: inView, current: () => inView(chatId), threadRootId: () => cache.view(chatId).activeThreadRootId,
+      userId, chatId, ready: getImRepository, noteCommittedMessages: inView, current: () => inView(chatId), threadRootId: () => cache.view(chatId).activeThreadRootId,
       setThreadMessages: (update) => setThreadMessagesFor(chatId, update), ...memberReadPorts(chatId),
       open: () => trackMessageRead(chatId, openMessageWindow(chatId, { current: () => !cancelled,
         painted: () => cache.patchView(chatId, { loading: false }), ready: () => ready() })),
@@ -364,7 +365,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const unreadNavigation = useChatUnreadStreamNavigation({ user, chatsRef, activeChatIdRef, getMessageSnapshotEpoch, setActiveChatId,
     isChatOpen: (id) => cache.isObserved(id), saw: (id, seq) => accountRef.current?.saw(id, seq), cancelChatOpenRef })
   unreadNavigationRef.current = unreadNavigation
-  const { openUnreadChat, entryFor, jumpToUnreadEntry } = unreadNavigation
+  const { openUnreadChat, entryFor, openingFor, jumpToUnreadEntry } = unreadNavigation
   // @@@threads — 打开/关闭话题视图。传 rootId 打开并拉取该话题的 root+回复；传 null 回主时间线。
   const openThread = useCallback((rootId: string | null, chatId = activeChatIdRef.current) => {
     if (!chatId) return
@@ -579,10 +580,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     markMessageVisible,
     removeMessage: (id) => removeMessage(id, chatId),
     deleteMessage: (id) => deleteMessage(id, chatId), appendMessage, openThread: (rootId) => openThread(rootId, chatId),
-    openUnreadChat, unreadEntry: entryFor(chatId),
+    openUnreadChat, unreadEntry: entryFor(chatId), unreadOpening: openingFor(chatId),
     jumpToUnreadEntry: (viewport) => jumpToUnreadEntry(chatId, viewport),
   }), [setFollowingTail, sendAttachmentsToChat, sendMessageToChat, toggleReaction, refreshMessages, loadHistoryPage, loadMessageAnchor,
-    markMessageVisible, removeMessage, deleteMessage, appendMessage, openThread, openUnreadChat, entryFor, jumpToUnreadEntry])
+    markMessageVisible, removeMessage, deleteMessage, appendMessage, openThread, openUnreadChat, entryFor, openingFor, jumpToUnreadEntry])
   const conversations = useMemo<ChatConversationAccess>(() => ({
     read: (id, viewport) => {
       readChatWindow(id)
