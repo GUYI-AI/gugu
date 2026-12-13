@@ -89,3 +89,25 @@ describe('a cloud read that could not be written goes out again when the link is
     expect(db.rpc).toHaveBeenCalledExactlyOnceWith('mark_stream_read', expect.objectContaining({ p_chat_id: 'shared-group', p_seq: 12 }))
   })
 })
+
+// A read position is a seat's. The server refuses one from a reader of the topic without a seat (can_act_as: 400, P0001);
+// the outbox ends it at once, and a read once the seat is there is sent and taken.
+describe('a read where I hold no seat', () => {
+  const refused = { data: null, error: { code: 'P0001', message: 'not authorized to mark stream read for chat topic-1', details: null, hint: null }, status: 400, statusText: 'Bad Request' }
+  it('is refused once and not sent again; a read after the seat came is sent and taken', async () => {
+    vi.useFakeTimers()
+    db.rpc.mockResolvedValue(refused)
+    await writeRead({ kind: 'main', chatId: 'topic-1', seq: chatSeq(5) })
+    await vi.advanceTimersByTimeAsync(25_000)
+    back()
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('mark_stream_read', expect.objectContaining({ p_chat_id: 'topic-1', p_seq: 5 }))
+    expect(box.items()).toMatchObject([{ state: 'failed', failure: { reason: 'rejected' } }])
+    db.rpc.mockReset()
+    db.rpc.mockResolvedValue({ data: [{ stream_id: 'main:topic-1', last_read_seq: 6, is_marked_unread: false, version: 1 }], error: null })
+    await writeRead({ kind: 'main', chatId: 'topic-1', seq: chatSeq(6) })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('mark_stream_read', expect.objectContaining({ p_chat_id: 'topic-1', p_seq: 6 }))
+    expect(box.items()).toEqual([])
+  })
+})

@@ -27,7 +27,7 @@ import { announceMessageGone } from '../messageGone'
 import { ingestMessages, prefetchMessages } from '../messageIngest'
 import { messagePreviewLines } from '../messagePreviews'
 import { isChatOnScreen } from '../onScreenChat'
-import { cloudReadTarget, followReadSeats, writeRead } from '../readWriter'
+import { cloudReadTarget, writeRead } from '../readWriter'
 import { hasLine, subscribeRoomChanges } from '../roomChanges'
 import { announceRosterCells, announceRosterChanges, bindRosters } from '../rosterChanges'
 import { commitSeatSettings } from '../seatSettings'
@@ -136,8 +136,6 @@ export function createAccountList(at: {
   // ── What I read ──────────────────────────────────────────────────────────
 
   const writes = createLocalWrites({ table, commit: (id, set) => commitSeatSettings(id, viewerId, set), sendRead: (id, seq, answered) => writeRead(cloudReadTarget(id, null, seq), { answered }) })
-  // A read position is sent only where I hold a seat: my list lists it (a topic I only read as an observer is not).
-  followReadSeats(id => isListed(table.get(id)))
   const inView = createInView({ onScreen: isChatOnScreen, atEnd: id => writes.readsWhole(id) || at.atEnd(id), isCurrent: id => isConversationCurrent(viewerId, id), newest: at.newest, saw: writes.saw })
 
   // ── What is drawn and stored ─────────────────────────────────────────────
@@ -379,7 +377,6 @@ export function createAccountList(at: {
       clearChatRemovalFacts()
       forgetArchivedGroups()
       for (const stop of [...stops, accountLog.stop, rosters.stop, list.stop, view.stop]) stop()
-      followReadSeats(null)
     },
   }
 }
