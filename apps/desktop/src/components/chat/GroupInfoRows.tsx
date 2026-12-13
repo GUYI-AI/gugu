@@ -50,9 +50,9 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen, to
       onClick={onOpen}
       value={(
         <>
-          <span style={memberStackStyle}>
+          <span className="gg-room-member-faces" style={memberStackStyle}>
             {memberIds.slice(0, MEMBER_PREVIEW_COUNT).map((id) => (
-              <span key={id} style={memberStackItemStyle}>
+              <span key={id} className="gg-room-member-face" style={memberStackItemStyle}>
                 <Avatar name={identitiesById[id]?.display_name ?? ''} avatarUrl={identitiesById[id]?.avatar ?? null} seed={id} size={24} />
               </span>
             ))}
@@ -126,7 +126,7 @@ export function GroupAliasRow({ chat, mobile = false }: { chat: ChatItem; mobile
   const input = (
     <label className={`flex min-w-0 max-w-full cursor-text items-center ${mobile ? '-my-3 gap-4 py-3' : 'gap-1'}`}>
       <AliasInput key={chat.id} data-testid="group-alias-input" aria-label={t('profile.alias')} alias={chat.alias} onSave={save}
-        className={`-mx-1 max-w-full px-1 py-px text-end text-[var(--muted-fg)] [field-sizing:content] ${mobile ? 'text-[length:var(--font-body)] leading-[var(--lh-body)]' : 'text-[length:var(--font-caption)] leading-[var(--lh-caption)]'}`} />
+        className={`-mx-1 max-w-full px-1 py-px text-end text-[var(--muted-fg)] [field-sizing:content] ${mobile ? 'gg-room-alias-input text-[length:var(--font-body)] leading-[var(--lh-body)]' : 'text-[length:var(--font-caption)] leading-[var(--lh-caption)]'}`} />
       <Pencil aria-hidden className={`size-3.5 shrink-0 text-[var(--faint-fg)] ${mobile ? 'mx-px' : ''}`} />
     </label>
   )

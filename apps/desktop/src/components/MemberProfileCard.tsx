@@ -213,7 +213,8 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
   }
 
   // Keep the actual avatar at the card's size; badges must remain outside its bounds. One size for people and agents.
-  const avatarSize = phone ? 64 : 56
+  const groupPhone = phone && !isSingle
+  const avatarSize = groupPhone ? 44 : phone ? 64 : 56
   const listenHeading = t('profile.listenModeDescription')
 
   return (
@@ -222,23 +223,13 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
       {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel, phone })}
 
-      {/* ── Action buttons (prototype .pacts) — one layout for people and agents, see @@@one-card ── */}
-      {profileActions(props, permissions, share, handleOpenChat, t)}
-
-      {/* ── Data fields (咕咕号 / 群角色 / etc) ─────
-          Not in prototype visual but preserved for existing tests and data display.
-          咕咕号 always rendered — direct profiles need it too (test invariant).
-          @@@1344(a) — group-agent 卡隐藏群语境字段(备注/群角色/咕咕号/任务/动作)，保留身份字段
-          (简介/邮箱)、收听模式与管理区。直接资料卡与群里的人类成员卡保留完整字段。 ─── */}
+      {!groupPhone && profileActions(props, permissions, share, handleOpenChat, t)}
+      {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
+      {/* The group agent keeps identity fields only; other profiles preserve their existing fields. */}
       {profileDataFields(props, permissions, t)}
-
-      {/* ── 收听模式 segmented control (prototype .lm/.lmseg, lines 453-457)
-          Agent-only, room scope. The parent supplies onChangeListenMode for the agent owner
-          or a current source-group manager. Other viewers retain the read-only projection. ── */}
-      {profileListenMode(props, permissions, listenHeading, t)}
-
-      {/* ── Edit controls (group owner/admin: role, remove; agent owner: take it out of the group) ── */}
+      {!groupPhone && profileListenMode(props, permissions, listenHeading, t)}
       {profileManage(props, permissions, user?.id, t)}
+      {groupPhone && profileActions(props, permissions, share, handleOpenChat, t)}
     </div>
     {showShare && shareQrValue ? (
       <SelfOrContactShare

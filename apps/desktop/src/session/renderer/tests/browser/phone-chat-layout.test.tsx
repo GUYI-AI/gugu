@@ -5,6 +5,13 @@ import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { ChatSettingsPanel } from '@/components/chat/ChatSettingsPanel'
 import { ChatHeaderActions } from '@/components/chat/ChatHeaderActions'
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker'
+import { AddGroupMembers } from '@/components/chat/AddGroupMembers'
+import { ForwardMessageDialog } from '@/components/chat/ForwardMessageDialog'
+import { ImagePreviewProvider } from '@/components/ImagePreviewProvider'
+import { ReadReceiptPopover } from '@/components/ReadReceiptPopover'
+import { Popover } from '@/components/ui/Popover'
+import { PhoneMessageSearch } from '@/mobile/chat/PhoneMessageSearch'
+import { openImageViewer } from '@/lib/imageViewer'
 import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel'
 import { Download, Reply } from '@/lib/icons'
 import type { GroupChatSettings } from '@gugu/core/shared/types/chat'
@@ -17,7 +24,7 @@ import { PhoneChatPage, type PhoneChatPageHandle } from '@/mobile/PhoneChatPage'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
 import { ThemeProvider } from '@/store/theme'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
-import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chat, contact, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
 import type { ConversationSnapshot } from '@/store/chatWindowCache'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -49,13 +56,15 @@ vi.mock('@/lib/groups/groupMounts', async original => ({
 }))
 vi.mock('@renderer/features/sidebar/inner-sidebar-scope', async original => ({ ...await original<object>(), agentHomeGroup: () => null }))
 vi.mock('@/components/appSlot/hereHost', async original => ({ ...await original<object>(), HERE_HOST: 'phone' }))
-vi.mock('@renderer/features/apps/installed-apps', async original => ({
-  ...await original<object>(),
-  useInstalledApps: () => ({ state: 'value', value: { appsIn: () => [
+vi.mock('@renderer/features/apps/installed-apps', async original => {
+  const real = await original<typeof import('@renderer/features/apps/installed-apps')>()
+  const inventory = new real.InstalledApps({ extensions: [], invalid: [] }, 'zh-CN')
+  inventory.appsIn = () => [
     { extensionId: 'notes-fixture', name: '排版笔记', kind: 'notes-fixture.panel', iconDataUrl: null },
     { extensionId: 'files-fixture', name: '示例文件', kind: 'files-fixture.panel', iconDataUrl: null },
-  ] } }),
-}))
+  ]
+  return { ...real, useInstalledApps: () => ({ state: 'value', value: inventory }) }
+})
 const { roster, settings } = vi.hoisted(() => ({
   roster: { humans: ['user-1', 'reader'].map(id => ({ id, role: 'member' as const, type: 'human' as const, account_status: null })), agents: [], sessions: [], scheduler: { chat_id: 'group', summary: null, updated_at: '2026-01-01T00:00:00Z', paused: false, queue_count: 0, blocked_count: 0 } },
   settings: { settings: null as GroupChatSettings | null, error: null, reload: vi.fn(), setAvatarUrl: vi.fn(), update: vi.fn(), setError: vi.fn() },
@@ -74,7 +83,7 @@ afterEach(() => {
   writeThemePreference(originalTheme)
 })
 type Chat = 'group' | 'topic' | 'dm' | 'thread'
-type View = 'details' | 'messages' | 'empty' | 'actions' | 'textFile' | 'apps'
+type View = 'details' | 'messages' | 'empty' | 'actions' | 'textFile' | 'apps' | 'invite' | 'failure' | 'receipt' | 'forward' | 'search' | 'gallery'
 type Row = ReturnType<typeof chat>
 function listedChats(active: Row, group: Row, source: Row | null = group) {
   return active === group || !source ? [active] : [active, source]
@@ -96,9 +105,10 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   const state = chatWindowStub()
   const created = new Date()
   created.setHours(9, 41, 0, 0)
-  const rows = view === 'messages' ? [0, 5].map(minute => message({
+  const rows = view === 'messages' || view === 'failure' ? [0, 5].map(minute => message({
     id: 'text-' + minute, chat_id: active.id, seq: minute + 1, sender_user_id: dimensions && minute === 5 ? 'user-1' : 'reader',
     created_at: new Date(created.getTime() + 60000 * minute).toISOString(),
+    ...(view === 'failure' && minute === 5 ? { local_send_state: 'failed' as const, local_send_retryable: true } : {}),
     content: minute ? en ? 'See you at ten.' : '十点见。' : en ? 'The samples arrived.' : '样品到了。',
   })) : []
   state.write(active.id, () => rows)
@@ -109,11 +119,24 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   const onSetNotificationLevel = vi.fn(done)
   const onOpenApp = vi.fn()
   const onCloseApps = vi.fn()
+  const receiptHandle = Popover.createHandle<string>()
   const panel = view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} messages={[]} mobile={mobile} currentUserId="user-1"
     memberProfiles={roster.humans.map(person => ({ ...person, displayName: person.id === 'reader' ? 'Alex' : 'Kai', avatar: null, email: null }))}
     groupCollabSnapshot={kind === 'dm' ? null : roster} onClose={noop} groupAgentStatuses={{}} onSetNotificationLevel={onSetNotificationLevel}
     onTogglePinned={onTogglePinned} onReloadGroupCollab={done} onLeaveGroup={done} onDissolveGroup={done} />
     : view === 'apps' ? <ChatAppsPicker chatId={active.id} mobile={mobile} onOpen={onOpenApp} onClose={onCloseApps} anchor={createRef<HTMLButtonElement>()} />
+    : view === 'invite' ? <AddGroupMembers chatId={active.id} snapshot={roster} settings={settings.settings}
+      canInviteHumans={!!settings.settings?.allow_member_invite} onClose={noop} onReload={done} />
+    : view === 'receipt' ? <>
+      <Popover.Trigger handle={receiptHandle} payload="receipt-fixture" render={<button type="button" data-testid="message-read-receipt" style={{ margin: 28 }}>已读 14</button>} />
+      <ReadReceiptPopover handle={receiptHandle} receiptOf={() => ({ readers: receiptMembers(14), unreaders: receiptMembers(2, 14) })}
+        testId="message-read-receipt-panel" />
+      </>
+    : view === 'forward' ? <ForwardMessageDialog chats={[group, chat({ id: 'target-a', name: '布局交流', kind: 'group' }),
+      chat({ id: 'target-b', name: '样例讨论', kind: 'group' })]}
+      ownerId="user-1" sourceChatId="group" messages={[message({ content: '这是用来核对转发的示例消息。' })]}
+      onForward={done} onClose={noop} />
+    : view === 'gallery' ? <ImagePreviewProvider><button type="button" onClick={() => openImageViewer(galleryImages)}>打开样图</button></ImagePreviewProvider>
     : view === 'textFile' ? <MessageFilePreviewPanel mobile={mobile} kind="text" file={{ fileName: '布局检查.txt', mimeType: 'text/plain', sizeBytes: 105 }}
       loading={false} content="检查窄屏布局。打开文件，选中文字，再返回会话。" onBack={noop} onClose={noop}
       viewerRef={createRef<HTMLElement>()} actions={[
@@ -124,7 +147,8 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
       <ChatHeaderActions mobile={mobile} room={{ snapshot: roster, settings: null, onReload: done }} isRoomChat isGroupChat={kind === 'group'} infoShown={false} showHeaderMenu={false}
         moreButtonRef={createRef()} onSearch={noop} onOpenFolder={noop} onOpenInfo={noop} onCloseInfo={noop} onToggleHeaderMenu={noop} onCloseHeaderMenu={noop} />
     </div></div>
-    : <div className="flex min-h-0 min-w-0 flex-[1_1_auto]"><ChatAreaPanel mobile={mobile} imPage chatId={active.id} navigationTarget onBack={noop} /></div>
+    : <div className="flex min-h-0 min-w-0 flex-[1_1_auto]"><ChatAreaPanel mobile={mobile} imPage chatId={active.id} navigationTarget onBack={noop} />
+      {view === 'search' && <PhoneMessageSearch />}</div>
   const host = harness.container
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);color:var(--fg)'
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
@@ -135,12 +159,16 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
       </PhoneChatPage>
     </PhoneViewportShell> : panel}
   </LocalizationProvider></ThemeProvider>, {
-    auth: { id: 'user-1', avatarUrl: '' }, contacts: {},
+    auth: { id: 'user-1', avatarUrl: '' }, contacts: view === 'invite' ? { contacts: [
+      contact({ id: 'reader', display_name: '已在群里的样例成员', avatar: null }),
+      contact({ id: 'person-a', display_name: '陈雨', avatar: null }),
+      contact({ id: 'person-b', display_name: '林北', avatar: null }),
+    ] } : {},
     chat: { conversations: { ...state.conversations, read: () => settled },
       activeChat: active, activeChatId: active.id, chats: listedChats(active, group, source),
       identitiesById: { 'user-1': displayIdentity('user-1', { display_name: 'Kai' }), reader: displayIdentity('reader', { display_name: 'Alex' }) } },
   })
-  if (view === 'messages') await until('both messages laid out', () => !!host.querySelector('[data-msg-id="text-5"][data-laid-out]'))
+  if (view === 'messages' || view === 'failure') await until('both messages laid out', () => !!host.querySelector('[data-msg-id="text-5"][data-laid-out]'))
   await document.fonts.ready
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
   return { host, rows, onTogglePinned, onSetNotificationLevel, onOpenApp, onCloseApps }
@@ -254,6 +282,13 @@ it.each(['dm', 'topic', 'group'] as const)('shows Find and separates only visibl
 })
 
 const laneBViewport = { width: 348, height: 694 }
+const receiptMembers = (count: number, after = 0) => Array.from({ length: count }, (_, i) => ({
+  id: `person-${i + after + 1}`, displayName: `样例成员 ${i + after + 1}`, avatar: null, isAgent: false,
+}))
+const galleryImages = ['#84B4D3', '#F1BB8F'].map((color, index) => ({
+  url: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="260"><rect width="400" height="260" fill="${color}"/><circle cx="200" cy="130" r="44" fill="#F8F9FB"/></svg>`),
+  alt: `样图 ${index + 1}`, size: { width: 400, height: 260 },
+}))
 async function captureLaneB(flow: string) {
   expect([window.innerWidth, window.innerHeight]).toEqual([laneBViewport.width, laneBViewport.height])
   if (import.meta.env.VITE_PHONE_2694_B_CAPTURE) {
@@ -358,4 +393,82 @@ it('Lane B F31: shows quick reactions without moving the selected outgoing messa
   expect(reactions.left).toBeGreaterThanOrEqual(0)
   expect(reactions.right).toBeLessThanOrEqual(window.innerWidth)
   await captureLaneB('F31')
+})
+
+it('Lane B F20: shows permitted invite actions and keeps existing members locked', async () => {
+  settings.settings = { ...groupPolicy, public_id: 7, join_token: '0123456789abcdef0123456789abcdef' }
+  await mountLaneB('group', 'invite')
+  const picker = page.getByTestId('member-picker')
+  await expect.element(picker.getByTestId('group-invite-copy-link')).toBeVisible()
+  await expect.element(picker.getByTestId('group-invite-qr')).toBeVisible()
+  await expect.element(picker.getByRole('combobox')).toBeVisible()
+  await captureLaneB('F20')
+  await picker.getByRole('combobox').fill('已在群里')
+  const member = picker.getByRole('option', { name: /已在群里的样例成员/ })
+  await expect.element(member).toHaveAttribute('aria-disabled', 'true')
+  await expect.element(member).toHaveAttribute('aria-selected', 'true')
+})
+
+it('Lane B F20: does not expose an invitation link when disabled', async () => {
+  settings.settings = { ...groupPolicy, public_id: 7, join_token: '0123456789abcdef0123456789abcdef', invite_link_enabled: false }
+  await mountLaneB('group', 'invite')
+  await expect.element(page.getByTestId('group-invite-copy-link')).not.toBeInTheDocument()
+  await expect.element(page.getByTestId('group-invite-qr')).not.toBeInTheDocument()
+})
+
+it('Lane B F32: selects several recipients and opens the real forwarding confirmation', async () => {
+  await mountLaneB('group', 'forward')
+  const sheet = page.getByTestId('forward-message-dialog')
+  await expect.element(sheet.getByRole('option', { name: /布局交流/ })).toBeVisible()
+  await captureLaneB('F32')
+  await sheet.getByTestId('forward-several').click()
+  await sheet.getByRole('option', { name: /布局交流/ }).click()
+  await sheet.getByRole('option', { name: /样例讨论/ }).click()
+  await sheet.getByTestId('forward-message-dialog-action').click()
+  await expect.element(page.getByTestId('forward-send')).toBeVisible()
+})
+
+it('Lane B F35: exposes failure recovery without losing the status label', async () => {
+  const { host } = await mountLaneB('group', 'failure')
+  const trigger = page.getByTestId('message-send-failed')
+  await expect.element(trigger).toBeVisible()
+  expect(getComputedStyle(trigger.element()).flexDirection).toBe('column')
+  const bubble = host.querySelector('[data-msg-id="text-5"]')!
+  expect(bubble.textContent).toContain('十点见。')
+  await captureLaneB('F35')
+  await trigger.click()
+  await expect.element(page.getByTestId('message-send-retry')).toBeVisible()
+  await expect.element(page.getByTestId('message-send-discard')).toBeVisible()
+})
+
+it('Lane B F36: keeps the unread section reachable with a 14-reader roster', async () => {
+  await mountLaneB('group', 'receipt')
+  await page.getByTestId('message-read-receipt').click()
+  const panel = page.getByTestId('message-read-receipt-panel')
+  await expect.element(panel.getByText('样例成员 1', { exact: true })).toBeVisible()
+  await captureLaneB('F36')
+  const scroller = panel.element().firstElementChild!
+  scroller.scrollTop = scroller.scrollHeight
+  await expect.element(panel.getByText('样例成员 16', { exact: true })).toBeVisible()
+})
+
+it('Lane B F37: opens the existing scoped conversation search', async () => {
+  await mountLaneB('group', 'search')
+  await page.getByTestId(ids.chatHeaderMoreButton).click()
+  await page.getByTestId(ids.chatHeaderSearchButton).click()
+  await expect.element(page.getByTestId('global-search-input')).toBeVisible()
+  expect(document.querySelector('[data-phone-message-search] [data-testid="global-search"]')).toBeTruthy()
+  await captureLaneB('F37')
+})
+
+it('Lane B F43: fits the image controls and opens the existing gallery', async () => {
+  await mountLaneB('group', 'gallery')
+  await page.getByRole('button', { name: '打开样图' }).click()
+  const edit = page.getByTestId('image-preview-edit')
+  await expect.element(edit).toBeVisible()
+  await until('synthetic image painted', () => Array.from(document.querySelectorAll<HTMLImageElement>('.pswp__img')).some(image => image.complete && image.naturalWidth > 0))
+  const gallery = page.getByRole('toolbar').getByRole('button', { name: i18n.t('main:shell.imagePreview.thumbnails'), exact: true })
+  await captureLaneB('F43')
+  await gallery.click()
+  expect(document.querySelectorAll('.gg-image-viewer__gallery button')).toHaveLength(2)
 })

@@ -16,6 +16,8 @@
 }
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-chat-area-header]:has(.gg-room-create) {
   --room-trailing: 92px;
+  --room-chip-gap: 4px;
+  --room-chip-padding-end: 4px;
   padding-inline: 8px;
   gap: 4px;
 }
@@ -43,8 +45,8 @@
 [data-phone-chat-surface] [data-chat-area-header] :is(.gg-room-chip, .gg-icon-btn):active { transform: scale(.96); }
 .gg-room-chip {
   display: flex;
-  gap: 8px;
-  padding: 8px 12px 8px 8px;
+  gap: var(--room-chip-gap, 8px);
+  padding: 8px var(--room-chip-padding-end, 12px) 8px 8px;
   min-width: 0;
   max-width: 100%;
   min-height: 44px;
@@ -53,7 +55,6 @@
   font-weight: 600;
   align-items: center;
 }
-[data-phone-chat-surface] [data-chat-area-header]:has(.gg-room-create) .gg-room-chip { gap: 4px; padding-inline-end: 4px; }
 .gg-room-chip > svg { opacity: .74; }
 .gg-room-chip [data-phone-header-source] { font-size: .75rem; line-height: 1rem; color: var(--muted-fg); font-weight: 400; }
 .gg-room-card, .gg-room-more[data-slot] {

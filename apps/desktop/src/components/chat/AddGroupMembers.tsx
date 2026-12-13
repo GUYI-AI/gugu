@@ -1,4 +1,6 @@
 import { groupPanelError } from './groupPanelError'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import './phone-details.css'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
@@ -29,6 +31,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   onReload: () => Promise<void>
 }) {
   const { t } = useTranslation('messaging')
+  const mobile = useMobileShell()
   const members = useMemo(() => new Set([...snapshot.humans.map((h) => h.id), ...snapshot.agents.map((a) => a.id)]), [snapshot.agents, snapshot.humans])
   const requests = useReplica(myAgentJoinRequests, [chatId])
   const [busy, setBusy] = useState(false)
@@ -77,8 +80,8 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
   const requestsError = requests.state === 'error' ? groupPanelError(requests.error) : null
 
   return (
-    <Sheet onClose={onClose} {...MEMBER_PICKER_SHEET} ariaLabel={t('group.picker.title')}>
-      <MemberPicker underlineMobileSources
+    <Sheet onClose={onClose} {...MEMBER_PICKER_SHEET} fullScreenMobile={false} mobileHeight="87dvh" testId="group-add-members-sheet" ariaLabel={t('group.picker.title')}>
+      <MemberPicker
         title={t('group.picker.title')}
         confirmLabel={(count) => (count > 0 ? t('group.picker.addWithCount', { count }) : t('group.picker.add'))}
         busy={busy}
@@ -87,7 +90,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
         initialSelectedIds={initialSelectedIds}
         peopleDenied={canInviteHumans ? undefined : humanDeniedHint ?? t('group.picker.humanPermissionHint')}
         agentNote={agentNote}
-        actions={inviteLink ? <GroupInviteActions inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
+        actions={inviteLink ? <GroupInviteActions appearance={mobile ? 'tray' : undefined} inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         empty={inviteLink ? <GroupInviteCode inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         footer={error || notice || requestsError ? (
           <p role={error || !notice ? 'alert' : 'status'} className={error || !notice ? '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]' : '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]'}>{error ?? notice ?? requestsError}</p>

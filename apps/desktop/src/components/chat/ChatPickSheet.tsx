@@ -13,9 +13,11 @@ import { ListRow } from '../ui/ListRow'
 import { SearchField } from '../ui/SearchField'
 import { Sheet } from '../ui/Sheet'
 import { highlightText } from './highlightText'
+import './phone-details.css'
 
 interface ChatPickSheetProps {
   title: string
+  mobileLeadingTitle?: boolean
   onClose: () => void
   testId: string
   /** What is offered, as `pickSections` made it. */
@@ -101,6 +103,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
     </div>
   )
   const chips = single ? [] : [...selected].flatMap((id) => seen.get(id) ?? [])
+  const leadingTitle = mobile && props.mobileLeadingTitle
   const close = <IconButton aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></IconButton>
   return (
     <Sheet
@@ -115,9 +118,9 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       zIndex={props.zIndex}
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
+        <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3', leadingTitle && 'gg-phone-pick-header')}>
           {mobile ? close : null}
-          <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && 'text-center')}>{props.title}</h3>
+          <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--fg)]', mobile && !leadingTitle && 'text-center')}>{props.title}</h3>
           {props.headerAction}
           {mobile ? (props.headerAction ? null : <span aria-hidden className="w-[var(--control-h-touch)] shrink-0" />) : close}
         </div>

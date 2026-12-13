@@ -138,7 +138,7 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
 
   const showConfirmation = confirming && targets.length > 0
   const sheet = {
-    title: singleTitle ?? t('forward.title'), onClose, testId: 'forward-message-dialog',
+    title: singleTitle ?? t('forward.title'), mobileLeadingTitle: !singleTitle, onClose, testId: 'forward-message-dialog',
     onMore: (id: string) => setExpanded((open) => new Set([...open, id])),
     single: !several, selected, onToggle: pick, query, onQuery: setQuery,
     placeholder: t('forward.searchChats'),

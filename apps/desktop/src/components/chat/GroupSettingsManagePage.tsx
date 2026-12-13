@@ -52,8 +52,8 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
     void onUpdate({ max_members: next }).then((ok) => { if (!ok) setMaxMembersDraft(String(settings.max_members)) })
   }
 
-  return (
-    <div className={mobile ? 'gg-room-manage' : undefined} style={mobile ? undefined : { display: 'contents' }}>
+  const content = (
+    <>
       <div className="gg-room-manage-section" style={firstSectionLabelStyle}>{t('group.settings.sectionJoin')}</div>
       <div className="gg-room-manage-policy" style={settingsRowStyle}>
         <div>
@@ -100,6 +100,7 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
       <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionAgents')}</div>
       {/* @@@5856 / #5999 agent 数量线(含话题阈值)统一在群设置里管,❌ 回到成员面板。 */}
       <GroupAgentFloodSettings key={chatId} chatId={chatId} scope="group" />
+      {mobile && <GroupAgentFloodSettings key={`${chatId}:topics`} chatId={chatId} scope="topics" />}
 
       <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionExternal')}</div>
       <SettingsNavRow title={t('group.webhooks.title')} testId="group-settings-webhooks" onClick={onOpenWebhooks}
@@ -124,6 +125,7 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
         </div>
       </div>
       {limitInvalid ? <div role="alert" style={limitErrorStyle}>{t('group.settings.memberLimitError')}</div> : null}
-    </div>
+    </>
   )
+  return mobile ? <div className="gg-room-manage">{content}</div> : content
 }

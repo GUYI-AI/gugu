@@ -34,11 +34,26 @@
   font-size: 1rem;
   line-height: 1.5rem;
 }
-[data-phone-message-search] div:has(> [data-testid='global-search-input']) > span {
+[data-phone-message-search] [data-testid='global-search'] > :first-child > div > span:has(> button[aria-label]) {
   min-width: 40px;
   max-width: 46%;
   flex-shrink: 1;
   font-size: .75rem;
   line-height: 1rem;
   font-weight: 500;
+}
+
+[data-phone-message-search] [data-testid='global-search-quick'] button[data-quick] {
+  min-height: 52px;
+  gap: 12px;
+  padding-inline: 16px;
+  font-size: .9375rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+[data-phone-message-search] [data-testid='global-search-quick'] button[data-quick] > span {
+  width: 20px;
+  height: 20px;
+  background: transparent;
+  color: var(--muted-fg);
 }

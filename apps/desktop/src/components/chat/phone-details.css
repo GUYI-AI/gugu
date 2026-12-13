@@ -112,3 +112,90 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] {
+  width: calc(100% - 16px) !important;
+  margin-block-end: 8px;
+  border-radius: 32px !important;
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-picker-source][aria-checked='true'] {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+[data-testid='group-add-members-sheet'][data-sheet-mobile='true'] [data-picker-source][aria-checked='true'] span {
+  color: inherit;
+}
+.gg-room-invite-actions { display: flex; align-items: center; gap: 8px; }
+.gg-room-invite-actions button { min-width: 56px; min-height: 48px; }
+.gg-room-invite-actions svg { width: 20px; height: 20px; }
+[data-phone-details='group'] .gg-room-member-faces {
+  gap: 5px;
+  margin-inline-end: 4px !important;
+  padding-inline-start: 0 !important;
+}
+[data-phone-details='group'] .gg-room-member-face { margin-inline-start: 0 !important; }
+.gg-room-alias-input {
+  field-sizing: fixed;
+  width: min(150px, 42vw);
+  min-height: 42px;
+  padding: 6px 16px !important;
+  border-radius: var(--radius-capsule);
+  text-align: start;
+  background: var(--muted);
+}
+.gg-room-identity .gg-room-name [data-testid='group-name-display'] > :first-child { text-align: center; }
+
+.gg-room-member-actions {
+  width: min(252px, calc(100vw - 24px));
+  padding: 8px;
+  border-radius: 20px;
+  background: var(--card);
+}
+.gg-room-member-actions .gg-menu-item {
+  min-height: 44px;
+  line-height: 1.25rem;
+  font-size: .9375rem;
+  padding-inline: 12px;
+}
+.gg-room-profile-sheet { position: relative; padding: 56px 20px 12px; }
+.gg-room-profile-sheet::before {
+  content: '';
+  position: absolute;
+  width: 36px;
+  height: 4px;
+  inset-block-start: 10px;
+  inset-inline-start: calc(50% - 18px);
+  border-radius: 999px;
+  background: var(--border);
+}
+.gg-room-profile-sheet .gg-room-profile-close {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-end: 16px;
+}
+.gg-room-profile-sheet [data-phone-member-card] .gg-pop-lm {
+  border: 0;
+  padding-block: 24px 12px;
+}
+.gg-room-profile-sheet .gg-pop-lmseg {
+  display: flex;
+  width: auto;
+  padding: 0;
+  margin-block-start: 8px;
+  gap: 6px;
+  background: transparent;
+}
+.gg-room-profile-sheet .gg-pop-lmseg-btn { min-height: 36px; padding-inline: 12px; border-radius: 999px; }
+.gg-room-profile-sheet .gg-pop-lmseg-btn--on { background: var(--fg); color: var(--bg); }
+
+.gg-phone-pick-header { min-height: 64px; }
+.gg-phone-pick-header h3 { font-size: .9375rem; line-height: 1.25rem; }
+.gg-phone-pick-header .gg-icon-btn {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: var(--shadow-lift);
+}
