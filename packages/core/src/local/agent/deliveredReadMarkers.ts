@@ -1,7 +1,7 @@
 import { createBearerSupabaseClient } from '../../cloud/bearerSupabaseClient'
 
 /**
- * The identifiers of one delivered message that an agent has just received into its terminal.
+ * The identifiers of one delivered message the agent's engine has just taken.
  */
 export interface AgentDeliveredMessageRead {
   chatId: string
@@ -10,14 +10,14 @@ export interface AgentDeliveredMessageRead {
 }
 
 /**
- * @@@delivered-read-eager — an agent has "read" a message the instant it is inserted into its terminal
- * (the deliver handler's `sendText` has resolved). Fires `mark_read_on_deliver` EAGERLY — no deferred
- * pending-file queue, no UserPromptSubmit/Stop hook flush. This is the SINGLE read chain, decoupled
- * from the working-status hook (#800).
+ * @@@delivered-read-eager - AN AGENT HAS READ A MESSAGE WHEN ITS ENGINE'S INPUT CHANNEL TOOK IT: THE SESSION'S
+ * `accepted` RECEIPT, THEN `markInboxRowsRead`, THEN THIS. THAT IS THE ONLY READ CHAIN. IT DOES NOT WAIT FOR THE TURN,
+ * FOR A TOOL CALL OR FOR THE WORKING-STATUS HOOK (#800), AND NOTHING THAT DID NOT REACH THE ENGINE GETS TO CALL THIS
+ * JUST TO STOP THE NEXT PULL FROM BRINGING IT BACK. THAT IS A DAMN LIE TO THE SENDER.
  *
- * `mark_read_on_deliver` is gap-safe server-side: it advances the agent's `chat_members.last_read_seq`
- * to this message only if no earlier message from another member is still unread, so it never lies about
- * having read something the agent skipped.
+ * `mark_read_on_deliver` always records this one message as read by the agent (`chat.message_deliveries`). It moves
+ * the agent's `chat_members.last_read_seq` only when no earlier message that woke the agent, or was refused for it,
+ * is still unread, so the watermark never claims a message the agent skipped.
  *
  * A transient RPC failure throws to the caller, which records the accepted delivery as unsettled while
  * preserving chat order. The caller supplies the same live owner token that pulled the row; reading a

@@ -432,18 +432,20 @@ describe('an enqueuing host (session-life)', () => {
     expect(postDisclosure).toHaveBeenCalledOnce()
   })
 
-  it('an unknown outcome is said truthfully, then settled; a retained one is said and stays unread', async () => {
+  it('an unknown outcome is said truthfully, then closed and never read; a retained one is said and stays open', async () => {
     const cloud = cloudWith(1, 2)
     const said: Array<{ reason: string }> = []
-    const marked: string[] = []
-    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
+    const marked: string[] = [], closed: unknown[] = []
+    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason }) }, markRead: async ({ messageId }) => { marked.push(messageId) },
+      closeRows: async (input) => { closed.push(input) } })
     const source = (seq: number) => ({ row: { ...row(seq), chatKind: 'dm', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
       notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: null,
       isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, threadRootId: null, isThreadRoot: false } as AgentInboxUnreadRow })
     await discloseInboxRowsFailed(AGENT, [source(1)], deps, { kind: 'unknown' })
     await discloseInboxRowsFailed(AGENT, [source(2)], deps, { kind: 'retained' })
     expect(said.map((entry) => entry.reason)).toEqual(['outcomeUnknown', 'notAdmitted'])
-    expect(marked).toEqual([row(1).id])
+    expect(marked).toEqual([])
+    expect(closed).toEqual([{ agentUserId: AGENT, messageIds: [row(1).id], reason: 'unknown' }])
   })
 
   // A desktop session agent's rows are read once it accepts them; the turn it then ran failing is that turn's failure.
@@ -493,10 +495,11 @@ describe('an enqueuing host (session-life)', () => {
     // A failed row with no cause to act on (an archive) never reached the agent: said as not delivered.
     await expect(discloseInboxRowsFailed(AGENT, [source(2, false)], deps, { kind: 'failed', cause: { name: 'SessionArchived', message: 'Session is archived' } }))
       .resolves.toEqual({ said: true, reason: 'deliveryRejected' })
-    // An archive that removed the identity: neither the row nor the read marker may land, and the failure still settles.
+    // An archive that removed the identity: neither the row nor the close may land, and the failure still settles.
     const removed = makeDeps(cloud, {
       postDisclosure: async () => { throw new Error('HTTP 403') },
       markRead: async () => { throw new Error('not authorized to mark read') },
+      closeRows: async () => { throw new Error('not authorized to mark the inbox') },
     })
     let marks = 0
     const counting = makeDeps(cloud, { postDisclosure: async () => {}, markRead: async () => { marks += 1 } })

@@ -174,6 +174,8 @@ export interface AgentInboxReaderDeps {
   fetchUnread?: (input: AgentInboxFetchInput) => Promise<AgentInboxUnreadRow[]>
   /** injectable:游标推进(默认 mark_read_on_deliver)。 */
   markRead?: (input: AgentDeliveredMessageRead) => Promise<void>
+  /** Injectable: rows that will never be handed over (default: agent_inbox_mark 'closed'). */
+  closeRows?: (input: InboxRowsClosed) => Promise<void>
   /**
    * Sources the recipient already owns, including terminal failures: left out of every new unit. The value says
    * whether the source is still open (queued / dispatching); a terminal failure is never an assistant read.
@@ -257,7 +259,7 @@ async function fetchUnreadViaRpc(
   input: AgentInboxFetchInput,
   accessToken: string,
 ): Promise<AgentInboxUnreadRow[]> {
-  const rows = (await identityRpc('pull_agent_inbox_v2', {
+  const rows = (await identityRpc('agent_inbox_pull', {
     p_agent_user_id: input.agentUserId,
     p_chat_id: input.chatId ?? null,
     p_after_seq: input.afterSeq ?? null,
@@ -1203,7 +1205,7 @@ export async function markInboxRowsRead(agentUserId: string, sources: readonly A
 
 /**
  * An enqueuing host could not deliver these rows: say so in their chats, as a failed injection does. `final`: the host
- * will never deliver them (their row failed), so once said they are settled on the cursor too, as a turn that failed
+ * will never deliver them (their row failed), so once said they are settled too, as a turn that failed
  * after admission is; otherwise (a start that failed, retried later) they stay unread for that delivery.
  */
 export async function discloseInboxRowsFailed(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps,
@@ -1218,21 +1220,31 @@ export async function discloseInboxRowsFailed(agentUserId: string, sources: read
   if (outcome.kind === 'failed') {
     return discloseBatchFailure(agentUserId, sources, deps, outcome.cause, agentFailureReason(errorText(outcome.cause)) ?? 'deliveryRejected', true)
   }
-  // Handed over, never resent, outcome unknown: said truthfully, then settled. A read marker that cannot land (an identity
-  // removed by the archive may not mark read) was logged and must not stop the unit from settling.
+  // Handed over, never resent, outcome unknown: said truthfully, then closed. A close that cannot land (an identity
+  // removed by the archive may not mark its inbox) was logged and must not stop the unit from settling.
   const said = await discloseBatchFailure(agentUserId, sources, deps, undefined, 'outcomeUnknown')
-  await settleInboxRowsOnCursor(agentUserId, sources, deps).catch((error: unknown) => {
+  await closeInboxRows(agentUserId, sources, deps, 'unknown').catch((error: unknown) => {
     if (isSqliteBusy(error)) throw error
+    log.error({ agentUserId, err: error instanceof Error ? error.message : String(error) }, 'inbox rows with an unknown outcome could not be closed')
   })
   return said
 }
 
+export interface InboxRowsClosed { agentUserId: string; messageIds: readonly string[]; reason: 'unknown' | 'let-go' }
+
 /**
- * These rows will never be handed over (their outcome is unknown, or a person let their failed row go): settled on the
- * cursor, so no later pull hands them over again. Their chats were already told.
+ * THESE ROWS WILL NEVER BE HANDED OVER (THEIR OUTCOME IS UNKNOWN, OR A PERSON LET THEIR FAILED ROW GO). THEY ARE CLOSED,
+ * NOT READ: NO LATER PULL HANDS THEM OVER AGAIN, AND THE SENDER IS NOT TOLD THE AGENT READ WHAT IT NEVER GOT.
+ * Their chats were already told. An App's rows have no read state: its own cursor moves, as before.
  */
-export async function settleInboxRowsOnCursor(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps): Promise<void> {
-  await advanceCursor(agentUserId, sources.map((source) => ({ ...source, envelope: '' })), deps)
+export async function closeInboxRows(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps,
+  reason: InboxRowsClosed['reason']): Promise<void> {
+  const messageIds = sources.filter(source => !source.row.app).map(source => source.row.id)
+  const close = deps.closeRows ?? ((input: InboxRowsClosed) => identityRpc('agent_inbox_mark', {
+    p_agent_user_id: input.agentUserId, p_message_ids: input.messageIds, p_what: 'closed', p_reason: input.reason,
+  }, deps.accessToken).then(() => undefined))
+  if (messageIds.length) await close({ agentUserId, messageIds, reason })
+  await advanceCursor(agentUserId, sources.filter(source => source.row.app).map((source) => ({ ...source, envelope: '' })), deps)
 }
 
 /**
