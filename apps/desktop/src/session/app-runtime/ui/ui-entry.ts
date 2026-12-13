@@ -49,11 +49,17 @@ const svgOf = (name: string) => {
 // ── The context: one read shared by every element, replaced when the host pushes a new one ───────────────────────────
 let current: Promise<Context> | null = null;
 function context(): Promise<Context> {
-  current ??= Promise.resolve()
+  if (current) return current;
+  const reading: Promise<Context> = Promise.resolve()
     .then(() => host()?.getContext?.())
-    .catch(() => undefined)
-    .then((value) => value ?? {});
-  return current;
+    .then((value) => value ?? {}, () => {
+      // This draw can use the fallback. The next one can ask again, unless the host has pushed a newer context.
+      if (current === reading) current = null;
+      return {};
+    });
+  current = reading;
+  void reading.then((value) => { if (current === reading) setTheme(value); });
+  return reading;
 }
 let requestedMembers: { chatId: string; read: Promise<ExtensionMember[]>; members?: ExtensionMember[] } | null = null;
 async function chatMembers(user: string | null): Promise<ExtensionMember[] | undefined> {
@@ -342,7 +348,7 @@ const ELEMENTS: Record<HostElementName, CustomElementConstructor> = {
 function install(): void {
   if (customElements.get('gugu-icon')) return;
   for (const [name, element] of Object.entries(ELEMENTS)) customElements.define(name, element);
-  void context().then(setTheme);
+  void context();
   // The host pushes a new context when the theme, the language or the members change: everything follows.
   host()?.onContextChanged?.((next) => {
     current = Promise.resolve(next ?? {});
