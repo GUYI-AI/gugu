@@ -52,6 +52,8 @@ interface ChatPickSheetProps {
   zIndex?: number | string
   /** As Sheet's: a host that keeps the sheet mounted while it closes, and acts once it has (share intake opens the chat). */
   open?: boolean
+  /** On touch entry, anchor focus on the sheet rather than its first button. */
+  mobileFocusFrame?: boolean
   onClosed?: () => void
 }
 
@@ -110,6 +112,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       desktopWidth={props.sources ? 'min(704px, 100%)' : 'min(480px, 100%)'}
       desktopHeight="min(640px, calc(100dvh - 32px))"
       fullScreenMobile
+      focusFrame={mobile && props.mobileFocusFrame}
       testId={props.testId}
       ariaLabel={props.title}
       zIndex={props.zIndex}

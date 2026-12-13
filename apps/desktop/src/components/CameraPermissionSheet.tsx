@@ -55,6 +55,7 @@ export function CameraPermissionSheet({ onClose }: { onClose: () => void }) {
     <Sheet
       onClose={onClose}
       mobileFitContent
+      focusFrame={mobile}
       desktopWidth="min(360px, 100%)"
       testId="camera-permission-sheet"
       ariaLabel={t('shell.cameraPermission.title')}

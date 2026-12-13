@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { i18n, LocalizationProvider, getLocaleSnapshot, setLocalePreference } from '@/i18n';
@@ -101,7 +101,6 @@ async function preparePhone() {
 }
 async function capture(flow: string) {
   if (!import.meta.env.VITE_PHONE_2694_A_CAPTURE) return;
-  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   await document.fonts.ready;
   await page.screenshot({ path: `__screenshots__/phone-2694-a/${flow}-${innerWidth}x${innerHeight}.png`, animations: 'disabled' });
 }
@@ -113,7 +112,10 @@ it('shows the phone scanner permission sheet with a separate cancel and enable a
   const sheet = document.querySelector('[data-testid=camera-permission-sheet]')!;
   await waitForEntranceSettled(sheet);
   await expect.element(page.getByTestId('camera-permission-sheet')).toBeVisible();
+  await until('the camera sheet focuses the dialog frame', () => document.activeElement === sheet);
   await capture('F03');
+  await userEvent.keyboard('{Tab}');
+  expect(document.activeElement).toBe(sheet.querySelector('.gg-camera-permission-header button'));
   await page.getByRole('button', { name: i18n.t('main:shell.cameraPermission.cancel'), exact: true }).click();
   expect(onClose).toHaveBeenCalledTimes(1);
 });
@@ -158,7 +160,11 @@ it('confirms a phone invite directly on the existing token-gated card', async ()
   const sheet = page.getByTestId('group-join-confirm-dialog');
   const card = sheet.getByTestId('group-invite-card');
   await expect.element(card).toBeVisible();
+  const frame = document.querySelector('[data-testid=group-join-confirm-dialog]')!;
+  await until('the invitation sheet focuses the dialog frame', () => document.activeElement === frame);
   await capture('F14');
+  await userEvent.keyboard('{Tab}');
+  expect(document.activeElement).toBe(frame.querySelector('.gg-group-invite-sheet-header button'));
   await card.getByRole('button', { name: /申请加入/ }).click();
   await expect.element(card).toHaveAttribute('data-state', 'pending');
   expect(inviteRpc.request).toHaveBeenCalledExactlyOnceWith(group.public_id, 'fixture-token');

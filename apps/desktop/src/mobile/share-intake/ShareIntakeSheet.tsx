@@ -94,7 +94,7 @@ export function ShareIntakeSheet({ share, open, onDone, onClosed }: {
   }
 
   return (
-    <ChatPickSheet title={t('shareIntake.title')} testId="share-intake-sheet" open={open} onClosed={onClosed} onClose={() => onDone()}
+    <ChatPickSheet title={t('shareIntake.title')} testId="share-intake-sheet" mobileFocusFrame open={open} onClosed={onClosed} onClose={() => onDone()}
       single sections={pickSections([{ id: 'chats', items: sendable }], query)} selected={new Set()} onToggle={sendTo}
       query={query} onQuery={setQuery} placeholder={t('shareIntake.searchChats')} listHidden={!hasContent}
       empty={typed ? t('shareIntake.noResults') : t('shareIntake.noChats')} actionLabel="" onAction={() => {}}

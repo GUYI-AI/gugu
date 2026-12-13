@@ -60,6 +60,7 @@ export function GroupJoinConfirmDialog({
   onCancel: () => void
 }) {
   const { t } = useTranslation('contacts')
+  const mobile = useMobileShell()
   const groupName = useGroupDisplayName(group)
   // #855 — guard against a double-click double-join (the join RPC's `joining` guard reads a stale
   // closure on concurrent calls, so disable at the button on first confirm).
@@ -70,6 +71,7 @@ export function GroupJoinConfirmDialog({
     <Sheet
       onClose={onCancel}
       desktopWidth="380px"
+      focusFrame={mobile}
       testId={AUTOMATION_TEST_IDS.groupJoinConfirmDialog}
       ariaLabel={t('groupInvite.confirmTitle')}
     >
@@ -233,6 +235,7 @@ export function GroupInviteJoinModal({
       onClose={onClose}
       desktopWidth="380px"
       mobileFitContent
+      focusFrame={mobile}
       testId={mobile ? AUTOMATION_TEST_IDS.groupJoinConfirmDialog : undefined}
       ariaLabel={t('groupInvite.joinTitle')}
     >
