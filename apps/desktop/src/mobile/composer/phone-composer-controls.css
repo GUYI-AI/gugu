@@ -21,7 +21,7 @@
   background: transparent; box-shadow: none; transform: none; transition: none; animation: none;
 }
 .gg-phone-composer-controls-items .gg-phone-composer-control::before { display: none; }
-.gg-phone-composer-control:focus-visible { outline: 2px solid var(--live); outline-offset: -2px; }
+.gg-phone-composer-control:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--live); outline-offset: -2px; }
 .gg-phone-composer-controls-items .gg-phone-composer-control:is([aria-expanded="true"], [aria-pressed="true"], [data-active]) { color: var(--live); }
 .gg-phone-composer-control:is([aria-expanded="true"], [aria-pressed="true"])::after {
   content: ""; position: absolute; z-index: -1; inset: 4px 2px; border-radius: 12px; pointer-events: none;
