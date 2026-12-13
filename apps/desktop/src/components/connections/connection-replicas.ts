@@ -4,8 +4,7 @@ import { ConnectionError } from '@gugu/core/cloud/connections'
 import { rendererChatChannelsClient } from '@/lib/messages/chatChannels'
 import { connectionBridge, connectionRoute } from '@/lib/connectionBridge'
 import { refreshTag, refreshTagOn, replica, useReplica, type Reading } from '@/lib/replica'
-import { isTooOld, libraryHostOf } from '@/session/renderer/features/library/library-host'
-import type { rpc } from '@/session/renderer/lib/ipc'
+import { isTooOld, libraryHostOf, type LibraryIntegrationsRpc } from '@/session/renderer/features/library/library-host'
 import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { connectionNeedsConfirmation } from './connection-application-status'
 import { connectionReadDelay } from '@/lib/connection-read-policy'
@@ -99,12 +98,8 @@ export function useOwnerConnectionsReading(store: ConnectionMetadataStore | unde
   return useReplica(ownerConnections, store?.authorityEpoch ? [store.authorityEpoch, store.deviceId ?? null] : null)
 }
 
-type IntegrationsRpc = typeof rpc.integrations
-type IntegrationList = Awaited<ReturnType<IntegrationsRpc['list']>>
-type ConnectionStatuses = Awaited<ReturnType<IntegrationsRpc['checkAllConnections']>>
-type ConfiguredConnections = Awaited<ReturnType<IntegrationsRpc['checkConfiguredConnections']>>
 type IntegrationAccounts =
-  | { supported: true; accounts: Awaited<ReturnType<IntegrationsRpc['accounts']>> }
+  | { supported: true; accounts: Awaited<ReturnType<LibraryIntegrationsRpc['accounts']>> }
   /** The host is older than accounts per provider (#7240): the detail draws one account. */
   | { supported: false }
 
@@ -112,7 +107,7 @@ export const integrationsCatalog = replica({
   name: 'integrationsCatalog',
   tags: [CONNECTIONS],
   scope: 'device',
-  read: (_owner: string, hostKey: string, locale: string): Promise<IntegrationList> => libraryHostOf(hostKey).integrations.list(locale),
+  read: (_owner: string, hostKey: string, locale: string) => libraryHostOf(hostKey).integrations.list(locale),
   fresh: Infinity,
 })
 
@@ -120,7 +115,7 @@ export const integrationStatuses = replica({
   name: 'integrationStatuses',
   tags: [CONNECTIONS, CONNECTIONS_ON_HOST],
   scope: 'device',
-  read: (_owner: string, hostKey: string): Promise<ConnectionStatuses> => libraryHostOf(hostKey).integrations.checkAllConnections(),
+  read: (_owner: string, hostKey: string) => libraryHostOf(hostKey).integrations.checkAllConnections(),
   fresh: 30_000,
 })
 
@@ -128,7 +123,7 @@ export const configuredConnections = replica({
   name: 'configuredConnections',
   tags: [CONNECTIONS, CONNECTIONS_ON_HOST],
   scope: 'device',
-  read: (_owner: string, hostKey: string): Promise<ConfiguredConnections> => libraryHostOf(hostKey).integrations.checkConfiguredConnections(),
+  read: (_owner: string, hostKey: string) => libraryHostOf(hostKey).integrations.checkConfiguredConnections(),
   fresh: Infinity,
 })
 
