@@ -83,6 +83,8 @@ type ConversationPorts = {
   open: (roster: number) => Promise<{ ev: number; room: RoomVersions }>
   /** The newest roster version the account has of it, with the window closed too and across a sign-in (rosterVersion). */
   floor?: () => number
+  /** Settles once the account's store is open, so `floor` says what it holds (its rosters restored, its events bound). */
+  ready?: () => Promise<unknown>
   /** Land events from just after `from` through `to`, gapless, in order. */
   land: (span: { from: number; to: number; events: readonly NumberedEvent[] }) => Promise<void>
   /** The numbered events after `ev` (events_since); `truncated` when there are more than it gives. */
@@ -175,6 +177,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
 
   const open = async () => {
     answering = true
+    await ports.ready?.()
     // @@@roster-floor - an answer is taken only as of a roster no older than any this line applied or heard and could not
     // apply, nor any the account has of it (its roster cell: what an earlier line, the head channel or a stored read had).
     const atLeast = Math.max(rooms?.roster ?? -1, lacking, ports.floor?.() ?? -1)

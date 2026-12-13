@@ -1289,6 +1289,50 @@ describe('roster deltas keep the rings current with no read', () => {
     } finally { for (const one of answers) one.resolve({}); heard(); unbind(); g.harness.cleanup(); readSeqs.mockReset() }
   })
 
+  // The floor is asked once the account's store is open, before the request goes: at a cold start (a line attached before
+  // the store opened) and while its opening fails and is retried, the stored roster version is already the floor.
+  it.each(['cold start', 'store opening failed once'])('the first open after a %s takes no answer older than the stored roster', async mode => {
+    const { bindRosters } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+    const id = 'q-store-floor-' + mode.split(' ')[0]
+    list.rows = [{ ...chatA, id, kind: 'group' }]
+    messagesByChat = { [id]: [mine('m2', id, 2), mine('m3', id, 3)] }
+    network.resolve()
+    let unbind = () => {}
+    // Opening the store makes the account's list, which restores its stored rosters (here: this room at v1).
+    const opened = () => { unbind = bindRosters('user1', { failed: () => false, get: () => undefined, look: () => () => undefined, read: async () => null,
+      stop: () => undefined, version: chatId => chatId === id ? 1 : -1 }); return repository }
+    const store = deferred<void>()
+    let tries = 0
+    openImRepositoryMock.mockReset().mockImplementation(async () => {
+      tries += 1
+      if (mode === 'cold start') { await store.promise; return opened() }
+      if (tries === 1) throw new Error('store busy')
+      return opened()
+    })
+    const answers: Array<ReturnType<typeof deferred<Record<string, number>>>> = []
+    readSeqs.mockReset().mockImplementation(async chatId => { if (chatId !== id) return {}; const next = deferred<Record<string, number>>(); answers.push(next); return next.promise })
+    joinSeqs.mockReset().mockImplementation((chatId): Record<string, number> => chatId === id && rosterV.current > 0 ? { c: 2 } : {})
+    const harness = createReactHarness()
+    await renderWithAppProviders(harness, createElement(ChatProvider, null, createElement(Probe), createElement(Selector)), { auth: { id: 'user1' } })
+    try {
+      await act(async () => { select(id) }) // the line is attached before the store is open
+      rosterV.current = 0 // a replica behind the stored roster
+      if (mode === 'cold start') await act(async () => { store.resolve(); await store.promise })
+      await vi.waitFor(() => expect(answers).toHaveLength(1), { timeout: 4_000 })
+      await act(async () => { answers[0]!.resolve({ a: 3, b: 3 }); await answers[0]!.promise })
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+      expect(isConversationCurrent('user1', id)).toBe(false)
+      for (const frame of framesOf(id)) expect(frame.memberReadSeqs).not.toEqual({ a: 3, b: 3 }) // the v0 answer not drawn
+      if (mode !== 'cold start') return // its retry is the clock's, as any other's (the cases above)
+      rosterV.current = 1
+      freshLink() // this harness's unrelated replica reads fail their network and park the clock; the link is back
+      await vi.waitFor(() => expect(answers).toHaveLength(2), { timeout: 4_000 })
+      await act(async () => { answers[1]!.resolve({ a: 3, b: 3, c: 0 }); await conversationOpened('user1', id) })
+      await vi.waitFor(() => expect(sharedAccess.read(id).memberReadSeqs).toEqual({ a: 3, b: 3, c: 0 }), WAIT)
+      for (const frame of framesOf(id)) expect(frame.memberReadSeqs).not.toEqual({ a: 3, b: 3 }) // the v0 answer never drawn
+    } finally { store.resolve(); for (const one of answers) one.resolve({}); unbind(); harness.cleanup(); readSeqs.mockReset() }
+  })
+
   it('a window opened again draws its last rings at once, newcomers still out of old messages', async () => {
     const id = 'delta-warm'
     const g = await opened(id, [mine('m2', id, 2)], { a: 2, b: 1 })

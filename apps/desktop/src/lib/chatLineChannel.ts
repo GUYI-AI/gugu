@@ -38,6 +38,8 @@ type ChatLine = MemberReadSeqsStore & {
   noteCommittedMessages: (chatId: string, messages: readonly MessageItem[]) => void
   /** Paint what is stored, then open the conversation (open_chat); resolves with what it answered. */
   open: () => Promise<OpenedConversation>
+  /** The account's store is open: what it knows of the room (its roster version) is there to ask. */
+  ready?: () => Promise<unknown>
   /** The line could not be kept current (a read failed, or a payload broke the contract). */
   failed: (error: unknown) => void
   /** Its channel stands and everything before that is here (@@@current). */
@@ -106,6 +108,7 @@ export function attachChatLine(line: ChatLine, at: ConversationConnection = conn
     },
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
     floor: () => rosterVersion(userId, chatId),
+    ready: line.ready,
     read,
     room: (kind: RoomKind, v: number, seats?: readonly RosterSeat[], covered?: true) => {
       // Who sits in it decides whose read rings count (@@@roster-delta): its seats change them now; without them the

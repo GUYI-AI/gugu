@@ -329,7 +329,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       unreadNavigationRef.current?.finishChatOpen(chatId, error)
     }
     const stop = attachChatLine({
-      userId, chatId, noteCommittedMessages: inView, current: () => inView(chatId), threadRootId: () => cache.view(chatId).activeThreadRootId,
+      userId, chatId, ready: getImRepository, noteCommittedMessages: inView, current: () => inView(chatId), threadRootId: () => cache.view(chatId).activeThreadRootId,
       setThreadMessages: (update) => setThreadMessagesFor(chatId, update), ...memberReadPorts(chatId),
       open: () => trackMessageRead(chatId, openMessageWindow(chatId, { current: () => !cancelled,
         painted: () => cache.patchView(chatId, { loading: false }), ready: () => ready() })),
