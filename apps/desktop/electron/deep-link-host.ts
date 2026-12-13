@@ -11,12 +11,12 @@ import { createLogger } from './lib/logger'
 type EmdashLinkOpener = Pick<typeof import('./sessionpage/emdash-main-bridge'), 'openEmdashLink'>
 
 /** Read the window and bridge on demand; both can be replaced by the host. */
-export interface DeepLinkHostDeps {
+interface DeepLinkHostDeps {
   state: Readonly<{ mainWindow: BrowserWindow | null; emdashBridge: EmdashLinkOpener | null }>
   focusMainWindow: () => void
 }
 
-export interface DeepLinkHost {
+interface DeepLinkHost {
   GUGU_LINK_SCHEME: string
   openedLinks: OpenedLinkMailbox
   flushPendingGuguLinks: () => void
