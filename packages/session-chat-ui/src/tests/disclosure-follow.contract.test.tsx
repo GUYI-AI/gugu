@@ -22,14 +22,14 @@ const delivery = (id: string) => say(id, 'user',
 const done = (id: string, items: unknown[]): TranscriptTurn => ({ id, seq: 0, initiator: 'user', outcome: { kind: 'done' }, startedAt: Date.now() - 200_000, items } as TranscriptTurn);
 const shell = (id: string, command: string) => ({ kind: 'execute-tool-call', id, seq: 0, toolCallId: id, toolName: 'Bash', title: 'Run', command, status: 'done' });
 
-function mount({ commands = 3, received = 2, height = 520, reply = 'All green.' } = {}) {
+function mount({ commands = 3, received = 2, height = 520, reply = 'All green.', plan = 'Checking.' } = {}) {
   const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', agentConversation: true, userGutter: 72 },
     actor: id => id === peer ? { id, type: 'agent', name: 'd3' } : null,
     selfIdentity: () => ({ userId: me, displayName: 'Owner', guguNumber: null }), chatName: () => 'gugu', chatKind: () => 'group' });
   const state = createChatState(context);
   state.transcript.history.seed([
     ...Array.from({ length: 6 }, (_, i) => done(`filler-${i}`, [say(`fq-${i}`, 'user', `Question ${i}`), say(`fa-${i}`, 'assistant', `Answer ${i}`)])),
-    done('work', [say('ask', 'user', 'Check the build'), say('plan', 'assistant', 'Checking.'),
+    done('work', [say('ask', 'user', 'Check the build'), say('plan', 'assistant', plan),
       shell('sh-1', `grep -rn needle ${'packages/session-chat-ui/src/components/rows/'.repeat(6)}`),
       ...Array.from({ length: commands - 1 }, (_, i) => shell(`sh-${i + 2}`, `cat file-${i + 2}.txt`)),
       say('reply', 'assistant', reply)]),
@@ -65,6 +65,29 @@ const disclosures: [string, string, string[]][] = [
   ['received messages', '[data-agent-activity]', []],
 ];
 
+const ENVELOPE = (body: string) => `<gugu_delivery route="scheduled" from="Alice" from_id="user:alice" chat="7" chat_kind="group" msg="msg:m-1" at="2026-09-03 12:00">
+  <reply_to msg="msg:quoted" from_id="user:bob" from="Bob"><![CDATA[the earlier plan]]></reply_to>
+  <![CDATA[${body}]]>
+</gugu_delivery>`;
+
+/** A delivery card in the classic layout (a scheduled one draws its source header), details folded under the header. */
+function mountDelivery(height: number) {
+  const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double' } });
+  const state = createChatState(context);
+  state.transcript.history.seed([
+    ...Array.from({ length: 6 }, (_, i) => done(`filler-${i}`, [say(`fq-${i}`, 'user', `Question ${i}`), say(`fa-${i}`, 'assistant', `Answer ${i}`)])),
+    done('delivered', [say('d1', 'user', ENVELOPE('Please review the auth refactor before merging.')), say('d1-reply', 'assistant', 'On it.')]),
+  ]);
+  const host = document.body.appendChild(document.createElement('div'));
+  host.style.cssText = `position:fixed;inset:0;width:800px;height:${height}px`;
+  const view = createChatView({ context, state, parent: host });
+  dispose.push(() => { view.dispose(); state.dispose(); context.dispose(); host.remove(); });
+  const outer = () => host.querySelector<HTMLElement>('[data-chat-scroll]')!;
+  const settle = () => untilStable('scroll settles', () => [outer().scrollHeight, outer().scrollTop]);
+  return { host, state, outer, settle, bottom: async () => { view.scrollToBottom(); await settle(); },
+    gap: () => outer().scrollHeight - outer().clientHeight - outer().scrollTop };
+}
+
 describe('disclosures while following the conversation', () => {
   it.each(disclosures)('keeps following through opening and closing the %s while its header stays in view', async (_, selector, opened) => {
     const m = mount();
@@ -87,6 +110,9 @@ describe('disclosures while following the conversation', () => {
   it.each([
     ['finished turn summary', '[data-conversation-process="work:process"]', [], { height: 300 }],
     ['grouped shell commands', '[data-slot="tool-run"]', ['[data-conversation-process="work:process"]'], { commands: 30, height: 300 }],
+    ['one step', '[data-conversation-step="sh-1"]', ['[data-conversation-process="work:process"]', '[data-slot="tool-run"]'], { height: 320 }],
+    ['narration', '[data-conversation-narration="plan"]', ['[data-conversation-process="work:process"]'],
+      { height: 320, plan: `Checking. ${'An intermediate explanation with enough detail to wrap. '.repeat(18)}` }],
     ['received messages', '[data-agent-activity]', [], { received: 20 }],
   ] as const)('pins the %s at its header when opening them would push it above the view', async (_, selector, opened, size) => {
     const m = mount(size);
@@ -99,8 +125,44 @@ describe('disclosures while following the conversation', () => {
     const before = top();
     await click(m, selector);
     expect(m.state.scroll.get().kind).toBe('anchor');
-    expect(Math.abs(top() - before)).toBeLessThanOrEqual(1);
+    // Where it was, or whole at the top edge when that edge already cut it.
+    expect(Math.abs(top() - Math.max(before, m.outer().getBoundingClientRect().top))).toBeLessThanOrEqual(1);
     expect(m.gap()).toBeGreaterThan(1);
+  });
+
+  it('pins a header the top edge already cuts with the whole header in view', async () => {
+    const m = mount();
+    const process = '[data-conversation-process="work:process"]';
+    await until('process mounted', () => !!button(m.host, process));
+    await m.bottom();
+    const top = () => button(m.host, process)!.getBoundingClientRect().top - m.outer().getBoundingClientRect().top;
+    // Shorten the view until the top edge cuts a few pixels off the header, still at the bottom.
+    m.host.style.height = `${520 - top() - 6}px`;
+    await m.bottom();
+    expect(m.state.scroll.get().kind).toBe('tail');
+    expect(top()).toBeLessThan(0);
+    await click(m, process);
+    expect(m.state.scroll.get().kind).toBe('anchor');
+    expect(top()).toBeGreaterThanOrEqual(0);
+  });
+
+  it.each([['header low in the view', 'tail'], ['header near the top', 'anchor']] as const)('opens delivery details with the %s and ends %s', async (place, kind) => {
+    const m = mountDelivery(520);
+    const toggle = () => m.host.querySelector<HTMLElement>('[data-delivery-card="d1"] [data-collapse-id]');
+    await until('delivery mounted', () => !!toggle());
+    await m.bottom();
+    const top = () => toggle()!.getBoundingClientRect().top - m.outer().getBoundingClientRect().top;
+    // Near the top: shorten the view until the header sits just below its top edge, still at the bottom.
+    if (place === 'header near the top') m.host.style.height = `${520 - top() + 20}px`;
+    await m.bottom();
+    expect(m.state.scroll.get().kind).toBe('tail');
+    const before = top();
+    toggle()!.click();
+    await until('details open', () => toggle()?.getAttribute('aria-expanded') === 'true');
+    await m.settle();
+    expect(m.state.scroll.get().kind).toBe(kind);
+    if (kind === 'tail') expect(m.gap()).toBeLessThanOrEqual(1);
+    else expect(Math.abs(top() - before)).toBeLessThanOrEqual(1);
   });
 
   it('keeps following when closing details whose header is already above the view', async () => {

@@ -80,6 +80,34 @@ describe('running process native scrolling', () => {
     expect(gap()).toBeLessThanOrEqual(1);
   });
 
+  it('pins live steps whose header opening would push out of a short view, and later text leaves the reader there', async () => {
+    const { host, state, set } = mount();
+    host.style.height = '340px';
+    const button = () => host.querySelector<HTMLButtonElement>('[data-conversation-process][data-live="true"]')!;
+    const outer = host.querySelector<HTMLElement>('[data-chat-scroll]')!;
+    const settle = () => untilStable('outer scroll settles', () => [outer.scrollHeight, outer.scrollTop]);
+    const top = () => button().getBoundingClientRect().top - outer.getBoundingClientRect().top;
+    set(14);
+    await until('live steps open', () => button()?.getAttribute('aria-expanded') === 'true' && outer.scrollTop > 0);
+    await settle();
+    button().click();
+    await until('steps closed', () => button()?.getAttribute('aria-expanded') === 'false');
+    await settle();
+    expect(state.scroll.get().kind).toBe('tail');
+    button().click();
+    await until('steps opened', () => button()?.getAttribute('aria-expanded') === 'true');
+    await settle();
+    expect(state.scroll.get().kind).toBe('anchor');
+    const pinned = top();
+    expect(pinned).toBeGreaterThanOrEqual(0);
+    const before = outer.scrollHeight;
+    set(14, true);
+    await until('reply grows below', () => outer.scrollHeight > before);
+    await settle();
+    expect(state.scroll.get().kind).toBe('anchor');
+    expect(Math.abs(top() - pinned)).toBeLessThanOrEqual(1);
+  });
+
   it('pins the clicked row when following is disabled', async () => {
     const { host, state, set } = mount(false);
     set(14);
