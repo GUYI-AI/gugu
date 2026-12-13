@@ -92,13 +92,27 @@ describe('the handle tells a lost connection from other failures', () => {
     expect(open).toHaveBeenCalledTimes(2)
   })
 
-  it.each([['error'], ['abort']] as const)('a request or transaction %s with the server lost ends the connection', async (type) => {
-    const { dbs, open, handle } = handleOver()
-    await handle.get()
-    bubbled(dbs[0], type, serverLost())
-    await handle.get()
-    expect(open).toHaveBeenCalledTimes(2)
-  })
+  // WebKit's two fixed loss errors: the server connection lost, and the network process gone.
+  const losses = [serverLost(), new DOMException('An internal error was encountered in the Indexed Database server', 'UnknownError')]
+  it.each(losses.flatMap(error => (['error', 'abort'] as const).map(type => [type, error.message, error] as const)))(
+    'a request or transaction %s with "%s" ends the connection', async (type, _message, error) => {
+      const { dbs, open, handle } = handleOver()
+      await handle.get()
+      bubbled(dbs[0], type, error)
+      await handle.get()
+      expect(open).toHaveBeenCalledTimes(2)
+    })
+
+  it.each(losses.map(error => [error.message, error] as const))(
+    'a request failed by its transaction aborting with "%s" ends the connection', async (_message, error) => {
+      const { dbs, open, handle } = handleOver()
+      await handle.get()
+      // The pending request's own error is AbortError; the loss is on its transaction, whose abort event comes later.
+      const request = Object.assign(new EventTarget(), { error: new DOMException('aborted', 'AbortError'), transaction: { error } })
+      dbs[0].dispatchEvent(Object.defineProperty(new Event('error'), 'target', { value: request }))
+      await handle.get()
+      expect(open).toHaveBeenCalledTimes(2)
+    })
 
   it('WebKit\'s own error at the connection ends it, without a close', async () => {
     const { dbs, open, handle } = handleOver()

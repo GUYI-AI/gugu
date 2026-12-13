@@ -1,10 +1,12 @@
 // @@@idb-connection-lost - WebKit's storage process can go away under an open connection (iOS reclaims it while the
 // app is in the background). The connection is dead from then on, and WebKit does not always deliver `close`: what the
 // page sees is `transaction()` throwing InvalidStateError (the connection is closing), or a request or transaction
-// failing with this UnknownError. Any of these ends the connection; other request errors (an expired transaction, a
-// constraint) do not.
-const SERVER_LOST = 'Connection to Indexed Database server lost'
-const isServerLost = (error: unknown) => error instanceof Error && error.name === 'UnknownError' && error.message.includes(SERVER_LOST)
+// failing with one of WebKit's two fixed loss errors (IDBError serverConnectionLostError, and the one
+// WebIDBConnectionToServer::connectionToServerLost passes when the network process goes). Any of these ends the
+// connection; other request errors (an expired transaction, a constraint, any other UnknownError) do not.
+const SERVER_LOST = ['Connection to Indexed Database server lost. Refresh the page to try again',
+  'An internal error was encountered in the Indexed Database server']
+const isServerLost = (error: unknown) => error instanceof Error && error.name === 'UnknownError' && SERVER_LOST.includes(error.message)
 
 /** Own a reusable handle, including the browser's lost-connection lifecycle. */
 export function createIndexedDbHandle(open: () => Promise<IDBDatabase>) {
@@ -18,9 +20,15 @@ export function createIndexedDbHandle(open: () => Promise<IDBDatabase>) {
   const watch = (db: IDBDatabase): IDBDatabase => {
     const lost = () => { if (current?.db === db) current = null }
     db.addEventListener('close', lost)
-    // Request errors and aborts bubble to the connection; WebKit also fires its own error at the connection on loss.
-    db.addEventListener('error', event => { if (event.target === db || isServerLost((event.target as IDBRequest).error)) lost() })
-    db.addEventListener('abort', event => { if (isServerLost((event.target as IDBTransaction).error)) lost() })
+    // Request errors and aborts reach the connection; WebKit also fires its own error at the connection on loss. Captured,
+    // so the connection is dropped before the store's own handler rejects and its caller tries the next operation. An
+    // aborting transaction fails its pending requests (AbortError) before its own abort event: their error events carry
+    // the loss in the transaction's error.
+    db.addEventListener('error', event => {
+      const target = event.target as IDBRequest
+      if (target === (db as unknown) || isServerLost(target.error) || isServerLost(target.transaction?.error)) lost()
+    }, { capture: true })
+    db.addEventListener('abort', event => { if (isServerLost((event.target as IDBTransaction).error)) lost() }, { capture: true })
     const transaction: IDBDatabase['transaction'] = (...args) => {
       try { return db.transaction(...args) } catch (error) {
         // The handle never hands out a connection in an upgrade, so InvalidStateError here means it is closing.
