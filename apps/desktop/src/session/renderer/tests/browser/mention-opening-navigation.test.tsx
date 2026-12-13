@@ -183,6 +183,46 @@ it.each([1100,375])('a later count that includes the mention read at the bottom 
   expect(pill()).toBeNull()
 })
 
+// The × ends the opening's mentions, not the opening: mentions landing after it, off screen, still bring the pill back,
+// counting only them, and the panel mounted again in the same opening does not bring the dismissed ones back. Entering
+// again is another opening (juma4's P0 on #5453).
+it.each([1100,375])('mentions landing after the × still show the pill, without the dismissed ones, at %i', async width=>{
+  const {entry,show,list,nav}=await open(width,2,21)
+  expect(pill()?.textContent).toContain('2 mentions')
+  await page.getByRole('button',{name:/dismiss/i}).click()
+  await settled()
+  expect(pill()).toBeNull()
+  await show()
+  expect(viewport()).toBeNull()
+  await show(entry)
+  await until('the panel is back',()=>!!rect(40))
+  await settled()
+  expect(pill()).toBeNull()
+  await until('scrolled away from the bottom',()=>{viewport().scrollTop=0;return !sees(40)})
+  await settled()
+  const labels=new Set<string>()
+  const watch=new MutationObserver(()=>labels.add(pill()?.textContent ?? ''))
+  watch.observe(harness.container,{subtree:true,childList:true,characterData:true})
+  cleanups.push(()=>watch.disconnect())
+  const landed=[41,42].map(seq=>message({id:`m${seq}`,seq,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:`Message ${seq}.`,to_user_ids:[who]}))
+  announceLiveCalls([{chatId:'group',seq:41},{chatId:'group',seq:42}])
+  await show(entry,[...list,...landed])
+  await until('the pill is back',()=>!!pill())
+  await settled()
+  expect(pill()?.textContent).toContain('↓')
+  expect(pill()?.textContent).toContain('2 mentions')
+  expect([...labels].filter(label=>/[34] mentions/.test(label))).toEqual([])
+  // m41 and m42 are neighbours: reaching m41 may show both.
+  await clickTo(41)
+  if(pill()) await clickTo(42)
+  expect(pill()).toBeNull()
+  expect(sees(7)).toBe(false)
+  await show()
+  await act(async()=>nav().beginChatOpen('group'))
+  await show(nav().entryFor('group'))
+  await until('the next opening counts its mentions',()=>!!pill()?.textContent?.includes('2 mentions'))
+})
+
 // A whisper naming me in the group raises the row's calls but not the group's tail. Read as it lands, it is never shown,
 // neither then nor after the next public message (Dot's review).
 it.each([1100,375])('a whisper naming me, read at the bottom, never adds to the pill at %i', async width=>{
@@ -451,6 +491,7 @@ const pagedRows = Array.from({length:69}, (_,i)=>message({
 }))
 const tailGap = () => viewport().scrollHeight - viewport().clientHeight - viewport().scrollTop
 
+let pagedOpenings=0
 async function openPagedMentions() {
   await page.viewport(1280,900)
   harness=createReactHarness()
@@ -471,9 +512,11 @@ async function openPagedMentions() {
   }
   vi.mocked(readNextCalls).mockImplementation(async(_,after)=>pagedMentions.filter(n=>n>after).slice(0,20))
   const consume=vi.fn()
-  const unreadEntry:CapturedUnreadEntry={chatId:'group',calls:25,generation:1,
+  // An opening of its own: a generation no opening of another test has.
+  const generation=10000+(++pagedOpenings)
+  const unreadEntry:CapturedUnreadEntry={chatId:'group',calls:25,generation,
     locator:{message_id:'m20',message_seq:20,first_call:first},consume}
-  await renderWithAppProviders(harness,<Content/>,{chat:{chats:[group],activeChat:group,activeChatId:'group',unreadEntry,unreadOpening:{chatId:'group',generation:1,readThrough:first.seq-1}}})
+  await renderWithAppProviders(harness,<Content/>,{chat:{chats:[group],activeChat:group,activeChatId:'group',unreadEntry,unreadOpening:{chatId:'group',generation,readThrough:first.seq-1}}})
   await until('the opening mention pill is present',()=>!!pill() && !!rect(40))
   await settled()
   return {fetchPage,history,release,consume}

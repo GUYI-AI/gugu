@@ -37,6 +37,10 @@ type Input = MentionJumpScope & {
  */
 export type MentionPill = { count: number | null; below: boolean; busy: boolean; onJump: () => void; onDismiss: () => void }
 
+/** The cursor of each conversation's latest opening, kept while its panel is unmounted (@@@call-stop-cursor). */
+const openingCursors = new Map<string, CallStopCursor>()
+const noOpening: ConversationOpening = { chatId: '', generation: 0, readThrough: null }
+
 /**
  * The calls of one opening of a conversation, stepped through from the 「↑ New messages」 pill (@@@call-stop-cursor): the
  * server's calls after what the list had read as it opened (@@@opening-calls), and the ones that land while it is
@@ -56,12 +60,16 @@ export function useMentionJump(input: Input) {
   presentedRef.current = presented
 
   // Another conversation starts empty; each opening starts from what the list had read as it opened. The stops outlive
-  // the entry: the pill's first unread consumes it once seen.
+  // the entry: the pill's first unread consumes it once seen. The panel mounted again in the same opening takes the
+  // opening's cursor back (what was seen, the ×); entering again is a new generation and starts afresh.
+  const { chatId: openingChat, generation, readThrough } = conversationOpening && conversationOpening.chatId === chatId ? conversationOpening : noOpening
   useEffect(() => { setCursor(chatId ? startCallStops(chatId, null) : null) }, [chatId])
   useEffect(() => {
-    if (!conversationOpening || conversationOpening.chatId !== chatId) return
-    setCursor(startCallStops(conversationOpening.chatId, conversationOpening.readThrough, conversationOpening.generation))
-  }, [conversationOpening, chatId])
+    if (!openingChat) return
+    const kept = openingCursors.get(openingChat)
+    setCursor(kept && kept.generation === generation ? kept : startCallStops(openingChat, readThrough, generation))
+  }, [openingChat, generation, readThrough])
+  useEffect(() => { if (cursor && cursor.generation) openingCursors.set(cursor.chatId, cursor) }, [cursor])
   // A render can come before the effects above catch up with another conversation or a new opening: it neither asks for
   // nor draws anything of the one before.
   const current = !!cursor && cursor.chatId === chatId && (!conversationOpening || conversationOpening.chatId !== chatId || conversationOpening.generation === cursor.generation)
@@ -73,8 +81,9 @@ export function useMentionJump(input: Input) {
     setCursor(current => current && withLiveCalls(current, calls))
   }), [isAtBottomRef])
 
+  // × ends this opening's stops, not the opening: the cursor keeps its generation, so calls landing after it still count.
   const dismiss = useCallback(() => {
-    setCursor(current => current && startCallStops(current.chatId, null))
+    setCursor(current => current && startCallStops(current.chatId, null, current.generation))
     entry?.consume()
   }, [entry])
 

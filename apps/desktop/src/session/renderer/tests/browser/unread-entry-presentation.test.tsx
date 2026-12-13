@@ -11,20 +11,23 @@ import '@/styles/tokens.css'
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
-// The server's calls of an opening with a mention: m7 only.
-vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 99, readNextCalls: vi.fn(async (_chatId: string, after: number) => [7].filter(seq => seq > after)) }))
+// The server's calls of the opening: none for a plain unread entry, m7 for the opening with a mention.
+const server = vi.hoisted(() => ({ calls: [] as number[] }))
+vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 99, readNextCalls: vi.fn(async (_chatId: string, after: number) => server.calls.filter(seq => seq > after)) }))
 
 // The 「↑ 新消息」 entry belongs to one opening, and the opening ends on the surface that presents it. On the desktop a group
 // is a block of the session page: opening another group from the sidebar closes the block while the account's own observer of
 // the first group lives on, so nothing but the presenting surface knows the reader left (the entry used to come back on return).
 let harness: ReturnType<typeof createReactHarness> | undefined
-afterEach(() => { harness?.cleanup(); harness = undefined })
+afterEach(() => { harness?.cleanup(); harness = undefined; server.calls = [] })
 
 const group = chat({ id: 'group', kind: 'group', name: 'Group', ...unread(0), next_message_seq: 41 })
 const messages = Array.from({ length: 40 }, (_, i) => message({ id: `m${i + 1}`, seq: i + 1, chat_id: 'group', sender_user_id: 'sender',
   created_at: '2026-11-19T08:00:00Z', content: `Message ${i + 1}. ${'A long line in a busy group. '.repeat(i % 4 + 1)}` }))
+// Each entry is an opening of its own: a generation no other test's opening has.
+let generations = 0
 const entryOf = (consume: () => void): CapturedUnreadEntry => ({ chatId: 'group', consume, locator: {
-  message_id: 'm1', message_seq: 1, first_call: null }, calls: 0, generation: 1 })
+  message_id: 'm1', message_seq: 1, first_call: null }, calls: 0, generation: ++generations })
 const pill = () => harness!.container.querySelector('[data-unread-above]')
 const settled = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
 
@@ -44,6 +47,7 @@ it.each([
   await present(entry)
   await until('the first unread is above the landed tail and the pill shows', () => !!pill())
   await settled()
+  expect(harness.container.querySelector('[data-unread-mention]')).toBeNull()
   expect(consume).not.toHaveBeenCalled()
   await present(entry, view)
   await until('leaving the conversation consumes the entry', () => consume.mock.calls.length > 0)
@@ -64,6 +68,7 @@ it.each([1100, 375])('points to an unmounted mention above, then clears its coun
   await page.viewport(width, 700)
   harness = createReactHarness()
   const call = { message_id: 'm7', seq: 7 }
+  server.calls = [7]
   const entry = { ...entryOf(vi.fn()), calls: 1, locator: { message_id: call.message_id, message_seq: call.seq, first_call: call } }
   await present(entry, { mobile: width === 375 })
   const viewport = harness.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
