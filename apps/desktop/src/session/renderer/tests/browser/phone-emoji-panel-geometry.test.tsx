@@ -47,7 +47,7 @@ async function mount(width: number, theme: string, recentCount = 5, height = 296
   const close = vi.fn()
   const render = async (height: number) => act(async () => root!.render(<LocalizationProvider>
     <PhoneComposerPanel id="emoji-geometry" onClose={close} height={height} occupied={0}>
-      <ComposerExpressionPicker accountId={account} shelfUserId={account} canStage mobile inFlow measuredSlot onClose={close} onEmoji={pick} onSticker={async () => false} />
+      <ComposerExpressionPicker accountId={account} shelfUserId={account} canStage mobile onClose={close} onEmoji={pick} onSticker={async () => false} />
     </PhoneComposerPanel>
   </LocalizationProvider>))
   await render(height)
