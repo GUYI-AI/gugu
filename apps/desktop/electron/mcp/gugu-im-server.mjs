@@ -1793,9 +1793,12 @@ async function handleMessage(args, deps) {
           throw new Error('message_send: reply_to_message_id in an exact DM must belong to this chat and its unique peer')
         }
       }
-      // A reply in a group addresses the author of the message it replies to, as in a DM (owner 11-16, msg:db712725);
+      const isGroupOrTopic = kind === 'group' || kind === 'topic'
+      // Group and ordinary topic replies address the author by default (owner 11-16, msg:db712725).
+      // Explicit topic privacy changes must not infer a whisper recipient or create a new public call.
       // `to_user_ids: []` addresses no one. A reply to the agent's own message is left to the database.
-      if (kind === 'group' && isReply && !toUserIds?.length && !addressesNoOneExplicitly
+      const defaultToAuthor = kind === 'group' || (kind === 'topic' && args.whisper === undefined)
+      if (defaultToAuthor && isReply && !toUserIds?.length && !addressesNoOneExplicitly
         && source.sender_user_id && source.sender_user_id !== deps.context.agentId) {
         toUserIds = [String(source.sender_user_id)]
         row.to_user_ids = toUserIds
@@ -1807,7 +1810,6 @@ async function handleMessage(args, deps) {
       const addressesNobody = !toUserIds?.length && !isReply
       // @@@5856 话题与群同样是「场所」,这道闸在话题里**更**重要:群里 @ 失败只是不响,
       // 话题里 @ 失败是那个人**根本没进来**(join_topic_participants 只认 to_user_ids)。
-      const isGroupOrTopic = kind === 'group' || kind === 'topic'
       if (isGroupOrTopic && (addressesNobody || toUserIds?.length || String(args.text ?? '').includes('@'))) {
         const bodyAddresses = addressMentionSpans(args.text)
         // The addressability gate also admits source-group recipients not yet in a topic. Resolve their

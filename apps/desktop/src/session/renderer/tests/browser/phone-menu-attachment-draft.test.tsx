@@ -162,67 +162,10 @@ async function cameraFixture() {
   return new File([await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))], 'camera.png', { type: 'image/png' })
 }
 
-// A photo goes compressed by default. One "Original" beside the draft's photos switches all of them; the attach panel has
-// none, and a tile carries only its remove ×.
-it('Original stands beside the draft\'s photos, takes no extra row, and switches every photo', async () => {
-  const view = vi.fn<(request: ImageViewerRequest) => void>()
-  const unregister = registerImageViewerHost(view)
-  try {
-    await mount(<ChatMessageComposer chatId="attachment-quality-image" isGroupChat onSend={vi.fn(async () => {})} />)
-    const photo = await cameraFixture()
-    const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
-    const choose = async (file: File) => act(async () => {
-      const transfer = new DataTransfer()
-      transfer.items.add(file)
-      picker.files = transfer.files
-      picker.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    const open = async () => {
-      await vi.waitFor(() => expect(harness!.container.querySelector('[data-phone-attachment]')).not.toBeNull())
-      await act(async () => harness!.container.querySelector<HTMLButtonElement>('[data-phone-attachment]')!.click())
-    }
-    const original = page.getByTestId('chat-composer-original')
-    const titles = () => [...tiles()].map(tile => tile.getAttribute('title'))
-    await open()
-    await expect.element(page.getByTestId('chat-composer-attach-photos')).toBeVisible()
-    await expect.element(page.getByText('原图')).not.toBeInTheDocument()
-    await choose(photo)
-    await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.jpg')]), { timeout: 10000 })
-    await expect.element(original).toHaveAttribute('aria-pressed', 'false')
-    expect(original.element().getBoundingClientRect().top).toBe(tiles()[0]!.getBoundingClientRect().top)
-    expect(original.element().getBoundingClientRect().height).toBe(tiles()[0]!.getBoundingClientRect().height)
-    await original.click()
-    await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.png')]))
-    // A photo added later goes the way the draft is set.
-    await choose(new File([photo], 'next-camera.png', { type: photo.type }))
-    await vi.waitFor(() => expect(tiles()).toHaveLength(2))
-    await original.click()
-    await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.jpg'), expect.stringContaining('next-camera.jpg')]), { timeout: 10000 })
-    await original.click()
-    await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.png'), expect.stringContaining('next-camera.png')]))
-    const chip = tiles()[1] as HTMLElement
-    expect([...chip.querySelectorAll('button')].filter(button => button.getClientRects().length > 0).map(button => button.getAttribute('aria-label'))).toEqual(['移除 next-camera.png'])
-    // An edited photo stays original.
-    await act(async () => chip.click())
-    const image = view.mock.calls[0]![0].items[view.mock.calls[0]![0].index ?? 0]!
-    expect(image.alt).toBe('next-camera.png')
-    await removeFirst()
-    await act(async () => image.replace!(new File([photo], 'edited.png', { type: photo.type }), ''))
-    await expect.element(original).toHaveAttribute('aria-pressed', 'true')
-    expect(titles()).toEqual([expect.stringContaining('edited.png')])
-    await removeFirst()
-    await expect.element(original).not.toBeInTheDocument()
-    // The choice ends with the draft.
-    await choose(photo)
-    await vi.waitFor(() => expect(titles()).toEqual([expect.stringContaining('camera.jpg')]), { timeout: 10000 })
-    await expect.element(original).toHaveAttribute('aria-pressed', 'false')
-  } finally {
-    unregister()
-  }
-})
-
-it('keeps Original in the signed group footer and switches both the current and later photos', async () => {
-  await mount(<ChatMessageComposer chatId="signed-photo-quality" signedPhoneGroup isGroupChat onSend={vi.fn(async () => {})} />)
+// A photo goes compressed by default. One "Original" in the attachment tray's footer switches every photo of the draft;
+// a tile carries only its remove ×.
+it('keeps Original in the attachment footer and switches both the current and later photos', async () => {
+  await mount(<ChatMessageComposer chatId="signed-photo-quality" isGroupChat onSend={vi.fn(async () => {})} />)
   await page.getByTestId('chat-composer-attach-menu').click()
   const original = page.getByTestId('chat-composer-attach-original')
   await expect.element(original).toHaveAttribute('aria-pressed', 'false')

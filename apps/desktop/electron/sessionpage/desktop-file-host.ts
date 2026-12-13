@@ -85,10 +85,11 @@ export function installDesktopFileHost({
       download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
         async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
       openWith: async (context, name, known, folder) => {
-        const opened = await desktopFiles.openWith(context.ref, context.actor, name, known, folder, context.signal)
+        const opened = await desktopFiles.openWith(context.ref, context.actor, name, known, folder, context.signal, async path => {
+          const error = await shell.openPath(path)
+          if (error) throw new Error(`Could not open file: ${error}`)
+        })
         if ('status' in opened) return opened
-        const error = await shell.openPath(opened.path)
-        if (error) throw new Error(`Could not open file: ${error}`)
         return { saved: true, ...(opened.revision ? { revision: opened.revision } : {}) }
       },
     },

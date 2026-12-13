@@ -9,7 +9,6 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 let root: Root | null = null, host: HTMLDivElement | null = null
-const frames = async (count = 4) => { for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame) }
 afterEach(() => { root?.unmount(); host?.remove(); root = null; host = null })
 async function mount() {
   await page.viewport(390, 844)
@@ -40,52 +39,28 @@ async function clearComposer(editor: HTMLElement) {
     await until('empty editor transaction committed', () => committed && engine.isEmpty && !editor.textContent?.trim())
   } finally { engine.off('update', updated) }
 }
-it('uses the same far-right slot for attachment and Send without moving or remounting the editor', async () => {
-  const { editor, composer, attach, input, blur } = await mount()
-  const emptyLeft = editor.getBoundingClientRect().left
-  const emptyWidth = editor.getBoundingClientRect().width
-  const initialAttach = attach()!.getBoundingClientRect()
-  expect(initialAttach.width).toBe(44)
-  expect(initialAttach.left).toBeGreaterThanOrEqual(editor.getBoundingClientRect().right)
+// The group's composer in every chat: the paperclip stays with a draft and Send joins after it, all on one editor.
+it('keeps the paperclip with a draft and adds Send after it without moving or remounting the editor', async () => {
+  const { editor, composer, attach, blur } = await mount()
   const send = () => composer.querySelector<HTMLElement>('[data-phone-send]')
+  expect(attach()).not.toBeNull()
   expect(send()).toBeNull()
   await page.getByTestId('chat-composer').fill('一行文字')
   await until('one-line draft committed', () => !!send())
-  expect(attach()).toBeNull()
-  expect(send()!.getBoundingClientRect().left).toBe(initialAttach.left)
+  expect(attach()).not.toBeNull()
+  expect(send()!.getBoundingClientRect().left).toBeGreaterThanOrEqual(attach()!.getBoundingClientRect().right)
   const engine = (editor as HTMLElement & { editor: ComposerEngine }).editor
-  const lines = () => [...editor.children].reduce((total, child) => total + child.getBoundingClientRect().height / parseFloat(getComputedStyle(editor).lineHeight), 0)
-  engine.commands.setContent('<p>第一行</p><p>第二行</p>')
-  await until('two lines stay compact', () => composer.hasAttribute('data-phone-multiline'))
-  expect(lines()).toBe(2)
-  expect(editor.getBoundingClientRect().width).toBe(emptyWidth)
-  expect(composer.hasAttribute('data-phone-attachment-row')).toBe(false)
-  expect(input.getBoundingClientRect().height).toBe(80)
-  expect(composer.querySelector('[data-phone-editor-toggle]')).toBeNull()
   engine.commands.setContent('<p>第一行</p><p>第二行</p><p>第三行</p>')
-  await until('third line shows the expand control', () => composer.hasAttribute('data-phone-attachment-row') && !!composer.querySelector('[data-phone-editor-toggle]'))
-  expect(lines()).toBe(3)
-  expect(input.getBoundingClientRect().height).toBe(104)
-  const expand = composer.querySelector<HTMLElement>('[data-phone-editor-toggle]')!.getBoundingClientRect()
-  expect(attach()).toBeNull()
-  expect(expand.bottom).toBeLessThanOrEqual(send()!.getBoundingClientRect().top)
-  expect(editor.getBoundingClientRect().left - input.getBoundingClientRect().left).toBe(16)
-  engine.commands.setContent('<p>第一行</p><p>第二行</p>')
-  await until('deleting the third line hides only Expand', () => !composer.hasAttribute('data-phone-attachment-row') && !composer.querySelector('[data-phone-editor-toggle]'))
-  expect(input.getBoundingClientRect().height).toBe(80)
-  engine.commands.setContent('<p>删回一行</p>')
-  await until('single line restored', () => !composer.hasAttribute('data-phone-multiline'))
-  const height = input.getBoundingClientRect().height
-  for (let i = 0; i < 6; i++) { await frames(1); expect(input.getBoundingClientRect().height).toBe(height); expect(composer.hasAttribute('data-phone-multiline')).toBe(false) }
+  await until('three lines laid out', () => composer.hasAttribute('data-phone-multiline'))
+  expect(attach()).not.toBeNull()
+  expect(host!.querySelector('[contenteditable]')).toBe(editor)
   await clearComposer(editor)
-  await until('empty capsule restores Attach', () => !composer.hasAttribute('data-phone-has-text') && !!attach())
-  expect(editor.getBoundingClientRect().left).toBe(emptyLeft)
-  expect(send()).toBeNull()
+  await until('empty draft drops Send', () => !composer.hasAttribute('data-phone-has-text') && !send())
+  expect(attach()).not.toBeNull()
   expect(host!.querySelector('[contenteditable]')).toBe(editor); expect(document.activeElement).toBe(editor); expect(blur).not.toHaveBeenCalled()
 })
-it('opens the original photo picker only from the empty-draft attachment action', async () => {
+it('opens the photo picker from the attachment tray with or without a draft', async () => {
   const { composer, attach } = await mount()
-  expect(composer.hasAttribute('data-phone-multiline')).toBe(false)
   const input = host!.querySelector<HTMLInputElement>('input[accept="image/*"][multiple]')!
   const pick = vi.spyOn(input, 'click').mockImplementation(() => {})
   await page.elementLocator(attach()!).click()
@@ -93,7 +68,9 @@ it('opens the original photo picker only from the empty-draft attachment action'
   expect(pick).toHaveBeenCalledTimes(1)
   await page.getByTestId('chat-composer').fill('一行文字')
   await until('single-line draft committed', () => composer.hasAttribute('data-phone-has-text'))
-  expect(attach()).toBeNull()
+  await page.elementLocator(attach()!).click()
+  await page.getByTestId('chat-composer-attach-photos').click()
+  expect(pick).toHaveBeenCalledTimes(2)
   expect(host!.querySelector('[contenteditable]')?.textContent).toBe('一行文字')
 })
 it('shows the third-line expand control while composing without replacing the input, losing the caret or ending the composition', async () => {

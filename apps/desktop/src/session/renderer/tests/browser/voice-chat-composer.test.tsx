@@ -132,8 +132,7 @@ it.each([
     mobile editorApiRef={editor} onSubmit={vi.fn()}
     createVoiceAccess={() => ({ connect: async () => ({ socket, model: 'gpt-live-transcribe', release: vi.fn() }), dispose: vi.fn() })}
     phoneChatActions={{
-      signedLayout: true,
-      expressions: <PhoneComposerExpressionButton inFlow open={false} disabled={false} onClick={() => {}} />,
+      expressions: <PhoneComposerExpressionButton open={false} disabled={false} onClick={() => {}} />,
       attachment: <ComposerToolbarButton aria-label="Add" data-phone-attachment=""><Paperclip /></ComposerToolbarButton>,
     }} />
   </SessionLocalizationProvider>)
