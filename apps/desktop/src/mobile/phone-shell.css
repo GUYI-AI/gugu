@@ -5,6 +5,11 @@
   padding-inline: var(--phone-chat-dock-inline-inset);
   --phone-composer-inline-pad: 0px;
 }
+/* An agent's composer column and the New agent page keep the chat dock's gutter, so each composer and its expanded
+   editor share the same edges. */
+[data-phone-shell] [data-agent-conversation] [data-chat-composer-placement='bottom'] { padding-inline: 12px; }
+/* The page body already pads 8px below, so the dock adds only what the home bar needs beyond it, like the chat dock. */
+:is([data-phone-shell], [data-phone-root]) .gg-aw .gg-aw-create-dock { padding-inline: 0; padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - 8px)); }
 [data-phone-shell] {
   --phone-font-caption: calc((var(--font-caption) + var(--font-body)) / 2);
   --pane-pad-x: var(--spacing-lg);

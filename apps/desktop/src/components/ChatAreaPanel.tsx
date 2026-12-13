@@ -1,6 +1,6 @@
 import { useChatAreaRosters } from './chat/useChatAreaRosters'
 import { messageForUser } from '@/lib/userFacingError'
-import { notificationAudience } from './chat/notificationAudience'
+import { leftNotificationAudience, notificationAudience } from './chat/notificationAudience'
 import { PhoneConversationHeading } from '../mobile/chat/PhoneConversationHeading'
 import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewSession'
 import { viewAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
@@ -55,7 +55,6 @@ import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
 import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
 import { ChatHeaderActions } from './chat/ChatHeaderActions'
 import { useChatAreaMessageViewport } from './chat/useChatAreaMessageViewport'
-import { sessionComposerDockBandClassName } from '../session/renderer/features/sessions/session-composer-styles'
 import { GroupTabContent } from './appSlot/GroupTabContent'
 import { useChatOpener } from './appSlot/useChatOpener'
 import { ChatPaneContent, ChatTabPage, ChatTabPortals } from './appSlot/ChatTabHosts'
@@ -107,7 +106,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { toast } = useToast()
   const { t } = useTranslation('messaging')
   const activeChat = useActiveChatIdentity()
-  const { identitiesById, activeChatId, messages, loadingMessages, messageWindowReady, messagesError, refreshMessages, sendMessage, toggleReaction, memberReadSeqs, deleteMessage, sendAttachments, pinChat, deleteChat, leaveGroup, setChatNotificationLevel, loadOlderMessages, messageWindow, unreadEntry, jumpToUnreadEntry, loadNewerMessages, loadMessageAnchor, returnToLatestMessages, markMessageVisible, setFollowingTail, threadScope } = useChatStore('identitiesById', 'activeChatId', 'messages', 'loadingMessages', 'messageWindowReady', 'messagesError', 'refreshMessages', 'sendMessage', 'toggleReaction', 'memberReadSeqs', 'deleteMessage', 'sendAttachments', 'pinChat', 'deleteChat', 'leaveGroup', 'setChatNotificationLevel', 'loadOlderMessages', 'messageWindow', 'unreadEntry', 'jumpToUnreadEntry', 'loadNewerMessages', 'loadMessageAnchor', 'returnToLatestMessages', 'markMessageVisible', 'setFollowingTail', 'threadScope')
+  const { identitiesById, activeChatId, messages, loadingMessages, messageWindowReady, messagesError, refreshMessages, sendMessage, toggleReaction, memberReadSeqs, memberJoinSeqs, deleteMessage, sendAttachments, pinChat, deleteChat, leaveGroup, setChatNotificationLevel, loadOlderMessages, messageWindow, unreadEntry, jumpToUnreadEntry, loadNewerMessages, loadMessageAnchor, returnToLatestMessages, markMessageVisible, setFollowingTail, threadScope } = useChatStore('identitiesById', 'activeChatId', 'messages', 'loadingMessages', 'messageWindowReady', 'messagesError', 'refreshMessages', 'sendMessage', 'toggleReaction', 'memberReadSeqs', 'memberJoinSeqs', 'deleteMessage', 'sendAttachments', 'pinChat', 'deleteChat', 'leaveGroup', 'setChatNotificationLevel', 'loadOlderMessages', 'messageWindow', 'unreadEntry', 'jumpToUnreadEntry', 'loadNewerMessages', 'loadMessageAnchor', 'returnToLatestMessages', 'markMessageVisible', 'setFollowingTail', 'threadScope')
   const { user, status: authStatus } = useAuth()
   const surfaceTab = useImPageTab(imPage), surfaceVisible = surfaceTab === 'chats' && !hidden; usePresentedUnreadEntry(unreadEntry, surfaceVisible)
   const surfaceElement = useRef<HTMLDivElement>(null)
@@ -126,7 +125,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const messageProfile = useMessageProfileCard()
   const peerIdentity = identitiesById[activeChat?.peer_user_id ?? '']
   const isGroupChat = activeChat?.kind === 'group'
-  const signedPhoneGroup = mobile && imPage && isGroupChat && !threadScope.rootId && !blockHost
   // @@@5856 场所型会话 = 群 + 话题:都有自己的名字、成员、文件与响应档位。头栏的搜索/工作区/成员
   // 三颗按钮问的是这个,不是「是不是群」。判据的唯一真源在 @gugu/core/shared/ui/chatModels。
   const isRoomChatSurface = activeChat ? isRoomChat(activeChat.kind) : false
@@ -156,7 +154,12 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const isAtBottomRef = useRef(true)
 
   // The room's roster is a replica (hooks/useRoomCollab): null until read, its own cache, refreshed by its events.
-  const loadNotificationRules = useCallback(() => activeChatId ? notificationAudience.refresh(activeChatId) : Promise.resolve(), [activeChatId])
+  // A person leaving is taken out of who a draft would notify here (@@@roster-delta); anything else asks the server again.
+  const identitiesRef = useRef(identitiesById)
+  identitiesRef.current = identitiesById
+  const loadNotificationRules = useCallback((left: readonly string[] | null) => !activeChatId ? Promise.resolve()
+    : left?.every(id => identitiesRef.current[id]?.type === 'human') ? Promise.resolve(leftNotificationAudience(activeChatId, left))
+    : notificationAudience.refresh(activeChatId), [activeChatId])
   const { snapshot: groupCollabSnapshot, error: groupCollabError, reload: loadGroupCollab, authorityRevision } = useRoomCollab(isRoomChatSurface ? activeChatId ?? null : null, activeChat?.kind === 'topic' ? 'topic' : 'group', activeChat?.source_chat_id ?? null, openNonce, loadNotificationRules)
 
   // Reset transient state when active chat changes
@@ -295,9 +298,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   // @@@1577 phase3 — canonical (chat,thread) 键单一派生(消手拼 chatId:rootId)。
   // @@@acp-stream (#966)/@@@1577 — 流式首 chunk 引导 started activity（#2115 god-file 抽取,行为不变,详见 hook 头注）。
-  const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles)
+  const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles, memberJoinSeqs)
   const { readReceiptHandle, receiptOf } = useReadReceiptPanel({ chatId: activeChatId, messages, memberReadSeqs, memberProfiles: messageMemberProfiles, recipientFacts, deliveryWaits })
-  const groupSettings = useGroupChatSettings(isRoomChatSurface ? activeChatId : null, groupRoleRevision(groupCollabSnapshot), authorityRevision)
+  const groupSettings = useGroupChatSettings(isRoomChatSurface ? activeChatId : null, groupRoleRevision(groupCollabSnapshot, user?.id), authorityRevision)
   const messageListenEditControlsFor = useListenModeEditControls({ chatId: isRoomChatSurface ? activeChatId : null, currentUserId: user?.id ?? null, settings: groupSettings.settings, onAuthorityReload: groupSettings.reload, onReload: loadGroupCollab })
   const drawerMemberProfiles = useMemo(() => Object.values(messageMemberProfiles).filter((profile) => profile.membership !== 'former'), [messageMemberProfiles])
 
@@ -309,7 +312,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     mobile,
     flashMessageId,
     memberReadSeqs, deliveryWaits, recipientFacts,
-    isGroupChat: isRoomChatSurface,
+    isRoomChat: isRoomChatSurface,
     memberProfiles: messageMemberProfiles,
     onReaction: handleReaction,
     readReceiptHandle,
@@ -370,7 +373,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // 块的页签条最后那枚之后的「+」(gugu-dev#181 第 ⑥ 步);页签本身由会话页的页签引擎画(chat-tabs)。
   const blockTabs = blockHost?.tabs && activeChatId ? createPortal(<TabBarAddMenu chatId={activeChatId} />, blockHost.tabs) : null
   const isTopic = activeChat.kind === 'topic'
-  const sourceName = isTopic && sourceChat ? chatDisplayName(sourceChat, null) : null
+  const sourceName = isTopic && sourceChat ? chatDisplayName(sourceChat, identitiesById[sourceChat.peer_user_id ?? '']?.display_name) : null
   const headerActions = (
     <>
       <ChatHeaderActions
@@ -423,15 +426,15 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     /></GroupRenameContext.Provider>
   ) : null
 
-  // 手机输入框上的话题条:群里是群的话题,话题里是来源线的话题(当前这条选中;选「群」= 回到群)。
+  // 手机输入框上的话题条:群里是群的话题,话题里是来源线的话题(当前这条选中;返回来源对话)。
   const roomId = isTopic ? activeChat.source_chat_id : activeChat.id
-  const phoneRoomControls = mobile && roomId && (isTopic || viewAnchor({ kind: 'chat', chatId: activeChat.id, chatKind: activeChat.kind })) && !blockHost ? <PhoneRoomComposerControls belowDraft={signedPhoneGroup} keepVisibleWhileEditing key={roomId} chatId={roomId} topics={topicSurface.topics} topicsReady={topicSurface.topicsReady} topicRead={{ failed: topicSurface.topicsFailed, retry: topicSurface.reloadTopics }} current={isTopic ? { chatId: activeChat.id, name: activeChat.name ?? '' } : null} onPick={topic => openTopicChat(topic?.chat_id ?? roomId)} members={drawerMemberProfiles} roster={{ ready: groupCollabSnapshot !== null, failed: groupCollabError !== null, retry: () => { void loadGroupCollab() } }} userId={user?.id ?? null} profileOpener={messageProfile.mainOpener} onOpenAgent={onOpenUserChat} /> : null
+  const phoneRoomControls = mobile && roomId && (isTopic || viewAnchor({ kind: 'chat', chatId: activeChat.id, chatKind: activeChat.kind })) ? <PhoneRoomComposerControls key={roomId} chatId={roomId} topics={topicSurface.topics} topicsReady={topicSurface.topicsReady} topicRead={{ failed: topicSurface.topicsFailed, retry: topicSurface.reloadTopics }} current={isTopic ? { chatId: activeChat.id, name: activeChat.name ?? '' } : null} onPick={topic => openTopicChat(topic?.chat_id ?? roomId)} members={drawerMemberProfiles} roster={{ ready: groupCollabSnapshot !== null, failed: groupCollabError !== null, retry: () => { void loadGroupCollab() } }} userId={user?.id ?? null} profileOpener={messageProfile.mainOpener} onOpenAgent={onOpenUserChat} /> : null
 
   return (
     <AgentCardMentionScope chatId={activeChat.id} candidates={composerGroupMembers}
       enabled={isRoomChatSurface && authStatus === 'authenticated' && surfaceVisible && tabs.chatUp && !selectMode && !groupCollabError && !whisperTarget && (!quoteText || (!!quoteText.source && !quoteText.source.is_whisper))}
       revealComposer={mobile && tabs.infoShown ? closeInfoTab : undefined} insert={setMentionToInsert}>
-    <div ref={surfaceElement} data-chat-surface={activeChatId} data-phone-chat-surface={mobile || undefined} data-signed-phone-group={signedPhoneGroup || undefined} data-phone-picker-open={mobile && phonePickerOpen || undefined}
+    <div ref={surfaceElement} data-chat-surface={activeChatId} data-phone-chat-surface={mobile || undefined} data-phone-picker-open={mobile && phonePickerOpen || undefined}
       style={{
         flex: 1,
         minWidth: 0,
@@ -533,8 +536,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         loadingMessages || activeAgentActivity ? (
           <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
         ) : (
-          <div ref={emptyMessageViewport} style={mobile && isRoomChatSurface ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
-            {mobile && isRoomChatSurface ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
+          <div ref={emptyMessageViewport} style={mobile ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
+            {mobile ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
           </div>
         )
       )}
@@ -581,7 +584,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           @@@multi-select (#988) — 多选态用底部批量操作条替换输入框（同槽位 + 同 --bg 外壳）。 */}
       {selectMode && (
         // Desktop selection and editing use the same ACP slot frame; phone spacing stays local.
-        <div className={mobile && blockHost ? `${sessionComposerDockBandClassName} pt-3` : undefined} style={{ background: mobile ? 'transparent' : undefined, padding: mobile ? (blockHost ? undefined : '8px 8px max(8px, env(safe-area-inset-bottom))') : 0, flexShrink: 0 }}>
+        <div style={{ background: mobile ? 'transparent' : undefined, padding: mobile ? '8px 8px max(8px, env(safe-area-inset-bottom))' : 0, flexShrink: 0 }}>
           <div
             data-testid="message-select-bar"
             style={{ display: 'flex', flexWrap: mobile ? 'wrap' : undefined, alignItems: 'center', gap: 10, padding: '8px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-surface)', background: 'var(--bg-secondary)' }}
@@ -611,10 +614,9 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         </div>
       )}
       {/* 多选态只把输入框藏起来(和切走的面同一个 hidden),不卸载:卸载 = 编辑器拆掉再建,点「多选」/「取消」都卡一下。 */}
-        <div data-chat-composer="" hidden={selectMode} className={mobile && blockHost ? `${sessionComposerDockBandClassName} pt-3` : undefined} style={{ padding: mobile ? (blockHost ? undefined : '8px var(--phone-composer-inline-pad, 16px) var(--phone-composer-bottom-pad, max(8px, env(safe-area-inset-bottom)))') : 0, flexShrink: 0 }}>
-        {!signedPhoneGroup && phoneRoomControls}
+        <div data-chat-composer="" hidden={selectMode} style={{ padding: mobile ? '8px var(--phone-composer-inline-pad, 16px) var(--phone-composer-bottom-pad, max(8px, env(safe-area-inset-bottom)))' : 0, flexShrink: 0 }}>
         <ChatMessageComposer
-          signedPhoneGroup={signedPhoneGroup} roomControls={signedPhoneGroup && phoneRoomControls}
+          roomControls={phoneRoomControls}
           mobileDismissRef={mobile ? dismissMobileComposer : undefined}
           onPhonePanelOpenChange={mobile ? setPhonePickerOpen : undefined}
           onSend={async (content, opts) => {

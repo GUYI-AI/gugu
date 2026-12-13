@@ -86,25 +86,6 @@ export function advanceMemberReadSeq(
   return { ...prev, [userId]: lastReadSeq }
 }
 
-// @@@1529 merge a fresh DB snapshot of member read watermarks into the current map, monotonically. The
-// snapshot is authoritative for MEMBERSHIP — the result key set is the snapshot's, so a member who left is
-// dropped from the unread denominator and a member present in the snapshot is included. But each watermark is
-// monotonic, so keep max(prev, snapshot) per member: a snapshot issued before an agent's mark_read committed
-// can't drag a 已读 back to 未读 on chat open / gap-heal (the #1529 flicker that also hit the snapshot paths,
-// not just the realtime handler). Callers must only use this for a snapshot of the SAME chat the map already
-// represents; a different chat's snapshot must wholesale-replace (no shared-watermark borrow across chats).
-export function mergeMemberReadSeqs(
-  prev: Record<string, number>,
-  snapshot: Record<string, number>,
-): Record<string, number> {
-  const result: Record<string, number> = {}
-  for (const userId of Object.keys(snapshot)) {
-    const prevSeq = prev[userId] ?? -1
-    result[userId] = prevSeq > snapshot[userId] ? prevSeq : snapshot[userId]
-  }
-  return result
-}
-
 export function applyDeliveryReceipt(
   message: MessageItem,
   receipt: { status?: DeliveryStatus | null; device_id?: string | null },
@@ -131,12 +112,15 @@ export type MessageAgentWakes = ReadonlyMap<string, ReadonlySet<string>>
  * Who a message is for. People: its mentions ∪ resolved reply sender, or everyone when it names no one or '*'.
  * Agents: exactly the ones delivery chose when the message was written (wakes), plus ones refused there
  * (delivery_blocks) — so a passive agent counts only when named, @all'd or whispered to, and a later listen-mode
- * change does not move an old message. Only current OTHER members count. null = this message's wakes are not
+ * change does not move an old message. Only current OTHER members count, and none for a message sent before they joined
+ * (`joins`; a member whose join is not known counts as always there). null = this message's wakes are not
  * loaded yet while the chat has agents.
  */
 export interface MessageRecipientFacts {
   agentIds: ReadonlySet<string>
   wakes: MessageAgentWakes
+  /** Where members joined, where it is known: a message at or below it was sent before them and is not theirs. */
+  joins?: Readonly<Record<string, number>>
 }
 
 function messageRecipientIds(message: MessageItem, memberIds: readonly string[], facts: MessageRecipientFacts): string[] | null {
@@ -144,9 +128,9 @@ function messageRecipientIds(message: MessageItem, memberIds: readonly string[],
   if (!woken && memberIds.some((id) => facts.agentIds.has(id))) return null
   const ids = new Set(message.to_user_ids)
   if (message.reply_to_sender_user_id) ids.add(message.reply_to_sender_user_id)
-  return memberIds.filter((id) => facts.agentIds.has(id)
+  return memberIds.filter((id) => (facts.joins?.[id] ?? -1) < message.seq && (facts.agentIds.has(id)
     ? woken!.has(id) || !!message.delivery_blocks?.some((block) => block.agent_user_id === id)
-    : ids.size === 0 || ids.has('*') || ids.has(id))
+    : ids.size === 0 || ids.has('*') || ids.has(id)))
 }
 
 // @@@recipient-read (#521): every current recipient must have read the message.

@@ -57,7 +57,7 @@ import { followConversationLink } from '@/lib/followConversationLink'
 import { openMessageSender } from '@/lib/openMessageSender'
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { ComposerToolbarButton, ComposerAttachButton } from '@/components/chat/ComposerAttachButton'
-import { sessionPhoneActions, useSessionComposerExpressions } from '@/components/chat/useSessionComposerExpressions'
+import { useSessionPhoneTray } from '@/components/chat/useSessionPhoneTray'
 import { messageForUser } from '@/lib/userFacingError'
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice'
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
@@ -168,11 +168,13 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const { senderInputs, life, draftKey, queue } = useSessionComposerQueue(timeline,
     { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, steers: options.steers })
   const quotes = usePhoneSessionQuotes({ deviceId, sessionId, timeline, draftText, setDraftText, queue: queue.props, onLoadOlder, editor, view })
-  const phoneExpressions = useSessionComposerExpressions(editor, mobile && visibility.shown && !sending && !stopping && !quotes.composer.queuedPromptEdit, JSON.stringify([deviceId, sessionId]))
   const receiveEditor = useReceiveSessionEditor(editor, draftText, quotes.composer.queuedPromptEdit)
   const { uploads, draftPreview } = useSessionAttachmentUploads({ agentUserId, deviceId, sessionId,
     draftKey, shown: visibility.shown, mobile }, editor, inFlight, setAttachments)
   const { addFiles, changeAttachments } = sessionAttachmentActions(attachmentState, uploads, mobile)
+  const phoneTray = useSessionPhoneTray({ mobile, enabled: mobile && visibility.shown && !sending && !stopping && !quotes.composer.queuedPromptEdit,
+    shown: visibility.shown, session: JSON.stringify([deviceId, sessionId]), editor, fileInput: input, addFiles,
+    draft: { files: attachments.flatMap(item => uploads.draftFile(item.id) ?? []), remove: file => changeAttachments(attachments.filter(item => uploads.draftFile(item.id) !== file)) } })
   useConversationComposerHandoff(sessionId, visibility.shown, editor, { addFiles, setDraftText, draftText })
   const send = sessionSubmit({ deviceId, sessionId, onSend, onBeforeSend, sending, stopping },
     { inFlight, submissionFailures, sendTarget, composerDraft, attachmentState, uploads, annotationDraft, quotes, resolvedLocale, view, slash })
@@ -200,12 +202,12 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
       phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop, agentName },
     { approval, mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
       workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
-      receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, expressions: phoneExpressions.expressions },
+      receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray },
   )
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
     <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : timeline.runtime?.activeTurnId} pendingPrompt={pendingPrompt ?? startupPrompt ?? pendingSends[0] ?? null} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background}
       onReachStart={quotes.loadOlder} composerContent={composer} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null); reading.onReady(ready) }} className="relative min-h-0 flex-1" />
-    {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>{outputs.panel}{options.confirmation}{phoneExpressions.panel}{draftPreview.panel}
+    {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>{outputs.panel}{options.confirmation}{draftPreview.panel}
   </MessageProvider></SessionUiTheme>
 }
 
@@ -675,7 +677,7 @@ function renderSessionComposer(
     | 'sending' | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { phoneHost: boolean },
   { approval, mobile, life, receiptHistory, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
     workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
-    receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, expressions }: {
+    receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray }: {
     approval: ReturnType<typeof useSettlementApproval>
     mobile: boolean
     life: ReturnType<typeof useSessionLifeView>
@@ -701,7 +703,7 @@ function renderSessionComposer(
     setAttachments: AttachmentState['setAttachments']
     changeAttachments: ReturnType<typeof sessionAttachmentActions>['changeAttachments']
     draftPreview: ReturnType<typeof useDraftAttachmentPreview>
-    expressions: ReactNode
+    phoneTray: ReturnType<typeof useSessionPhoneTray>
   },
 ) {
   return <>
@@ -712,6 +714,7 @@ function renderSessionComposer(
     {phoneHost ? <PhoneSessionDraftRecovery deviceId={deviceId} sessionId={sessionId} composer={recoveryComposer} sending={sending} /> : null}
     {queue.error ? <div role="alert">{queue.error}</div> : null}
     <input ref={input} type="file" hidden multiple onChange={event => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
+    {phoneTray.photoInputs}
     {quotes.composer.preview}
     <AgentConversationComposer {...options.props} {...queue.props} {...(composerControls ? {} : lockedHarness(harness))}
       permissionModeOptions={workOwnsPermissions ? null : options.props.permissionModeOptions}
@@ -719,16 +722,17 @@ function renderSessionComposer(
       queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments.length, annotationItems.length)}
       onStop={agentWorking ? onStop : undefined} editorApiRef={receiveEditor} queryCommands={slash.query} onCommand={slash.onCommand}
       permissionRequest={approval?.request} permissionQueueCount={approval?.queueCount} onResolvePermission={approval?.resolve} agentName={agentName}
-      editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline', onCommandMenuOpenChange: slash.onOpenChange }}
+      editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline', onCommandMenuOpenChange: slash.onOpenChange, inputRef: phoneTray.inputRef }}
       queuedPromptEdit={quotes.composer.queuedPromptEdit} onChangeQueuedPromptEdit={quotes.composer.changeQueuedPromptEdit} onFinishQueuedPromptEdit={quotes.composer.finishQueuedPromptEdit} renderQueuedPromptText={quotes.composer.renderQueuedPromptText}
       onInputChange={composerDraft.setText} onSubmit={submit} onSubmitWhileWorking={submit}
       attachmentExtra={sessionComposerAnnotationTray(sessionId, annotationItems.length,
         { submit, editor, composerDraft, sending, stopping, quotes, inFlight, uploads, setAttachments })}
       attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')} onAttachmentsChange={changeAttachments} onViewAttachment={draftPreview.open}
       onRetryAttachment={uploads.retry} onFilesDropped={addFiles} onImageFilesDropped={addFiles}
-      phoneChatActions={mobile ? sessionPhoneActions(expressions, { disabled: sending, onClick: () => input.current?.click() }) : undefined}
+      phoneChatActions={mobile ? phoneTray.actions : undefined}
       voiceButton={mobile ? undefined : ComposerToolbarButton}
       toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} onPickFile={() => input.current?.click()} />} />
+    {phoneTray.panel}
   </>
 }
 

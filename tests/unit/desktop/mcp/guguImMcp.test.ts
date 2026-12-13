@@ -1044,6 +1044,75 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(0)
     await client.close()
   })
+  // A short user: id is resolved among the members of the chat the send goes to, whatever names that chat: the owner's
+  // address names the private chat with them, and a prefix there must not reach the database as written.
+  test('message_send to the owner address resolves a short user: recipient in that private chat, and refuses one matching no member', async () => {
+    const OWNER = '55555555-5555-4555-8555-555555555555'
+    const ownerToken = `x.${Buffer.from(JSON.stringify({ sub: OWNER })).toString('base64url')}.x`
+    const dm = '00000000-0000-4000-8000-0000000000d1'
+    const h = harness(['agent-1', OWNER])
+    const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
+    let opened = 0
+    const restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'open_dm') { opened += 1; return dm }
+      return baseRestRpc(name, body, profile)
+    }
+    const server = createGuguImServerImpl(() => ({ ...TEST_CONTEXT, getAccessToken: async () => ownerToken }),
+      { trackRequest: passThrough, ...h.deps, restRpc })
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test', version: '1.0.0' })
+    await Promise.all([server.connect(st), client.connect(ct)])
+    try {
+      const whole = await client.callTool({
+        name: 'message_send', arguments: { chat_id: `user:${OWNER}`, text: '收到', to_user_ids: [`user:${OWNER}`] },
+      })
+      expect(text(whole)).toMatch(/^sent/)
+      const openedForWhole = opened
+      const sent = await client.callTool({
+        name: 'message_send', arguments: { chat_id: `user:${OWNER}`, text: '收到', to_user_ids: [`user:${OWNER.slice(0, 8)}`] },
+      })
+      expect(text(sent)).toMatch(/^sent/)
+      expect((h.calls.inserts[1][1] as Record<string, unknown>).to_user_ids).toEqual([OWNER])
+      // Matching the prefix opens nothing the whole id would not.
+      expect(opened - openedForWhole).toBe(openedForWhole)
+      const short = await client.callTool({
+        name: 'message_send', arguments: { chat_id: `user:${OWNER}`, text: '收到', to_user_ids: ['user:18fc30b8'] },
+      })
+      expect(short.isError).toBe(true)
+      expect(text(short)).toMatch(/no member of chat user:55555555-5555-4555-8555-555555555555 matches user:18fc30b8/)
+      expect(h.calls.inserts).toHaveLength(2)
+      expect(opened).toBe(2 * openedForWhole)
+    } finally {
+      await client.close()
+    }
+  })
+  test('a short owner recipient in a terminal session gets the terminal refusal and opens no private chat', async () => {
+    const OWNER = '55555555-5555-4555-8555-555555555555'
+    const ownerToken = `x.${Buffer.from(JSON.stringify({ sub: OWNER })).toString('base64url')}.x`
+    const h = harness(['agent-1', OWNER])
+    const baseRestRpc = h.deps.restRpc as (name: string, body: Record<string, unknown>, profile?: string) => Promise<unknown>
+    let opened = 0
+    const restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'open_dm') { opened += 1; return '00000000-0000-4000-8000-0000000000d1' }
+      return baseRestRpc(name, body, profile)
+    }
+    const server = createGuguImServerImpl(() => ({ ...TEST_CONTEXT, ownerReads: 'terminal', getAccessToken: async () => ownerToken }),
+      { trackRequest: passThrough, ...h.deps, restRpc })
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test', version: '1.0.0' })
+    await Promise.all([server.connect(st), client.connect(ct)])
+    try {
+      const result = await client.callTool({
+        name: 'message_send', arguments: { chat_id: `user:${OWNER}`, text: '收到', to_user_ids: [`user:${OWNER.slice(0, 8)}`] },
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toMatch(/your owner reads this terminal session/)
+      expect(opened).toBe(0)
+      expect(h.calls.inserts).toHaveLength(0)
+    } finally {
+      await client.close()
+    }
+  })
   test('message_send fails loud when a session: recipient is not addressable on this machine', async () => {
     const h = peersHarness()
     const client = await connect({ ...h.deps, callSessionHost: async () => [] })
@@ -1473,7 +1542,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   test.each([
     { who: 'a current member', to: 'alice', refused: null, blocks: [], expect: /^sent \(id=/ },
     { who: 'a removed identity that once had a seat', to: 'bob', refused: null, blocks: [{ agent_user_id: 'bob', reason: 'identity_removed' }], expect: /not delivered, recipient removed \(user:bob; identity_removed/ },
-    { who: 'an id that was never a member', to: 'ghost', refused: ['ghost'], blocks: [], expect: /Recipients are not members of chat 00000000-0000-4000-8000-000000000001: ghost/ },
+    { who: 'an id that was never a member', to: 'ghost', refused: ['ghost'], blocks: [], expect: /Recipients are not members of chat 00000000-0000-4000-8000-000000000001: user:ghost\./ },
   ])('#2383 message_send to $who follows the server', async ({ to, refused, blocks, expect: expected }) => {
     const h = harness(['agent-1', 'alice'])
     const insert = h.deps.restInsert
@@ -1864,7 +1933,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:ghost'] } })
     expect(r.isError).toBe(true)
     // The refusal names who can be addressed instead, so a made-up recipient is corrected from the refusal itself.
-    expect(text(r)).toContain('Recipients are not members of chat 00000000-0000-4000-8000-000000000001: ghost. Members you can address: ')
+    expect(text(r)).toContain('Recipients are not members of chat 00000000-0000-4000-8000-000000000001: user:ghost. Members you can address: ')
     expect(text(r)).toMatch(/user:alice\)?\. Send again to one of these addresses\./)
     expect(h.calls.inserts).toHaveLength(0)
     await client.close()
@@ -2786,6 +2855,16 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
   })
 
+  // A replacement keeps its name: deck.pdf put back from a path without a suffix stays a PDF.
+  test('file_put with file: a path without a suffix takes the type of the name the replaced file keeps', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-type-'))
+    const export_ = join(dir, 'export')
+    writeFileSync(export_, '%PDF-1.7')
+    await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: export_, file: `gugu-file://${W_FILE}`, stamp: '2026-06-18T00:00:00.000Z' }, h.deps)
+    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_FILE, content_type: 'application/pdf' }))
+  })
+
   test('file_put of a stored file: this machine reads it where it is afterwards (file-origins), never fetching it back', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-origin-'))
@@ -3370,6 +3449,18 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const content = String((h.calls.inserts[0][1] as Record<string, unknown>).content)
     expect(content).toContain('[附件] chart.PNG (image/png)')
     expect(content).toContain('[Kind] image')
+    await client.close()
+  })
+  // A path without a suffix says nothing of its type: the name it is stored under does. Named 演示.mp4 it is a video, or
+  // the preview cannot play it ("File unavailable right now").
+  test('message_send file_path → 盘上文件名不说类型时，按 file_name 的后缀定', async () => {
+    const h = harness(['agent-1'])
+    const client = await connect(h.deps)
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001',
+      file_path: fixtureFile('recording', Buffer.from([0, 0, 0, 24])), file_name: '演示.mp4' } })
+    expect(JSON.parse(text(r)).status).toBe('sent')
+    expect(h.calls.uploads[0][2]).toBe('video/mp4')
+    expect(String((h.calls.inserts[0][1] as Record<string, unknown>).content)).toContain('[附件] 演示.mp4 (video/mp4)')
     await client.close()
   })
   // #5828 的判据：传上去的字节必须和盘上那个文件逐字节相同。
@@ -4541,7 +4632,7 @@ describe('message_send whisper (#6835)', () => {
     const h = harness(['agent-1', 'alice'])
     h.deps.restInsert = async () => { throw restWriteError('INSERT messages', 400, JSON.stringify(error)) }
     const r = await send(h, { whisper: true, to_user_ids: ['user:carol'] })
-    expect(text(r)).toContain('Recipients are not members of chat 00000000-0000-4000-8000-000000000001: carol.')
+    expect(text(r)).toContain('Recipients are not members of chat 00000000-0000-4000-8000-000000000001: user:carol.')
     expect(h.calls.inserts).toHaveLength(0)
   })
 

@@ -7,10 +7,14 @@
  */
 import type { Change } from './cells'
 import type { OutReason, SeatFacts } from './conversation'
+import { readRosterSeats, type RosterSeat } from './rosterSeats'
 import { count, decimal, optionalText, readChatFacts, readListRow, readPreview, record, text } from './wire'
 
-/** One event's writes. `people`: the direct peer a carried row draws (identity rows, as the answer's people). */
-export type ListEvent = { changes: Change[]; people: readonly unknown[] }
+/**
+ * One event's writes. `people`: the direct peer a carried row draws (identity rows, as the answer's people). `roster`: a
+ * group's roster event with the seats that changed (@@@roster-delta), which the rosters apply instead of owing a read.
+ */
+export type ListEvent = { changes: Change[]; people: readonly unknown[]; roster?: { v: number; seats: RosterSeat[] } }
 const only = (...changes: Change[]): ListEvent => ({ changes, people: [] })
 
 export const rosterKey = (chatId: string): string => `roster:${chatId}`
@@ -29,7 +33,11 @@ export function readHeadEvent(groupId: string, event: string, payload: unknown, 
   const raw = record(payload, what)
   if (raw.chat_id !== groupId) throw new Error(`${what} names another group`)
   // A roster has its own number. Only a roster somebody has looked at is read again.
-  if (event === 'roster') return only({ kind: 'fact-owed', key: rosterKey(groupId), v: String(count(raw, 'v', what)) })
+  if (event === 'roster') {
+    const v = count(raw, 'v', what)
+    const owed = only({ kind: 'fact-owed', key: rosterKey(groupId), v: String(v) })
+    return raw.seats === undefined ? owed : { ...owed, roster: { v, seats: readRosterSeats(raw.seats, what) } }
+  }
   const head_seq = count(raw, 'head_seq', what)
   const id = optionalText(raw, 'topic_id') ?? groupId
   const head: Change = { kind: 'head', group: groupId, head_seq }

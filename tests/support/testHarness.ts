@@ -281,6 +281,7 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     markMessageVisible: () => {},
     returnToLatestMessages: async () => {},
     memberReadSeqs: {},
+    memberJoinSeqs: {},
     drafts: {},
     draftMentions: {},
     draftAttachments: {},
