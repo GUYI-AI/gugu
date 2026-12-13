@@ -412,6 +412,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     const members = !group ? [record] : outbox.pendingFor(record.chatId, record.payload.threadRootId ?? null).filter(member =>
       member.clientMessageId === record.clientMessageId || member.preview?.send_group_id === group && member.state !== 'failed'
         && fileSendRoute(member) === route && !beforeDeliverHooks.has(member.clientMessageId) && !keptUploads.has(member.clientMessageId))
+    // Each file of the send goes with its first comments only once the rest of them are on disk (queueFollowingComments).
+    for (const member of members) await queueFollowingComments(member)
     const rows = await sendAttachments(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), route, members.map(fileSendArgs), signal)
     members.forEach((member, index) => {
       if (member.clientMessageId !== record.clientMessageId) sentTogether.set(member.clientMessageId, authoritativeAttachment(member, messageItemFromRow(rows[index]!, member.senderUserId)))
@@ -450,10 +452,11 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     for (const [index, annotations] of rest.entries()) {
       const id = followingMessageId(record.clientMessageId, index + 1)
       if (!outbox.has(id)) {
-        const now = new Date().toISOString()
+        // Its place on screen is right after the one before, in this order, however many share the send's millisecond.
+        const at = new Date(Date.parse(record.enqueuedAt) + index + 1).toISOString()
         const following: OutboxRecord = { clientMessageId: id, chatId: record.chatId, senderUserId: record.senderUserId,
           payload: { ...record.payload, content: '', contentType: 'text', isThreadRoot: false }, dependsOn: previous,
-          preview: { annotations }, state: 'pending', attempts: 0, lastError: null, enqueuedAt: now, updatedAt: now }
+          preview: { annotations }, state: 'pending', attempts: 0, lastError: null, enqueuedAt: at, updatedAt: at }
         await outbox.enqueue(following)
         if (active && user) onRows(rows => upsertMessageById(rows, outboxRecordToMessage(following, user)))
       }
@@ -580,6 +583,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         member.clientMessageId === record.clientMessageId || member.preview?.send_group_id === group && member.state !== 'failed'
           && member.operation?.kind === 'nativeAttachment' && member.attempts === 0 && nativeFiles.has(member.clientMessageId)) : []
       if (members.length > 1) {
+        for (const member of members) await queueFollowingComments(member) // as in sendTogether
         const commits = members.map(member => ({ file: nativeFiles.get(member.clientMessageId)!, message: withFirstComments((member.operation as Extract<OutboxOperation, { kind: 'nativeAttachment' }>).commit) }))
         const rows = await timing.stage('commit', 1, async () => publishKeptSend(commits), undefined, { timeoutMs: null })
         if (rows) {

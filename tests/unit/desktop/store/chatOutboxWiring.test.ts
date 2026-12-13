@@ -6,6 +6,7 @@ import { fileOnDisk } from '../../../../apps/desktop/src/lib/fileOnDisk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
+import { orderMessages } from '@gugu/core/shared/ui/messageTimeline'
 import { chatService } from '../../../../apps/desktop/src/lib/chat'
 import { topicService } from '../../../../apps/desktop/src/lib/topics'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
@@ -993,6 +994,73 @@ describe('a send whose comments one message cannot hold', () => {
     expect(queued()).toEqual([])
     expect(stored.map(row => row.comments)).toEqual([[1], [2], [3], [4]])
     next.wiring.dispose()
+  })
+
+  // gugu#5530 Dot P1 (review 6321560730): the files of one send go together. The file with the words may be sent by
+  // another file's delivery, so the send waits until the rest of its comments are on disk, whichever file delivers it.
+  it.each(['staged', 'native'] as const)('a %s send of two files goes only once the later comments of the file with the words are on disk', async (route) => {
+    vi.useFakeTimers()
+    const storage = memoryStorage()
+    reopen(storage)
+    const later = followers('file-b', 3)
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    storage.beforeWrite = async puts => { if (puts.some(item => later.includes(item.id))) await held }
+    const { stored, write } = server()
+    vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+    const sent = (id: string, annotations: { number: number }[] | undefined) => ({ ...write(id, (annotations ?? []).map(row => row.number)), content_type: 'attachment' })
+    const together = route === 'staged'
+      ? vi.spyOn(attachmentsApi, 'sendAttachments').mockImplementation(async (_endpoint, _route, files) =>
+        files.map(args => sent(args.message_id, (args as { annotations?: { number: number }[] }).annotations)))
+      : vi.spyOn(attachmentEndpoint, 'publishKeptSend').mockImplementation(async files => files.map(({ message }) => sent(message.message_id, message.annotations)))
+    const f = wiringHarness('file-a')
+    const group = { send_group_id: 'send-1', send_group_size: 2 }
+    const rows = ['file-a', 'file-b'].map(id => ({ ...optimisticMessage(id), content_type: 'attachment' as const, ...group }))
+    for (const row of rows) await f.wiring.stageAttachment(row)
+    const prepared = (index: number) => route === 'staged' ? { staging_key: `staged-${index}`, sha256: 'ab'.repeat(32), size_bytes: 5 } : { local: new File(['bytes'], `${index}.png`) }
+    await f.wiring.commitAttachment(rows[0]!, prepared(0), nativeCommit('file-a', 'a.png', group))
+    void f.wiring.commitAttachment(rows[1]!, prepared(1), nativeCommit('file-b', 'b.png', { ...group, caption: 'review', annotations: review(4) }))
+    for (let step = 0; step < 20; step++) { await vi.advanceTimersByTimeAsync(250); await new Promise(resolve => realTimeout(resolve, 2)) }
+    expect(together).not.toHaveBeenCalled()
+    release()
+    await drain()
+    expect(queued()).toEqual([])
+    expect(together).toHaveBeenCalledOnce()
+    expect(stored).toEqual([{ id: 'file-a', comments: [] }, { id: 'file-b', comments: [1] }, ...later.map((id, i) => ({ id, comments: [i + 2] }))])
+    f.wiring.dispose()
+  })
+
+  // gugu#5530 Dot P1 (review 6321560730): once the send itself is on disk it is the outbox's. A later comment the disk
+  // refuses at first does not reject the send (which would hand the review back to the composer); delivery queues it again.
+  it('a later comment the disk refuses at first leaves the send queued and sent, never handed back to the composer', async () => {
+    vi.useFakeTimers()
+    const storage = memoryStorage()
+    reopen(storage)
+    const [second] = followers('review', 1)
+    let refused = false
+    storage.beforeWrite = async puts => { if (!refused && puts.some(item => item.id === second)) { refused = true; throw new DOMException('aborted', 'AbortError') } }
+    const { stored } = server()
+    const f = wiringHarness('review')
+    await expect(f.wiring.enqueue({ ...enqueueInput('review'), annotations: review(4) })).resolves.toBeUndefined()
+    expect(refused).toBe(true)
+    expect(f.messages().map(row => row.id)).toContain('review')
+    await drain()
+    expect(queued()).toEqual([])
+    expect(stored.map(row => row.comments)).toEqual([[1], [2], [3], [4]])
+    f.wiring.dispose()
+  })
+
+  // gugu#5530 Dot P2 (review 6321560730): the rows waiting to go are in the order they go, though queued in one millisecond.
+  it('shows the waiting messages of a long review in the order they go, all queued in the same millisecond', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-13T10:00:00.000Z'))
+    vi.spyOn(chatService, 'sendMessage').mockImplementation(() => new Promise(() => {}))
+    const f = wiringHarness('review')
+    await f.wiring.enqueue({ ...enqueueInput('review'), annotations: review(4) })
+    const ids = ['review', ...followers('review', 3)]
+    expect(orderMessages(f.messages()).map(row => row.id).filter(id => ids.includes(id))).toEqual(ids)
+    expect(f.messages().find(row => row.id === 'review')?.annotations?.map(row => row.number)).toEqual([1])
+    f.wiring.dispose()
   })
 
   it('a send whose comments fit one message (as every send queued by an older version does) goes as one message', async () => {
