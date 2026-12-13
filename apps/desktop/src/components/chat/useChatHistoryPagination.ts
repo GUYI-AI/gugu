@@ -4,6 +4,7 @@ import { VIRTUOSO_START_INDEX } from './MessageList'
 import type { HistoryWindow } from '../../store/chatHistoryWindow'
 import { useHistoryPageAnchor } from './useHistoryPageAnchor'
 import { afterPaint } from '../../lib/afterPaint'
+import { MAX_WINDOW, OLDER_PAGE } from '../../store/chatMessageWindow'
 
 export function useChatHistoryPagination({ resetKey, messages, enabled, scroller, atBottom, loadOlder, loadNewer, window, onError }: {
   resetKey: string
@@ -50,18 +51,18 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
     if (!canLoadOlder && !canLoadNewer) return
     // @@@underfilled-edge - A page whose rows the list does not draw (pending-delivery notices, systemNotice) can leave the
     // whole window shorter than the viewport: nothing scrolls, no scroll event comes, and the reader sees a few rows with no
-    // way up. Such a window asks for the page above, as at the top — only while it holds the tail: once a page has pushed the
-    // tail out (MAX_WINDOW), filling down again would push the head out, and the two would trade pages forever.
+    // way up. Such a window asks for the page above, as at the top — only while that page fits beside the tail: a page that
+    // pushes the newest rows out of the window (MAX_WINDOW) would leave the reader in older history they never scrolled to.
     const underfilled = scroller.scrollHeight - scroller.clientHeight <= 80
     if (!underfilled && (edges === 'underfilled' || isRestoring())) return
-    const request = underfilled ? canLoadOlder && !window?.hasNewer ? loadOlder : undefined
+    const request = underfilled ? canLoadOlder && !window?.hasNewer && messages.length + OLDER_PAGE <= MAX_WINDOW ? loadOlder : undefined
       : canLoadOlder && scroller.scrollTop <= 120 ? loadOlder
       : canLoadNewer && scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 120 ? loadNewer : undefined
     if (request) {
       capture()
       void request().catch((error: unknown) => { cancel(); if (onError) onError(error); else throw error })
     }
-  }, [enabled, scroller, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
+  }, [enabled, scroller, atBeginning, messages.length, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
   // The edge check waits for the paint; a re-render in between must not cancel it (see useConversationScrollMemory).
   const requestAtEdgeRef = useRef(requestAtEdge)
   requestAtEdgeRef.current = requestAtEdge
@@ -80,13 +81,14 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
     if (scroller.firstElementChild) resized?.observe(scroller.firstElementChild)
     return () => { scroller.removeEventListener('scroll', scrolled.schedule); resized?.disconnect(); scrolled.cancel(); sized.cancel() }
   }, [enabled, scroller])
-  // A page that came back drawing nothing new changes no size: check again whenever the window settles.
+  // A page that came back drawing nothing new changes no size: check again when the window's rows change. Only then — a
+  // failed or empty page changes no row, so it is not asked for again until something does (no retry loop).
   useEffect(() => {
-    if (!enabled || !scroller || window?.loading) return
+    if (!enabled || !scroller) return
     const settled = afterPaint(() => requestAtEdgeRef.current('underfilled'))
     settled.schedule()
     return settled.cancel
-  }, [enabled, scroller, window?.loading, messages])
+  }, [enabled, scroller, messages])
   // @@@6352 The bottom edge is a level, not only a scroll event: a fast scroll often stops outside the
   // threshold and reaches the bottom when the tail rows are measured and the list shrinks — no scroll
   // event follows. Without this the newer page is never requested and the window keeps treating a reader

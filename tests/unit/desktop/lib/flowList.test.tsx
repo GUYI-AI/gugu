@@ -47,13 +47,13 @@ type Row = { id: string; h: number }
 const rowsOf = (n: number, h = 100, prefix = 'r') => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, h }))
 let harness: ReturnType<typeof createReactHarness>
 const handleRef: { current: FlowListHandle | null } = { current: null }
-const events = { atBottom: [] as boolean[], startReached: 0 }
+const events = { atBottom: [] as boolean[] }
 function List({ rows, landing, resetKey = 'k', followTail = true }: { rows: Row[]; landing: ListLanding | null; resetKey?: string; followTail?: boolean }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const contentRef = useRef<HTMLDivElement | null>(null)
   const { start, end } = useFlowList({
     scrollerRef, contentRef, resetKey, rowIds: rows.map((row) => row.id), landing, followTail, atBottomThreshold: 80, handleRef,
-    onAtBottomChange: (atBottom) => events.atBottom.push(atBottom), onStartReached: () => { events.startReached += 1 },
+    onAtBottomChange: (atBottom) => events.atBottom.push(atBottom),
   })
   return createElement('div', { key: resetKey, ref: scrollerRef, 'data-scroller': '' },
     createElement('div', { ref: contentRef }, ...rows.slice(start, end).map((row, i) => createElement('div', { key: row.id, 'data-h': row.h, 'data-id': row.id, 'aria-posinset': start + i + 1 }))))
@@ -69,7 +69,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(rect)
   vi.stubGlobal('ResizeObserver', FakeResizeObserver)
   harness = createReactHarness()
-  events.atBottom = []; events.startReached = 0
+  events.atBottom = []
 })
 afterEach(() => {
   harness.cleanup()
@@ -272,7 +272,7 @@ describe('useFlowList 句柄与回调', () => {
     act(() => handleRef.current!.autoscrollToBottom())
     expect(scroller().scrollTop).toBe(1700)
   })
-  it('a scroll event reads no layout (no forced layout per frame); at-bottom / at-top land after the frame is painted', async () => {
+  it('a scroll event reads no layout (no forced layout per frame); at-bottom lands after the frame is painted', async () => {
     await harness.render(createElement(List, { rows: rowsOf(20), landing: { index: 'LAST', align: 'end' } }))
     await nextFrames()
     scroller().scrollTop = 50
@@ -284,23 +284,12 @@ describe('useFlowList 句柄与回调', () => {
     expect(rects.mock.calls.length + height.mock.calls.length + top.mock.calls.length, 'layout reads inside the scroll event').toBe(0)
     await act(async () => { await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))) })
     expect(events.atBottom.at(-1)).toBe(false)
-    expect(events.startReached).toBe(0)
-  })
-  it('滚到离顶 120px 以内就报到顶(交给调用方翻页)', async () => {
-    await harness.render(createElement(List, { rows: rowsOf(20), landing: { index: 'LAST', align: 'end' } }))
-    await nextFrames()
-    while (rendered()[0] !== 'r0') await scrollTo(0)
-    events.startReached = 0
-    await scrollTo(500)
-    expect(events.startReached).toBe(0)
-    await scrollTo(100)
-    expect(events.startReached).toBe(1)
   })
 })
 
 
 describe('grow-only mounted window', () => {
-  it('grows at local edges without evicting mounted rows or paginating before the real head', async () => {
+  it('grows at local edges without evicting mounted rows', async () => {
     await harness.render(createElement(List, { rows: rowsOf(120), landing: { index: 'LAST', align: 'end' } }))
     await nextFrames()
     const tail = harness.container.querySelector('[data-id="r119"]')
@@ -308,7 +297,6 @@ describe('grow-only mounted window', () => {
     await scrollTo(0)
     expect(rendered().length).toBeGreaterThan(6)
     expect(rendered().length).toBeLessThan(120)
-    expect(events.startReached).toBe(0)
     expect(harness.container.querySelector('[data-id="r119"]')).toBe(tail)
     expect(topOf('r117')).toBe(300)
   })
@@ -332,7 +320,6 @@ describe('grow-only mounted window', () => {
     expect(rendered()).toEqual(rowsOf(120).slice(80).map((row) => row.id))
     expect(harness.container.querySelector('[data-id="r100"]')).toBe(kept)
     expect(topOf('r100')).toBe(top)
-    expect(events.startReached).toBe(0)
   })
   it('keeps the mounted tail through full-window head trimming and follows new retained rows', async () => {
     await harness.render(createElement(List, { rows: rowsOf(120), landing: { index: 'LAST', align: 'end' } }))
