@@ -1,9 +1,8 @@
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import type { VersionedSettingsTableClient } from '@gugu/core/cloud/userSettings';
 import type { IInitializable } from '@gugu/session-shared';
 import { eq } from 'drizzle-orm';
-import { currentAccountAccessToken } from '@main/core/apps/account-token';
+import { accountSettingsClient, currentAccountAccessToken } from '@main/core/apps/account-token';
 import { db } from '@main/db/client';
 import { KV } from '@main/db/kv';
 import { log } from '@main/lib/logger';
@@ -35,7 +34,7 @@ async function account(): Promise<{ client: VersionedSettingsTableClient; userId
   const token = await currentAccountAccessToken();
   const userId = token ? userIdFromSupabaseAccessToken(token) : null;
   if (!token || !userId) throw Object.assign(new Error('Not signed in'), { code: 'failed' });
-  return { client: createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } }) as unknown as VersionedSettingsTableClient, userId };
+  return { client: accountSettingsClient(token), userId };
 }
 
 const promptLibraryKV = new KV<PromptLibraryKV>('prompt-library');

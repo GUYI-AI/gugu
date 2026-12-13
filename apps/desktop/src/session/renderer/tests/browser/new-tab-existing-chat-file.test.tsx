@@ -10,6 +10,7 @@ import { chatLayoutOf, closeChatTab } from '@renderer/features/chats/chat-tabs/c
 import { installSessionTabViews } from '@renderer/features/sessions/session-tab-views';
 import { installedApps } from '@renderer/features/apps/installed-apps';
 import { EXTENSION_API_VERSION, parseExtensionManifest } from '@shared/extensions/manifest';
+import { answerRest } from '../../../../../../../tests/support/answerRest';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import '@renderer/index.css';
 import '@/styles/tokens.css';
@@ -32,6 +33,8 @@ vi.mock('@/components/appSlot/appsHere', () => ({ appsHere: {
 vi.mock('@renderer/features/chats/owned-agent-chat-boundary', () => ({
   OwnedAgentChatBoundary: ({ children }: { children: ReactNode }) => children,
 }));
+
+answerRest({ messages_view: () => [] });
 
 it.each([true, false])('New tab offers the existing named file (present: %s)', async (present) => {
   await i18n.changeLanguage('zh-CN');

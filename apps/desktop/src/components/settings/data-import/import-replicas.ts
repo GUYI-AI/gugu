@@ -13,6 +13,7 @@ const log = rendererLogger('settings/data-import')
 export const importSourceCounts = replica({
   name: 'settingsImportSourceCounts',
   scope: 'account',
+  networkMode: 'always',
   fresh: Infinity,
   refreshJoinsRead: true,
   read: async (_owner, sourceId: string, deviceId: string | null) => {
@@ -29,6 +30,8 @@ export const importSourceCounts = replica({
 export const importedSourceHistory = replica({
   name: 'settingsImportedSourceHistory',
   scope: 'account',
+  // Always this computer's own record (`listHistory(null)`).
+  networkMode: 'always',
   fresh: Infinity,
   read: async (_owner, sourceId: string) => await locateImportProvider(sourceId)?.listHistory?.(null) ?? [],
 })

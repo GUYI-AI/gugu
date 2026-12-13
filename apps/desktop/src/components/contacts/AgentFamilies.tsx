@@ -78,7 +78,7 @@ type NodeProps = {
 const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor, hasMenu, dim, label, picked }: NodeProps) {
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { tone } = useShownAgentContactStatus(contact.id, status, presence.presentation)
-  const name = useShownAgentName({ name: displayName(contact), agentType: contact.agent_type, createdAt: contact.created_at ?? undefined })
+  const name = useShownAgentName({ name: displayName(contact), createdAt: contact.created_at ?? undefined })
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
   return (
     <div className={cn('flex h-full w-full min-w-0 items-center', dim && 'opacity-40')}>

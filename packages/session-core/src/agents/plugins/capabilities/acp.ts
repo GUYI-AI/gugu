@@ -226,6 +226,8 @@ export interface AcpProcessIo {
  * structurally — only the methods the session backend actually uses are required here.
  */
 export interface AcpAgentApi {
+  /** Wire order before the SDK schedules a reply separately from streamed session updates. */
+  readonly configReportOrder?: Pick<WeakMap<object, number>, 'get'>;
   initialize(params: InitializeRequest): Promise<InitializeResponse>;
   newSession(params: NewSessionRequest): Promise<NewSessionResponse & { availableCommands?: Extract<NormalizedEvent, { kind: 'commands' }>['commands'] }>;
   /** Optional — only available when the agent advertises the `loadSession` capability. */

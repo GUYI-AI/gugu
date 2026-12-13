@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Group Topics uses the shared anchored menu; the sidebar keeps its own pinned order.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindRoomsFor } from '../../../support/rosterCells'
 import { act, type ReactNode } from 'react'
 import { i18n } from '../../../../apps/desktop/src/i18n'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
@@ -37,13 +38,6 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getChatFiles: vi.fn(async () => []),
     getMessages: vi.fn(async () => []),
-    getGroupCollab: vi.fn(async () => ({
-      snapshot: {
-        scheduler: { chat_id: 'g1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-09-29T00:00:00.000Z' },
-        humans: [], agents: [], sessions: [],
-      },
-      identities: [],
-    })),
     getOtherMembersReadSeqs: vi.fn(async () => ({})),
     getThreadMessages: vi.fn(async () => []),
     // The chat surface reads the viewer's authority from the server projection (group_info_as).
@@ -55,7 +49,9 @@ let harness: ReturnType<typeof createReactHarness>
 let repository: AccountImRepository
 let opened: ReturnType<typeof captureOpenedChats>
 
+let unbindRooms = () => {}
 beforeEach(async () => {
+  unbindRooms = bindRoomsFor('user-1')
   queryClient.clear()
   harness = createReactHarness()
   opened = captureOpenedChats()
@@ -65,7 +61,7 @@ beforeEach(async () => {
   getImRepositoryMock.mockResolvedValue(repository)
 })
 
-afterEach(() => {
+afterEach(() => { unbindRooms();
   repository.close()
   harness.cleanup()
   opened.stop()

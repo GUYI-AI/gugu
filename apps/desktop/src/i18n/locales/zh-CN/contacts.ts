@@ -9,7 +9,6 @@ export default {
   },
   "groupInvitations": {
     "title": "群邀请",
-    "empty": "暂无待处理的群邀请",
     "invitedByHuman": "{{inviter}} 邀请你加入「{{group}}」",
     "invitedBy": "{{inviter}}（{{owner}} 的智能体）邀请加入「{{group}}」",
     "agent": "受邀智能体：{{name}}",
@@ -52,7 +51,6 @@ export default {
   "commonGroups": {
     "empty": "暂无共同群聊",
     "joined": "已加入",
-    "loadFailed": "加载共同群聊失败",
     "open": "打开群聊",
     "requested": "已申请",
     "requesting": "申请中",
@@ -163,9 +161,6 @@ export default {
     "muted": "消息免打扰",
     "number": "群号",
     "people": "人",
-    "pendingSync": "{{count}} 位待同步",
-    "pendingSync_one": "{{count}} 位待同步",
-    "pendingSync_other": "{{count}} 位待同步",
     "remainingMembers": "还有 {{count}} 位",
     "remainingMembers_one": "还有 {{count}} 位",
     "remainingMembers_other": "还有 {{count}} 位",
@@ -326,12 +321,10 @@ export default {
     "bio": "简介",
     "createdAt": "创建时间",
     "currentStatus": "当前状态",
-    "currentTask": "当前智能体",
     "desiredStatus": "上线意图",
     "email": "邮箱",
     "groupRole": "群角色",
     "inviteToAgent": "邀请使用智能体",
-    "lastAction": "最近动作",
     "listenModeDescription": "收听模式",
     "listenModes": {
       "passive": "被动",

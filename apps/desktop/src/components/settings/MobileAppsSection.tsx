@@ -28,6 +28,7 @@ import { PhoneAppManage } from './PhoneAppManage'
 import { PHONE_HOST, phoneMarketCatalog, phoneMarketRows, useOfferedVersions } from './phoneMarketPage'
 import '@/session/renderer/index.css'
 import './mobile-app-market.css'
+import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
 const NO_DEVICES: readonly Device[] = []
 const log = rendererLogger('settings/mobile-apps')
@@ -105,7 +106,7 @@ export const MobileAppsSection = observer(function MobileAppsSection({
     </SettingsNote>}
     {mode === 'installed' && (store
       ? <AppsSection installed={store} offered={offered} onManage={setManage} />
-      : !unreadable ? <ShelfSkeleton label={translate('apps.loading')} /> : null)}
+      : !unreadable ? <AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork> : null)}
     {mode === 'market' && <div className="phone-market" data-testid="phone-app-market">
       <PhoneMarketFilters<'all' | MarketCategory> search={t('phoneMarket.searchApps')} query={query} onQueryChange={setQuery}
         choices={categories} category={chip} onCategoryChange={setChip} />
@@ -120,13 +121,13 @@ export const MobileAppsSection = observer(function MobileAppsSection({
               : <PhoneMarketAction label={t('phoneMarket.install')} name={text.name} onClick={open} />} />
         })}
         {!rows.length && <SettingsNote role="status">{t('phoneMarket.noResults')}</SettingsNote>}
-      </div> : catalog.state === 'unknown' ? <ShelfSkeleton label={translate('apps.loading')} /> : (
+      </div> : catalog.state === 'unknown' ? <AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork> : (
         <SettingsNote role="alert">{translate('apps.marketUnavailable')}
           {catalog.state === 'error' && catalog.retry && <Button onClick={() => void catalog.retry?.()}>{translate('apps.retry')}</Button>}
         </SettingsNote>
       )}
     </div>}
-    {!detail && !manage && mode === 'detail' && !error && catalog.state !== 'error' && <ShelfSkeleton label={translate('apps.loading')} />}
+    {!detail && !manage && mode === 'detail' && !error && catalog.state !== 'error' && <AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork>}
     {(error || mode === 'detail' && catalog.state === 'error' && !detail) && <SettingsNote role="alert" tone="danger">
       {error ?? translate('apps.marketUnavailable')}
       {onCloseRequestedDetail && <Button onClick={() => { setError(null); onCloseRequestedDetail() }}>{translate('common.cancel')}</Button>}

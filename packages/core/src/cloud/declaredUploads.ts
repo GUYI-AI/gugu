@@ -3,17 +3,25 @@ import { AttachmentsError, declaredUploadState, finishDeclaredAttachment, pendin
 
 export type AttachmentUploadTask = { messageId: string; chatId: string; as: string; pendingKey: string; sha256: string; name: string; contentType: string; size: number }
 export type DeclaredUploadProgress = { sha256: string; chatId?: string; loaded: number; total: number; attempt: number; failed?: boolean; final?: boolean; reason?: string }
+export type UploadRetry = {
+  /** Something did not get through: `run` tries it again when its turn comes. Failing again before that does not move the turn. */
+  failed(run: () => void): void
+  /** Nothing waits any more. */
+  done(): void
+}
 type DeclaredUploadHost = {
   endpoint(): Promise<AttachmentsEndpoint>
   copyOf(sha256: string): Promise<Blob | null>
   progress(messageId: string, progress?: DeclaredUploadProgress): void
+  /** When to try again what did not get through: all of it together, so one read of what is owed serves every file. */
+  again: UploadRetry
   warn?(error: unknown): void
 }
 /** The failure's reason when the file being uploaded changed or went away before its bytes were up. */
 export const ORIGINAL_CHANGED = 'original_changed'
 /** A file-backed Blob refuses to read once its file changed (`NotReadableError`); a host's copy says so by its code. */
 const originChanged = (error: unknown) => (error as { name?: string } | null)?.name === 'NotReadableError' || (error as { code?: string } | null)?.code === ORIGINAL_CHANGED
-const FINISH_WAIT_MS = 120_000, RETRY_FIRST_MS = 5_000, RETRY_MAX_MS = 600_000
+const FINISH_WAIT_MS = 120_000
 export function createDeclaredUploads(host: DeclaredUploadHost) {
   const running = new Map<string, Promise<void>>()
   const permits = new Map<string, { pendingKey: string; upload: DeclaredUploadState }>()
@@ -22,17 +30,14 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
   const controllers = new Set<AbortController>()
   const authWaiting = new Set<string>(), wakeAfterRun = new Set<string>()
   const retrying = new Set<string>(), terminal = new Set<string>(), requested = new Set<string>()
-  let askAgain: ReturnType<typeof setTimeout> | null = null, retryDelay = 0, allRequested = false
-  let resuming: Promise<void> | null = null, closed = false
-  function clearRetry() {
-    if (retrying.size) return
-    if (askAgain) clearTimeout(askAgain)
-    askAgain = null; retryDelay = 0
+  let resuming: Promise<void> | null = null, allRequested = false, closed = false
+  /** One that is under way says itself how it ended. */
+  function settleRetry() {
+    if (!retrying.size) host.again.done()
+    else if ([...retrying].some(id => !running.has(id))) tryAgain()
   }
-  function schedule() {
-    if (closed || askAgain) return
-    retryDelay = Math.min(retryDelay ? retryDelay * 2 : RETRY_FIRST_MS, RETRY_MAX_MS)
-    askAgain = setTimeout(() => { askAgain = null; void resume().catch(() => undefined) }, retryDelay)
+  function tryAgain() {
+    if (!closed) host.again.failed(() => { void resume().catch(() => undefined) })
   }
   function begin(session: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null): Promise<void> {
     if (closed) return Promise.reject(new Error('Attachment upload host stopped'))
@@ -53,7 +58,7 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
   function drop(messageId: string) {
     dropped.set(messageId, running.has(messageId))
     permits.delete(messageId)
-    retrying.delete(messageId); terminal.delete(messageId); authWaiting.delete(messageId); wakeAfterRun.delete(messageId); clearRetry()
+    retrying.delete(messageId); terminal.delete(messageId); authWaiting.delete(messageId); wakeAfterRun.delete(messageId); settleRetry()
     host.progress(messageId)
   }
   function resume(messageId?: string): Promise<void> {
@@ -99,12 +104,11 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
         void begin({ messageId: pending.message_id, chatId: pending.chat_id, as: pending.as, pendingKey: pending.staging_key, sha256: pending.sha256,
           name: pending.file_name ?? '', contentType: pending.content_type, size: pending.size_bytes }, file, null)
       }
-      if (retrying.size) schedule()
-      else clearRetry()
+      settleRetry()
     } catch (error) {
       if (!closed) {
         // The same rule as an upload: only the service's own refusal stops asking again.
-        if (!(error instanceof AttachmentsError && !retryableAttachmentError(error))) schedule()
+        if (!(error instanceof AttachmentsError && !retryableAttachmentError(error))) tryAgain()
         host.warn?.(error)
       }
       throw error
@@ -133,7 +137,7 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
         })
       if (!finished || closed) return
       permits.delete(session.messageId)
-      retrying.delete(session.messageId); terminal.delete(session.messageId); clearRetry()
+      retrying.delete(session.messageId); terminal.delete(session.messageId); settleRetry()
       host.progress(session.messageId)
     } catch (error) {
       if (closed || dropped.has(session.messageId)) return
@@ -148,8 +152,8 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
       const retryable = !final && !signIn
       const reason = changed ? ORIGINAL_CHANGED : error instanceof AttachmentsError && error.status === 429 && error.code.endsWith('_full') ? error.reason : undefined
       if (signIn) authWaiting.add(session.messageId)
-      if (final) { permits.delete(session.messageId); terminal.add(session.messageId); retrying.delete(session.messageId); clearRetry() }
-      else if (retryable) { retrying.add(session.messageId); schedule() }
+      if (final) { permits.delete(session.messageId); terminal.add(session.messageId); retrying.delete(session.messageId); settleRetry() }
+      else if (retryable) { retrying.add(session.messageId); tryAgain() }
       host.progress(session.messageId, { ...progress, failed: true, final, reason })
       host.warn?.(error)
       throw error
@@ -158,7 +162,7 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
   return { begin, drop, retry: (messageId: string) => { terminal.delete(messageId); return resume(messageId) }, resume: () => resume(), dispose() {
     closed = true
     permits.clear()
-    if (askAgain) clearTimeout(askAgain)
+    host.again.done()
     for (const controller of controllers) controller.abort(new Error('Attachment upload host stopped'))
   } }
 }

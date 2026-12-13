@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { layOutScrollers } from './scrollerLayout'
 import { installJsdomCanvasStub } from './jsdom-canvas-stub'
+import './linkWithSocket'
 
 // 不在桌面壳里时,消息存储跑在 IndexedDB 上(lib/localMessageStore):每个用例一个空库,用例之间不串数据。
 beforeEach(() => { globalThis.indexedDB = new IDBFactory() })
@@ -110,7 +111,6 @@ beforeEach(async () => {
       },
     },
     account: { current: () => replicaAccount().id, onChange: onAccountChange, credential: () => replicaAccount().id },
-    online: () => () => {},
   })
   testOutbox = box
   ;(globalThis as Record<string, unknown>).__GUGU_OUTBOX__ = box

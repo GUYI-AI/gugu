@@ -70,8 +70,7 @@ describe('standalone browser downloads', () => {
     await f.settle();
     await expect(stat(f.destination)).rejects.toThrow(); // Not finished yet: nothing is moved.
     f.progress('completed', 'g1', temporary);
-    await f.settle();
-    expect(await readFile(f.destination, 'utf8')).toBe('bytes');
+    await vi.waitFor(async () => { expect(await readFile(f.destination, 'utf8')).toBe('bytes'); });
     await vi.waitFor(async () => { expect(await readdir(f.scratch)).toEqual([]); });
     expect(f.saver.failed).not.toHaveBeenCalled();
   });
@@ -85,8 +84,7 @@ describe('standalone browser downloads', () => {
     await f.settle();
     await expect(stat(f.destination)).rejects.toThrow();
     f.answer.resolve(f.destination);
-    await f.settle();
-    expect(await readFile(f.destination, 'utf8')).toBe('already here');
+    await vi.waitFor(async () => { expect(await readFile(f.destination, 'utf8')).toBe('already here'); });
     await vi.waitFor(async () => { expect(await readdir(f.scratch)).toEqual([]); });
   });
 

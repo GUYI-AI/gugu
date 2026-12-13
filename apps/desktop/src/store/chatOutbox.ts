@@ -158,7 +158,7 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
     },
     complete: deps.ack && ((item, delivered) => deps.ack!(recordOf(item), delivered)),
     failure: (error): OutboxFailure => {
-      if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: i18n.t('outbox.deliveryTimeout', { ns: 'messaging', seconds: OUTBOX_TIMEOUT_MS / 1000 }) }
+      if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: i18n.t('outbox.deliveryTimeout', { ns: 'messaging', seconds: OUTBOX_TIMEOUT_MS / 1000 }), unserved: true }
       // A file refused by a folder rule when it is committed says what the rule's author wrote, as a refused upload does.
       const refused = folderRuleSendRefusal(error)
       if (refused) return { ...failureOf(error), message: refused, code: FOLDER_RULE }
