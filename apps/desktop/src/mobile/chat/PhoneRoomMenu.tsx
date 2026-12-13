@@ -10,8 +10,7 @@ import './phone-room-composer.css'
  * The menu a composer-row button opens on the phone (Topics, Agents): the shared menu, growing from its button, which
  * is its Trigger. No shade, title or close button: a press outside, Escape or Android back closes it.
  */
-export function PhoneRoomMenu({ belowDraft, open, onOpenChange, control, label, children }: {
-  belowDraft?: boolean
+export function PhoneRoomMenu({ open, onOpenChange, control, label, children }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** The `PhoneComposerControl` that opens it. */
@@ -20,8 +19,8 @@ export function PhoneRoomMenu({ belowDraft, open, onOpenChange, control, label, 
   children: ReactNode
 }) {
   const button = useRef<HTMLButtonElement>(null)
-  // @@@phone-room-menu-anchor - while the keyboard is up (the menu's own search) the button row is hidden, so the button
-  // has no box. The menu then stands where the row was: on the top edge of what the row sits in, at the button's last x.
+  // @@@phone-room-menu-anchor - if the button has no box (its row hidden), the menu stands where the row was: on the top
+  // edge of what the row sits in, at the button's last x.
   const last = useRef({ left: 0, width: 0 })
   const anchor = useMemo(() => ({
     get contextElement() { return button.current?.closest('[data-phone-composer-controls]')?.parentElement ?? undefined },
@@ -29,16 +28,17 @@ export function PhoneRoomMenu({ belowDraft, open, onOpenChange, control, label, 
       const box = button.current?.getBoundingClientRect()
       if (box?.width) {
         last.current = { left: box.left, width: box.width }
-        const draft = belowDraft && button.current?.closest('[data-slot="composer-bar"]')
+        // The button sits under the draft: the menu grows from the draft's top, not over it.
+        const draft = button.current?.closest('[data-slot="composer-bar"]')
         return draft ? new DOMRect(box.left, draft.getBoundingClientRect().top, box.width, 0) : box
       }
       const top = this.contextElement?.getBoundingClientRect().top ?? 0
       return new DOMRect(last.current.left, top, last.current.width, 0)
     },
-  }), [belowDraft])
+  }), [])
   return <DropdownMenu.Root open={open} onOpenChange={onOpenChange} modal={false}>
     <DropdownMenu.Trigger ref={button} render={control} />
-    <DropdownMenu.Content side="top" sideOffset={belowDraft ? 8 : undefined} anchor={anchor} aria-label={label} data-testid="phone-room-controls-sheet"
+    <DropdownMenu.Content side="top" sideOffset={8} anchor={anchor} aria-label={label} data-testid="phone-room-controls-sheet"
       className={`${searchableMenuClassName} gg-phone-room-menu`}>
       {children}
     </DropdownMenu.Content>

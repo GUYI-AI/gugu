@@ -333,8 +333,8 @@ it.each([false, true])('New agent (in a group: %s): Send and Expand do not move 
   }
   expect(Math.round(jump * 10) / 10).toBe(0)
 })
-// A recent photo is ticked exactly while the draft holds the file it became: untick, the chip's ×, a fresh pick and the
-// first turn's send all agree with the draft.
+// A recent photo is ticked exactly while the draft holds the file it became: untick, the chip's ×, an edit (the edited
+// image is still that photo), a fresh pick and the first turn's send all agree with the draft.
 it('a recent photo on the New agent page is ticked exactly while its file is in the draft', async () => {
   fixture.photos = true
   await mount('dark')
@@ -350,13 +350,24 @@ it('a recent photo on the New agent page is ticked exactly while its file is in 
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked again')
   await page.elementLocator(host!.querySelector<HTMLElement>('[data-slot="composer-attachment-remove"]')!).click()
   await ticked(false, 0, 'its chip removed: the tick goes with it')
+  await page.elementLocator(photo()!).click(); await ticked(true, 1, 'picked once more, to edit')
+  const opened = vi.fn<(item: ImageViewerItem) => void>()
+  const unregister = registerImageViewerHost(({ items, index }) => opened(items[index]!))
+  try {
+    await page.elementLocator(host!.querySelector<HTMLElement>('[data-slot="composer-attachment"]')!).click()
+    await opened.mock.lastCall![0].replace!(new File(['edited bytes'], 'edited.png', { type: 'image/png' }), '')
+  } finally { unregister() }
+  await until('the edit is in the draft', () => draft()[0]?.name === 'edited.png')
+  await ticked(true, 1, 'edited: still ticked')
+  await page.elementLocator(photo()!).click(); await ticked(false, 0, 'the edit taken back by its tile, with no original left behind')
+  expect(draft()).toEqual([])
   await page.elementLocator(photo()!).click(); await ticked(true, 1, 'a fresh pick of the same photo')
   const sent = draft()[0]!
   expect(sent).toBe(await fixture.photo.mock.results.at(-1)!.value)
   await send()
   await until('the first turn is sent', () => fixture.created.mock.calls.length === 1)
   expect(fixture.place).toHaveBeenCalledExactlyOnceWith(sent, expect.anything())
-  expect(fixture.photo).toHaveBeenCalledTimes(3)
+  expect(fixture.photo).toHaveBeenCalledTimes(4)
 })
 it.each(['light', 'dark'] as const)('%s: New task opens its picker without a draft, retains a File and removes it without creating', async theme => {
   await mount(theme)
