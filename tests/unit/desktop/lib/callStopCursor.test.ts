@@ -12,11 +12,11 @@ vi.mock('../../../../apps/desktop/src/lib/messages/nextCalls', () => ({
   readNextCalls: async (_chatId: string, after: number) => { world.asked.push(after); return world.calls.filter(seq => seq > after).slice(0, 2) },
 }))
 const { openingCalls } = await import('../../../../apps/desktop/src/lib/messages/openingCalls')
-const readOpening = (openingCalls as unknown as { read: (owner: string, chatId: string, first: number, tail: number) => Promise<number[]> }).read
+const readOpening = (openingCalls as unknown as { read: (owner: string, chatId: string, readThrough: number, generation: number) => Promise<number[]> }).read
 
 describe('the pill counts only the server\'s calls of the opening and the calls landing since', () => {
   it('draws no count until the server answers, then exactly its calls', () => {
-    const cursor = startCallStops('c', 7, 40)
+    const cursor = startCallStops('c', 6, 40)
     expect(callStops(cursor, undefined)).toBeNull()
     expect(callStops(cursor, [7, 21])).toEqual([7, 21])
   })
@@ -29,7 +29,7 @@ describe('the pill counts only the server\'s calls of the opening and the calls 
   })
 
   it('a call seen or reached is taken out once, in any order, whether or not the server named it yet', () => {
-    let cursor = startCallStops('c', 7, 40)
+    let cursor = startCallStops('c', 6, 40)
     cursor = takeCallStop(takeCallStop(cursor, 42), 41)
     expect(callStops(cursor, undefined)).toBeNull()
     expect(callStops(cursor, [7, 21, 41, 42])).toEqual([7, 21])
@@ -38,7 +38,7 @@ describe('the pill counts only the server\'s calls of the opening and the calls 
   })
 
   it('a call landing is one stop with the server\'s answer, whichever comes first; another chat\'s is not', () => {
-    const cursor = withLiveCalls(startCallStops('c', 7, 40), [{ chatId: 'c', seq: 42 }, { chatId: 'c', seq: 41 }, { chatId: 'other', seq: 43 }])
+    const cursor = withLiveCalls(startCallStops('c', 6, 40), [{ chatId: 'c', seq: 42 }, { chatId: 'c', seq: 41 }, { chatId: 'other', seq: 43 }])
     expect(callStops(cursor, [7, 21, 41])).toEqual([7, 21, 41, 42])
     expect(withLiveCalls(cursor, [{ chatId: 'c', seq: 41 }])).toBe(cursor)
     expect(withLiveCalls(takeCallStop(cursor, 44), [{ chatId: 'c', seq: 44 }]).live).toEqual([42, 41])
@@ -49,11 +49,11 @@ describe('the pill counts only the server\'s calls of the opening and the calls 
     expect(callStops(cursor, undefined)).toEqual([8])
   })
 
-  it('until the answer, every loaded call from the first on is watched (a send of files once), so one seen meanwhile is not counted', () => {
-    const cursor = withLiveCalls(startCallStops('c', 7, 40), [{ chatId: 'c', seq: 45 }])
+  it('until the answer, every loaded call past the read position is watched (a send of files once), so one seen meanwhile is not counted', () => {
+    const cursor = withLiveCalls(startCallStops('c', 6, 40), [{ chatId: 'c', seq: 45 }])
     const call = (seq: number, attrs: Partial<MessageItem> = {}) => ({ chat_id: 'c', seq, to_user_ids: ['me'], ...attrs } as MessageItem)
     const album = { content_type: 'attachment', send_group_size: 2, send_group_id: 'g', sender_user_id: 's' } as const
-    const rows = [call(5), call(7, album), call(8, album), call(9, { chat_id: 'other' }), call(10, { thread_root_id: 'r' }),
+    const rows = [call(5), call(6), call(7, album), call(8, album), call(9, { chat_id: 'other' }), call(10, { thread_root_id: 'r' }),
       call(12, { to_user_ids: [] }), call(21), call(41)]
     expect(callStopsAhead(cursor, undefined, rows, 'me')).toEqual([7, 21, 41, 45])
     expect(callStopsAhead(takeCallStop(cursor, 41), undefined, rows, 'me')).toEqual([7, 21, 45])
@@ -63,14 +63,14 @@ describe('the pill counts only the server\'s calls of the opening and the calls 
 })
 
 describe('the server\'s answer for an opening', () => {
-  it('reads every call from the first on, page by page to a short one, whatever was read before', async () => {
+  it('reads every call past the read position, page by page to a short one, whatever was read before', async () => {
     world.calls = [7, 21, 41, 42, 60]
     world.asked = []
-    expect(await readOpening('me', 'c', 7, 40)).toEqual([7, 21, 41, 42, 60])
+    expect(await readOpening('me', 'c', 6, 40)).toEqual([7, 21, 41, 42, 60])
     expect(world.asked).toEqual([6, 21, 42])
     world.calls = [7, 21, 41]
     world.asked = []
-    expect(await readOpening('me', 'c', 7, 40)).toEqual([7, 21, 41])
+    expect(await readOpening('me', 'c', 6, 40)).toEqual([7, 21, 41])
     expect(world.asked).toEqual([6, 21])
   })
 })

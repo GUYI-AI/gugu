@@ -11,7 +11,7 @@ import type { AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import type { ThreadScope } from './threadScope'
 import type { AccountImRepository } from '../lib/imRepository'
 import type { Identity, Profile } from '../lib/displayIdentity'
-import type { CapturedUnreadEntry } from '../lib/chatUnreadLocator'
+import type { CapturedUnreadEntry, ConversationOpening } from '../lib/chatUnreadLocator'
 import type { AccountRevisionEvent } from '../lib/account/accountEvents'
 import type { Named } from '../lib/sync/accountList'
 import type { AccountRevisionListener, AccountRevisionResync } from '../lib/account/accountLog'
@@ -133,6 +133,8 @@ export interface ChatContextValue {
   // @@@6530 列表点开有未读的会话停在最新处;unreadEntry = 这次打开时的第一条未读(「↑ 新消息」),jumpToUnreadEntry 跳过去。
   openUnreadChat: (chatId: string, alreadyOpen?: boolean) => Promise<void>
   unreadEntry?: CapturedUnreadEntry | null
+  /** This opening: the read position the server's calls for its pill are asked after (@@@opening-calls). */
+  unreadOpening?: ConversationOpening | null
   jumpToUnreadEntry: (viewport?: HTMLElement | null) => Promise<void>
   setActiveChatId: (id: string | null) => void
   // @@@threads — threadRootId 非空时这条消息发进该话题（thread_root_id），不刷主时间线。

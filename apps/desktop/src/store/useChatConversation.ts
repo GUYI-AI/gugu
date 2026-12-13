@@ -13,7 +13,7 @@ type ConversationActions = Pick<ChatContextValue,
   'sendAttachments' | 'sendMessage' | 'toggleReaction' | 'refreshMessages' | 'loadOlderMessages' | 'loadNewerMessages' |
   'loadMessageAnchor' | 'returnToLatestMessages' | 'markMessageVisible' |
   'removeMessage' | 'deleteMessage' | 'appendMessage' | 'openThread' |
-  'openUnreadChat' | 'jumpToUnreadEntry' | 'unreadEntry'>
+  'openUnreadChat' | 'jumpToUnreadEntry' | 'unreadEntry' | 'unreadOpening'>
 
 export type ChatConversationAccess = {
   read: (chatId: string, viewport?: ConversationViewport) => ConversationSnapshot

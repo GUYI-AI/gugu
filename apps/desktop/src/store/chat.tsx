@@ -364,7 +364,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const unreadNavigation = useChatUnreadStreamNavigation({ user, chatsRef, activeChatIdRef, getMessageSnapshotEpoch, setActiveChatId,
     isChatOpen: (id) => cache.isObserved(id), saw: (id, seq) => accountRef.current?.saw(id, seq), cancelChatOpenRef })
   unreadNavigationRef.current = unreadNavigation
-  const { openUnreadChat, entryFor, jumpToUnreadEntry } = unreadNavigation
+  const { openUnreadChat, entryFor, openingFor, jumpToUnreadEntry } = unreadNavigation
   // @@@threads — 打开/关闭话题视图。传 rootId 打开并拉取该话题的 root+回复；传 null 回主时间线。
   const openThread = useCallback((rootId: string | null, chatId = activeChatIdRef.current) => {
     if (!chatId) return
@@ -579,10 +579,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     markMessageVisible,
     removeMessage: (id) => removeMessage(id, chatId),
     deleteMessage: (id) => deleteMessage(id, chatId), appendMessage, openThread: (rootId) => openThread(rootId, chatId),
-    openUnreadChat, unreadEntry: entryFor(chatId),
+    openUnreadChat, unreadEntry: entryFor(chatId), unreadOpening: openingFor(chatId),
     jumpToUnreadEntry: (viewport) => jumpToUnreadEntry(chatId, viewport),
   }), [setFollowingTail, sendAttachmentsToChat, sendMessageToChat, toggleReaction, refreshMessages, loadHistoryPage, loadMessageAnchor,
-    markMessageVisible, removeMessage, deleteMessage, appendMessage, openThread, openUnreadChat, entryFor, jumpToUnreadEntry])
+    markMessageVisible, removeMessage, deleteMessage, appendMessage, openThread, openUnreadChat, entryFor, openingFor, jumpToUnreadEntry])
   const conversations = useMemo<ChatConversationAccess>(() => ({
     read: (id, viewport) => {
       readChatWindow(id)

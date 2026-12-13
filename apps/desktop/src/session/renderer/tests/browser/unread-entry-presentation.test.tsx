@@ -31,7 +31,7 @@ const settled = () => new Promise<void>((resolve) => requestAnimationFrame(() =>
 async function present(entry: CapturedUnreadEntry, view: { hidden?: boolean; strict?: boolean; gone?: boolean; mobile?: boolean } = {}) {
   const panel = view.gone ? null : <div style={{ height: 600, display: 'flex', flexDirection: 'column' }}><ChatAreaPanel hidden={view.hidden} mobile={view.mobile} /></div>
   await renderWithAppProviders(harness!, view.strict ? <StrictMode>{panel}</StrictMode> : panel, { chat: {
-    chats: [group], activeChat: group, activeChatId: 'group', messages, unreadEntry: entry, jumpToUnreadEntry: vi.fn(async () => {}) } })
+    chats: [group], activeChat: group, activeChatId: 'group', messages, unreadEntry: entry, unreadOpening: entry ? { chatId: entry.chatId, generation: entry.generation, readThrough: entry.locator.message_seq - 1 } : null, jumpToUnreadEntry: vi.fn(async () => {}) } })
 }
 
 it.each([

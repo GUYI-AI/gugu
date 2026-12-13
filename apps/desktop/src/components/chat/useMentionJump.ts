@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { requestUnreadMessageReveal, type CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
+import { requestUnreadMessageReveal, type CapturedUnreadEntry, type ConversationOpening } from '@/lib/chatUnreadLocator'
 import { callStops, callStopsAhead, startCallStops, takeCallStop, withLiveCalls, type CallStopCursor } from '@/lib/messages/callStopCursor'
 import { watchLiveCalls } from '@/lib/messages/liveCalls'
 import { openingCalls } from '@/lib/messages/openingCalls'
@@ -19,12 +19,12 @@ export type MentionJumpScope = {
 }
 type Input = MentionJumpScope & {
   chatId: string | null | undefined
-  /** This opening's entry: the list's first_call as it opened, and the opening's generation. */
+  /** This opening: what the list had read as it opened, and its generation. */
+  conversationOpening: ConversationOpening | null | undefined
+  /** This opening's first unread, for the plain pill: the ×, and the stops, end it too. */
   entry: CapturedUnreadEntry | null | undefined
   messages: readonly MessageItem[]
   isAtBottomRef: RefObject<boolean>
-  /** At the conversation's real tail, not the bottom of a loaded window with newer still to load. */
-  atTail: boolean
   /** The list has landed where this opening puts it: rows passing by before that are not seen. */
   landed: boolean
   scrollerRef: RefObject<HTMLElement | null>
@@ -39,13 +39,14 @@ export type MentionPill = { count: number | null; below: boolean; busy: boolean;
 
 /**
  * The calls of one opening of a conversation, stepped through from the 「↑ New messages」 pill (@@@call-stop-cursor): the
- * server's calls from the first one the list named when it opened (@@@opening-calls), and the ones that land while it is
+ * server's calls after what the list had read as it opened (@@@opening-calls), and the ones that land while it is
  * open unless they land in view. Until the server answers there is no pill. Each press goes to the next of them in order.
- * Coming back to the bottom after leaving it counts as having seen them all, as does the pill's ×: the stops and the entry
- * both end. Jumping does not run the first-unread window/commit path: that path writes the read watermark.
+ * Only a call seen on screen stops being one, or the pill's × ends them all (and the entry): reaching the bottom does not,
+ * however it got there (a scroll, a send or reply taking the list down, 「back to latest」). Jumping does not run the
+ * first-unread window/commit path: that path writes the read watermark.
  */
 export function useMentionJump(input: Input) {
-  const { accountId, chatId, entry, messages, presented, opened, isAtBottomRef, atTail, landed, scrollerRef, onError } = input
+  const { accountId, chatId, conversationOpening, entry, messages, presented, opened, isAtBottomRef, landed, scrollerRef, onError } = input
   const [cursor, setCursor] = useState<CallStopCursor | null>(null)
   const [busy, setBusy] = useState(false)
   const [below, setBelow] = useState(false)
@@ -53,24 +54,19 @@ export function useMentionJump(input: Input) {
   cursorRef.current = cursor
   const presentedRef = useRef(presented)
   presentedRef.current = presented
-  // Left the bottom since this opening's stops began (scrolled up, or a press): coming back to the tail reads them as seen.
-  const leftBottomRef = useRef(false)
 
-  // Another conversation starts empty; a new opening with something unread starts from its entry. The stops outlive the
-  // entry: the pill's first unread consumes it once seen.
+  // Another conversation starts empty; each opening starts from what the list had read as it opened. The stops outlive
+  // the entry: the pill's first unread consumes it once seen.
   useEffect(() => { setCursor(chatId ? startCallStops(chatId, null) : null) }, [chatId])
   useEffect(() => {
-    if (!entry || entry.chatId !== chatId) return
-    leftBottomRef.current = false
-    setCursor(startCallStops(entry.chatId, entry.locator.first_call?.seq ?? null, entry.generation))
-  }, [entry, chatId])
+    if (!conversationOpening || conversationOpening.chatId !== chatId) return
+    setCursor(startCallStops(conversationOpening.chatId, conversationOpening.readThrough, conversationOpening.generation))
+  }, [conversationOpening, chatId])
   // A render can come before the effects above catch up with another conversation or a new opening: it neither asks for
   // nor draws anything of the one before.
-  const current = !!cursor && cursor.chatId === chatId && (!entry || entry.chatId !== chatId || entry.generation === cursor.generation)
-  const answer = valueOf(useReplica(openingCalls, current && cursor.first !== null && opened ? [cursor.chatId, cursor.first, cursor.generation] : null))
+  const current = !!cursor && cursor.chatId === chatId && (!conversationOpening || conversationOpening.chatId !== chatId || conversationOpening.generation === cursor.generation)
+  const answer = useOpeningAnswer(current ? cursor : null, opened, messages)
   const stops = current ? callStops(cursor, answer) : null
-  const stopsRef = useRef(stops)
-  stopsRef.current = stops
   useEffect(() => watchLiveCalls((calls) => {
     // A call landing at the bottom I am reading is seen as it lands.
     if (presentedRef.current && isAtBottomRef.current && isAppActive()) return
@@ -81,16 +77,6 @@ export function useMentionJump(input: Input) {
     setCursor(current => current && startCallStops(current.chatId, null))
     entry?.consume()
   }, [entry])
-  const onAtBottomChange = useCallback((atBottom: boolean) => { if (!atBottom) leftBottomRef.current = true }, [])
-  useEffect(() => {
-    const viewport = scrollerRef.current
-    if (!atTail || !leftBottomRef.current || !stopsRef.current?.length || !viewport) return
-    // A newer page can reach the server tail before the viewport reports its new bottom.
-    const last = [...viewport.firstElementChild?.children ?? []].findLast(row => row.hasAttribute('aria-posinset'))
-    const position = last?.getAttribute('aria-posinset')
-    if (position && position === last?.getAttribute('aria-setsize')
-      && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 80) dismiss()
-  }, [atTail, dismiss, scrollerRef])
 
   // Each stop ahead whose row is seen on screen stops being one, as a read is taken: on screen while the app is in front,
   // however it got there (the opening landing on it, a scroll, rows around it changing). The next stop's placement also
@@ -124,7 +110,6 @@ export function useMentionJump(input: Input) {
     const started = cursor
     if (!accountId || !chatId || !started || !stops?.length || !viewport || busy) return
     const current = () => cursorRef.current?.opening === started.opening
-    leftBottomRef.current = true
     setBusy(true)
     try {
       // One press reaches one stop; a stop whose message is gone (or hidden from me) is passed on the way.
@@ -146,7 +131,18 @@ export function useMentionJump(input: Input) {
   if (stops?.length && placedStops === stops.length) placement.drawn = true
   const count = !stops ? null : placement.drawn || placedStops === stops.length ? placedStops! : null
   const mentions: MentionPill | null = presented && count !== 0 ? { count, below, busy, onJump: () => void jump(), onDismiss: dismiss } : null
-  return { mentions, dismissUnread: dismiss, onAtBottomChange }
+  return { mentions, dismissUnread: dismiss }
+}
+
+/**
+ * The server's calls for this opening (@@@opening-calls), asked once the open has settled and shows messages past the read
+ * position: none past it, none to ask (an empty answer). Undefined until answered.
+ */
+function useOpeningAnswer(cursor: CallStopCursor | null, opened: boolean, messages: readonly MessageItem[]): readonly number[] | undefined {
+  const tail = messages.reduce((last, row) => !row.thread_root_id && row.seq > last ? row.seq : last, 0)
+  const after = cursor && opened ? cursor.after : null
+  const answered = valueOf(useReplica(openingCalls, cursor && after !== null && tail > after ? [cursor.chatId, after, cursor.generation] : null))
+  return after !== null && tail <= after ? [] : answered
 }
 
 /** The message at a stop, from what is loaded or read from the server; null when it is gone or hidden from me. */

@@ -3,7 +3,7 @@ import { callAlbum, callsMe, type LiveCall } from './liveCalls'
 
 /**
  * @@@call-stop-cursor — the calls the 「↑ New messages」 pill steps through in one opening of a conversation, in seq order:
- * the server's calls from the first one the list named when it opened (openingCalls, one answer per opening), and the
+ * the server's calls after what the list had read as it opened (openingCalls, one answer per opening), and the
  * ones that land while it stays open. A call seen on screen or reached by a press is taken and never a stop again. The
  * pill counts only this: no count the list keeps is ever subtracted from, so no number is drawn the server has not given
  * (the list's red number counts unread calls, the pill the calls of this opening not yet on screen: two quantities).
@@ -13,9 +13,9 @@ export type CallStopCursor = {
   chatId: string
   /** The same object for the whole opening: a press still current when calls join or stops are taken. */
   opening: object
-  /** This opening's first call, null for none (or dismissed), and the opening's generation: together they name the
-   * server's answer for this opening. */
-  first: number | null
+  /** What the list had read as this opening began, null for no answer to ask (none known, or dismissed), and the
+   * opening's generation: together they name the server's answer for this opening. */
+  after: number | null
   generation: number
   /** Calls that landed on the open conversation since it opened. */
   live: readonly number[]
@@ -25,8 +25,8 @@ export type CallStopCursor = {
   taken: ReadonlySet<number>
 }
 
-export function startCallStops(chatId: string, first: number | null, generation = 0): CallStopCursor {
-  return { chatId, opening: {}, first, generation, live: [], albums: new Set(), taken: new Set() }
+export function startCallStops(chatId: string, after: number | null, generation = 0): CallStopCursor {
+  return { chatId, opening: {}, after, generation, live: [], albums: new Set(), taken: new Set() }
 }
 
 export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]): CallStopCursor {
@@ -44,13 +44,13 @@ export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]
 /** The stops left, in seq order; null while the server has not answered for this opening's calls. */
 export function callStops(cursor: CallStopCursor | null, answer: readonly number[] | undefined): number[] | null {
   if (!cursor) return []
-  if (cursor.first !== null && !answer) return null
+  if (cursor.after !== null && !answer) return null
   return [...new Set([...answer ?? [], ...cursor.live])].filter(seq => !cursor.taken.has(seq)).sort((a, b) => a - b)
 }
 
 /**
- * Every call the reader may see before a press reaches it: the stops and, until the server answers, the loaded calls from
- * the first one on (a send of files once), so a call seen while the answer is on its way is not counted when it lands.
+ * Every call the reader may see before a press reaches it: the stops and, until the server answers, the loaded calls
+ * after the opening's read position (a send of files once), so a call seen while the answer is on its way is not counted when it lands.
  */
 export function callStopsAhead(cursor: CallStopCursor | null, answer: readonly number[] | undefined, messages: readonly MessageItem[], viewer?: string | null): number[] {
   const stops = callStops(cursor, answer)
@@ -58,7 +58,7 @@ export function callStopsAhead(cursor: CallStopCursor | null, answer: readonly n
   const ahead = new Set(cursor.live.filter(seq => !cursor.taken.has(seq)))
   const albums = new Set<string>()
   for (const row of messages) {
-    if (!viewer || row.chat_id !== cursor.chatId || row.seq < cursor.first! || !callsMe(row, viewer)) continue
+    if (!viewer || row.chat_id !== cursor.chatId || row.seq <= cursor.after! || !callsMe(row, viewer)) continue
     const album = callAlbum(row)
     if (album && albums.has(album)) continue
     if (album) albums.add(album)

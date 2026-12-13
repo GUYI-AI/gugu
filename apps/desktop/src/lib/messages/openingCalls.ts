@@ -2,11 +2,13 @@ import { replica } from '../replica'
 import { NEXT_CALLS_BATCH, readNextCalls } from './nextCalls'
 
 /**
- * @@@opening-calls — the server's answer for one opening's calls (@@@call-stop-cursor): every call from the opening's first
- * on, read page by page to a short one. Keyed by the conversation, the first call and the opening's generation, so every
- * reader of one opening shares one read and its answer (a redraw, a press or hiding the pill never asks again), and every
- * later opening asks afresh. Read once the conversation's open has settled: its snapshot is then covered by this answer
- * and every call after it lands live (@@@live-calls). A failed read is retried; until an answer there is no pill.
+ * @@@opening-calls — the server's answer for one opening's calls (@@@call-stop-cursor): every call after what the list had
+ * read as the opening began, read page by page to a short one. Not the list's first call: a list that had not yet heard
+ * of the new messages names none, and the opening still has them. Keyed by the conversation, that read position and the
+ * opening's generation, so every reader of one opening shares one read and its answer (a redraw, a press or hiding the
+ * pill never asks again), and every later opening asks afresh. Read once the conversation's open has settled and shows
+ * messages past that position: its snapshot is then covered by this answer and every call after it lands live
+ * (@@@live-calls). A failed read is retried; until an answer there is no pill.
  */
 export const openingCalls = replica({
   name: 'openingCalls',
@@ -16,9 +18,9 @@ export const openingCalls = replica({
   retry: true,
   retryDelay: (attempt) => Math.min(1_000 * 2 ** attempt, 30_000),
   // `generation` only names the opening in the key.
-  read: async (_owner: string, chatId: string, first: number, _generation: number): Promise<number[]> => {
+  read: async (_owner: string, chatId: string, readThrough: number, _generation: number): Promise<number[]> => {
     const seqs: number[] = []
-    for (let after = first - 1; ;) {
+    for (let after = readThrough; ;) {
       const page = await readNextCalls(chatId, after)
       seqs.push(...page)
       if (page.length < NEXT_CALLS_BATCH) return seqs

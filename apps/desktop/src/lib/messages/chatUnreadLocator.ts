@@ -15,6 +15,12 @@ export type UnreadLocator = {
   first_call: ChatMessagePosition | null
 }
 
+/**
+ * One opening of a conversation (@@@opening-calls): what the list had read of it as it opened, so the calls after that are
+ * asked of the server whether or not the list had named one yet, and the opening's generation.
+ */
+export type ConversationOpening = { chatId: string; generation: number; readThrough: number | null }
+
 export function unreadLocatorOf(chat: Pick<ChatItem, 'id' | 'first_unread' | 'first_call'> | undefined): UnreadLocator | null {
   if (!chat?.first_unread) return null
   return {

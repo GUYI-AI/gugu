@@ -71,7 +71,7 @@ const pill = () => harness!.container.querySelector('[data-unread-above]')
 
 async function open(entry: CapturedUnreadEntry) {
   await renderWithAppProviders(harness!, <div style={{ height: 600, display: 'flex', flexDirection: 'column' }}><ChatAreaPanel /></div>, { chat: {
-    chats: [group], activeChat: group, activeChatId: 'group', messages, unreadEntry: entry, jumpToUnreadEntry: vi.fn(async () => {}),
+    chats: [group], activeChat: group, activeChatId: 'group', messages, unreadEntry: entry, unreadOpening: entry ? { chatId: entry.chatId, generation: entry.generation, readThrough: entry.locator.message_seq - 1 } : null, jumpToUnreadEntry: vi.fn(async () => {}),
     messageWindow: { viewVersion: 1, hasNewer: false, hasOlder: false, loading: null, change: 'latest' } as never } })
 }
 

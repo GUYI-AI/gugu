@@ -25,7 +25,7 @@ vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 20, readNextCalls
 
 const who = 'user-1'
 const call = {message_id: 'm7', seq: 7}
-const listed = (calls: number) => chat({id:'group',kind:'group',name:'Group',next_message_seq:calls===1?21:41,first_call:call,first_unread:call,calls})
+const listed = (calls: number) => chat({id:'group',kind:'group',name:'Group',next_message_seq:calls===1?21:41,first_call:call,first_unread:call,calls,last_read_seq:call.seq-1})
 const rows = (second:number) => Array.from({length:40}, (_,i) => message({id:'m'+(i+1),seq:i+1, chat_id:'group', sender_user_id:'sender',
   created_at:'2026-11-19T08:00:00Z',content:'Message '+(i+1)+'. '+('A long line in a busy group. '.repeat(i%4+1)),to_user_ids: [7,second].includes(i+1)?[who]:[]}))
 let harness: ReturnType<typeof createReactHarness>
@@ -54,11 +54,11 @@ async function open(width:number, count:number, second:number, race=false, serve
   // This fixture ends off the tail. Keep its saved position out of other tests' default group viewport.
   function Content(){
     const base=useChatStore()
-    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group'),messageWindowCovered:view.opened}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="mention-opening" mobile={width===375}/></div></ChatStoreProvider>
+    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group'),unreadOpening:nav.openingFor('group'),messageWindowCovered:view.opened}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey="mention-opening" mobile={width===375}/></div></ChatStoreProvider>
   }
   const list = rows(second)
   const view={opened:server.opened??true}
-  const show = async (entry?: CapturedUnreadEntry | null, messages = list) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages, unreadEntry:entry??null,jumpToUnreadEntry:vi.fn()}})
+  const show = async (entry?: CapturedUnreadEntry | null, messages = list) => renderWithAppProviders(harness,<Navigation visible={!!entry}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group', messages, unreadEntry:entry??null,unreadOpening:entry?{chatId:'group',generation:entry.generation,readThrough:entry.locator.message_seq-1}:null,jumpToUnreadEntry:vi.fn()}})
   await show()
   await act(async()=>nav.beginChatOpen('group'))
   const entry=nav!.entryFor('group')!
@@ -473,7 +473,7 @@ async function openPagedMentions() {
   const consume=vi.fn()
   const unreadEntry:CapturedUnreadEntry={chatId:'group',calls:25,generation:1,
     locator:{message_id:'m20',message_seq:20,first_call:first},consume}
-  await renderWithAppProviders(harness,<Content/>,{chat:{chats:[group],activeChat:group,activeChatId:'group',unreadEntry}})
+  await renderWithAppProviders(harness,<Content/>,{chat:{chats:[group],activeChat:group,activeChatId:'group',unreadEntry,unreadOpening:{chatId:'group',generation:1,readThrough:first.seq-1}}})
   await until('the opening mention pill is present',()=>!!pill() && !!rect(40))
   await settled()
   return {fetchPage,history,release,consume}
@@ -534,12 +534,59 @@ it('keeps all remaining mentions when the 40-row history window grows to 69 betw
   expect(pill()).toBeNull()
 })
 
-it('still dismisses the remaining mentions after the reader scrolls to the real tail',async()=>{
+// shuxue: a reply takes the list to the bottom, and the mentions above must still be there to step through. Only a
+// mention seen on screen, or the ×, ends one.
+it('keeps the mentions not seen when the reader reaches the real tail',async()=>{
   await appendWhilePressing()
   await until('scroll reaches the real tail of the appended page',()=>{
-    if(tailGap()<=1 && sees(69) && !pill()) return true
+    if(tailGap()<=1 && sees(69)) return true
     viewport().scrollTop=viewport().scrollHeight
     return false
   })
+  await settled()
+  const left=expectRemaining()
+  expect(left.length).toBeGreaterThan(0)
+  for(const seq of left) expect(sees(seq)).toBe(false)
+  await page.getByRole('button',{name:/dismiss/i}).click()
+  await settled()
+  expect(pill()).toBeNull()
+})
+
+// Q1203: the list had not heard of the new messages as the conversation opened (no first unread, no first call). The
+// opening still asks the server for the calls after what the list had read, and only when the open shows messages past it.
+async function openUnlisted(width:number, readThrough:number) {
+  await page.viewport(width,700)
+  harness=createReactHarness()
+  let nav!: ReturnType<typeof useChatUnreadStreamNavigation>
+  const chatsRef={current:[chat({id:'group',kind:'group',name:'Group',next_message_seq:readThrough+1,last_read_seq:readThrough,calls:0,first_call:null,first_unread:null})]}
+  const deps={saw:vi.fn(),user:{id:who}, chatsRef, activeChatIdRef:{current:'group'},isChatOpen:()=>true,getMessageSnapshotEpoch:()=>1,setActiveChatId:vi.fn(),loadChats:vi.fn(),cancelChatOpenRef:{current:vi.fn()}}
+  function Content(){
+    const base=useChatStore()
+    return <ChatStoreProvider value={{...base,unreadEntry:nav.entryFor('group'),unreadOpening:nav.openingFor('group'),messageWindowCovered:true}}><div style={{height:600,display:'flex',flexDirection:'column'}}><ChatAreaPanel viewportKey={`mention-unlisted-${width}-${readThrough}`} mobile={width===375}/></div></ChatStoreProvider>
+  }
+  function Navigation({visible}:{visible:boolean}){nav=useChatUnreadStreamNavigation(deps);return visible?<Content/>:null}
+  vi.mocked(readNextCalls).mockImplementation(async(_,after)=>[7,21].filter(n=>n>after))
+  const show=(visible:boolean)=>renderWithAppProviders(harness,<Navigation visible={visible}/>,{chat:{chats:chatsRef.current,activeChat:chatsRef.current[0],activeChatId:'group',messages:rows(21),jumpToUnreadEntry:vi.fn()}})
+  await show(false)
+  await act(async()=>nav.beginChatOpen('group'))
+  expect(nav.entryFor('group')).toBeNull()
+  await show(true)
+  await until('the tail',()=>!!rect(40))
+  await settled()
+}
+it.each([1100,375])('a list that had not heard of the new messages as it opened still gets the pill at %i', async width=>{
+  await openUnlisted(width,6)
+  await until('the pill',()=>!!pill())
+  await settled()
+  expect(pill()?.textContent).toContain('↑ 2 mentions')
+  expect(readNextCalls).toHaveBeenCalledWith('group',6)
+  await clickTo(7)
+  await clickTo(21)
+  expect(pill()).toBeNull()
+})
+it.each([1100,375])('an opening with nothing past what the list had read asks nothing at %i', async width=>{
+  await openUnlisted(width,40)
+  for(let i=0;i<10;i++) await new Promise(requestAnimationFrame)
+  expect(readNextCalls).not.toHaveBeenCalled()
   expect(pill()).toBeNull()
 })
