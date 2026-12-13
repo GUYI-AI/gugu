@@ -1,3 +1,4 @@
+import { groupPanelError } from './groupPanelError'
 import { messageForUser } from '@/lib/userFacingError';
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { replica, useEntry, useReplica } from '../../lib/replica'
@@ -113,7 +114,7 @@ export function useGroupChatSettings(chatId: string | null, revision?: string, a
   // A write's failure belongs to the surface that wrote; a read's to every surface of the chat.
   const [writeError, setError] = useState<{ chatId: string | null; message: string } | null>(null)
   const error = writeError && writeError.chatId === chatId ? writeError.message
-    : readFailure ? t('group.settings.loadFailed', { reason: String(readFailure.message ?? readFailure) }) : null
+    : readFailure ? t('group.settings.loadFailed', { reason: groupPanelError(readFailure) }) : null
 
   // A role change re-reads in place (the first roster load is not a change); so does an authority revision.
   const seenRevision = useRef<{ chatId: string | null; revision?: string }>({ chatId })
@@ -157,7 +158,10 @@ export function useGroupChatSettings(chatId: string | null, revision?: string, a
   const reload = useCallback(() => { if (chatId) void groupSettings.refresh(chatId) }, [chatId])
   const setMessage = useCallback((message: string | null) => { setError(message === null ? null : { chatId, message }) }, [chatId])
 
-  return { settings, error, setError: setMessage, update, setAvatarUrl, reload }
+  return {
+    settings, error, setError: setMessage, update, setAvatarUrl, reload,
+    ...(readFailure && writeError?.chatId !== chatId ? { retryRead: reload } : {}),
+  }
 }
 
 export type GroupChatSettingsState = ReturnType<typeof useGroupChatSettings>
