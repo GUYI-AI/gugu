@@ -6,10 +6,12 @@ import type { HistoryWindow } from '../../store/chatHistoryWindow'
 import { useHistoryPageAnchor } from './useHistoryPageAnchor'
 import { afterPaint } from '../../lib/afterPaint'
 
-export function useChatHistoryPagination({ resetKey, messages, enabled, scroller, atBottom, loadOlder, loadNewer, window, onError }: {
+export function useChatHistoryPagination({ resetKey, messages, enabled, shown, scroller, atBottom, loadOlder, loadNewer, window, onError }: {
   resetKey: string
   messages: readonly Pick<MessageItem, 'id' | 'seq' | 'content_type' | 'sender_user_id' | 'client_message_id'>[]
   enabled: boolean
+  /** The conversation is on screen (useMessageListViewport: retained surface shown and the chat area presented). */
+  shown: boolean
   scroller: HTMLElement | null
   /** The viewport's at-bottom level as the list reports it (MessageList onAtBottomChange). */
   atBottom: boolean
@@ -44,11 +46,21 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
     try { await loadOlder() } catch (error) { setReadBack({ resetKey, error: error instanceof Error ? error : new Error(String(error)) }); throw error }
     setReadBack(null)
   }, [loadOlder, resetKey])
+  // The cursor an automatic fill last asked from (the window's oldest seq). A fill whose page does not move it — rows only changed
+  // version — is not asked again from the same place: ❌ judged by the rows array, which changes on any update.
+  const cursor = messages.reduce((oldest, row) => row.seq > 0 && row.seq < oldest ? row.seq : oldest, Number.POSITIVE_INFINITY)
+  const asked = useRef<{ resetKey: string; cursor: number } | null>(null)
   const requestAtEdge = useCallback((edges: 'both' | 'bottom' | 'underfilled') => {
     if (!enabled || window?.loading) return
+    // An automatic fill (no scroll asked for it) runs only on screen — one gate for both kinds below — and once per cursor.
+    const fill = () => {
+      if (!shown || (asked.current?.resetKey === resetKey && asked.current.cursor === cursor)) return false
+      asked.current = { resetKey, cursor }
+      return true
+    }
     // @@@underfilled-edge with no list at all: the page above, with no layout to read and no row to hold.
     if (nothingDrawn) {
-      if (edges !== 'bottom' && !atBeginning && !window?.hasNewer && !readBackError) void readBackOlder().catch(() => undefined)
+      if (edges !== 'bottom' && !atBeginning && !window?.hasNewer && !readBackError && fill()) void readBackOlder().catch(() => undefined)
       return
     }
     if (!scroller) return
@@ -72,19 +84,17 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
     // newest rows go (hasNewer) is not filled further, the reader would land in history they never scrolled to.
     const underfilled = scroller.scrollHeight - scroller.clientHeight <= 80
     if (!underfilled && (edges === 'underfilled' || isRestoring())) return
-    // A list kept laid out but not drawn (a retained surface, lib/platform/retainedSurface.ts) is not being read, and its
-    // size is not kept current while hidden: it is checked again when it comes back on screen (the IntersectionObserver below).
-    if (underfilled && scroller.checkVisibility?.() === false) return
-    const request = underfilled ? canLoadOlder && !window?.hasNewer ? loadOlder : undefined
+    const request = underfilled ? canLoadOlder && !window?.hasNewer && fill() ? loadOlder : undefined
       : canLoadOlder && scroller.scrollTop <= 120 ? loadOlder
       : canLoadNewer && scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 120 ? loadNewer : undefined
     if (request) {
       // An underfilled list shows all it has and still follows the tail: there is no scrolled-to row to hold, and holding the
       // old top row would fight tail following when the page makes the list overflow (the restore never settles, toasts).
       if (!underfilled) capture()
-      void request().catch((error: unknown) => { cancel(); if (onError) onError(error); else throw error })
+      // A failed fill may be asked again from the same cursor once the rows change.
+      void request().catch((error: unknown) => { cancel(); if (underfilled) asked.current = null; if (onError) onError(error); else throw error })
     }
-  }, [enabled, scroller, nothingDrawn, readBackError, readBackOlder, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
+  }, [enabled, shown, resetKey, cursor, scroller, nothingDrawn, readBackError, readBackOlder, atBeginning, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
   // The edge check waits for the paint; a re-render in between must not cancel it (see useConversationScrollMemory).
   const requestAtEdgeRef = useRef(requestAtEdge)
   requestAtEdgeRef.current = requestAtEdge
@@ -97,23 +107,20 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
     scroller.addEventListener('scroll', scrolled.schedule, { passive: true })
     // The list or the viewport changing size (rows mounting, the window getting taller) can leave it underfilled
     // (@@@underfilled-edge) without a scroll. Only that edge: here the tail jump may not have landed, so scrollTop says nothing.
-    // Coming back on screen (a retained surface shown again) is seen by an IntersectionObserver: no size changes then.
     const sized = afterPaint(() => requestAtEdgeRef.current('underfilled'))
     const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sized.schedule)
     resized?.observe(scroller)
     if (scroller.firstElementChild) resized?.observe(scroller.firstElementChild)
-    const shown = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(sized.schedule)
-    shown?.observe(scroller)
-    return () => { scroller.removeEventListener('scroll', scrolled.schedule); resized?.disconnect(); shown?.disconnect(); scrolled.cancel(); sized.cancel() }
+    return () => { scroller.removeEventListener('scroll', scrolled.schedule); resized?.disconnect(); scrolled.cancel(); sized.cancel() }
   }, [enabled, scroller])
-  // A page that came back drawing nothing new changes no size: check again when the window's rows change. Only then — a
-  // failed or empty page changes no row, so it is not asked for again until something does (no retry loop).
+  // A page that came back drawing nothing new changes no size: check again when the window's rows change, and when the
+  // conversation comes on screen. A failed or empty page changes no row and moves no cursor: not asked again on its own.
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !shown) return
     const settled = afterPaint(() => requestAtEdgeRef.current('underfilled'))
     settled.schedule()
     return settled.cancel
-  }, [enabled, scroller, messages])
+  }, [enabled, shown, scroller, messages])
   // @@@6352 The bottom edge is a level, not only a scroll event: a fast scroll often stops outside the
   // threshold and reaches the bottom when the tail rows are measured and the list shrinks — no scroll
   // event follows. Without this the newer page is never requested and the window keeps treating a reader

@@ -54,7 +54,7 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const resetKey = `${chat.id}#${line.messageWindow?.viewVersion ?? 0}`
   const viewport = useMessageListViewport({ line, chatId: chat.id, messageIds: rows.map((row) => row.message.id), listedMessages, resetKey,
-    activationKey: chat.id, viewportKey: 'chat-preview', remember: false, navigate: false, navigationTarget: false, listRef, isAtBottomRef,
+    activationKey: chat.id, viewportKey: 'chat-preview', remember: false, presented: true, navigate: false, navigationTarget: false, listRef, isAtBottomRef,
     setFlashMessageId: none, flashTimerRef, onError: (error) => toast(messageForUser(error, { fallback: t('chatArea.loadFailedTitle'), scope: 'chat/preview-history' }), 'error') })
   const memberProfiles = useMessageMemberProfiles({ chat, userId: user?.id, roster: null, agentStatuses: NO_STATUSES, identitiesById: line.identitiesById, messages: line.messages })
   const source = topicsSourceChatId(chat)
