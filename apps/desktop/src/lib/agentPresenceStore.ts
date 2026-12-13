@@ -95,8 +95,13 @@ type Entry = {
   // not fresh while a read is out stays not fresh after that read's answer.
   stale: number
   readOf: number
-  /** Pushes applied (@@@presence-pushed): a read asked before the last of them says nothing newer of the agent. */
+  /**
+   * @@@presence-pushed: pushes applied, and the count at the last one without a timestamp (not_found). A result without a
+   * timestamp from a read is ordered by these: one asked before a push since says nothing newer, nor does a success asked
+   * before that not_found. A result with one is ordered by it (`newerPresence`).
+   */
   told: number
+  untimed: number
   /** In the next batch, or out: one read at a time per cell. */
   reading: boolean
   /** 最后一次有人看它的时刻:没人看的按它排淘汰先后。 */
@@ -164,9 +169,10 @@ function presenceChanged({ ids, presences }: PresenceChange): void {
   for (const id of ids) {
     const entry = entries.get(id)
     if (!entry) continue
-    entry.told += 1
     const answer = answerFor(id, presences)
-    if (typeof answer === 'string') { applyError(entry, answer); continue }
+    if (typeof answer !== 'string' && !shouldApplyAgentPresencePayload(entry.state.payload, answer)) continue
+    entry.told += 1
+    if (typeof answer === 'string') { entry.untimed = entry.told; applyError(entry, answer); continue }
     // Whether this computer holds it is learned by its read (agent-status-feed:holding): one on a new device is read.
     if (desktopIpc() && entry.state.payload && entry.state.payload.deviceId !== answer.deviceId) { entry.holding = null; moved.push(entry) }
     applyPayload(entry, answer)
@@ -339,7 +345,7 @@ export function agentPresenceReadable(agentUserId: string): Readable<AgentPresen
 
 const newCell = (agentUserId: string): Entry => ({
   agentUserId, state: neverObservedAgentPresence(agentUserId), listeners: new Set(), holding: null,
-  stale: 1, readOf: 0, told: 0, reading: false, seenAt: Date.now(), local: null,
+  stale: 1, readOf: 0, told: 0, untimed: 0, reading: false, seenAt: Date.now(), local: null,
 })
 
 function ensureEntry(agentUserId: string): Entry {
@@ -492,8 +498,8 @@ async function readPresence(due: readonly Entry[]): Promise<void> {
   for (const { entry, stale, told } of asked) {
     if (entries.get(entry.agentUserId) !== entry) continue
     entry.reading = false
-    // A push landed while it was out: what it says of the agent is older than that push (its error, its not_found too),
-    // but whether this computer holds the agent was asked of it just now (@@@presence-pushed).
+    // A push landed while it was out: a result of it without a timestamp is older than that push. Whether this computer
+    // holds the agent was asked of it just now, whatever won (@@@presence-pushed).
     const behind = entry.told !== told
     const answer = answers?.get(entry)
     if (answer === undefined) {
@@ -504,7 +510,7 @@ async function readPresence(due: readonly Entry[]): Promise<void> {
     requests.done(retryKey(entry))
     entry.readOf = stale
     if (typeof answer === 'string') { if (!behind) applyError(entry, answer) } // an answer, not a retry
-    else if (!behind && shouldApplyAgentPresencePayload(entry.state.payload, answer)) {
+    else if (told >= entry.untimed && shouldApplyAgentPresencePayload(entry.state.payload, answer)) {
       entry.holding = holdings[answer.agentUserId] ?? null
       applyPayload(entry, answer)
     } else if (entry.state.payload?.deviceId === answer.deviceId) {
@@ -579,12 +585,19 @@ function shouldApplyAgentPresencePayload(
   incoming: AgentPresencePayload,
 ): boolean {
   if (!current) return true
-  if (current.accountStatus === 'removed') {
-    return incoming.accountStatus === 'removed'
-      && Date.parse(incoming.updatedAt) >= Date.parse(current.updatedAt)
-  }
+  if (current.accountStatus === 'removed') return incoming.accountStatus === 'removed' && newerPresence(incoming, current)
   if (incoming.accountStatus === 'removed') return true
-  return Date.parse(incoming.updatedAt) >= Date.parse(current.updatedAt)
+  return newerPresence(incoming, current)
+}
+
+/** Strictly newer, to the microsecond Postgres gives (a millisecond's parse would tie .0009 with .0001, and a tie is no newer). */
+function newerPresence(incoming: AgentPresencePayload, current: AgentPresencePayload): boolean {
+  return microsOf(incoming.updatedAt) > microsOf(current.updatedAt)
+}
+
+function microsOf(stamp: string): number {
+  const fraction = /\.(\d+)/.exec(stamp)?.[1] ?? ''
+  return Date.parse(stamp.replace(/\.\d+/, '')) * 1_000 + Number(fraction.padEnd(6, '0').slice(0, 6))
 }
 
 function applyError(entry: Entry, message: string): void {

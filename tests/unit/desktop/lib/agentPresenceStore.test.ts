@@ -311,6 +311,91 @@ describe('a push carries each agent\'s value (@@@presence-pushed)', () => {
     away(); stop()
   })
 
+  it('a read that was out answers newer than the push that landed meanwhile: the newer read wins', async () => {
+    ipc.api = holdingIpc('held')
+    const away = look(['newer-read']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const answer = await readOut('newer-read', 'held')
+    pushes(['newer-read'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Pushed v1'))
+    answer(snapshot('newer-read', '2026-11-27T04:00:00Z', 'Read v2'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('newer-read')?.payload?.modelName).toBe('Read v2')
+    away(); stop()
+  })
+
+  it('timestamps are ordered to the microsecond: a push at .000900 is not rolled back by a read at .000100 of the same millisecond', async () => {
+    const away = look(['precise']), stop = await listening()
+    await vi.runAllTimersAsync()
+    pushes(['precise'], id => snapshot(id, '2026-11-27T03:00:00.000900+00:00', 'Pushed later'))
+    rpc.mockImplementation(echo('2026-11-27T03:00:00.0001+00:00', 'Read earlier'))
+    bus.topic!.onSubscribed!(); await vi.advanceTimersByTimeAsync(10) // its channel stood again: read, no push meanwhile
+    expect(getAgentPresenceSnapshot('precise')?.payload?.modelName).toBe('Pushed later')
+    pushes(['precise'], id => snapshot(id, '2026-11-27T03:00:00.000900+00:00', 'Same instant'))
+    expect(getAgentPresenceSnapshot('precise')?.payload?.modelName, 'a tie is no newer: not applied').toBe('Pushed later')
+    away(); stop()
+  })
+
+  it('a read that was out answers not_found after a push of a value landed: no error is drawn over the newer value', async () => {
+    ipc.api = holdingIpc('held')
+    const away = look(['missing-late']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const answer = await readOut('missing-late', 'held')
+    pushes(['missing-late'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Pushed'))
+    answer({ status: 'not_found' })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('missing-late')).toMatchObject({ error: null, payload: { modelName: 'Pushed' } })
+    away(); stop()
+  })
+
+  it('an older push from another device is ordered first: it neither clears the holding nor reads', async () => {
+    ipc.api = { invoke: vi.fn(async () => ({ 'old-push': 'unheld' })) }
+    const away = look(['old-push']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const unheld = getAgentPresenceSnapshot('old-push')!.status
+    const reads = rpc.mock.calls.length
+    pushes(['old-push'], id => snapshot(id, '2026-11-27T00:30:00Z', 'Older, elsewhere', 'device-2'))
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(rpc.mock.calls.length).toBe(reads)
+    expect(getAgentPresenceSnapshot('old-push')).toMatchObject({ status: unheld, payload: { modelName: 'Fixture model' } })
+    away(); stop()
+  })
+
+  it('a warm move to this computer: a second push while its holding is being read does not lose that holding', async () => {
+    ipc.api = holdingIpc('held')
+    const away = look(['warm', 'warm-control']), stop = await listening()
+    await vi.runAllTimersAsync()
+    ipc.api.invoke.mockImplementation(async () => ({ 'warm-control': 'unheld' }))
+    pushes(['warm-control'], id => snapshot(id, '2026-11-27T02:00:00Z', 'Moved', 'device-2'))
+    rpc.mockImplementation(echo('2026-11-27T02:00:00Z', 'Moved', 'device-2'))
+    await vi.runAllTimersAsync()
+    const unheld = getAgentPresenceSnapshot('warm-control')!.status
+    const answer = Promise.withResolvers<ReturnType<typeof response>>()
+    rpc.mockImplementationOnce(() => answer.promise)
+    ipc.api.invoke.mockImplementation(async () => ({ warm: 'unheld' }))
+    pushes(['warm'], id => snapshot(id, '2026-11-27T02:00:00Z', 'Moved here', 'device-2')) // a new device: read
+    await vi.advanceTimersByTimeAsync(0)
+    expect(rpc.mock.calls.at(-1)?.[1].p_agent_user_ids).toContain('warm')
+    pushes(['warm'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Working here', 'device-2'))
+    answer.resolve(response({ warm: snapshot('warm', '2026-11-27T02:00:00Z', 'Moved here', 'device-2') }))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(getAgentPresenceSnapshot('warm')).toMatchObject({ status: unheld, payload: { modelName: 'Working here' } })
+    away(); stop()
+  })
+
+  it('the first push names another device than the read that is out asked for: that device is asked once after it', async () => {
+    ipc.api = holdingIpc('held')
+    const away = look(['other-device']), stop = await listening()
+    await vi.runAllTimersAsync()
+    const answer = await readOut('other-device', 'held')
+    pushes(['other-device'], id => snapshot(id, '2026-11-27T03:00:00Z', 'Elsewhere now', 'device-2'))
+    rpc.mockImplementation(echo('2026-11-27T03:00:00Z', 'Elsewhere now', 'device-2'))
+    answer(snapshot('other-device', '2026-11-27T02:00:00Z', 'Older read'))
+    await vi.advanceTimersByTimeAsync(10)
+    const asked = ipc.api.invoke.mock.calls.map(([, agents]) => (agents as Array<{ agentUserId: string; deviceId: string }>).find(agent => agent.agentUserId === 'other-device')?.deviceId)
+    expect(asked.at(-1), 'its holding asked for the device it is on now').toBe('device-2')
+    away(); stop()
+  })
+
   it('a pushed removal is not undone by the older answer of a read that was out', async () => {
     ipc.api = holdingIpc('held')
     const away = look(['removed']), stop = await listening()
