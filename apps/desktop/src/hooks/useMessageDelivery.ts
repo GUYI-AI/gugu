@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useMemo } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { MessageAgentWakes, MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
 import { deliveryWaits as deriveDeliveryWaits, type HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
-import { knownMessageAgentWakes, knownMessageAgentWakesKey, requestMessageAgentWakes, subscribeMessageAgentWakes } from '@/lib/messageAgentWakes'
 
 /**
  * Who my messages are delivered to, and which of them still wait for an agent no running instance can reach.
@@ -16,15 +15,17 @@ export function useMessageDelivery(
   memberProfiles: Record<string, MemberProfileCardModel> = {},
   memberJoinSeqs?: Record<string, number>,
 ): { recipientFacts: MessageRecipientFacts; deliveryWaits: ReadonlyMap<string, HeldMessage> } {
-  const mine = useMemo(() => messages
-    .filter((message) => message.is_mine && message.seq > 0 && !message.retracted_at)
-    .map((message) => message.id), [messages])
-  // Wakes never change once known, so this view's map only changes when the set of its known ids does: rows keep
-  // their memo across unrelated store changes (see MessageList's #1163 note).
-  const knownKey = useSyncExternalStore(subscribeMessageAgentWakes, () => knownMessageAgentWakesKey(mine))
-  useEffect(() => { requestMessageAgentWakes(mine) }, [mine, knownKey])
+  // The agents my messages wake come on their rows (a message row's `wakes`; a page read's overlays). They never change
+  // once known, so this view's map only changes when the set of known ids does: rows keep their memo across unrelated
+  // store changes (see MessageList's #1163 note).
+  const knownKey = useMemo(() => messages
+    .filter((message) => message.is_mine && message.seq > 0 && !message.retracted_at && message.wakes)
+    .map((message) => `${message.id}:${message.wakes!.join(' ')}`).join(','), [messages])
   const wakes = useMemo<MessageAgentWakes>(
-    () => new Map(knownKey ? knownKey.split(',').map((id) => [id, knownMessageAgentWakes(id)!]) : []),
+    () => new Map(knownKey ? knownKey.split(',').map((known) => {
+      const [id, agents] = known.split(':') as [string, string]
+      return [id, new Set(agents ? agents.split(' ') : [])]
+    }) : []),
     [knownKey],
   )
   const agentKey = useMemo(() => Object.values(memberProfiles).filter((profile) => profile.type === 'agent').map((profile) => profile.id).sort().join(','), [memberProfiles])

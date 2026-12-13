@@ -35,12 +35,16 @@ export interface MessageOverlay {
   // not just the viewer's own) — RLS already exposes co-members' rows. Powers watermark-independent receipts.
   readers: string[]
   delivery_blocks: NonNullable<MessageItem['delivery_blocks']>
+  /** The agents it wakes: read only for my own messages sent and not retracted that come without them (a page's rows). */
+  wakes?: string[]
 }
 
 export interface MessageOverlayRows {
   reactions: { message_id: string; user_id: string; emoji: string }[]
   deliveries: { message_id: string; status: MessageDeliveryStatus; device_id: string }[]
   delivery_blocks: { message_id: string; agent_user_id: string; reason: MessageDeliveryRefusalReason }[]
+  /** Of the messages wakes were asked for: every one gets a list. */
+  wakes?: { asked: readonly string[]; rows: { message_id: string; agent_user_id: string }[] }
 }
 
 // @@@msg-cache (#621/P2/#947) - the mutable BODY fields of an already-cached message that can change after
@@ -73,30 +77,25 @@ async function fetchOverlayRows<T>(
   return rows
 }
 
-/** The agents each message wakes (chat.message_agent_wakes: decided once, when it was written). Every queried id gets an entry. */
-export async function loadMessageAgentWakes(messageIds: string[]): Promise<Map<string, Set<string>>> {
-  const wakes = new Map(messageIds.map((id) => [id, new Set<string>()]))
-  const rows = await fetchOverlayRows<{ message_id: string; agent_user_id: string }>('message_agent_wakes', 'message_id, agent_user_id', messageIds, 'Message recipients are unavailable')
-  for (const row of rows) wakes.get(row.message_id)?.add(row.agent_user_id)
-  return wakes
-}
-
 /** Overlay facts patch the stored rows where they arrive. */
-export async function loadMessageOverlays(messages: readonly Pick<MessageItem, 'id' | 'chat_id'>[], userId: string): Promise<Map<string, MessageOverlay>> {
-  const overlays = await fetchMessageOverlays(messages.map(message => message.id), userId)
+export async function loadMessageOverlays(messages: readonly (Pick<MessageItem, 'id' | 'chat_id'> & Partial<Pick<MessageItem, 'is_mine' | 'seq' | 'retracted_at' | 'wakes'>>)[], userId: string): Promise<Map<string, MessageOverlay>> {
+  // The agents a message wakes count only for my own sent ones; a row read by its message row has them already.
+  const wakesOf = messages.filter(message => message.is_mine && (message.seq ?? 0) > 0 && !message.retracted_at && !message.wakes).map(message => message.id)
+  const overlays = await fetchMessageOverlays(messages.map(message => message.id), userId, wakesOf)
   await persistMessagePatches(userId, messages.map(message => ({ chatId: message.chat_id, id: message.id, fields: { ...overlays.get(message.id) } })))
   return overlays
 }
 
 async function fetchMessageOverlays(
   messageIds: string[],
-  userId: string
+  userId: string,
+  wakesOf: readonly string[],
 ): Promise<Map<string, MessageOverlay>> {
   if (messageIds.length === 0) return new Map()
   const startedAt = reactionClock
   reactionReads += 1
   try {
-    const overlays = await readMessageOverlays(messageIds, userId)
+    const overlays = await readMessageOverlays(messageIds, userId, wakesOf)
     for (const [id, overlay] of overlays) if ((reactionChangedAt.get(id) ?? 0) > startedAt) delete overlay.reactions
     return overlays
   } finally {
@@ -105,8 +104,8 @@ async function fetchMessageOverlays(
   }
 }
 
-async function readMessageOverlays(messageIds: string[], userId: string): Promise<Map<string, MessageOverlay>> {
-  const [reactions, deliveries, blocks] = await Promise.all([
+async function readMessageOverlays(messageIds: string[], userId: string, wakesOf: readonly string[]): Promise<Map<string, MessageOverlay>> {
+  const [reactions, deliveries, blocks, wakes] = await Promise.all([
     fetchOverlayRows<MessageOverlayRows['reactions'][number]>(
       'message_reactions', 'message_id, user_id, emoji', messageIds,
     ),
@@ -116,15 +115,21 @@ async function readMessageOverlays(messageIds: string[], userId: string): Promis
     fetchOverlayRows<MessageOverlayRows['delivery_blocks'][number]>(
       'message_agent_delivery_blocks', 'message_id, agent_user_id, reason', messageIds, 'Message refusal status is unavailable',
     ),
+    // None of mine to ask for: no request.
+    wakesOf.length ? fetchOverlayRows<{ message_id: string; agent_user_id: string }>(
+      'message_agent_wakes', 'message_id, agent_user_id', [...wakesOf], 'Message recipients are unavailable',
+    ) : [],
   ])
-  return foldMessageOverlays(messageIds, userId, { reactions, deliveries, delivery_blocks: blocks })
+  return foldMessageOverlays(messageIds, userId, { reactions, deliveries, delivery_blocks: blocks, wakes: { asked: wakesOf, rows: wakes } })
 }
 
 export function foldMessageOverlays(
   messageIds: string[],
   userId: string,
-  { reactions, deliveries, delivery_blocks: blocks }: MessageOverlayRows,
+  { reactions, deliveries, delivery_blocks: blocks, wakes }: MessageOverlayRows,
 ): Map<string, MessageOverlay> {
+  const woken = new Map(wakes?.asked.map(id => [id, [] as string[]]))
+  for (const row of wakes?.rows ?? []) woken.get(row.message_id)?.push(row.agent_user_id)
   const out = new Map<string, MessageOverlay>()
   const reactionsMap = new Map<string, ReactionGroup[]>()
   for (const r of reactions) {
@@ -164,6 +169,7 @@ export function foldMessageOverlays(
       delivery_status: ownDeliveryStatusMap.get(id) ?? null,
       readers: [...(readersMap.get(id) ?? [])],
       delivery_blocks: blocks.filter((block) => block.message_id === id).map(({ agent_user_id, reason }) => ({ agent_user_id, reason })),
+      ...(woken.has(id) ? { wakes: woken.get(id)!.sort() } : {}),
     })
   }
   return out

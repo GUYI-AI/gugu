@@ -7,9 +7,9 @@ describe('0070 message store off the log', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
   afterEach(() => fixture?.close());
 
-  // An installed client opens the new build once: its cached messages, ranges and their view version stay as they were,
-  // so nothing is read again; only the log cursor (its table) and what it said of my seat go.
-  it('upgrades the previous build\'s store in place: rows, ranges and the view they are of stay, the cursor and the seat facts go', async () => {
+  // An installed client opens the new build once: the view version stays; the log cursor (its table) and what it said of my
+  // seat go. 0071 then drops the cached messages and ranges (rows stored before carried no wakes).
+  it('upgrades the previous build\'s store in place: the view stays, the cursor and the seat facts go', async () => {
     fixture = await openFixture('empty', { through: '0069_drop_im_message_claimed_revision' });
     const sql = fixture.sqlite;
     sql.exec(`
@@ -21,18 +21,16 @@ describe('0070 message store off the log', () => {
         VALUES ('a','room',NULL,1,0,'5','5',1,3);
       INSERT INTO im_message_accounts(account_id,through_revision) VALUES ('a','42');
     `);
-    const messages = sql.prepare('SELECT * FROM im_messages ORDER BY id').all();
-    const ranges = sql.prepare('SELECT * FROM im_message_ranges').all();
     const chats = sql.prepare('SELECT * FROM im_message_chats').all() as Record<string, unknown>[];
     await initializeDatabase(sql);
-    expect(sql.prepare('SELECT * FROM im_messages ORDER BY id').all()).toEqual(messages);
-    expect(sql.prepare('SELECT * FROM im_message_ranges').all()).toEqual(ranges);
+    expect(sql.prepare('SELECT * FROM im_messages ORDER BY id').all()).toEqual([]);
+    expect(sql.prepare('SELECT * FROM im_message_ranges').all()).toEqual([]);
     expect(sql.prepare('SELECT * FROM im_message_chats').all()).toEqual(chats.map(({ account_id, chat_id, source_chat_id, view_v }) => ({ account_id, chat_id, source_chat_id, view_v })));
     expect(sql.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'im_message_accounts%'").all()).toEqual([]);
-    // The store reads them as covered: an archived conversation keeps its history, and nothing is fetched again.
+    // Nothing is covered any more: the next open reads the newest page as for the first time.
     const store = createImMessageStore(sql);
-    expect(store.page('a', { chatId: 'room', beforeSeq: 3, limit: 2 })).toMatchObject({ covered: true, ev: 9 });
-    expect(store.windows('a', ['room'], 10).map(row => row.id)).toEqual(['m1', 'm2']);
+    expect(store.page('a', { chatId: 'room', beforeSeq: 3, limit: 2 })).toMatchObject({ covered: false });
+    expect(store.windows('a', ['room'], 10)).toEqual([]);
     // Once: a second start applies nothing.
     await initializeDatabase(sql);
     expect(sql.prepare('SELECT * FROM __drizzle_migrations').all()).toHaveLength(bundledMigrations().length);

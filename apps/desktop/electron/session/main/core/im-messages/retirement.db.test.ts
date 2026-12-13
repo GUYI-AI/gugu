@@ -120,15 +120,13 @@ describe('permanent native IM retirement', () => {
     sql.prepare('INSERT INTO im_message_accounts VALUES(?,?)').run(A,'19')
     const oldRows = sql.prepare('SELECT * FROM im_messages').all()
     const oldLedger = sql.prepare('SELECT * FROM __drizzle_migrations ORDER BY id').all()
+    expect(oldRows).toHaveLength(1)
     await initializeDatabase(sql)
-    // 0069 drops the notification claim nobody read (claimed_revision); every other value of the row is unchanged.
-    expect(sql.prepare('SELECT * FROM im_messages').all()).toEqual(oldRows.map(row => {
-      const { claimed_revision: _dropped, ...kept } = row as Record<string, unknown>
-      return kept
-    }))
+    // 0071 drops the message cache (rows stored before carried no wakes); the migration receipts before stay as they were.
+    expect(sql.prepare('SELECT * FROM im_messages').all()).toEqual([])
     expect(sql.prepare('SELECT * FROM __drizzle_migrations ORDER BY id').all().slice(0,oldLedger.length)).toEqual(oldLedger)
     expect(rows('im_message_retired_accounts')).toEqual([])
-    expect(createImMessageStore(sql).windows(A, ['chat'], 10).map(row => row.id)).toEqual(['kept'])
+    expect(createImMessageStore(sql).windows(A, ['chat'], 10).map(row => row.id)).toEqual([])
     await initializeDatabase(sql)
     expect(sql.prepare('SELECT * FROM __drizzle_migrations').all()).toHaveLength(bundledMigrations().length)
     expect(sql.pragma('foreign_key_check')).toEqual([])

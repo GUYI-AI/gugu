@@ -28,7 +28,7 @@ const accountRange = (accountId: string) => IDBKeyRange.bound([accountId], [acco
 const chatRange = (accountId: string, chatId: string) => IDBKeyRange.bound([accountId, chatId], [accountId, chatId, []])
 
 function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
-  const opening = indexedDb.open(DB_NAME, 4)
+  const opening = indexedDb.open(DB_NAME, 5)
   opening.onupgradeneeded = (event) => {
     const db = opening.result
     if (event.oldVersion < 1) {
@@ -47,6 +47,9 @@ function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
     // The desktop's session migration 0068, the same step: the store no longer replays the account log, so the
     // cursor it kept goes; every stored row, range and access fact stays.
     if (event.oldVersion >= 1 && event.oldVersion < 4) db.deleteObjectStore('accounts')
+    // The desktop's session migration 0071, the same step: rows stored before a message carried its wakes have none and
+    // nothing sends them again, so the message cache goes once; tombstones, view versions and overlays stay.
+    if (event.oldVersion >= 1 && event.oldVersion < 5) for (const store of ['messages', 'ranges'] as const) opening.transaction!.objectStore(store).clear()
   }
   return requestResult(opening)
 }

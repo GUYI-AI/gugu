@@ -18,6 +18,8 @@ export const MESSAGES_VIEW_SELECT =
   'id, chat_id, sender_user_id, to_user_ids, seq, content, content_type, reply_to_message_id, reply_to_sender_user_id, reply_to_content, retracted_at, created_at, forwarded_from_message_id, thread_root_id, edited_at, is_whisper, is_thread_root, client_message_id, via_app, sent_by_agent, agent_sender, file_item_id, file_blob_id, file_metadata, send_group_id, send_group_size, annotations, via_webhook, via_webhook_name, ev, is_sticker'
 
 export type RawMessageRow = {
+  /** chat.message_row's wakes: absent from messages_view (pages read them with the overlays). */
+  wakes?: unknown
   id?: unknown
   chat_id?: unknown
   sender_user_id?: unknown
@@ -122,6 +124,8 @@ export function messageItemFromRow(raw: RawMessageRow, currentUserId: string): M
     client_message_id: nullableText(raw.client_message_id),
     seq: numberOrSentinel(raw.seq, -1),
     ...(typeof raw.ev === 'number' && Number.isSafeInteger(raw.ev) ? { ev: raw.ev } : {}),
+    // Absent or malformed stays unknown (no ring while the group has agents), never an empty list.
+    ...(Array.isArray(raw.wakes) && raw.wakes.every(id => typeof id === 'string') ? { wakes: raw.wakes as string[] } : {}),
     content: nullableText(raw.content),
     ...(unreadable ? { unreadable } : {}),
     content_type: messageContentType(raw.content_type),

@@ -40,7 +40,8 @@ async function snapshot(factory: IDBFactory, owner: string) {
 const dataRows = (rows: Awaited<ReturnType<typeof snapshot>>) => names.flatMap(name => rows[name])
 
 describe('trusted deletion of the separate phone message database', () => {
-  it('upgrades the dev v1 message database without dropping its cached rows or cursor, but drops coverage of no event number', async () => {
+  // Since v5 a stored message carries its wakes; rows stored before go once (messageCacheWakes.test.ts).
+  it('upgrades the dev v1 message database: its cached rows and coverage go, nothing is left half', async () => {
     const f = fixture(), opening = f.factory.open('gugu.messages.v1', 1)
     opening.onupgradeneeded = () => {
       const db = opening.result
@@ -57,15 +58,15 @@ describe('trusted deletion of the separate phone message database', () => {
     }
     const previous = await requestResult(opening); previous.close()
     const store = f.open()
-    expect((await store.windows(f.a, ['room'], 10)).map(row => row.id)).toEqual(['kept'])
+    expect((await store.windows(f.a, ['room'], 10)).map(row => row.id)).toEqual([])
     expect((await snapshot(f.factory, f.a)).retired_accounts).toEqual([])
     expect((await snapshot(f.factory, f.a)).ranges).toEqual([])
     expect(await store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).toMatchObject({ covered: false, ev: null })
   })
 
-  // The build before kept the account log's cursor in `accounts`; the new one opens it once: the cursor goes, every row,
-  // range and access fact stays as it was (nothing is read again).
-  it('upgrades the v3 message database in place: the log cursor goes, rows, ranges and access stay', async () => {
+  // The build before kept the account log's cursor in `accounts`; the new one opens it once: the cursor goes and the access
+  // fact stays. Since v5 the cached rows and their coverage go too (messageCacheWakes.test.ts).
+  it('upgrades the v3 message database in place: the log cursor goes, access stays, rows and ranges go', async () => {
     const f = fixture(), opening = f.factory.open('gugu.messages.v1', 3)
     const put = batch(f.a, 'kept').writes.find(write => write.type === 'put')!
     if (put.type !== 'put') throw new Error('Missing message fixture')
@@ -87,15 +88,15 @@ describe('trusted deletion of the separate phone message database', () => {
     }
     const previous = await requestResult(opening); previous.close()
     const store = f.open()
-    expect(await store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).toMatchObject({ rows: [{ id: 'kept' }], covered: true, ev: 4 })
+    expect(await store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).toMatchObject({ rows: [], covered: false })
     const upgraded = await requestResult(f.factory.open('gugu.messages.v1'))
     try {
-      expect(upgraded.version).toBe(4)
+      expect(upgraded.version).toBe(5)
       expect([...upgraded.objectStoreNames]).not.toContain('accounts')
     } finally { upgraded.close() }
     // Its access fact stays: a seat I hold keeps the history, archived or not.
     await store.ingest(f.a, { writes: [{ type: 'put', message: { ...put.message, id: 'next', seq: 2 } }] })
-    expect((await store.windows(f.a, ['room'], 10)).map(row => row.id)).toEqual(['kept', 'next'])
+    expect((await store.windows(f.a, ['room'], 10)).map(row => row.id)).toEqual(['next'])
     store.close()
   })
 
