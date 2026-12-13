@@ -350,3 +350,68 @@ it('restores a late denial failure to the original phone task without overwritin
   await act(async () => pending.reject(Object.assign(new Error('busy'), { code: 'note_not_sent' })))
   expect(drafts).toEqual({ 'session:desktop/A': 'keep A\n/clear', 'session:desktop/B': 'keep B' })
 })
+
+it('returns a refused terminal note to the original editable PTY draft, even after switching sessions', async () => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+  Object.assign(state(), { accountId: 'owner', valid: () => true })
+  const drafts: Record<string, string> = { 'session:desktop/A': 'keep A', 'session:desktop/B': 'keep B' }
+  const chat = { drafts, setDraft: (id: string, update: string | ((text: string) => string)) => {
+    drafts[id] = typeof update === 'function' ? update(drafts[id] ?? '') : update
+  } }
+  // The terminal's band owns the late refusal; only the terminal timeline has an editable composer.
+  const refusal = Promise.withResolvers<void>()
+  let answer!: () => Promise<void>
+  vi.doMock('@renderer/features/apps/use-session-host-ask', () => ({
+    useHostAskBand: (_id: string, _session: unknown, _held: unknown, restore: (text: string) => void) => {
+      answer = () => refusal.promise.then(() => restore('/clear'))
+      return null
+    },
+  }))
+  vi.doMock('@renderer/features/sessions/session-view-context', () => ({
+    useSessionViewContext: () => ({ sessionId: 'A' }), useSessions: () => ({ ptySessions: new Map() }),
+    useWorkspaceViewModel: () => ({}),
+  }))
+  vi.doMock('@renderer/features/tabs/pane-context', () => ({ usePaneContext: () => ({ pane: { resolvedTabs: [] } }) }))
+  vi.doMock('@renderer/features/sessions/pane-selectors', () => ({
+    activeSessionResource: () => ({ store: { data: { id: 'A', projectId: 'p' } } }), activeSessionId: () => 'A',
+  }))
+  vi.doMock('@renderer/features/sessions/hooks/use-is-active-session', () => ({ useIsActiveSession: () => false }))
+  vi.doMock('@renderer/features/sessions/hooks/use-mark-seen-when-shown', () => ({ useMarkSeenWhenShown: () => {} }))
+  vi.doMock('@renderer/features/settings/use-app-settings-key', () => ({ useAppSettingsKey: () => ({ settings: {} }) }))
+  vi.doMock('@renderer/features/sessions/context-bar/context-bar', () => ({ ContextBar: () => null }))
+  vi.doMock('@renderer/features/sessions/use-session-startup-failure', () => ({ useSessionStartupFailure: () => null }))
+  vi.doMock('@renderer/features/automations/use-session-schedules', () => ({ useSessionSchedules: () => null }))
+  vi.doMock('@renderer/features/sessions/session-schedule-chip', () => ({ scheduleSlotShown: () => false }))
+  vi.doMock('@renderer/features/apps/session-host-question', () => ({ SessionHostQuestion: () => null }))
+  vi.doMock('@renderer/features/apps/session-password-request', () => ({ SessionPasswordRequest: () => null }))
+  vi.doMock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => 'desktop' } }))
+  vi.doMock('@renderer/lib/pty/pane-sizing-context', () => ({ PaneSizingContextProvider: () => null }))
+  vi.doMock('@renderer/lib/pty/pty-pane', () => ({ PtyPane: () => null }))
+  vi.doMock('@renderer/lib/pty/use-terminal-search', () => ({ useTerminalFindBackend: () => null }))
+  vi.doMock('@renderer/lib/ui/use-find-bar', () => ({ useFindBar: () => null }))
+  const { SessionsPanel } = await import('../../../apps/desktop/src/session/renderer/features/sessions/sessions-panel')
+  await renderWithAppProviders(harness, createNode(SessionsPanel, {}), { chat })
+  const pending = answer()
+  const open = async (sessionId: string) => {
+    await renderWithAppProviders(harness, createNode(SessionConversation, {
+      key: sessionId, timeline: emptyAgentWatchTimeline(), deviceId: 'desktop', sessionId, agentName: 'Test agent',
+      sessionRuntime: 'pty', respondingItemId: null, onRespond: vi.fn(), onSend: vi.fn(), pendingSends: [],
+      sending: false, agentWorking: true, onStop: vi.fn(), stopping: false, onLoadOlder: async () => undefined,
+    }), { chat })
+    const field = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
+    await waitForCondition(() => !!field(), 'terminal timeline composer')
+    return field()
+  }
+  const other = await open('B')
+  await act(async () => { refusal.resolve(); await pending })
+  expect(readComposer(other)).toBe('keep B')
+  await renderWithAppProviders(harness, createNode(SessionsPanel, {}), { chat })
+  const draft = harness.container.querySelector<HTMLTextAreaElement>('textarea')!
+  expect(draft?.value).toBe('keep A\n/clear')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(draft, 'edited A\n/clear more')
+    draft.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const editor = await open('A')
+  expect(readComposer(editor)).toBe('edited A\n/clear more')
+})

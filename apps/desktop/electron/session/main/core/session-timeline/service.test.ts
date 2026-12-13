@@ -144,7 +144,9 @@ vi.mock('@main/db/client', () => ({
 }));
 
 vi.mock('../sessions/session-pending', async (importOriginal) => ({ ...await importOriginal<object>(), isLifeSession: () => true }));
+const originalTurn = vi.hoisted(() => Symbol());
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
+  busyTurn: () => originalTurn,
   read: () => ({ kind: state.lifeKind, pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
   enqueue: state.forkEnqueue,
 }) }));
@@ -1081,7 +1083,7 @@ describe('session timeline service', () => {
     const sent = state.deliverText.mock.calls[0]?.[1];
     expect(sent).toMatchObject({ text: 'use the staging db' });
     expect(sent).not.toHaveProperty('steerIfBusy');
-    expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId, 'acp');
+    expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId, originalTurn);
     expect(state.deliverPermission.mock.invocationCallOrder[0]).toBeLessThan(state.deliverText.mock.invocationCallOrder[0]!);
     expect(state.deliverText.mock.invocationCallOrder[0]).toBeLessThan(sendNow.mock.invocationCallOrder[0]!);
   });
@@ -2256,7 +2258,7 @@ describe('session timeline service', () => {
       expect(state.deliverText).toHaveBeenCalledTimes(1);
       const sent = state.deliverText.mock.calls[0]?.[1];
       expect(sent).toMatchObject({ text: 'Try another way', afterTurn: true });
-      expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId, runtime);
+      expect(sendNow).toHaveBeenCalledWith('conv-1', sent?.clientMessageId, runtime === 'acp' ? originalTurn : undefined);
     });
 
     it('a lost cancel acknowledgement after admission does not reject or replay the note', async () => {

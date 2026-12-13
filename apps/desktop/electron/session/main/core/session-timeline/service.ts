@@ -929,6 +929,7 @@ export async function respond(
 ): Promise<SessionTimelineResult<SessionpageSessionRespondResult>> {
   const row = readSessionRow(input.conversationId);
   if (!row) return fail('session_not_found', '这台机器上没有这条会话');
+  const refusedTurn = 'note' in input && input.note && summaryRuntime(row.runtime) === 'acp' ? sessionLife().busyTurn(row.id) : undefined;
   const result = await respondOn(row, input);
   // Every surface answers through here, so the list learns of an answer once, whichever device gave it.
   if (result.ok && result.value.accepted) {
@@ -944,7 +945,7 @@ export async function respond(
       if (!sent.ok && sent.error.admission === 'rejected') return fail('note_not_sent', sent.error.message);
       if (!sent.ok && !checkSendAdmission(followUp)?.ok) return fail('note_uncertain', sent.error.message);
       // Once admitted, even a lost interrupt ACK must not turn this into a second send.
-      await (await import('./conversation-queue')).sendNowEndingTurn(row.id, messageId, summaryRuntime(row.runtime))
+      await (await import('./conversation-queue')).sendNowEndingTurn(row.id, messageId, refusedTurn)
         .catch((error: unknown) => log.error('session-timeline: interrupt for a denial failed', { sessionId: row.id, error: caughtMessage(error) }));
     }
   }

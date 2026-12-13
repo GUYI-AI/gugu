@@ -74,10 +74,11 @@ async function changedHostRows(sessionId: string, action: SessionpageQueueAction
 
 /** A denial is already first at idle. End only the ACP turn it still waits behind.
  * A terminal has no addressable turn ID: its own idle event opens the next turn. */
-export async function sendNowEndingTurn(sessionId: string, messageId: string, runtime: 'acp' | 'pty' | 'unknown'): Promise<void> {
-  if (runtime !== 'acp') return;
+export async function sendNowEndingTurn(sessionId: string, messageId: string, refusedTurn: symbol | undefined): Promise<void> {
+  if (!refusedTurn) return;
   const turn = await runningTurn(sessionId);
-  if (turn && sessionLife().read(sessionId).pending.items.some(item => item.messageId === messageId && item.state === 'queued')) {
+  if (!turn || sessionLife().busyTurn(sessionId) !== refusedTurn) return;
+  if (sessionLife().read(sessionId).pending.items.some(item => item.messageId === messageId && item.state === 'queued')) {
     await cancelTurn(sessionId, turn);
   }
 }

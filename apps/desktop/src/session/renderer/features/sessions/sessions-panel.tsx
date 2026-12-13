@@ -1,6 +1,7 @@
-import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
+import { useThisDeviceId } from '@/store/thisDevice';
+import { Textarea } from '@renderer/lib/ui/textarea';
 import { state as sessionInputs, useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
-import { appendToDraft } from '@/store/chatContext';
+import { useChatStore, useChatStoreSelect } from '@/store/chatContext';
 import { observer } from 'mobx-react-lite';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { ApprovalCard } from '@gugu/session-ui/react/components';
@@ -91,11 +92,12 @@ export const SessionsPanel = observer(function SessionsPanel() {
   // terminal — the harness's own approvals are asked in its TUI, this one is the session timeline's (125 10-06). Read only
   // while the session waits on an approval.
   const account = useSessionInputAccount();
+  const local = useThisDeviceId();
+  const device = activeSessionStoreId && (machineRegistry.machineOf(activeSessionStoreId) ?? local);
+  const draftId = device && account ? `session:${device}/${activeSessionStoreId}` : null;
+  const { writeDraft } = useChatStore('writeDraft');
   const hostBand = useHostAskBand(activeSessionStoreId, activeSession, undefined, note => {
-    if (!activeSessionStoreId || !account || sessionInputs().accountId !== account || !sessionInputs().valid()) return;
-    // No editable prompt in the TUI: keep this session's draft for its native composer.
-    const device = machineRegistry.machineOf(activeSessionStoreId);
-    writeNativeOfflineDraft(device, activeSessionStoreId, appendToDraft(readNativeOfflineDraft(device, activeSessionStoreId), note));
+    if (draftId && sessionInputs().accountId === account && sessionInputs().valid()) writeDraft(draftId, { at: 'end', text: note });
   });
   const scheduleMachine = activeSession ? machineRegistry.machineOf(activeSession.data.projectId) : null;
   const schedules = useSessionSchedules(scheduleMachine, activeSessionStoreId ?? '', activeSession !== null);
@@ -317,6 +319,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
               <ApprovalCard request={hostBand.request} onResolve={hostBand.resolve} />
             </div>
           ) : null}
+          {draftId && <TerminalDraft id={draftId} />}
           <SessionHostQuestion sessionId={activeSessionStoreId} session={activeSession} />
           <SessionPasswordRequest sessionId={activeSessionStoreId} session={activeSession} />
           <ContextBar
@@ -331,3 +334,12 @@ export const SessionsPanel = observer(function SessionsPanel() {
     </div>
   );
 });
+
+// A terminal has no prompt editor. Show its timeline draft here too; never paste a rejected command into the TUI.
+function TerminalDraft({ id }: { id: string }) {
+  const { translate } = useSessionMessages();
+  const text = useChatStoreSelect(store => store.drafts[id]);
+  const { setDraft } = useChatStore('setDraft');
+  return text ? <Textarea className="max-h-32" aria-label={translate('composer.messagePlaceholder')}
+    value={text} onChange={event => setDraft(id, event.currentTarget.value)} /> : null;
+}

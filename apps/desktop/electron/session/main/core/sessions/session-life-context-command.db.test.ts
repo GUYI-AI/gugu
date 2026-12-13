@@ -235,10 +235,11 @@ it('pumps the refused steer in order when its compact reported idle before the b
   }
 });
 
-async function refusal(runtime: 'acp' | 'pty', text: string) {
+async function refusal(runtime: 'acp' | 'pty', text: string, id = 'denial') {
+  const turn = runtime === 'acp' ? mocks.life?.busyTurn('s') : undefined;
   const target = { id: 's', projectId: 'p', runtime } as SessionWriteTarget;
-  await deliverSessionText(target, { text, clientMessageId: 'denial', afterTurn: true });
-  await sendNowEndingTurn('s', 'denial', runtime);
+  await deliverSessionText(target, { text, clientMessageId: id, afterTurn: true });
+  await sendNowEndingTurn('s', id, turn);
 }
 
 it.each(['before', 'after', 'reconnect'])('a busy ACP denial goes once, ahead of queued words (cancel ACK: %s)', async order => {
@@ -296,4 +297,27 @@ it('does not promote or interrupt a terminal denial already in flight', async ()
     await s.life.signOut();
   }
   expect(s.sent).toEqual(['in flight']);
+});
+
+it('a late state read for a second refusal cannot cancel the first note', async () => {
+  const s = await working('next-tool-call');
+  const reading = Promise.withResolvers<void>();
+  const delayed = Promise.withResolvers<{ isGenerating: boolean; activeTurnId: string }>();
+  mocks.read.mockResolvedValueOnce({ isGenerating: true, activeTurnId: 'old' })
+    .mockImplementationOnce(() => { reading.resolve(); return delayed.promise; });
+  await refusal('acp', 'A', 'a');
+  const second = refusal('acp', 'B', 'b');
+  await Promise.race([reading.promise, second]);
+  expect(mocks.read).toHaveBeenCalledTimes(2);
+  expect(s.sent).toEqual([]);
+  await s.idle();
+  expect(s.sent).toEqual(['A']);
+  delayed.resolve({ isGenerating: true, activeTurnId: 'turn-A' });
+  await second;
+  expect(mocks.cancel.mock.calls).toEqual([[{ sessionId: 's', turnId: 'old' }]]);
+  await s.idle();
+  expect(s.sent).toEqual(['A', 'B']);
+  await s.idle();
+  expect(s.sent).toEqual(['A', 'B']);
+  await s.life.signOut();
 });
