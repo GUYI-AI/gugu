@@ -1,6 +1,6 @@
-import { useThisDeviceId } from '@/store/thisDevice';
+import { thisDeviceId, useThisDeviceId } from '@/store/thisDevice';
 import { Textarea } from '@renderer/lib/ui/textarea';
-import { state as sessionInputs, useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
+import { state as sessionInputs, subscribeSessionInputs, useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
 import { useChatStore, useChatStoreSelect } from '@/store/chatContext';
 import { observer } from 'mobx-react-lite';
 import { useContext, useEffect, useRef, useState } from 'react';
@@ -94,10 +94,11 @@ export const SessionsPanel = observer(function SessionsPanel() {
   const account = useSessionInputAccount();
   const local = useThisDeviceId();
   const device = activeSessionStoreId && (machineRegistry.machineOf(activeSessionStoreId) ?? local);
-  const draftId = device && account ? `session:${device}/${activeSessionStoreId}` : null;
+  const draftId = (machine: string) => `session:${machine}/${activeSessionStoreId}`;
   const { writeDraft } = useChatStore('writeDraft');
   const hostBand = useHostAskBand(activeSessionStoreId, activeSession, undefined, note => {
-    if (draftId && sessionInputs().accountId === account && sessionInputs().valid()) writeDraft(draftId, { at: 'end', text: note });
+    if (!account || !activeSessionStoreId) return;
+    withDraftDevice(account, device, machine => writeDraft(draftId(machine), { at: 'end', text: note }));
   });
   const scheduleMachine = activeSession ? machineRegistry.machineOf(activeSession.data.projectId) : null;
   const schedules = useSessionSchedules(scheduleMachine, activeSessionStoreId ?? '', activeSession !== null);
@@ -319,7 +320,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
               <ApprovalCard request={hostBand.request} onResolve={hostBand.resolve} />
             </div>
           ) : null}
-          {draftId && <TerminalDraft id={draftId} />}
+          {account && device && <TerminalDraft id={draftId(device)} />}
           <SessionHostQuestion sessionId={activeSessionStoreId} session={activeSession} />
           <SessionPasswordRequest sessionId={activeSessionStoreId} session={activeSession} />
           <ContextBar
@@ -334,6 +335,27 @@ export const SessionsPanel = observer(function SessionsPanel() {
     </div>
   );
 });
+
+// A local ask can be answered before this machine identifies itself. Keep the refused note through a panel
+// switch, but never through an account switch. Observe the same device snapshot even if that panel unmounted.
+function withDraftDevice(account: string, device: string | null, restore: (id: string) => void) {
+  const current = () => sessionInputs().accountId === account && sessionInputs().valid();
+  if (!current()) return;
+  const ready = device ?? thisDeviceId.peekValue();
+  if (ready) return restore(ready);
+  const release = thisDeviceId.hold();
+  const stopDevice = thisDeviceId.subscribe([], finish);
+  const stopAccount = subscribeSessionInputs(finish);
+  function finish() {
+    const id = thisDeviceId.peekValue();
+    if (!id && current()) return;
+    stopDevice();
+    stopAccount();
+    release();
+    if (id && current()) restore(id);
+  }
+  finish();
+}
 
 // A terminal has no prompt editor. Show its timeline draft here too; never paste a rejected command into the TUI.
 function TerminalDraft({ id }: { id: string }) {
