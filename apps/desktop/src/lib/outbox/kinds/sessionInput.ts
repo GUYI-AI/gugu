@@ -36,7 +36,6 @@ function failureOf(failure: OutboxFailure): SessionInputFailure {
 
 // ── its files ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-type PictureSize = { width: number; height: number }
 type HeldFile = NonNullable<SessionInput['heldFiles']>[number]
 /** Held files no write has taken yet (a composer's send builds its words first): the next enqueue that links one takes it. */
 const unclaimed = new Map<string, HeldFile & { folderChatId?: string }>()
@@ -56,7 +55,7 @@ export async function holdTurnFile(file: File, where: { inFolder: LinkedFolderFi
   return linked
 }
 
-function holdLocalCopy(id: string, file: Blob, size: PictureSize | undefined): void {
+function holdLocalCopy(id: string, file: Blob, size: { width: number; height: number } | undefined): void {
   const preview = acquireFilePreview(file)
   holdSentFile(id, file, preview.url, size, preview.release)
   if (size) rememberPictureSize(filePictureKey({ itemId: id }), size)
