@@ -18,7 +18,8 @@ import { focusScreenBlock } from './screen-layout-actions';
 /**
  * @@@keyboard-regions - moving about without the mouse. A region is a list or a page on the screen, left to right: the
  * conversation list, agents, topics, then each pane's page. The F6 pair moves real focus between them; on a row (a topic, an agent, a
- * message, a listed file) j/k walk, J/K walk five, digits first count, Enter opens. The regions are read from the DOM
+ * message, a listed file) j/k walk, J/K walk five, digits first count, Enter opens. The group's own head row is the topics' first
+ * row: Enter there goes back to the main chat, on its newest message. The regions are read from the DOM
  * at the keypress, so a folded column, a split screen and a popped-out window need no case of their own.
  */
 const SECTION = '[data-region="left-sidebar"], [data-inner-sidebar-section]';
@@ -26,6 +27,8 @@ const PANE = '[data-pane-content]';
 const SIDEBAR_ROW = '[data-topic-row], [role="treeitem"]';
 const MESSAGE_ROW = '[data-msg-id], [data-agent-conversation] [data-row-kind][data-item-id]';
 const CHAT_ROW = '[data-region="left-sidebar"] [data-chat-row]';
+/** The group's own row on top of its column (inner-sidebar-parts InnerHeadRowLayout). */
+const HEAD_ROW = '[data-inner-head-open]';
 const ROW = `${CHAT_ROW}, ${SIDEBAR_ROW}, ${MESSAGE_ROW}, [data-region-row]`;
 const MESSAGE_BOX = '[data-testid="prompt-editor"], [data-testid="chat-composer"]';
 const COMPOSER = `${MESSAGE_BOX}, [data-region="session-terminal"] .xterm-helper-textarea`;
@@ -63,12 +66,20 @@ const all = (root: ParentNode, selector: string) => [...root.querySelectorAll<HT
 const drawn = (element: HTMLElement) => isElementVisible(element) && element.offsetHeight > 0;
 /** One message of an agent's transcript is drawn as several blocks that carry its id. */
 const keyOf = (row: HTMLElement): string | HTMLElement => row.dataset.itemId ?? row;
-/** The rows of a region from the top, one per message: its first block. */
+/** The main chat heads its topics (shuxue 12-13): the head row sits above the section, outside it. */
+function headOf(frame: HTMLElement): HTMLElement | null {
+  if (frame.dataset.innerSidebarSection !== 'topics') return null;
+  const head = frame.closest('[data-region="inner-sidebar"]')?.querySelector<HTMLElement>(HEAD_ROW);
+  return head && drawn(head) ? head : null;
+}
+
+/** The rows of a region from the top, one per message: its first block. An empty or folded topics section stays skipped. */
 function rowsIn(frame: HTMLElement): HTMLElement[] {
   const rows = new Map<string | HTMLElement, HTMLElement>();
   const placed = all(frame, ROW).filter(drawn).map((row) => ({ row, top: row.getBoundingClientRect().top })).sort((a, b) => a.top - b.top);
   for (const { row } of placed) if (!rows.has(keyOf(row))) rows.set(keyOf(row), row);
-  return [...rows.values()];
+  const head = rows.size > 0 ? headOf(frame) : null;
+  return head ? [head, ...rows.values()] : [...rows.values()];
 }
 
 function regionsOf(doc: Document): HTMLElement[] {
@@ -95,7 +106,7 @@ const sameBlock = (block: HTMLElement, pane: HTMLElement) => blockIdOf(pane) ===
 
 /** Whether `element` is in this region. An App's page is drawn in a layer over the pane it belongs to, so it goes by place. */
 function holds(frame: HTMLElement, element: Element): boolean {
-  if (frame.contains(element)) return true;
+  if (frame.contains(element) || headOf(frame)?.contains(element)) return true;
   if (element.localName !== 'webview' || frame.ownerDocument !== element.ownerDocument) return false;
   const inner = elementBox(element), outer = elementBox(frame);
   const x = inner.left + inner.width / 2, y = inner.top + inner.height / 2;
@@ -200,26 +211,54 @@ export function focusComposer(doc: Document = requestDocument()): boolean {
   return true;
 }
 
+/** On to the newest message of `frame`, while `still()` holds. */
+function focusNewest(frame: HTMLElement, still: () => boolean): boolean {
+  const newest = () => {
+    const row = rowsIn(frame).filter((candidate) => candidate.matches(MESSAGE_ROW)).at(-1);
+    if (!row) return false;
+    focusRow(frame, row);
+    return true;
+  };
+  // A long transcript only mounts its visible rows. Let its scroll handler and virtualizer draw the tail first.
+  const scroll = frame.querySelector<HTMLElement>('[data-agent-conversation] [data-chat-scroll]');
+  if (!scroll || scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 1) return newest();
+  scroll.scrollTop = scroll.scrollHeight;
+  const view = frame.ownerDocument.defaultView!;
+  view.requestAnimationFrame(() => view.requestAnimationFrame(() => {
+    if (still() && !taken(frame.ownerDocument)) newest();
+  }));
+  return true;
+}
+
 /** Esc in the message box: on to the newest message of the same conversation. */
 export function leaveComposer(doc: Document): boolean {
   const editor = focused(doc);
   const frame = editor?.closest<HTMLElement>(PANE);
   if (!frame || !editor?.closest(MESSAGE_BOX) || taken(doc)) return false;
-  const focusNewest = () => {
-    const newest = rowsIn(frame).filter((row) => row.matches(MESSAGE_ROW)).at(-1);
-    if (!newest) return false;
-    focusRow(frame, newest);
-    return true;
+  return focusNewest(frame, () => editor.isConnected && focused(doc) === editor);
+}
+
+const OPEN_WAIT_FRAMES = 120;
+
+/**
+ * Enter on the group's head row: the main chat opens in the pane beside the column, and the keyboard goes on to its
+ * newest message, as moving right from the topics does. The pane shows it once the head row is the current page.
+ */
+function openMainChat(head: HTMLElement, topics: HTMLElement): void {
+  const doc = head.ownerDocument;
+  head.click();
+  let frames = OPEN_WAIT_FRAMES;
+  const settle = () => {
+    // Anything the person did meanwhile (a click, another key) wins.
+    if (lit.get()?.row !== head && focused(doc) !== head) return;
+    const regions = regionsOf(doc);
+    const pane = regions[regions.indexOf(topics) + 1];
+    const shown = head.isConnected && head.getAttribute('aria-current') === 'page' && pane?.matches(PANE) && rowsIn(pane).some((row) => row.matches(MESSAGE_ROW));
+    if (shown) focusNewest(pane, () => !taken(doc));
+    else if (--frames > 0) doc.defaultView!.requestAnimationFrame(settle);
+    else throw new Error('the main chat did not open beside its topics');
   };
-  // A long transcript only mounts its visible rows. Let its scroll handler and virtualizer draw the tail first.
-  const scroll = frame.querySelector<HTMLElement>('[data-agent-conversation] [data-chat-scroll]');
-  if (!scroll || scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop <= 1) return focusNewest();
-  scroll.scrollTop = scroll.scrollHeight;
-  const view = doc.defaultView!;
-  view.requestAnimationFrame(() => view.requestAnimationFrame(() => {
-    if (editor.isConnected && focused(doc) === editor && !taken(doc)) focusNewest();
-  }));
-  return true;
+  doc.defaultView!.requestAnimationFrame(settle);
 }
 
 /** The sidebar row the keyboard stands on: ⌃R / ⌃P / ⌃X act on it rather than on the open agent. */
@@ -244,7 +283,11 @@ function scrollPage(frame: HTMLElement, steps: number): void {
   scroller?.scrollBy({ top: steps * LINE_PX });
 }
 
-function openRow(row: HTMLElement): boolean {
+function openRow(row: HTMLElement, frame: HTMLElement): boolean {
+  if (row.matches(HEAD_ROW)) {
+    openMainChat(row, frame);
+    return true;
+  }
   if (row.matches(MESSAGE_ROW)) {
     const target = ringOf(row);
     const { left, top, height } = elementBox(target);
@@ -285,7 +328,7 @@ const MODIFIER = /^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/;
 const isOthers = (event: KeyboardEvent) => event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey;
 
 /** Enter opens the row. Elsewhere, and on a row that opens itself, Enter is the page's. */
-const opens = (row: HTMLElement | null) => !!row && openRow(row);
+const opens = (row: HTMLElement | null, frame: HTMLElement) => !!row && openRow(row, frame);
 
 function move(now: { frame: HTMLElement; row: HTMLElement | null }, steps: number): void {
   if (now.row) walk(now.frame, now.row, steps);
@@ -305,7 +348,7 @@ export function regionKey(event: KeyboardEvent): boolean {
   const step = stepOf(key);
   if (step !== 0) move(now, Number(pressed || 1) * (event.shiftKey ? JUMP : 1) * step);
   else if (key === 'Enter') {
-    if (!opens(now.row)) return true;
+    if (!opens(now.row, now.frame)) return true;
   } else if (key.length > 1) return false;
   else if (/^\d$/.test(key)) count = String(Number(pressed + key) || '').slice(0, 3);
   event.preventDefault();

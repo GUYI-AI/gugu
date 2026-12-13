@@ -146,6 +146,38 @@ describe('from region to region', () => {
     expect(document.activeElement!.textContent).toBe('File 0');
   });
 
+  it("walks up from the topics to the group's own row; Enter there opens the main chat on its newest message", async () => {
+    const head = document.createElement('button');
+    head.dataset.innerHeadOpen = '';
+    head.textContent = 'Group';
+    // The real head row opens the main chat, which then marks it the current page.
+    head.addEventListener('click', () => {
+      $('[data-topic-row="t1"]').removeAttribute('aria-current');
+      setTimeout(() => head.setAttribute('aria-current', 'page'), 50);
+    });
+    $('[data-region="inner-sidebar"]').prepend(head);
+    composer().focus();
+    await press(prev, 'k', 'k');
+    expect(document.activeElement).toBe(head);
+    expect(head.hasAttribute('data-keyboard-row')).toBe(true);
+    expect($('[data-inner-sidebar-section="topics"] .gg-region-edge')).not.toBeNull();
+    await press('k');
+    expect(document.activeElement).toBe(head);
+    await press('j');
+    expect(at()).toBe('t0');
+    await press('k', '{Enter}');
+    await until('the main chat takes the keyboard on its newest message', at, (row) => row === 'm8');
+    expect(head.hasAttribute('data-keyboard-row')).toBe(false);
+    // From the main chat, the topics start on its row.
+    await press(prev);
+    expect(document.activeElement).toBe(head);
+    // With no topic to walk, the section is skipped as before. (Leave it first: its line is drawn inside it.)
+    composer().focus();
+    $('[data-inner-sidebar-section="topics"]').replaceChildren();
+    await press(prev);
+    expect(at()).toBe('a0');
+  });
+
   it('passes a folded section and a hidden column', async () => {
     $('[data-inner-sidebar-section="topics"]').replaceChildren();
     $('#right').style.display = 'none';
