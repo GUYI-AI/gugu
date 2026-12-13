@@ -57,6 +57,16 @@ function attachmentMenuFile(attachment: ChatAttachment | undefined, commands: Ch
   } } : {}) };
 }
 
+/** A file's rows are a chat file's rows (`messageFileActions`): a file the task sent, or one of its own attachments. */
+function fileTargetRows(file: string, message: ReturnType<Target['message']>, sessionId: string, commands: ChatCommands | undefined,
+  options: Omit<Parameters<typeof messageFileActions>[1], 'hasWords' | 'close'>) {
+  const sent = (message.sentMessages ?? []).map(row => row.session_file ? { ...row, session_file: { ...row.session_file, session_id: sessionId } } : row);
+  const rows = messageFileActions(chatMenuFile(sent, file, false) ?? attachmentMenuFile(message.attachments?.find(one => one.id === file), commands),
+    { hasWords: !!message.text.trim(), close: () => {}, ...options });
+  // A file whose bytes are gone is the message's: its rows, not an empty file menu.
+  return { ...rows, about: rows.about ?? 'message' };
+}
+
 type TranscriptReader = { chatState: { transcript: { state: { committedTurns: readonly TranscriptTurn[]; activeTurnSnapshot?: TranscriptTurn | null } } } };
 
 export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' | 'setDraftText'> & Partial<Pick<AcpChatStore, 'projectId'>> & TranscriptReader) | null | undefined, editor: MutableRefObject<PromptEditorRef | null>, actions: SessionMessageActions) {
@@ -110,13 +120,9 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const message = target.message();
       const text = selection ?? message.text;
       const { carried, file, quotedFiles } = messageFiles(message, current.sessionId, clicked, selection);
-      // A file's rows are a chat file's rows (`messageFileActions`): a file it sent, or one of its own attachments.
-      const commands = target.commands?.();
-      const sent = (message.sentMessages ?? []).map(row => row.session_file ? { ...row, session_file: { ...row.session_file, session_id: current.sessionId } } : row);
-      const { about: fileAbout, copyAttachment, ...fileRows } = menu.kind === 'file' ? messageFileActions(
-        chatMenuFile(sent, menu.file, false) ?? attachmentMenuFile(message.attachments?.find(one => one.id === menu.file), commands),
-        { hasWords: !!message.text.trim(), mobile: !!acts.phone, close: () => {}, ...latest.current.fileHandlers }) : {};
-      const about = menu.kind === 'file' ? fileAbout ?? 'message' : menu.kind;
+      const { about: fileAbout, copyAttachment, ...fileRows } = menu.kind === 'file'
+        ? fileTargetRows(menu.file, message, current.sessionId, target.commands?.(), { mobile: !!acts.phone, ...latest.current.fileHandlers }) : {};
+      const about = fileAbout ?? menu.kind;
       if (menu.kind !== 'file' && !text.trim() && !quotedFiles.length) return;
       const range = androidSelectionRange(root, selection !== undefined);
       // The range was let go after the press: the system keeps the event.

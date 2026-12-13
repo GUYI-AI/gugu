@@ -43,6 +43,19 @@ function viewerLinkScript(params: Pick<ContextMenuParams, 'x' | 'y'>, offset: { 
   })()`;
 }
 
+/** The link's rows: its own click opens it where that page opens its links, so no Open row. */
+function linkRows(contents: WebContents, link: string | null) {
+  return link ? linkMenuEntries(hostCopy().sessionHost.linkMenu, (action) => {
+    if (contents.isDestroyed()) return;
+    if (action === 'copy-link') return clipboard.writeText(link);
+    return shell.openExternal(link);
+  }, { clickOpens: true }) : [];
+}
+
+async function linkClaims(contents: WebContents, params: ContextMenuParams, offset: { x: number; y: number }, link: string | null): Promise<boolean> {
+  return Boolean(link) && !params.isEditable && await contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset)) as boolean;
+}
+
 export function registerFileViewerMenus(app: App, labels: () => FileViewerMenuLabels, report: (error: unknown) => void, acceptsHost: (host: WebContents) => boolean): void {
   app.on('web-contents-created', (_event, contents) => {
     contents.on('context-menu', (_menuEvent, params) => {
@@ -65,14 +78,9 @@ async function showFileViewerMenu(contents: WebContents, params: ContextMenuPara
     : { x: 0, y: 0 };
   if (!offset) return;
   const link = isWebLink(params.linkURL) ? params.linkURL : null;
-  // The link's own click opens it where that page opens its links: no Open row.
-  const linkItems = link ? linkMenuEntries(hostCopy().sessionHost.linkMenu, (action) => {
-    if (contents.isDestroyed()) return;
-    if (action === 'copy-link') return clipboard.writeText(link);
-    return shell.openExternal(link);
-  }, { clickOpens: true }) : [];
+  const linkItems = linkRows(contents, link);
   // A link pressed in a file or an App page is the link: its rows only (Chrome, Finder), as in a message.
-  if (link && !params.isEditable && await contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset)) as boolean) {
+  if (await linkClaims(contents, params, offset, link)) {
     showContentContextMenu(linkItems, position);
     return;
   }

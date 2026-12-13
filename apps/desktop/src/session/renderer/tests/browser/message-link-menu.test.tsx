@@ -27,7 +27,7 @@ async function rows(link: Pick<MessageActionTarget, 'linkKind' | 'onOpenLinkSyst
   </AuthContext.Provider>)
   unmount = () => { root.unmount(); host.remove() }
   await until('menu drawn', () => !!document.querySelector('[data-testid="message-action-copyLink"]'))
-  return Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-testid^="message-action-"]')]
+  return Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-testid^="message-action-"]:not([data-testid="message-action-menu"])')]
     .map(row => [row.dataset.testid!.slice('message-action-'.length), row.textContent?.trim() ?? '']))
 }
 
