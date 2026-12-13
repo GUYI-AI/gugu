@@ -2,7 +2,6 @@ import { useGroupDisplayName } from '../../hooks/useGroupDisplayName'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useContactsStore } from '../../store/contactsContext'
-import { useChatStore } from '../../store/chatContext'
 import { isGroupInvitationNote } from '@gugu/core/cloud/groupChat'
 import { decideGroupInvitation, type GroupInvitation } from '../../lib/groupInvitations'
 import { rendererLogger } from '../../lib/log'
@@ -17,7 +16,6 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
   const { t } = useTranslation('contacts')
   const { refreshRequests } = useContactsStore()
   const groupName = useGroupDisplayName({ id: invitation.chat_id, name: invitation.group_name })
-  const { refreshChats } = useChatStore('refreshChats')
   const busyRef = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -30,7 +28,6 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
     setError(null)
     try {
       await decideGroupInvitation(invitation.id, accept)
-      if (accept) await refreshChats()
       await refreshRequests()
     } catch (cause) {
       invitationLog.error({ invitationId: invitation.id, error: String(cause) }, 'group invitation decision failed')
@@ -84,11 +81,6 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
 }
 
 export function GroupInvitationsPanel() {
-  const { t } = useTranslation('contacts')
-  const { groupInvitations, requestsStatus } = useContactsStore()
-  if (requestsStatus === 'idle' || requestsStatus === 'loading') return <p role="status" className="p-4 text-sm">{t('common.loading')}</p>
-  if (!groupInvitations.length) {
-    return requestsStatus === 'ready' ? <p className="px-4 py-12 text-center text-sm text-[var(--text-secondary)]">{t('groupInvitations.empty')}</p> : null
-  }
+  const { groupInvitations } = useContactsStore()
   return <>{groupInvitations.map((invitation) => <GroupInvitationRow key={invitation.id} invitation={invitation} />)}</>
 }

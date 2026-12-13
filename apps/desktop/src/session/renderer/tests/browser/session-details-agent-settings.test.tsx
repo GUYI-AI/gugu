@@ -28,7 +28,7 @@ vi.mock('@renderer/features/sessions/session-details-pages', () => ({ useSession
 vi.mock('@/lib/chatSummariesBridge', async (original) => ({ ...(await original<object>()), agentChatOf: () => null, setChatRowNotificationLevel: async () => undefined, useChatSummaries: () => undefined }));
 vi.mock('@/hooks/useShownAgentName', () => ({ useShownAgentName: ({ name }: { name: string }) => name }));
 vi.mock('@/lib/avatarIdentity', async (original) => ({ ...(await original<object>()), useAvatarIdentity: () => null }));
-vi.mock('@/store/chatContext', async (original) => ({ ...(await original<object>()), useChatStoreReader: () => () => ({ identitiesById: {} }) }));
+vi.mock('@/store/chatContext', async (original) => ({ ...(await original<object>()), useChatStoreReader: () => () => ({ identitiesById: Object.fromEntries(contacts.map((contact) => [contact.id, contact])) }) }));
 vi.mock('@/lib/retiredAssistant', async (original) => ({ ...(await original<object>()), useRetiredAssistant: () => ({ state: 'value', value: { agentId: 'assistant' } }) }));
 
 const { TabContent } = await import('@renderer/features/sessions/session-details-tab-view');
@@ -41,7 +41,7 @@ const contacts = [
 ] as ContactUser[];
 
 function Shell() {
-  useOwnedAgentConversationEntry({ ownerId: 'me', chats: () => [], contacts: () => contacts, mobile: false, onOpen: () => undefined });
+  useOwnedAgentConversationEntry({ ownerId: 'me', chats: () => [], mobile: false, onOpen: () => undefined });
   return null;
 }
 

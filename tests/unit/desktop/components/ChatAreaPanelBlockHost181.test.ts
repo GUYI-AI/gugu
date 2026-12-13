@@ -2,6 +2,7 @@
 // gugu-dev#181 群聊画在会话页一块里(blockHost):块的页签条就是头 —— 这里不画群聊头,头上那排图标画进页签条右端那一格,
 // The title slot keeps the conversation name; the shared members action owns its count in every layout.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { bindRoomsFor } from '../../../support/rosterCells'
 import { act } from 'react'
 import { composerSlotClass, composerSlotInnerClass } from '@gugu/session-chat-ui/composer-layout'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
@@ -38,17 +39,6 @@ vi.mock('../../../../apps/desktop/src/lib/topics', () => ({
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   chatService: {
     getMessages: vi.fn(async () => []),
-    getGroupCollab: vi.fn(async () => ({
-      snapshot: {
-        scheduler: { chat_id: 'group-1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-10-22T00:00:00.000Z' },
-        humans: [
-          { id: 'user-1', role: 'owner', type: 'human', account_status: null },
-          { id: 'user-2', role: 'member', type: 'human', account_status: null },
-        ],
-        agents: [], sessions: [],
-      },
-      identities: [],
-    })),
     getOtherMembersReadSeqs: vi.fn(async () => ({})),
     getThreadMessages: vi.fn(async () => []),
     getGroupChatSettings: vi.fn(async () => ({ chat_id: 'group-1', my_role: 'owner', can_manage: true, can_dissolve: true, can_archive_topic: true, max_members: 500, allow_member_invite: true, invite_link_enabled: false, agent_join_approval: false, join_mode: 'open', group_prompt: null, description: null, public_id: null, join_token: null })),
@@ -61,7 +51,9 @@ let withdrawOpener = () => {}
 let actions: HTMLElement
 let title: HTMLElement
 
+let unbindRooms = () => {}
 beforeEach(async () => {
+  unbindRooms = bindRoomsFor('user-1', ['user-2'])
   // The assertions use Chinese labels; persist the same locale that settings writes read.
   setLocalePreference('zh-CN')
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -75,7 +67,7 @@ beforeEach(async () => {
   title = document.body.appendChild(document.createElement('span'))
 })
 
-afterEach(() => {
+afterEach(() => { unbindRooms();
   vi.unstubAllGlobals()
   withdrawOpener(); repository.close()
   harness.cleanup()

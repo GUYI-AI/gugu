@@ -25,7 +25,7 @@ type ConversationTarget = { deviceId: string; sessionId: string; local: boolean;
 const conversationOptions = replica({
   name: 'conversationOptions',
   scope: 'account',
-  networkMode: (_deviceId: string, _sessionId: string, local: boolean) => (local ? 'always' : 'online'),
+  networkMode: 'always',
   read: (_owner: string, deviceId: string, sessionId: string, local: boolean, phoneHost: boolean): Promise<SessionpageSessionOptionsWithMenu> =>
     conversationOptionClient({ deviceId, sessionId, local, phoneHost }).read(),
   fresh: 0,
@@ -117,6 +117,8 @@ export function useConversationOptions(target: ConversationTarget | null, agentN
     renderFastModeHint: fastModeHint(fastTokenMultiplier(provider.state === 'value' ? provider.value?.capabilities : null, false)),
     permissionModeOptions: withAutoReviewHint(localizePermissionModeOptions(permissions, translateSessionMessage, options?.permissionAgentName ?? options?.modelMenu?.agentName ?? agentName, options?.modeMap,
       mobile ? tier => t(`agentWatch.create.permission.${tier}.name`) : undefined), options?.modelMenu?.providerId, reviewCostSource, options?.modeMap),
+    detachedPermissionLabel: mobile && options?.modeMap?.['read-only'] && options.modeMap.plan && options.modeMap.plan.id === options.mode?.selected
+      ? { name: translateSessionMessage('composer.planMode'), destructive: false } : undefined,
     selectedPermissionMode: selectedPermissionModeId(options?.mode?.selected ?? undefined, permissions, options?.modeMap),
     onPermissionModeChange: id => { void pick('mode', id) },
     ...(writeError ? { notice: { variant: 'error', message: writeError, onDismiss: () => setWriteFailure(null) } }

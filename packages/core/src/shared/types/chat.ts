@@ -31,7 +31,6 @@ export interface ChatItem {
   id: string
   native_personal_activity_at?: string | null
   native_personal_activity_revision?: string
-  personal_state_observed_revision?: string
   /** Hidden on this device (chatModels.applyConversationHides); never from the server. */
   hidden?: boolean
   public_id?: number | null
@@ -42,7 +41,6 @@ export interface ChatItem {
   /** Private group display name owned by the signed-in account. */
   alias?: string | null
   avatar?: string | null
-  member_user_ids?: string[]
   name: string
   // @@@2264 会话排序的 canonical activity 投影底座:无消息的会话以创建时刻参与排序(chatActivityAt),
   // 必填 —— 每个构造点都得给出,排序键永不缺失。
@@ -67,11 +65,10 @@ export interface ChatItem {
   latest_call?: ChatCallPreview | null
   pinned_message_id: string | null
   last_read_seq: number
-  /** Monotonic version selecting the whole {cursor, unread projection} tuple. */
-  read_state_version?: number
-  member_updated_at?: string | null
   next_message_seq: number
   is_pinned?: boolean
+  /** My seat's settings version: pin and mute are as of it; a local pin or mute is held until a row reaches it. */
+  settings_version?: number
   is_muted?: boolean
   notification_level?: NotificationLevel
   /** 我在这条线里的角色(chat_members.role);只有投影装配的群 / 话题行带它。 */
@@ -192,8 +189,6 @@ export interface ReactionGroup {
   my_reaction: boolean
 }
 
-export type GroupTaskStatus = 'proposal' | 'todo' | 'running' | 'review' | 'done' | 'cancelled'
-export type GroupTaskPriority = 'P1' | 'P2' | 'P3'
 export type AgentAccountStatus = 'active' | 'removed'
 export type AgentDesiredStatus = 'online' | 'offline'
 export type AgentRuntimeStatus = 'starting' | 'online' | 'offline'
@@ -211,15 +206,6 @@ export type AgentConversationActivityStatus =
 export type GroupMemberRole = 'owner' | 'admin' | 'member'
 export type GroupMemberRoleInput = GroupMemberRole
 export type DeviceStatus = 'online' | 'offline'
-
-export interface GroupSchedulerState {
-  chat_id: string
-  paused: boolean
-  queue_count: number
-  blocked_count: number
-  summary: string | null
-  updated_at: string
-}
 
 export interface GroupMemberItem {
   id: string
@@ -455,43 +441,15 @@ export interface AgentConversationActivity {
 // ❌ 不要再加第三档:再加之前先说得出它与这两档在**行为**上的区别。
 export type ListenMode = 'passive' | 'active'
 export const LISTEN_MODES: ListenMode[] = ['passive', 'active']
-export function isListenMode(v: unknown): v is ListenMode {
-  return v === 'passive' || v === 'active'
-}
 
 export interface GroupAgentItem extends GroupMemberItem {
-  client: string | null
-  model_source: string | null
-  tools: string[]
-  permission_scope: string | null
-  current_task_id: string | null
-  current_task_title: string | null
-  last_action: string | null
-  last_active_at: string | null
   // #857 Listen Mode：默认 active（新成员），存量 passive。
   listen_mode: ListenMode
 }
 
-export interface GroupTaskItem {
-  id: string
-  chat_id: string
-  title: string
-  status: GroupTaskStatus
-  owner_agent_user_id: string | null
-  reviewer_agent_user_id: string | null
-  priority: GroupTaskPriority
-  progress: number
-  last_scheduler_summary: string | null
-  sort_order: number
-  created_at: string
-  updated_at: string
-}
-
 export interface GroupCollabSnapshot {
-  scheduler: GroupSchedulerState
   humans: GroupMemberItem[]
   agents: GroupAgentItem[]
-  sessions: GroupTaskItem[]
 }
 
 // @@@group-announcements (#986) — 群公告 posted by owner/admin in a group chat.

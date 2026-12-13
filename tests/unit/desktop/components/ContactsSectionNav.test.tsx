@@ -4,7 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { ContactsPanel } from '../../../../apps/desktop/src/components/ContactsPanel'
-import { clickElement, contact, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
+import { clickElement, contact, contactWithProfile, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
+import { bindMembers } from '../../../support/rosterCells'
 
 const parents = vi.hoisted(() => new Map<string, string>())
 vi.mock('../../../../apps/desktop/src/components/contacts/contactsAgentTree', async (importOriginal) => ({
@@ -14,14 +15,18 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => import('../../../support/
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
 
 let harness: ReturnType<typeof createReactHarness>
+let unbindRosters = () => {}
 beforeEach(() => { harness = createReactHarness(); parents.clear() })
-afterEach(() => { harness.cleanup() })
+afterEach(() => { harness.cleanup(); unbindRosters() })
 
-const agent = (id: string, name: string) => contact({ id, type: 'agent', display_name: name, owner_user_id: 'owner-1', device_id: null })
-async function render(contacts: ReturnType<typeof contact>[], groupChats: { id: string; name: string; member_user_ids: string[] }[] = [], props = {}) {
+const agent = (id: string, name: string) => contactWithProfile({ id, type: 'agent', display_name: name, owner_user_id: 'owner-1', device_id: null })
+// A group's seats are its roster cell (@@@roster-cell): `members` here are what it holds.
+async function render(contacts: ReturnType<typeof contact>[], groupChats: { id: string; name: string; members: string[] }[] = [], props = {}) {
+  unbindRosters()
+  unbindRosters = bindMembers('owner-1', Object.fromEntries(groupChats.map((g) => [g.id, g.members])))
   await renderWithAppProviders(harness, createNode(ContactsPanel, props), { shellTab: 'contacts',
     auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
-    contacts: { contacts, groupChats: groupChats.map((g) => ({ kind: 'group' as const, avatar_url: null, member_count: g.member_user_ids.length, is_muted: false, ...g })) },
+    contacts: { contacts, groupChats: groupChats.map(({ members: _members, ...g }) => ({ kind: 'group' as const, avatar_url: null, is_muted: false, ...g })) },
     chat: { chats: [] },
   })
 }
@@ -34,7 +39,7 @@ describe('contacts page: groups on the left, the chosen group spread on the righ
   it('lists each group once with its count, nothing folds, and the right area shows exactly what the count says', async () => {
     await render(
       [agent('arch', '架构师'), contact({ id: 'alice', display_name: 'Alice' })],
-      [{ id: 'project', name: 'Project', member_user_ids: ['owner-1', 'arch'] }, { id: 'family', name: 'Family', member_user_ids: ['owner-1', 'alice'] }],
+      [{ id: 'project', name: 'Project', members: ['owner-1', 'arch'] }, { id: 'family', name: 'Family', members: ['owner-1', 'alice'] }],
     )
     const keys = [...harness.container.querySelectorAll<HTMLElement>('[data-testid="contacts-section-nav"]')].map((row) => row.dataset.sectionKey)
     expect(keys).toEqual(['unknown', 'people', 'groups'])
