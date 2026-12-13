@@ -27,7 +27,6 @@ import {
   unbindAppSurfaces,
   setPickedDevices,
   updateAppSurfaceLayout,
-  pushBindingSurfaces,
 } from '@main/core/apps/app-bridge';
 import { deliverToChatFilePage } from './app-surface-events';
 import {
@@ -830,26 +829,6 @@ export const appsController = createRPCController({
     } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
   },
 
-  /** #1925 The window drawing an App's main page beside its bound conversation: which, for this account (host-only). */
-  conversationSurfaceBindings: async (args: { ownerId: string }) => {
-    try {
-      const { grantedSurfaceBindings } = await import('./app-unread-bindings');
-      return { success: true as const, data: { ownerId: args.ownerId, bindings: await grantedSurfaceBindings(args.ownerId) } };
-    } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
-  },
-
-  /** #1925 What that window draws now (null: not the conversation): the App's pages hear `gugu.bindings.onSurface`. */
-  reportConversationSurface: async (args: { extensionId: string; tabKind: string; tabId: string; shown: { chatId: string; collapsed: boolean } | null }) => {
-    try {
-      const { reportConversationSurface } = await import('./app-unread-bindings');
-      if (reportConversationSurface(args)) {
-        void pushBindingSurfaces(args.extensionId)
-          .catch((error: unknown) => log.warn('App conversation surface could not be told to its pages:', error));
-      }
-      return { success: true as const };
-    } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
-  },
-
   /** API 61 (app-credentials.ts): the saved credential an App uses per website, read and picked in its permissions. Never a value. */
   appCredentials: async (args: { extensionId: string }) => {
     try {
@@ -891,11 +870,11 @@ export const appsController = createRPCController({
     } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
   },
 
-  /** D-30 「给哪些 agent」 on an App's row in 「App」: the places it can be given at, ticked where it is now. */
-  appPlaces: async (args: { extensionId: string }) => {
+  /** D-30 「给哪些 agent」 on an App's row in 「App」: who it is given to now (the window draws the places from its chat list). */
+  appGiven: async (args: { extensionId: string }) => {
     try {
       const given = await import('@main/core/apps/app-given');
-      return { success: true as const, data: await given.appPlaces(String(args?.extensionId ?? '')) };
+      return { success: true as const, data: await given.appGiven(String(args?.extensionId ?? '')) };
     } catch (error) {
       log.warn('Failed to read which agents an App is given to:', error);
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -962,8 +941,7 @@ export const appsController = createRPCController({
       // Capabilities need no reload: the bridge asks for the granted set on every
       // call, so a withdrawn capability stops working on the next call either way.
       reloadAppSurfaces(installed.manifest.id);
-      // The window's projections of the binding (rail unread, #1925 the conversation beside the page) read it again.
-      if (args.permission === 'chat:unread' || args.permission === 'chat:surface') events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
+      if (args.permission === 'chat:unread') events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
       void notifyInstalledAppsChanged();
       return { success: true, data: { revoked: service.revokedPermissions(args.extensionId) } };
     } catch (error) {

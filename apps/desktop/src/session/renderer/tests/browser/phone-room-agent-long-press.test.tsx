@@ -30,10 +30,8 @@ vi.mock('@/hooks/useAgentMessagePreview', () => ({ useAgentMessagePreview: () =>
 // The phone room's Agents menu: a short press is what it was (your own agent's session, anyone else's profile card), a
 // long press puts the @ in the room's draft. The presses here are real touches, so the click a touch ends in is real too.
 const group = chat({ id: 'design-room', kind: 'group', name: 'Design studio' })
-const agent = (id: string): GroupAgentItem => ({ id, role: 'member', type: 'agent', account_status: null, client: 'opencode',
-  model_source: null, tools: [], permission_scope: null, current_task_id: null, current_task_title: null, last_action: null, last_active_at: null, listen_mode: 'passive' })
-const snapshot = { scheduler: { chat_id: group.id, paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '' },
-  humans: [{ id: 'user-1', role: 'owner', type: 'human', account_status: null }], agents: [agent('swift'), agent('tern')], sessions: [] }
+const agent = (id: string): GroupAgentItem => ({ id, role: 'member', type: 'agent', account_status: null, listen_mode: 'passive' })
+const snapshot = { humans: [{ id: 'user-1', role: 'owner', type: 'human', account_status: null }], agents: [agent('swift'), agent('tern')] }
 const identitiesById = {
   swift: displayIdentity('swift', { type: 'agent', display_name: 'Swift', owner_user_id: 'user-1' }),
   tern: displayIdentity('tern', { type: 'agent', display_name: 'Tern', owner_user_id: 'another-owner' }),

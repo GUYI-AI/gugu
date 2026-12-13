@@ -278,17 +278,15 @@ export const ComposerForStore = observer(function ComposerForStore({
     ? customReading.value.find((record) => record.id === runningCustomModel.connectionId)?.models.find(({ id }) => id === runningCustomModel.modelId)
     : undefined;
   const acceptsImages = !runningCustomModel || customModelAcceptsImages(customFeatures);
-  const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements);
+  const hostBand = useHostAskBand(store.runtimeSessionId, hostSession, store.hostSettlements,
+    note => store.setDraftText(appendToDraft(store.draftText, note)));
   const resolveHostAsk = hostBand?.resolve;
   const permissionRequest =
     hostBand?.request ?? toComposerPermission(store.permissionQueue[0], translate, (id) => store.hasActiveToolCall(id), hostSession?.data.providerId);
   const permissionRequestId = permissionRequest?.requestId;
   const handleResolvePermission = useCallback(
     (optionId: string, note?: string) => {
-      if (resolveHostAsk) {
-        resolveHostAsk(optionId);
-        return;
-      }
+      if (resolveHostAsk) return resolveHostAsk(optionId, note);
       if (!permissionRequestId) return;
       return store.resolvePermission(permissionRequestId, optionId, note);
     },
@@ -441,14 +439,20 @@ export const ComposerForStore = observer(function ComposerForStore({
     : null;
   const platformCatalog = usePlatformModelCatalog(providerId, 'acp', store.sessionId);
   const route = sessionBillingRoute(platformCatalog.sessionSelection);
-  const permissionGroup = usePermissionMenu({ provider: providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
+  // OpenCode's creation catalog includes a managed Full agent that the running session may not have loaded.
+  const [reloading, setReloading] = useState(false);
+  const awaitingReport = reloading || store.reconcileAwaitingLink || life?.kind === 'starting' || life?.kind === 'stopping';
+  const stoppedOpenCode = providerId === 'opencode' && store.stoppedWithRecord && !awaitingReport
+    && (life?.kind === 'dormant' || life?.kind === 'failed');
+  const liveOpenCode = providerId === 'opencode' && !stoppedOpenCode;
+  const permissionGroup = usePermissionMenu({ provider: liveOpenCode ? null : providerId, leg: 'acp', modeMap: providerPermissionModeMap, connectionKnown: route !== 'unknown',
     machine: machineRegistry.machineOf(store.projectId),
     model: composerSelectedOptionId({ platformModel: platformCatalog.sessionSelection?.modelId, model: store.model, customModel: runningCustomModel }) ?? null });
-  // Stopped OpenCode sessions can still record legacy edit, which now asks before edits.
-  // Show the effective tier while metadata is cold, without selecting a native row.
-  const detachedPermissionTier = providerId === 'opencode' ? store.detachedPermissionTier : null;
+  // Stopped OpenCode and Kilo sessions can still record legacy Edit, now Ask. Don't select a live row.
+  const detachedPermissionTier = stoppedOpenCode || providerId === 'kilocode' ? store.detachedPermissionTier : null;
   const sessionPermissionOptions = sessionPermissionModeOptions(
-    permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
+    liveOpenCode ? (!awaitingReport && store.session?.permissionReady ? store.permissionModeOptions : null)
+      : permissionGroup ? Object.fromEntries(permissionGroup.available.map(({ id, ...choice }) => [id, choice])) : null,
     providerCapabilities?.acp.liveSettings?.permission,
     providerCapabilities?.acp.sessionModes,
   );
@@ -669,7 +673,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     const setting = providerCapabilities?.acp.liveSettings?.effort;
     if (plan.kind === 'hot' && (setting?.channel === 'unsupported' || setting?.reloadRequired)) return null;
     const resolved = targetEfforts(optionId);
-    return localizeEffortOptions(resolved?.options ?? null, translate);
+    return localizeEffortOptions(resolved?.options ?? null, translate, providerId);
   };
 
   // ⚠️ 这一整段必须在 `platformCatalog` / `sessionModelOptions` **之后**:下面的 handler 把
@@ -682,7 +686,6 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 里定义一次。⇒ 加一维不需要在这里加第二个 `useState`、第二个确认框、第二个 confirm 函数。
    */
   const [pendingReload, setPendingReload] = useState<RestartTarget | null>(null);
-  const [reloading, setReloading] = useState(false);
 
   /**
    * 权限这一维声明 `reload-session` 的家(dsh:档位在 spawn 那刻进进程,活进程经 ACP 改不了),以及有启动参数档
@@ -696,7 +699,9 @@ export const ComposerForStore = observer(function ComposerForStore({
       void store.setMode(modeId).then((outcome) => {
         if (outcome?.kind !== 'restart-required') return;
         const tier = classifyProviderPermissionMode(outcome.requestedValue, providerPermissionModeMap);
-        if (!permissionReloads) {
+        // A live adapter may need a fresh process for this particular launch config.
+        // A side chat borrows its source's record; never restart that record for it.
+        if (!permissionReloads && (!outcome.launchPermissions || store.isTransient)) {
           reportUnwiredRestart('permission', outcome.requestedValue);
           return;
         }
@@ -1204,7 +1209,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         modelCatalogRetry={modelCatalogRetry}
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
         {...modelFooter}
-        effortOptions={localizeEffortOptions(sessionEffortOptions, translate)}
+        effortOptions={localizeEffortOptions(sessionEffortOptions, translate, providerId)}
         selectedEffort={store.effort ?? undefined}
         defaultEffort={detachedDefaultEffort}
         pickedEffort={pickedEffort(store.sessionId)}

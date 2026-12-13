@@ -33,6 +33,13 @@ export function useSessionConversationDraft(deviceId: string, sessionId: string,
     const text = typeof update === 'function' ? update(previous) : update
     writeNativeOfflineDraft(deviceId, sessionId, text)
   }, [deviceId, sessionId, markEdited])
+  // Capture the original slot; the response may land after a session switch.
+  const restoreNote = (note: string) => {
+    const own = sessionInputs()
+    if (!account || own.accountId !== account || !own.valid()) return
+    if (nativeOffline) setText(previous => appendToDraft(previous, note))
+    else writeDraft(chatId, { at: 'end', text: note })
+  }
   const committed = useCallback((submitted: string) => {
     const own = sessionInputs()
     if (!account || own.accountId !== account || !own.valid()) return
@@ -41,8 +48,8 @@ export function useSessionConversationDraft(deviceId: string, sessionId: string,
     } else writeDraft(chatId, { clearIf: submitted })
   }, [nativeOffline, account, deviceId, sessionId, chatId, writeDraft])
   return nativeOffline && account ? {
-    text: kept, setText, committed, revisionOf: chat.revisionOf,
+    text: kept, setText, committed, restoreNote, revisionOf: chat.revisionOf,
     // Native text is persisted synchronously by the existing nativeOfflineDraft writer.
     flush: flushed,
-  } : { ...chat, committed }
+  } : { ...chat, committed, restoreNote }
 }

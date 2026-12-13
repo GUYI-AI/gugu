@@ -93,15 +93,15 @@ afterEach(() => {
   active.store = null; active.source = null; active.agents = []; active.reload.mockReset(); active.read.mockReset(); active.live.mockReset();
 });
 
-/** A running Claude-shaped session whose model and permission both change only by restarting the session. */
-async function mountRunningSession(id: string, providerId = 'claude') {
+/** A running session with restart-only model changes and either restart-only or live permissions. */
+async function mountRunningSession(id: string, { providerId = 'claude', livePermission = false } = {}) {
   registerSessionLocaleResources();
   setLocalePreference('zh-CN');
   await page.viewport(1100, 740);
   active.agents = [{
     id: providerId, name: providerId === 'codex' ? 'Codex' : 'Claude', status: 'available', reading: 'installed', command: providerId,
     capabilities: {
-      acp: { kind: 'supported', liveSettings: { model: { channel: 'reload-session' }, permission: { channel: 'reload-session' } } },
+      acp: { kind: 'supported', liveSettings: { model: { channel: 'reload-session' }, permission: { channel: livePermission ? 'acp-config-option' : 'reload-session' } } },
       autoApprove: { kind: 'supported', modes: modeMap }, models: { kind: 'none' }, effort: { kind: 'none' },
       sessions: {}, sessionpage: { acp: { identity: 'addressable', messageTransport: 'router' } },
       auth: { kind: 'none' },
@@ -109,7 +109,7 @@ async function mountRunningSession(id: string, providerId = 'claude') {
   } as unknown as AgentPayload];
   active.source = { sessions: new Map([[id, {
     status: 'idle', markSeen: async () => {},
-    data: { id, providerId, providerSessionId: `provider-${id}`, model: 'opus', permissionMode: 'full-access', platformModel: null },
+    data: { id, providerId, providerSessionId: `provider-${id}`, model: 'opus', permissionMode: livePermission ? 'edit' : 'full-access', platformModel: null },
   }]]) };
   active.read.mockResolvedValue({
     ok: true, value: { permissionOptions: buildSessionPermissionOptions({ modeMap, native, review: { allowed: true, reason: 'taskConfig.reviewNativeUnavailable' } }) },
@@ -124,7 +124,7 @@ async function mountRunningSession(id: string, providerId = 'claude') {
     current.session = {
       config: { current: () => ({
         modelOptions: { selected: 'opus', available: [{ id: 'opus', name: 'Opus 5.5' }, { id: 'sonnet', name: 'Sonnet 5.5' }] },
-        modeOptions: { selected: 'bypassPermissions', available: native }, efforts: null, fastMode: null,
+        modeOptions: { selected: livePermission ? 'acceptEdits' : 'bypassPermissions', available: native }, efforts: null, fastMode: null,
         availableCommands: [], acceptsImagePrompts: false,
       }) },
       sessionState: { current: () => ({
@@ -168,6 +168,24 @@ it('a permission change that needs a restart still asks first', async () => {
   await until('the restart confirm opens', () => confirmDialog() !== null);
   expect(document.body.textContent).toContain('将权限切换为「自动接受编辑」');
   expect(active.reload).not.toHaveBeenCalled();
+});
+
+it('asks before reloading a normally live tier when the running process needs fresh permissions', async () => {
+  const id = 'permission-launch-constraints';
+  const current = await mountRunningSession(id, { livePermission: true });
+  const setMode = vi.fn().mockResolvedValue({ success: true,
+    data: { status: 'restart_required', channel: 'reload-session', requestedValue: 'bypassPermissions', launchPermissions: true } });
+  Object.assign(current.session!, { setModeOption: setMode });
+  await until('native qualification read', () => active.read.mock.calls.length > 0);
+  await page.getByText('自动接受编辑', { exact: true }).click();
+  await until('permission menu appears', () => visibleRows().some(row => row.textContent === '完全访问'));
+  visibleRows().find(row => row.textContent === '完全访问')!.click();
+  await until('permission reply', () => setMode.mock.calls.length === 1);
+  await until('the restart confirm opens', () => confirmDialog() !== null);
+  expect(active.reload).not.toHaveBeenCalled();
+  await page.getByTestId('confirmation-dialog-confirm').click();
+  await until('the restart is requested', () => active.reload.mock.calls.length === 1);
+  expect(active.reload.mock.calls[0][0]).toMatchObject({ sessionId: id, permissionMode: 'full-access' });
 });
 
 it('/plan is Gugu\'s own command: picked, it enters plan mode and sends nothing to the agent', async () => {
@@ -215,7 +233,7 @@ const liveServers = {
 it('opens Codex MCP before the live reply and keeps the draft and source rows when it arrives', async () => {
   const read = Promise.withResolvers<typeof liveServers>();
   active.live.mockReturnValueOnce(read.promise);
-  await mountRunningSession('mcp-live', 'codex');
+  await mountRunningSession('mcp-live', { providerId: 'codex' });
   await openMcpPanel();
   expect(panel().textContent).toContain('正在读取连接状态');
   expect(panel().textContent).not.toContain('始终连接');
@@ -236,7 +254,7 @@ it('opens Codex MCP before the live reply and keeps the draft and source rows wh
 it('does not replace an empty new reading with a late reply from the last opening', async () => {
   const read = Promise.withResolvers<typeof liveServers>();
   active.live.mockReturnValueOnce(read.promise).mockResolvedValueOnce({ kind: 'ready', servers: [], truncated: false });
-  await mountRunningSession('mcp-reopen', 'codex');
+  await mountRunningSession('mcp-reopen', { providerId: 'codex' });
   await openMcpPanel();
   expect(active.live).toHaveBeenCalledOnce();
   await page.getByText('取消', { exact: true }).click();
@@ -253,7 +271,7 @@ it('does not replace an empty new reading with a late reply from the last openin
 
 it('an older host can still show and change MCP settings', async () => {
   active.live.mockRejectedValueOnce(new Error('No handler registered'));
-  await mountRunningSession('mcp-old', 'codex');
+  await mountRunningSession('mcp-old', { providerId: 'codex' });
   await openMcpPanel();
   expect(panel().textContent).toContain('无法读取连接状态');
   expect(panel().textContent).not.toContain('No handler');
@@ -267,7 +285,7 @@ it('does not invent connections for ambiguous, unknown or omitted results', asyn
     liveServers.servers[0], liveServers.servers[0], { name: 'github', runtimeStatus: null, authStatus: 'unknown' },
     { name: 'outside', runtimeStatus: 'connected', authStatus: null },
   ] });
-  await mountRunningSession('mcp-partial', 'codex');
+  await mountRunningSession('mcp-partial', { providerId: 'codex' });
   await openMcpPanel();
   expect(panel().textContent).toContain('仅显示部分连接状态');
   expect(note('gugu')).toContain('状态未知');

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import type { DisplayIdentity } from '@/lib/displayIdentity'
+import type { Identity } from '@/lib/displayIdentity'
+import { friendIds } from '@/lib/contactsReplicas'
+import { useReplica, useReplicaFetching } from '@/lib/replica'
 import { messageForUser } from '@/lib/userFacingError'
 import { useContactsStore } from '@/store/contactsContext'
 import { useToast } from '../toastContext'
@@ -12,14 +14,15 @@ type Props = {
   chatId: string
   kind: ChatItem['kind'] | undefined
   currentUserId: string | null
-  peer: DisplayIdentity | undefined
+  peer: Identity | undefined
 }
 
-/** Desktop and phone share this stream footer; an unread/failed contacts snapshot proves nothing. */
+/** Desktop and phone share this stream footer; friends not read, or a read that failed, prove nothing. */
 export function HumanDmFriendshipNotice({ chatId, kind, currentUserId, peer }: Props) {
-  const { contacts, contactsStatus, loadingContacts } = useContactsStore()
-  if (kind !== 'dm' || !currentUserId || peer?.type !== 'human' || peer.id === currentUserId
-    || contactsStatus !== 'ready' || loadingContacts || contacts.some(contact => contact.id === peer.id)) return null
+  const asks = kind === 'dm' && !!currentUserId && peer?.type === 'human' && peer.id !== currentUserId
+  const friends = useReplica(friendIds, asks ? [] : null)
+  const reading = useReplicaFetching(friendIds, [])
+  if (!asks || reading || friends.state !== 'value' || friends.error || friends.value.includes(peer.id)) return null
   return <FriendshipRequest key={currentUserId + ':' + chatId + ':' + peer.id} peerId={peer.id} />
 }
 

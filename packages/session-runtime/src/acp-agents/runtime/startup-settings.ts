@@ -5,7 +5,7 @@ import type {
   InvalidStateError,
   SetConfigFailedError,
 } from '@gugu/session-core/acp';
-import { acpErr, platformModelIdFromRuntimeOption, runtimeOptionForPlatformModelId } from '@gugu/session-core/acp';
+import { acpErr, isAutoApproveIntent, platformModelIdFromRuntimeOption, runtimeOptionForPlatformModelId } from '@gugu/session-core/acp';
 import type { Err, Result, SerializedError } from '@gugu/session-shared';
 import { ok, toSerializedError } from '@gugu/session-shared';
 import type { LiveSettingApplyResult } from '../session/cell-deps';
@@ -75,6 +75,9 @@ export async function applyStartupSettings(
   if (!fast.success) return { ok: false, step: 'fast', result: fast };
   const permission = await applyConfiguredPermissionMode(deps, record, input);
   if (permission) notices.push(permission);
+  if (input.providerId === 'opencode' && isAutoApproveIntent(input) && !record.cell.canAutoApprove) {
+    notices.push({ code: 'full-access-unavailable', detail: 'OpenCode did not confirm Full access. Approval requests will be shown.' });
+  }
   return { ok: true, notices };
 }
 
@@ -389,9 +392,8 @@ async function applyInitialEffort(
   const levels = record.cell.config.efforts;
   if (deps.agentHost.get(input.providerId)?.capabilities.effort?.kind === 'model-catalog'
       && !levels.available.some(option => option.id === effort)) {
-    const detail = `The current model does not offer effort '${effort}'`;
-    deps.logger.warn(detail, { sessionId: input.sessionId, selected: levels.selected });
-    return ok(levels.selected ? { code: 'effort-unavailable', detail, effectiveValue: levels.selected } : null);
+    deps.logger.warn('SessionManager: the current model does not offer the initial effort', { sessionId: input.sessionId, effort, selected: levels.selected });
+    return ok(levels.selected ? { ...effortUnavailable(effort, `${effort} not in [${levels.available.map(option => option.id).join(', ')}]`), effectiveValue: levels.selected } : null);
   }
   let result: Result<LiveSettingApplyResult, AcpSetModelOptionError>;
   try {
@@ -459,11 +461,12 @@ async function confirmStartupFallbackEffort(
     if (record.startupSettings.effort !== undefined) record.startupSettingOutcomes.effort = confirmed;
     return ok(null);
   }
-  return ok({
-    code: 'effort-unavailable' as const,
-    detail: `${effort}: ${cause.message ?? cause.name}`,
-    effectiveValue: confirmedValue,
-  });
+  return ok({ ...effortUnavailable(effort, `${effort}: ${cause.message ?? cause.name}`), effectiveValue: confirmedValue });
+}
+
+/** The row names the level not taken in the reader's language (`requestedValue`); `detail` stays the raw fact. */
+function effortUnavailable(effort: string, detail: string): StartupNotice {
+  return { code: 'effort-unavailable', detail, requestedValue: effort };
 }
 
 /** Arm the accepted preference after selecting the model and before any user turn. */

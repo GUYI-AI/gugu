@@ -97,8 +97,7 @@ export function ApprovalCard({
     if (event.key === 'Tab' && !event.shiftKey && event.target === cardRef.current) {
       event.preventDefault(); return primaryRef.current?.focus();
     }
-    const printable = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
-    if (printable && refusal && !draftHeld && event.target !== noteRef.current) noteRef.current?.focus();
+    if (refusal && !draftHeld && event.target !== noteRef.current && startsNote(event)) noteRef.current?.focus();
   };
 
   const onNoteKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -134,7 +133,7 @@ export function ApprovalCard({
   ));
 
   return (
-    <div ref={cardRef} tabIndex={-1} role="group" aria-label={request.title} data-slot="composer-permission-request"
+    <div ref={cardRef} tabIndex={-1} role="group" aria-label={request.title} data-slot="composer-permission-request" data-composer-top-band="permission"
       data-mobile={mobile || undefined} className={cx(composerShell(), styles.card, className)} onKeyDown={onCardKeyDown}>
       <div className={noticeBandHeader}>
         <ShieldAlertIcon className={styles.icon} aria-hidden />
@@ -166,4 +165,10 @@ export function ApprovalCard({
       )}
     </div>
   );
+}
+
+// Space activates a focused button; a regular character starts a note.
+function startsNote(event: React.KeyboardEvent<HTMLDivElement>) {
+  return event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey
+    && !(event.key === ' ' && event.target instanceof HTMLButtonElement);
 }

@@ -17,23 +17,16 @@ describe('retired manifest words', () => {
     expect(assistantApp.permissions.capabilities).toContain('chat:work');
     for (const word of Object.keys(RETIRED_CAPABILITIES)) expect(capabilities).not.toContain(word);
     for (const word of Object.keys(RETIRED_BINDING_ACTIONS)) expect(actions).not.toContain(word);
-    // Its retired fields are gone too; what it keeps (its page beside the chat) is still there.
     expect(assistantApp.contributes.assistantRules).toBeDefined();
     expect(parsed.manifest.contributes).not.toHaveProperty('assistantRules');
-    expect(parsed.manifest.contributes.conversationSurface).toBeDefined();
-    expect(parsed.manifest.contributes.conversationSurface).not.toHaveProperty('header');
-    expect(parsed.manifest.contributes.conversationSurface).not.toHaveProperty('composerActions');
+    expect(assistantApp.contributes.conversationSurface).toBeDefined();
+    expect(assistantApp.permissions.capabilities).toContain('chat:surface');
+    expect(assistantApp.permissions.bindings[0].actions).toContain('surface');
+    expect(parsed.manifest.contributes).not.toHaveProperty('conversationSurface');
+    expect(parsed.manifest.contributes.tabs[0]).toMatchObject({ name: 'today', entry: 'today.html' });
+    expect(capabilities).toEqual(['chat:unread', 'chat:files', 'chat:draft', 'chat:schedules', 'chat:schedules:control']);
+    expect(actions).toEqual(['unread', 'files', 'draft', 'schedules', 'schedules:control']);
     for (const binding of parsed.manifest.permissions?.bindings ?? []) expect(binding).not.toHaveProperty('domains');
-  });
-
-  it('a retired field value is dropped only with that value: any other still fails', () => {
-    const manifest = (header: string) => ({
-      id: 'tasks', name: 'Tasks', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'], entry: 'index.html',
-      permissions: { capabilities: ['chat:unread', 'chat:surface'], bindings: [{ name: 'main', kind: 'conversation', actions: ['unread', 'surface'] }] },
-      contributes: { tabs: [{ name: 'main', title: 'Tasks' }], conversationSurface: { binding: 'main', placement: 'side-panel', header } },
-    });
-    expect(safeParseExtensionManifest(manifest('assistant')).ok).toBe(true);
-    expect(safeParseExtensionManifest(manifest('nonsense')).ok).toBe(false);
   });
 
   it('only listed words are dropped: an unknown word still fails the manifest', () => {

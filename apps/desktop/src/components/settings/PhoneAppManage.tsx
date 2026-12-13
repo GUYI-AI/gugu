@@ -1,7 +1,8 @@
 import type { Device } from '@gugu/core/shared/types/chat'
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { followLink } from '../../lib/guguLinks'
 import { rendererLogger } from '@/lib/log'
+import { redactAll } from '@gugu/session-shared/logger'
 import { messageForUser } from '@/lib/userFacingError'
 import { useTheme } from '@/store/theme'
 import { sessionSkinClassName } from '../sessionpage/sessionSkin'
@@ -19,6 +20,7 @@ import { grantableBy } from '@/session/shared/extensions/attachment-install'
 import { localizedManifestText } from '@/session/shared/extensions/catalog'
 import { PHONE_CAPABILITIES, phoneApps } from '../appSlot/phoneApps'
 import { Button } from '../ui/Button'
+import { refreshFailure, retryOf } from '@/lib/replica'
 import { Sheet } from '../ui/Sheet'
 import { SettingsNote } from './SettingsPrimitives'
 import { phoneProductApi } from './phoneMarketPage'
@@ -35,6 +37,16 @@ type PhoneAppManageProps = {
 }
 type PhoneAppAction = () => Promise<{ success: boolean; error?: string }>
 
+function useManagedAppInventory(hostKey: string, appId: string, onClose: () => void) {
+  const reading = useInstalledApps(hostKey)
+  const store = reading.state === 'value' ? reading.value : null
+  const installed = store?.manifests.find((manifest) => manifest.id === appId)
+  const failedRead = refreshFailure(reading) || store?.unreadable
+  const missing = reading.state === 'value' && !reading.stale && !reading.previous && !failedRead && !installed
+  useEffect(() => { if (missing) onClose() }, [missing, onClose])
+  return { reading, store, installed, failedRead }
+}
+
 /**
  * An App's settings page on the phone: the desktop's page, with what this phone can manage. It has no agents and no App
  * background, and permissions are not taken back one by one here, so those hand it no action.
@@ -47,12 +59,18 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<{ title: string; cause: string } | null>(null)
   const hostKey = remote?.host.key ?? PHONE_HOST
-  const reading = useInstalledApps(hostKey)
-  // Opened from a row of the list, so it is read; were it not (yet), nothing to manage is drawn until it is.
-  if (reading.state !== 'value') return null
-  const store = reading.value
-  const installed = store.manifests.find((manifest) => manifest.id === appId)
-  if (!installed) return null
+  const { reading, store, installed, failedRead } = useManagedAppInventory(hostKey, appId, onClose)
+  const renderReadFailure = () => {
+    const retry = store?.unreadable && !remote
+      ? () => { void phoneApps.reload().catch(error => log.warn({ error: redactAll(String(error)) }, 'Phone Apps retry failed')) }
+      : retryOf(reading)
+    return <Sheet onClose={onClose} testId="phone-app-manage-missing" ariaLabel={translate('apps.tabInstalled')} mobileFitContent>
+      <SettingsNote tone="danger" role="alert">{translate('apps.loadFailed')} {retry && <Button onClick={retry}>{translate('apps.retry')}</Button>}</SettingsNote>
+      <Button variant="ghost" onClick={onClose}>{translate('common.back')}</Button>
+    </Sheet>
+  }
+  if (failedRead) return renderReadFailure()
+  if (!store || !installed) return null
   const name = localizedManifestText(installed, locale).name
   const enabled = store.isEnabled(appId)
   const origin = remote ? store.origins[appId] : phoneApps.originOf(appId) ?? undefined

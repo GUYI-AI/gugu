@@ -28,10 +28,8 @@ vi.mock('@/components/session-watch/useAgentSessionRow', () => ({ useAgentSessio
 vi.mock('@/hooks/useAgentMessagePreview', () => ({ useAgentMessagePreview: () => ({ status: 'unavailable', error: 'record_not_found' }) }))
 
 const group = chat({ id: 'design-room', kind: 'group', name: 'Design studio' })
-const agent = (id: string): GroupAgentItem => ({ id, role: 'member', type: 'agent', account_status: null, client: 'opencode',
-  model_source: null, tools: [], permission_scope: null, current_task_id: null, current_task_title: null, last_action: null, last_active_at: null, listen_mode: 'passive' })
-const snapshot = { scheduler: { chat_id: group.id, paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '' },
-  humans: [{ id: 'user-1', role: 'owner', type: 'human', account_status: null }], agents: [agent('swift'), agent('tern')], sessions: [] }
+const agent = (id: string): GroupAgentItem => ({ id, role: 'member', type: 'agent', account_status: null, listen_mode: 'passive' })
+const snapshot = { humans: [{ id: 'user-1', role: 'owner', type: 'human', account_status: null }], agents: [agent('swift'), agent('tern')] }
 function running(id: string, mine: boolean) {
   return { id, name: id === 'swift' ? 'Swift' : 'Tern', avatarUrl: null, avatarSeed: id, stateKey: 'running', toolCount: 2, lastActiveAt: null, mine }
 }

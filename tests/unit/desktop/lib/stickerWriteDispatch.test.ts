@@ -1,11 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Session } from '@supabase/supabase-js'
-import { setRejectedAccessTokenRecovery } from '@/lib/authBoundedFetch'
+import { setAccessTokenOwner } from '@/lib/authBoundedFetch'
 import { keepAuthSessionBoundary, resetAuthSessionBoundary } from '@/lib/authSessionLoss'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import {
   markStickerPicked, reconcileStickerImport, removeSticker, updateSticker, uploadStickerBatch, writeStickerCollection,
 } from '@/lib/stickers/stickerLibraryRepository'
+/** The sign-in's owner as these cases need it: every pass goes as it is, a refused one is renewed by `rejected`. */
+const renewOnRefusal = (rejected: (sent: string) => Promise<string | null>) => setAccessTokenOwner({ usable: async sent => sent, rejected })
 
 // Use the actual SDK and normal auth-bound reader, but no platform storage or network.
 vi.mock('@/lib/supabase', async () => {
@@ -37,7 +39,7 @@ const positive = { id, status: 'imported', existing_id: null }
 afterEach(() => {
   publishRendererSession('SIGNED_OUT', null)
   resetAuthSessionBoundary()
-  setRejectedAccessTokenRecovery(null)
+  setAccessTokenOwner(null)
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -46,7 +48,7 @@ it('sends one identity write after a lost 401 acknowledgement and reconciles usi
   publish()
   const renewed = token('renewed')
   const recover = vi.fn(async () => { publish(renewed); return renewed })
-  setRejectedAccessTokenRecovery(recover)
+  renewOnRefusal(recover)
   const wire = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input)).pathname
     if (path.endsWith('/import_my_sticker_batch')) return json({ code: 'PGRST301' }, 401)
@@ -72,7 +74,7 @@ it('sends one identity write after a lost 401 acknowledgement and reconciles usi
 it('leaves ordinary token renewal/replay in the non-mutation transport', async () => {
   publish()
   const renewed = token('renewed')
-  setRejectedAccessTokenRecovery(async () => { publish(renewed); return renewed })
+  renewOnRefusal(async () => { publish(renewed); return renewed })
   const wire = vi.fn(async (_target: RequestInfo | URL, init?: RequestInit) =>
     new Headers(init?.headers).get('authorization') === `Bearer ${renewed}` ? json([positive]) : json({ code: 'PGRST301' }, 401))
   vi.stubGlobal('fetch', wire)

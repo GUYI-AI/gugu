@@ -1,6 +1,7 @@
 import { notify } from '@/lib/notices'
 import { i18n } from '@/i18n'
 import '@/lib/connection-copy'
+import { isImeComposing } from '@/lib/ime';
 import { platform } from '@/platform';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -236,11 +237,13 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
 
   // Keyboard shortcuts (Escape is handled by DialogContent's onEscapeKeyDown)
   useEffect(() => {
+    if (!userCode || error || success) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || isImeComposing(e)) return;
       if ((e.metaKey || e.ctrlKey) && e.key === 'c') {
         e.preventDefault();
         void copyToClipboard(userCode);
-      } else if (e.key === 'Enter') {
+      } else if (e.key === 'Enter' && !(e.target instanceof Element && e.target.closest('button, a[href]'))) {
         openGitHub();
       } else if ((e.metaKey || e.ctrlKey) && e.key === 'r') {
         e.preventDefault();
@@ -250,7 +253,7 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [copyToClipboard, openGitHub, userCode]);
+  }, [copyToClipboard, openGitHub, userCode, error, success]);
 
   const title = success ? translate('github.deviceConnected') : error ? translate('github.deviceFailed') : translate('github.deviceAuthorize');
 

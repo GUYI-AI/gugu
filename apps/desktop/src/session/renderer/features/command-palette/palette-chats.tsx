@@ -1,3 +1,4 @@
+import { useReadContacts } from '@/hooks/useReadContacts';
 import { useSyncExternalStore } from 'react';
 import { useChatSummaries, useContactSummaries } from '@/lib/chatSummariesBridge';
 import { besideLink, followLink } from '@/lib/guguLinks';
@@ -24,9 +25,11 @@ const useIdentities = () => {
 /** A row of either finder: `agent` by the identity directory (the one avatars read), so a finder can sort it with the agents. */
 export type FoundItem = PickItem & { agent?: boolean; open: (beside: boolean) => void };
 
-/** Every conversation and contact, for both finders to look among: one list, ❌ each its own. */
-export function useNamedItems(): { conversations: FoundItem[]; people: FoundItem[] } {
+/** Every conversation and contact, for both finders to look among: one list, ❌ each its own. `searching`: a name is being
+ * looked for, so my contacts are read (@@@contacts-read-on-show). */
+export function useNamedItems(searching = false): { conversations: FoundItem[]; people: FoundItem[] } {
   const summaries = useChatSummaries();
+  useReadContacts(searching);
   const contacts = useContactSummaries();
   const identities = useIdentities();
   const named = new Map(contacts.map(contact => [contact.id, contact]));

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { bindMembers } from '../../../support/rosterCells'
 import { TopicInviteSheet } from '@/components/chat/RoomCardActions'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
 import { AppUnreadBindingSection } from '@renderer/features/apps/panel/app-unread-binding-section'
@@ -14,11 +15,12 @@ const ids = () => [...document.querySelectorAll<HTMLElement>('[data-pick-row]')]
 beforeEach(() => { ui = createReactHarness() })
 afterEach(() => { ui.cleanup(); publishSelfIdentity(null) })
 
-it('searching a topic invitation never offers existing participants or people outside the source', async () => {
+it('searching a topic invitation never offers existing participants or people outside the source', async ({ onTestFinished }) => {
   const identitiesById = Object.fromEntries(['self', 'joined', 'outside', 'can-invite'].map(id =>
     [id, displayIdentity(id, { display_name: '设计' })]))
-  const source = chat({ id: 'group', kind: 'group', member_user_ids: ['self', 'joined', 'can-invite'] })
-  const topic = chat({ id: 'topic', kind: 'topic', source_chat_id: 'group', member_user_ids: ['joined'] })
+  onTestFinished(bindMembers('self', { group: ['self', 'joined', 'can-invite'], topic: ['joined'] }))
+  const source = chat({ id: 'group', kind: 'group' })
+  const topic = chat({ id: 'topic', kind: 'topic', source_chat_id: 'group' })
   await renderWithAppProviders(ui, <TopicInviteSheet chat={topic} onClose={vi.fn()} />, {
     auth: { id: 'self' }, chat: { identitiesById, chats: [source, topic] },
   })
@@ -38,18 +40,47 @@ async function openBindingPicker() {
   })
   await clickElement(byId('app-unread-binding-choose'))
   const input = byId('app-unread-binding-sheet').querySelector('input')!
-  return { input, setUnreadBinding }
+  const press = (key: string) => act(async () => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  })
+  return { input, setUnreadBinding, press }
 }
 
-it.each(['🚀', '!!!'])('does not bind the first chat on Enter when %s folds to an empty key', async query => {
-  const { input, setUnreadBinding } = await openBindingPicker()
+it.each([
+  { query: '🚀', expected: [] },
+  { query: '!!!', expected: [] },
+  { query: '   ', expected: ['room-0', 'room-1'] },
+])('does not bind the first chat on Enter when "$query" has no searchable characters', async ({ query, expected }) => {
+  const { input, setUnreadBinding, press } = await openBindingPicker()
   expect(ids()).toEqual(['room-0', 'room-1'])
   await typeInto(input, query)
-  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+  await press('Enter')
   expect(setUnreadBinding).not.toHaveBeenCalled()
-  expect(ids()).toEqual([])
+  expect(ids()).toEqual(expected)
   await typeInto(input, '')
   expect(ids()).toEqual(['room-0', 'room-1'])
+})
+
+it('discards the arrow selection when the query changes, even if the same rows return', async () => {
+  const { input, setUnreadBinding, press } = await openBindingPicker()
+  const active = () => document.querySelector<HTMLElement>('[data-pick-row][data-selected]')?.dataset.pickRow
+  await typeInto(input, '设计')
+  expect(ids()).toEqual(['room-1', 'room-0'])
+  await press('ArrowDown')
+  expect(active()).toBe('room-0')
+  await typeInto(input, '!!!')
+  expect(ids()).toEqual([])
+  await typeInto(input, '   ')
+  expect(ids()).toEqual(['room-0', 'room-1'])
+  await press('Enter')
+  expect(setUnreadBinding).not.toHaveBeenCalled()
+  expect(active()).toBeUndefined()
+
+  await typeInto(input, '设计')
+  expect(active()).toBe('room-1')
+  await press('ArrowDown')
+  await press('Enter')
+  expect(setUnreadBinding).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ chatId: 'room-0' }))
 })
 
 it('ranks only the conversations offered for binding and submits the selected one', async () => {
