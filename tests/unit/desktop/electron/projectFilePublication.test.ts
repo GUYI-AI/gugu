@@ -316,6 +316,12 @@ describe('a published image offers its preview', () => {
     expect(sized).toMatchObject({ p_width: 1600, p_height: 400 })
     expect(unread).not.toHaveProperty('p_width')
   })
+  it('names a kept SVG\'s size as its root tag states it: one with only a viewBox is drawn 0×0 by a reader given none', async () => {
+    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect/></svg>')
+    const f = fixture()
+    await f.publish('group', { name: 'diagram.svg', bytes: svg.buffer, contentType: 'image/svg+xml' }, null, 'owner', { message: { ...message, file_name: 'diagram.svg' } })
+    expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_type: 'image/svg+xml', p_width: 400, p_height: 200 })
+  })
   it('a refused offer is only logged: the image is still sent', async () => {
     const f = fixture()
     f.preview.mockRejectedValueOnce(new Error('preview refused'))
