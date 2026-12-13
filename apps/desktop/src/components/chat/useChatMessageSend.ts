@@ -18,6 +18,7 @@ import { messageFailureNotice } from '@/lib/messageFailureNotice'
 import { useLocale } from '@/i18n'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { annotatedSend, type SessionAnnotations, type SessionAnnotation } from '@renderer/features/sessions/annotations/session-annotations'
+import { messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations'
 
 const EMPTY_COMMENTS: readonly SessionAnnotation[] = []
 
@@ -74,7 +75,9 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     if (!delivery.canSubmit) return
 
     const { annotations } = annotatedSend(words, annotated, resolvedLocale, { chatId: draftChatId, senderUserId: currentUserId, whisperId: whisperTarget?.userId })
-    const annotationFields = annotations ? { annotations } : {}
+    // A review larger than one message holds rides on the message, then goes on in messages of its own after it.
+    const [firstComments, ...moreComments] = annotations ? messageAnnotationBatches(annotations) : []
+    const annotationFields = firstComments ? { annotations: firstComments } : {}
     const content = contentWithQuote(words, quoteContent)
     sendingRef.current = true
     setSending(true)
@@ -148,16 +151,24 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
       try {
         onQuoteConsumed?.()
         scheduleComposerFocus('message-sent', { target: () => inputRef.current, mobileShell: mobile })
+        let previous: string | undefined = submission.id
         if (delivery.route === 'attachments' && onSendAttachments) {
           await beforeSend?.()
           // Resolves when file rows are on screen. Uploading continues after the composer is free.
-          await onSendAttachments(delivery.files, { toUserIds: sendOptions.toUserIds, replyToMessageId: replyToMessageId ?? undefined,
+          const captioned = await onSendAttachments(delivery.files, { toUserIds: sendOptions.toUserIds, replyToMessageId: replyToMessageId ?? undefined,
             isWhisper, caption: content || undefined, ...annotationFields,
             // The pending files sent read-only (their chips' 「只读」).
             ...(attachments.some(a => a.readOnly) ? { readOnly: new Set(attachments.flatMap(a => a.readOnly ? [a.file] : [])) } : {}) })
+          previous = typeof captioned === 'string' ? captioned : undefined
           filesOwned = true
         } else if (delivery.route === 'text') {
           await onSend(content, { ...sendOptions, clientMessageId: submission.id, beforeDeliver: beforeSend, submittedAt, ...annotationFields })
+        }
+        // Each delivered after the one before it, to the same people.
+        for (const comments of moreComments) {
+          const id: string = crypto.randomUUID()
+          await onSend('', { ...sendOptions, clientMessageId: id, annotations: comments, ...(previous ? { dependsOn: previous } : {}) })
+          previous = id
         }
         afterSend()
         return undefined

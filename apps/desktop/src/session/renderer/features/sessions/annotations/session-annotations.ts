@@ -194,23 +194,10 @@ function browserAnnotationPrompt(
 ].join('\n');
 }
 
-// PostgreSQL JSONB text has one separator space after every colon and comma.
-function capVisibleSources(rows: TurnAnnotation[]): TurnAnnotation[] {
-  let spaces = 0;
-  const json = JSON.stringify(rows, (_, value: unknown) => {
-    if (value && typeof value === 'object') {
-      const fields = Object.keys(value).length;
-      spaces += Math.max(0, fields - 1) + (Array.isArray(value) ? 0 : fields);
-    }
-    return value;
-  });
-  return new TextEncoder().encode(json).length + spaces <= 64 * 1024 ? rows : rows.map(({ source: _, ...row }) => row);
-}
-
 function promptAnnotations(items: readonly SessionAnnotation[], locale: SupportedLocale, audience?: AnnotationAudience): TurnAnnotation[] {
   const copy = promptCopy(locale);
   let previousHeading: PromptKey | undefined;
-  return capVisibleSources(items.map(item => {
+  return items.map(item => {
     const hidden = sourceHidden(item, audience);
     const text = hidden ? undefined : item.text;
     const source = hidden ? undefined : visibleSource(item, text);
@@ -236,7 +223,7 @@ function promptAnnotations(items: readonly SessionAnnotation[], locale: Supporte
     const promptText = previousHeading === heading ? entry : `${copy(heading)}\n\n${entry}`;
     previousHeading = heading;
     return { number: item.number, target: annotationPlace(item), comment: item.annotation, promptText, ...(source ? { source } : {}) };
-  }));
+  });
 }
 
 /** One send's words and comments: the words are what the person typed, the comments travel beside them. */

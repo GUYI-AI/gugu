@@ -36,6 +36,7 @@ export const zhCNMarketAgentDescriptions: Readonly<Partial<Record<string, string
 const enUSCoreMessages = {
   'sessionError.connectionLost': 'The connection to the machine was lost. Try again when it reconnects.',
   'sessionError.hostUnavailable': 'Cannot connect to this device right now. Reopen the app and try again.',
+  'sessionError.serverRefused': 'The server did not accept this. Nothing was saved.',
   'terminal.createFailed': 'Could not open terminal',
   'externalLink.openFailed': 'Could not open link',
   'externalLink.unsupported': 'Gugu cannot open this kind of link: {link}',
@@ -1451,6 +1452,7 @@ type CoreSessionMessageKey = keyof typeof enUSCoreMessages;
 const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'sessionError.connectionLost': '与机器的连接已断开，请在重新连接后重试。',
   'sessionError.hostUnavailable': '暂时无法连接这台设备，请重新打开应用后再试。',
+  'sessionError.serverRefused': '服务器没有接受这次提交，内容没有保存。',
   'terminal.createFailed': '无法打开终端',
   'externalLink.openFailed': '无法打开链接',
   'externalLink.unsupported': '咕咕打不开这类链接：{link}',

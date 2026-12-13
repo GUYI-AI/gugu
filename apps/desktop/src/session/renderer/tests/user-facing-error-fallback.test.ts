@@ -58,3 +58,13 @@ it.each([
   }
   expect(JSON.stringify(warn.mock.calls)).not.toContain('fixture.invalid')
 })
+
+it.each([
+  ['en-US', 'The server did not accept this. Nothing was saved.'],
+  ['zh-CN', '服务器没有接受这次提交，内容没有保存。'],
+])('says a refused write in words, never the database rule (a failed send hover reads this path): %s', async (locale, expected) => {
+  await i18n.changeLanguage(locale)
+  const raw = 'new row for relation "messages" violates check constraint "messages_annotations_shape"'
+  expect(messageForUser(raw)).toBe(expected)
+  expect(messageForUser(new Error('duplicate key value violates unique constraint "messages_pkey"'))).not.toMatch(/constraint|messages_pkey/)
+})

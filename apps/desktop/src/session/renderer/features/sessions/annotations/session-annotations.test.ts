@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { annotatedSend, SessionAnnotations, sessionAnnotations, type BrowserAnnotationSelection } from './session-annotations';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
+import { messageAnnotationBatches } from '@gugu/core/shared/turnAnnotations';
 import { sendComposerInput } from '../acp/send-composer-input';
 import { publishRendererSession } from '@/lib/sessionPublication';
 import { annotationImageId, currentAnnotationImages, prepareAnnotationImages } from './annotation-images';
@@ -105,21 +106,6 @@ describe('submitted annotation language', () => {
     const same = annotatedSend('', draft.items).annotations!;
     expect(same[0]?.source).toEqual({ kind: 'session', sessionId: 'task-1', itemId: 'item-1', excerpt: 'Task evidence' });
     expect(same[1]?.source).toBeUndefined();
-  });
-
-  it('keeps the user comment when optional source would put otherwise legal JSONB over 64 KiB', () => {
-    const draft = new SessionAnnotations();
-    const note = { ...page(''), text: 'a'.repeat(360) };
-    const saved = draft.add(note);
-    const { source: _source, ...legacy } = annotatedSend('body', draft.items).annotations![0]!;
-    const baseBytes = new TextEncoder().encode(JSON.stringify([legacy])).length;
-    // The old JSONB shape writes the comment twice (comment + promptText), with seven separator spaces.
-    const comment = 'x'.repeat(Math.floor((64 * 1024 - 200 - baseBytes - 7) / 2));
-    draft.update(saved.id, comment);
-    const a = annotatedSend('body', draft.items).annotations![0]!;
-    expect(a.comment).toBe(comment);
-    expect(a.source).toBeUndefined();
-    expect(new TextEncoder().encode(JSON.stringify([a])).length).toBeLessThan(64 * 1024);
   });
 
   it.each<SupportedLocale>(['en-US', 'zh-CN'])('sends the words alone and the comments beside them, the agent text unchanged in %s', locale => {
@@ -294,19 +280,14 @@ it('names a captured HTML preview by its file path without exposing its temporar
 });
 
 
-it('keeps both comments and drops all visible sources when the JSONB budget is exceeded', () => {
+it('keeps every visible source however large the review: the chat send splits it, not this', () => {
   const draft = new SessionAnnotations();
   for (const path of ['first.ts', 'second.ts']) draft.add({ kind: 'diff', path, turnId: 'turn1', patchIndex: 0, rowIndex: 0,
-    text: '界'.repeat(360), annotation: 'note' });
-  const withSources = annotatedSend('', draft.items).annotations!;
-  const spaced = (value: typeof withSources) => JSON.stringify(value).replace(/("[a-zA-Z]+"):|,(?="|\{)/g, '$& ');
-  const size = new TextEncoder().encode(spaced(withSources)).byteLength;
-  const padding = Math.floor((64 * 1024 - size + 400) / 2);
-  draft.update(draft.items[1]!.id, 'note' + 'x'.repeat(padding));
+    text: '界'.repeat(360), annotation: 'note' + 'x'.repeat(20_000) });
   const sent = annotatedSend('', draft.items).annotations!;
-  expect(sent.map(item => !!item.source)).toEqual([false, false]);
-  expect(sent[1]!.comment.length).toBe(4 + padding);
-  expect(new TextEncoder().encode(spaced(sent)).byteLength).toBeLessThanOrEqual(64 * 1024);
+  expect(sent.map(item => !!item.source)).toEqual([true, true]);
+  const batches = messageAnnotationBatches(sent);
+  expect(batches).toEqual([[sent[0]], [sent[1]]]);
 });
 
 it('only truncates the visible source and keeps the full excerpt in the agent prompt', () => {

@@ -46,3 +46,60 @@ export function annotatedMessageText(words: string, annotations: readonly TurnAn
 export function annotationPromptText(annotations: readonly TurnAnnotation[] | undefined): string | null {
   return annotations?.length ? annotations.map(annotation => annotation.promptText).join('\n\n') : null;
 }
+
+/** chat.messages.annotations holds at most this many bytes as PostgreSQL writes it out (messages_annotations_shape). */
+export const MESSAGE_ANNOTATIONS_MAX_BYTES = 64 * 1024;
+
+/** Bytes as PostgreSQL JSONB text writes the value: JSON with one space after every colon and every comma. */
+export function annotationsStoredBytes(value: unknown): number {
+  let spaces = 0;
+  const json = JSON.stringify(value, (_, field: unknown) => {
+    if (field && typeof field === 'object') {
+      const fields = Object.keys(field).length;
+      spaces += Math.max(0, fields - 1) + (Array.isArray(field) ? 0 : fields);
+    }
+    return field;
+  });
+  return new TextEncoder().encode(json).length + spaces;
+}
+
+/**
+ * A send's comments as the messages that carry them, in order: each list fits one message. A list that fits is one
+ * message; a longer review goes on in the next ones, none dropped. A comment too large for a message on its own goes
+ * without its visible source, then with the words it quotes shortened in its agent text (the place and the comment stay).
+ */
+export function messageAnnotationBatches(rows: readonly TurnAnnotation[]): TurnAnnotation[][] {
+  const batches: TurnAnnotation[][] = [];
+  let bytes = 0;
+  for (const whole of rows) {
+    const row = fitted(whole);
+    // `[row]` is the row and its brackets; a row after another adds it and ", ".
+    const size = annotationsStoredBytes([row]) - 2;
+    const last = batches.at(-1);
+    if (last && bytes + 2 + size <= MESSAGE_ANNOTATIONS_MAX_BYTES) {
+      last.push(row);
+      bytes += 2 + size;
+    } else {
+      batches.push([row]);
+      bytes = 2 + size;
+    }
+  }
+  return batches;
+}
+
+function fitted(row: TurnAnnotation): TurnAnnotation {
+  const fits = (candidate: TurnAnnotation) => annotationsStoredBytes([candidate]) <= MESSAGE_ANNOTATIONS_MAX_BYTES;
+  if (fits(row)) return row;
+  const { source: _, ...bare } = row;
+  if (fits(bare)) return bare;
+  // The agent text ends with the comment; what comes before it (heading, place, quoted words) is cut from the end.
+  const tail = bare.promptText.endsWith(bare.comment) ? bare.comment : '';
+  const head = bare.promptText.slice(0, bare.promptText.length - tail.length);
+  let candidate = bare;
+  for (let keep = head.length; keep > 0;) {
+    keep = Math.min(keep - 1, Math.floor(keep * MESSAGE_ANNOTATIONS_MAX_BYTES / annotationsStoredBytes([candidate])));
+    candidate = { ...bare, promptText: `${head.slice(0, Math.max(0, keep)).replace(/[\uD800-\uDBFF]$/, '')}…\n${tail}` };
+    if (fits(candidate)) return candidate;
+  }
+  throw new Error(`comment ${row.number} is larger than a message can hold`);
+}
