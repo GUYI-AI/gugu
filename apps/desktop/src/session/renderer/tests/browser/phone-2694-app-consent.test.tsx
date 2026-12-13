@@ -16,7 +16,7 @@ vi.mock('@/platform', async original => {
   return { ...actual, platform: { ...actual.platform, kind: 'web' } }
 })
 
-it.each([{ width: 347, height: 754 }, { width: 1100, height: 800 }])('renders the same synthetic F68 ask at $width px', async ({ width, height }) => {
+it.each([{ width: 348, height: 694 }, { width: 1100, height: 800 }])('renders the same synthetic F68 ask at $width px', async ({ width, height }) => {
   await page.viewport(width, height)
   await i18n.changeLanguage('zh-CN')
   const previousTheme = document.documentElement.dataset.theme
@@ -40,7 +40,7 @@ it.each([{ width: 347, height: 754 }, { width: 1100, height: 800 }])('renders th
     await expect.element(sheet).toBeVisible()
     const confirm = page.getByTestId('app-consent-confirm').element()
     const cancel = page.getByTestId('app-consent-cancel').element()
-    if (width === 347) {
+    if (width === 348) {
       expect(confirm.getBoundingClientRect().top).toBeGreaterThan(cancel.getBoundingClientRect().bottom)
     } else {
       expect(confirm.getBoundingClientRect().left).toBeGreaterThan(cancel.getBoundingClientRect().right)

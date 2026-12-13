@@ -26,6 +26,19 @@ vi.mock('@/platform', async original => {
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@/store/devicesRead', () => ({ readDevices: async () => [] }));
+vi.mock('@/lib/accountLinkingAdapter', async original => ({
+  ...await original<object>(),
+  accountGoogleAvailable: () => true,
+  cancelAccountGoogle: async () => {},
+  createAccountLinking: () => ({
+    read: async () => ({
+      email: 'y@example.test', app_metadata: { provider: 'email' }, user_metadata: {},
+      identities: ['email', 'google'].map(provider => ({ provider, identity_data: { email: 'y@example.test' } })),
+    }),
+    hasPendingUnlink: () => false, dispose: () => {},
+  }),
+}));
+
 // File storage is a key of the account's own settings row (lib/ownSettings): an empty row = the defaults.
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }));
 vi.mock('@/lib/fileStorage', async (original) => {
@@ -102,9 +115,9 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
   });
 
   it('opens the real Me, Account and General settings at the D lane reference viewport', async () => {
-    await page.viewport(347, 754);
+    await page.viewport(348, 694);
     harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
-    const settingsUser = { ...user, nickname: 'settings-fixture', gugu_number: 104842 };
+    const settingsUser = { ...user, nickname: 'settings-fixture', gugu_number: 104843, email: 'y@example.test' };
     await renderWithAppProviders(harness, <SettingsPanel mobile inline />, {
       auth: { ...settingsUser, accountKind: 'team_member' },
       contacts: {},

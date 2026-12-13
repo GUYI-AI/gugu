@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import type { Device } from '@gugu/core/shared/types/chat'
+import { i18n } from '@/i18n'
+import { FeedbackModal } from '@/components/FeedbackModal'
+import { SettingsPanel } from '@/components/SettingsPanel'
+import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import '@/i18n/registerMainCatalog'
+import '@/i18n/registerSettingsCatalog'
+import '@/mobile/phone-shell.css'
+import '@/mobile/phone-look.css'
+import '@/styles/tokens.css'
+import '@renderer/lib/stores/app-state'
+
+vi.mock('@gugu/core/cloud/config', async original => ({
+  ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'fixture',
+}))
+vi.mock('@/platform', async original => {
+  const { platform, ...other } = await original<typeof import('@/platform')>()
+  return { ...other, platform: { ...platform, kind: 'capacitor', capabilities: {
+    ...platform.capabilities, modelSettings: false, mobileApps: true,
+  } } }
+})
+vi.mock('@/lib/voice/voice-models', async original => {
+  const actual = await original<typeof import('@/lib/voice/voice-models')>()
+  const { replica } = await import('@/lib/replica')
+  return { ...actual, voiceModels: replica({ name: 'phone2694-fixture-voice', scope: 'account',
+    read: async () => ({ default: 'fixture-asr', models: [{ id: 'fixture-asr', name: 'Qwen3 ASR', tagline: '' }] }),
+  }) }
+})
+vi.mock('@renderer/lib/stores/use-agents', async original => ({
+  ...await original<object>(),
+  useManagementAgents: () => ({ state: 'value', stale: false, error: null,
+    value: [
+      { id: 'codex', name: 'Codex', description: '在项目里编写、运行和检查代码。' },
+      { id: 'claude', name: 'Claude Code', description: '在终端里阅读、修改和测试代码。' },
+      { id: 'gemini', name: 'Gemini CLI', description: '在当前项目里执行编程任务。' },
+      { id: 'pi', name: 'Pi', description: '在手机或电脑上运行的轻量编程智能体。' },
+    ],
+  }),
+}))
+
+const desktop: Device = { device_id: 'fixture-desktop', label: 'Mac Studio', hostname: 'studio.test',
+  platform: 'darwin', status: 'online', is_online: true, last_seen_at: new Date().toISOString(),
+  capabilities: { host_kind: 'desktop', terminals: [], runtimes: [] } }
+const devices: DevicesContextValue = { devices: [desktop], loading: false, error: null,
+  refresh: async () => {}, rename: async () => {}, remove: async () => {}, listBoundAgents: async () => [] }
+let harness: ReturnType<typeof createReactHarness>
+beforeEach(async () => {
+  await page.viewport(348, 694)
+  await i18n.changeLanguage('zh-CN')
+  document.documentElement.dataset.theme = 'light'
+  document.documentElement.setAttribute('data-phone-root', '')
+  vi.stubGlobal('__APP_VERSION__', '0.3.19')
+  harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;display:flex'
+})
+afterEach(() => {
+  harness.cleanup()
+  document.documentElement.removeAttribute('data-theme')
+  document.documentElement.removeAttribute('data-phone-root')
+  vi.unstubAllGlobals()
+})
+
+async function capture(id: string) {
+  if (!import.meta.env.VITE_PHONE_2694_D_CAPTURE) return
+  await document.fonts.ready
+  console.info('phone-2694-D', { id, innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio })
+  await page.screenshot({ path: `__screenshots__/phone-2694-D/${id}.png`, animations: 'disabled' })
+}
+it.each([['F60', 'model', 'settings-model-pane'], ['F62', 'apps', 'phone-market']] as const)(
+  'loads the synthetic catalog through the real %s settings entry', async (flow, section, target) => {
+    await renderWithAppProviders(harness, <DevicesContext.Provider value={devices}><SettingsPanel mobile inline /></DevicesContext.Provider>)
+    await page.getByTestId(`settings-nav-${section}`).click()
+    await expect.element(page.getByTestId(target)).toBeVisible()
+    if (flow === 'F60') await expect.element(page.getByTestId('settings-voice-input-model')).toHaveTextContent('Qwen3 ASR')
+    if (flow === 'F62') {
+      for (const name of ['Codex', 'Claude Code', 'Gemini CLI', 'Pi']) await expect.element(page.getByText(name, { exact: true })).toBeVisible()
+    }
+    await capture(flow)
+  },
+)
+
+it('shows F64 without sending feedback or collecting real diagnostics', async () => {
+  await renderWithAppProviders(harness, <FeedbackModal context={{}} attachments={{
+    screenshot: null, bundle: null, items: [{ kind: 'logs', bytes: 212 }],
+  }} onClose={vi.fn()} />)
+  const modal = page.getByTestId('feedback-modal')
+  await expect.element(modal).toBeVisible()
+  await expect.element(page.getByTestId('feedback-attachments')).toBeVisible()
+  expect(modal.element().querySelector('textarea')?.value).toBe('')
+  await capture('F64')
+})

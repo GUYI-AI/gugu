@@ -94,7 +94,7 @@ it.each([2000, 5100])('the real model menu can be hit and selected above Sheet %
 
 
 it('shows the F48 owner menu and F49 empty schedule with its add and back actions', async () => {
-  await page.viewport(347, 754);
+  await page.viewport(348, 694);
   await i18n.changeLanguage('zh-CN');
   const agent = contact({ ...fixture.assistant, display_name: '交互设计验收' });
   await renderWithAppProviders(harness, <AgentSettingsModal agent={agent} onClose={vi.fn()} />, {
