@@ -1439,50 +1439,39 @@ describe('roster deltas keep the rings current with no read', () => {
   // the leave while open_chat was still out; the old count stayed 5.6 s. The drawn seed follows the roster cell now: who
   // left goes at once; someone who came (a whole read has no read or join point for them) leaves it undrawn.
   // mac1 (03f65970): a whole read found a newcomer and the drawn rings went for 12.3 s; Q1320 round 3: an id that left
-  // and came back kept its old seat's read. With roster reads (list_rosters' sixth and seventh) the seed follows seat by
-  // seat (@@@seed-seat): a seat is told by its join point, or by its join time where none was recorded (@@@seed-join-time).
-  // Seats are [user, joined_seq, last_read_seq, joined_at]; the roster at close is the account's when the window closed.
-  type Seat = readonly [string, number | null, number, string?]
-  const before: Seat[] = [['user1', null, 0, 'T0'], ['a', null, 3, 'T0'], ['b', null, 1, 'T0']]
+  // and came back kept its old seat's read (1/1 read where 0/0 was right). With roster reads (list_rosters' sixth and
+  // seventh) the seed follows seat by seat (@@@seed-seat); from a backend without them it is not drawn until the line writes.
   it.each([
-    { mode: 'a leave', after: [['user1', null, 0, 'T0'], ['b', null, 1, 'T0']], drawn: { b: 1 }, joins: {}, answered: '0/1' },
-    { mode: 'a join after the messages', after: [...before, ['c', 3, 0, 'T1']], drawn: { a: 3, b: 1, c: 0 }, joins: { c: 3 }, answered: '1/2' },
-    { mode: 'a left and came back, b left', after: [['user1', null, 0, 'T0'], ['a', 3, 0, 'T1']], drawn: { a: 0 }, joins: { a: 3 }, answered: '0/0' },
+    ['a leave', true, [['user1', null, 0], ['b', null, 1]], { b: 1 }, {}, '0/1'],
+    ['a join after the messages', true, [['user1', null, 0], ['a', null, 3], ['b', null, 1], ['c', 3, 0]], { a: 3, b: 1, c: 0 }, { c: 3 }, '1/2'],
+    ['a left and came back, b left', true, [['user1', null, 0], ['a', 3, 0]], { a: 0 }, { a: 3 }, '0/0'],
+    ['a leave, from a backend without roster reads', false, [['user1', null, 0], ['b', null, 1]], {}, {}, '0/1'],
     // Q1395: the roster version orders who sits, not reads; a's read the line drew (3) is newer than the roster's (2).
-    { mode: 'a join, and a read the roster is behind on', after: [['user1', null, 0, 'T0'], ['a', null, 2, 'T0'], ['b', null, 1, 'T0'], ['c', 3, 0, 'T1']], drawn: { a: 3, b: 1, c: 0 }, joins: { c: 3 }, answered: '1/2' },
-    { mode: 'a leave, and a read the roster is behind on', after: [['user1', null, 0, 'T0'], ['a', null, 2, 'T0']], drawn: { a: 3 }, joins: {}, answered: '1/1 read' },
-    // A backend without roster reads: a leave follows by join times, as dev does; a join cannot be followed.
-    { mode: 'a leave, from a backend without roster reads', five: true, after: [['user1', null, 0, 'T0'], ['b', null, 1, 'T0']], drawn: { b: 1 }, joins: {}, answered: '0/1' },
-    { mode: 'a join, from a backend without roster reads', five: true, after: [...before, ['c', 3, 0, 'T1']], drawn: {}, joins: {}, answered: '1/3', answers: { a: 3, b: 1, c: 0 } },
-    // Q1395 r2: kept on a five-field backend, a left and came back unseen with no join point recorded, b left; the first
-    // seven-field read: a's join time changed, so it is another seat (it drew 1/1 read).
-    { mode: 'a left and came back unseen across the upgrade, b left', fiveBefore: true, after: [['user1', null, 0, 'T0'], ['a', null, 0, 'T1']], drawn: { a: 0 }, joins: {}, answered: '0/1' },
-    // Q1395 r3 (1): the account had a newer roster than the seed when the window closed: no join times are kept from it,
-    // so a seat without a join point is taken from the roster (it went hidden, 1/1 read, 0/1).
-    { mode: 'a newer roster held at close, a taken again unseen', atClose: [['user1', null, 0, 'T0'], ['a', null, 0, 'T1']], after: [['user1', null, 0, 'T0'], ['a', null, 0, 'T1']], drawn: { a: 0 }, joins: {}, answered: '0/1' },
-    // Q1395 r3 (2): no roster held at close (the answer came first); a seat with a join point needs no join time.
-    { mode: 'no roster held at close, b left', first: { a: 1 }, atClose: null, after: [['user1', null, 0, 'T0'], ['a', 1, 3, 'T0']], drawn: { a: 3 }, joins: { a: 1 }, answered: '1/1 read' },
-  ] as Array<{ mode: string; five?: boolean; fiveBefore?: boolean; first?: Record<string, number>; atClose?: Seat[] | null; after: Seat[]; drawn: Record<string, number>; joins: Record<string, number>; answered: string; answers?: Record<string, number> }>)('a whole read lands with $mode after a reopened window drew its seed', async ({ mode, five, fiveBefore, first, atClose, after, drawn, joins, answered, answers }) => {
+    ['a join, and a read the roster is behind on', true, [['user1', null, 0], ['a', null, 2], ['b', null, 1], ['c', 3, 0]], { a: 3, b: 1, c: 0 }, { c: 3 }, '1/2'],
+    ['a leave, and a read the roster is behind on', true, [['user1', null, 0], ['a', null, 2]], { a: 3 }, {}, '1/1 read'],
+    // Q1395 r2: the seed was kept while the roster had five fields; a left and came back unseen, its join never recorded
+    // (null on both sides), b left. The first seven-field read is no proof a is the same seat: not drawn (it drew 1/1 read).
+    ['a left and came back, b left, across the upgrade to roster reads', 'upgrade', [['user1', null, 0], ['a', null, 0]], {}, {}, '0/1', { a: 0 }],
+  ] as const)('a whole read lands with %s after a reopened window drew its seed', async (mode, reads, seats, drawn, joins, answered, answers?: Record<string, number>) => {
     const { bindRosters, announceRosterCells } = await import('../../../../apps/desktop/src/lib/rosterChanges')
-    let known = 0, held: Seat[] | null = before, reads = !five && !fiveBefore
+    let known = 0, held: ReadonlyArray<readonly [string, number | null, number]> = [['user1', null, 0], ['a', null, 3], ['b', null, 1]]
     const unbind = bindRosters('user1', { failed: () => false, look: () => () => undefined, read: async () => null, stop: () => undefined, version: () => known,
-      get: chatId => held ? ({ chat_id: chatId, v: known, seats: held.map(([user_id, joined_seq, last_read_seq, joined_at]) => ({ user_id, role: 'member' as const, type: 'human', listen_mode: null,
-        ...(joined_at ? { joined_at } : {}), ...(reads ? { joined_seq, last_read_seq } : {}) })) }) : undefined })
-    const id = 'q-seed-follows-' + mode.replace(/[^a-z]+/g, '-')
-    const g = await opened(id, [mine('m2', id, 2), mine('m3', id, 3)], { a: 3, b: 1 }, first)
+      get: chatId => ({ chat_id: chatId, v: known, seats: held.map(([user_id, joined_seq, last_read_seq]) => ({ user_id, role: 'member' as const, type: 'human', listen_mode: null,
+        ...(reads === true || (reads === 'upgrade' && known > 0) ? { joined_seq, last_read_seq } : {}) })) }) })
+    const id = 'q-seed-follows-' + mode.split(' ').slice(0, 3).join('-')
+    const g = await opened(id, [mine('m2', id, 2), mine('m3', id, 3)], { a: 3, b: 1 })
     const answer = deferred<Record<string, number>>()
     try {
-      if (atClose !== undefined) { held = atClose; if (atClose) known = 5 }
       await act(async () => { select(null) })
       readSeqs.mockReset().mockImplementation(async chatId => chatId === id ? answer.promise : {})
       await act(async () => { select(id) })
-      if (!atClose) expect(g.ring('m3')).toBe('1/2') // a roster newer than the seed, held at close: not drawn from the first frame
-      known = atClose ? 6 : 1; held = after; reads = !five
+      expect(g.ring('m3')).toBe('1/2')
+      known = 1; held = seats
       await act(async () => { announceRosterCells('user1', [id]) })
       const frame = framesOf(id).at(-1)!
       expect(frame.memberReadSeqs).toEqual(drawn)
       expect(frame.memberJoinSeqs).toEqual(joins)
-      rosterV.current = known
+      rosterV.current = 1
       joinSeqs.mockReset().mockImplementation((chatId): Record<string, number> => chatId === id ? joins : {})
       await act(async () => { answer.resolve(answers ?? (Object.keys(drawn).length ? drawn : { b: 1 })); await conversationOpened('user1', id) })
       await vi.waitFor(() => expect(g.ring('m3')).toBe(answered), WAIT)
