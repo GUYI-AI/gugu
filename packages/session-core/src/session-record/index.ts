@@ -13,11 +13,12 @@ export type { JournalLine } from './sources/gugu-journal';
 export { emptyRecordSource } from './journal-turns';
 
 export {
+  createFeedTimeline,
   createSessionTimeline,
-  TIMELINE_ARCHIVE_VERSION,
   type SessionTimelineDeps,
-  type TimelineArchive,
+  type TurnFeed,
 } from './timeline';
+export { FOLD_CHECKPOINT_VERSION, RESIDENT_TURNS, TurnFold, type FoldChange, type FoldCheckpoint, type TurnFoldDeps } from './turn-fold';
 
 export {
   LOCAL_PAYLOAD_BUDGET,

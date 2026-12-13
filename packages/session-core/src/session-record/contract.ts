@@ -47,7 +47,7 @@ export function settlementFromWire<T extends { origin?: AskOrigin }>(settlement:
   return { ...settlement, origin: { source: legacy.kind as AskSource, payload: legacy.payload } };
 }
 
-import type { TimelineArchive } from './timeline';
+import type { FoldCheckpoint } from './turn-fold';
 import type { InstallationReading } from '../host-dependencies/runtime/types';
 
 // ─── 定位一份记录 ──────────────────────────────────────────────────────────
@@ -186,16 +186,16 @@ export type RecordEntry =
 export type RecordLine = { readonly path: string; readonly start: number; readonly bytes: number };
 
 /**
- * Where a timeline keeps the turns that left memory (`SessionTimelineDeps.turnStore`): segments of
- * `TIMELINE_SEGMENT_TURNS` record turns, numbered by their place among the record's turns (segment `k` holds turns
- * `64k`…`64k+63`), as the reducer folded them; what only the host knows of a turn is added when it is read. A generation
- * is one read of the record from its start: a reset starts another, and an older generation's segments are never read.
+ * Where a session's fold keeps its settled turns (@@@one-fold, `TurnFold`): segments of `TIMELINE_SEGMENT_TURNS` turns
+ * as merged from the record and the journal, numbered by their place (segment `k` holds turns `64k`…`64k+63`), never
+ * changed once written. A generation is one fold from the sources' start: a reset starts another, and an older
+ * generation's segments are never read.
  */
 export interface TimelineTurnStore {
   write(generation: string, segment: number, data: TimelineSegment): Promise<void>;
   read(generation: string, segment: number): Promise<TimelineSegment>;
 }
-/** A segment's turns, their tool pictures left in the record: each item's pictures' places there (`TimelineArchive.images`). */
+/** A segment's turns, their tool pictures left in the record: each item's pictures' places there (`FoldCheckpoint.images`). */
 export type TimelineSegment = { turns: TranscriptTurn[]; images: [string, RecordImageRef[]][] };
 export const TIMELINE_SEGMENT_TURNS = 64;
 
@@ -636,11 +636,10 @@ export interface SessionTimeline {
   releaseSettlement(itemId: string): void;
   dispose(): void;
   /**
-   * 交出此刻的存档，供宿主存盘、下次开这条会话时直接装回来。
-   * 返回 null = 这条时间线存不了（记录源不支持续读）——那只是慢，不是错。
-   * Only the fold thread takes one (the session's checkpoint), so it has no size budget.
+   * The fold's checkpoint as it stands (@@@one-fold), for the next fold to read on from; null when the record cannot be
+   * read on from here (that is only slower).
    */
-  archive?(): Promise<TimelineArchive | null>;
+  archive?(): Promise<FoldCheckpoint | null>;
 }
 
 // ─── agent 的跨机器动作(机器 ↔ 机器)──────────────────────────────────────────────────────────────────

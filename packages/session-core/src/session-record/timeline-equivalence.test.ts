@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
-import type { SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
+import type { FoldCheckpoint, SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
 import { createSessionTimeline } from './index';
 import { createCodexJsonlSource } from './sources/codex-jsonl';
 import { createGuguJournalSource } from './sources/gugu-journal';
@@ -105,9 +105,13 @@ function memoryStore(): TimelineTurnStore {
   };
 }
 
-async function open(records: string, journalRoot: string | null): Promise<SessionTimeline> {
+type Open = { store?: TimelineTurnStore; residentTurns?: number; checkpoint?: FoldCheckpoint | null };
+
+async function open(records: string, journalRoot: string | null, options: Open = {}): Promise<SessionTimeline> {
   const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [records] }), {
-    sessionId: 'S', newEpoch: () => 'e', turnStore: memoryStore(),
+    sessionId: 'S', newEpoch: () => 'e', turnStore: options.store ?? memoryStore(),
+    ...(options.residentTurns ? { residentTurns: options.residentTurns } : {}),
+    ...(options.checkpoint ? { checkpoint: options.checkpoint } : {}),
     ...(journalRoot ? { journal: createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] }) } : {}),
   });
   disposers.push(() => timeline.dispose());
@@ -149,7 +153,9 @@ function expectGolden(name: string, turns: readonly TranscriptTurn[]): void {
 }
 
 async function expectScenario(name: string, records: number, lines: readonly Line[]): Promise<void> {
-  const timeline = await open(await record(records), lines.length ? await journal(lines) : null);
+  const recordRoot = await record(records);
+  const journalRoot = lines.length ? await journal(lines) : null;
+  const timeline = await open(recordRoot, journalRoot);
   const turns = await allPages(timeline);
   expectGolden(name, turns);
   if (writing) return;
@@ -157,6 +163,20 @@ async function expectScenario(name: string, records: number, lines: readonly Lin
   expect(timeline.getSnapshot().turns).toEqual(turns.slice(-20));
   expect(await scrolledBack(timeline, 20)).toEqual(turns);
   expect(await scrolledBack(timeline, 70)).toEqual(turns);
+  // Folded holding only a first page (Dot's P1: the snapshot is the tail's), settled turns leave as the record is read:
+  // the same turns, the same places.
+  const store = memoryStore();
+  const tight = await open(recordRoot, journalRoot, { store, residentTurns: 20 });
+  expect(await allPages(tight)).toEqual(turns);
+  expect(await scrolledBack(tight, 20)).toEqual(turns);
+  // And reopened from its checkpoint, read on from both cursors.
+  const checkpoint = await tight.archive!();
+  expect(checkpoint).not.toBeNull();
+  if (turns.length >= 20 + 64) expect(checkpoint!.stored.count).toBeGreaterThan(0);
+  tight.dispose();
+  const reopened = await open(recordRoot, journalRoot, { store, residentTurns: 20, checkpoint });
+  expect(await allPages(reopened)).toEqual(turns);
+  expect(reopened.getSnapshot().turns).toEqual(turns.slice(-20));
 }
 
 // Journal turns among the starts of the first 61 record turns, clear of each record turn's own first seconds.
