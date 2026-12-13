@@ -281,8 +281,10 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   }
   // The phone's page header draws them; in a strip the task's command bar does, in a window the page's own pane (ExtensionTabPane).
   const toolbar = kind && !inWindow ? declaredToolbarCommands(kind) : []
-  const inline = toolbar.slice(0, INLINE_COMMANDS)
-  const folded = [...toolbar.slice(INLINE_COMMANDS), ...(kind && !inWindow ? declaredMenuCommands(kind) : [])]
+  const phoneFolder = mobile && isFolderItem(item)
+  const inlineCount = phoneFolder ? 0 : INLINE_COMMANDS
+  const inline = toolbar.slice(0, inlineCount)
+  const folded = [...toolbar.slice(inlineCount), ...(kind && !inWindow ? declaredMenuCommands(kind) : [])]
   const shown = appSurfaceStore.said(null, slot)
   const windowApp = inWindow && kind ? parseExtensionTabKind(kind)?.extensionId ?? null : null
   useEffect(() => {
@@ -356,7 +358,8 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
       {/* 页签里(owner 10-26 选 A):页签就是标题、×、角标和出错,最大化长在页签上;App 声明的按钮同任务页一条(没声明就没有这一行)。 */}
       {item.file ? null : tabbed ? (kind && !inWindow ? <AppTabToolbar tabKind={kind} sessionId={null} tabId={slot} /> : null) : <PaneHeader
         title={<span title={heading.tooltip}>{heading.label}</span>}
-        divider
+        className={phoneFolder ? 'gg-phone-file-head gg-phone-folder-head' : undefined}
+        divider={!phoneFolder}
         // 手机上是一整页:页头和别的手机页同一档(peek 盖上来时也是这一档,一个页头)。
         {...(mobile ? { mobile: true } : {})}
         leading={backButton ?? (mobile ? <RightPanelBackButton onBack={back} /> : undefined)}

@@ -55,9 +55,9 @@ afterEach(() => {
   reply.mockClear(); forward.mockClear(); remove.mockClear();
 });
 
-async function mount(rows: MessageItem[], phone = false, theme: 'light' | 'dark' = 'light') {
-  await page.viewport(phone ? 390 : 1440, phone ? 844 : 900);
-  applyLocalePreference('en-US', false);
+async function mount(rows: MessageItem[], phone = false, theme: 'light' | 'dark' = 'light', laneB = false) {
+  await page.viewport(laneB ? 348 : phone ? 390 : 1440, laneB ? 694 : phone ? 844 : 900);
+  applyLocalePreference(laneB ? 'zh-CN' : 'en-US', false);
   document.documentElement.dataset.theme = theme;
   document.documentElement.toggleAttribute('data-phone-shell', phone);
   media.thumb = thumbUrl = URL.createObjectURL(await png(100));
@@ -235,5 +235,17 @@ if (capture) for (const theme of ['light','dark'] as const) for (const phone of 
     await until('photo drawn for capture', () => !!target());
     await at(target(), phone);
     await page.screenshot({ path: `../../../../../../../test-results/context-menu/${capture}-${phone ? 'phone' : 'desktop'}-${theme}.png`, animations: 'disabled' });
+  });
+}
+
+if (import.meta.env.VITE_PHONE_2694_B_CAPTURE) {
+  it('Lane B F34: captures the real photo long-press actions in the phone viewport', async () => {
+    const host = await mount([image('sample-photo', '这是用于核对附件操作的样图。')], true, 'light', true);
+    const target = () => host.querySelector<HTMLElement>('img[alt="harbor.png"]');
+    await until('synthetic photo drawn for capture', () => !!target());
+    await at(target(), true);
+    expect(order()).toEqual(LIST);
+    expect([window.innerWidth, window.innerHeight]).toEqual([348, 694]);
+    await page.screenshot({ path: '__screenshots__/phone-2694-b/F34-348x694.png', animations: 'disabled' });
   });
 }

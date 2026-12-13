@@ -14,7 +14,7 @@ import { PhoneMessageSearch } from '@/mobile/chat/PhoneMessageSearch'
 import { openImageViewer } from '@/lib/imageViewer'
 import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel'
 import { Download, Reply } from '@/lib/icons'
-import type { GroupChatSettings } from '@gugu/core/shared/types/chat'
+import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { AUTOMATION_TEST_IDS as ids } from '@/lib/automationDom'
 import { formatCalendarDay } from '@/i18n/format'
 import '@/i18n/registerMainCatalog'
@@ -102,11 +102,12 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   const group = chat({ id: 'group', kind: 'group', name: en ? 'Design' : '设计组' })
   const active = kind === 'topic' ? chat({ ...group, id: 'topic', kind, name: en ? 'Colors' : '配色', source_chat_id: group.id })
     : kind === 'dm' ? chat({ ...group, id: 'dm', kind, name: 'Alex', peer_user_id: 'reader' }) : group
+  const shownRoster = dimensions && members && kind === 'group' ? profileRoster : roster
   const state = chatWindowStub()
   const created = new Date()
   created.setHours(9, 41, 0, 0)
   const rows = view === 'messages' || view === 'failure' ? [0, 5].map(minute => message({
-    id: 'text-' + minute, chat_id: active.id, seq: minute + 1, sender_user_id: dimensions && minute === 5 ? 'user-1' : 'reader',
+    id: 'text-' + minute, chat_id: active.id, seq: minute + 1, sender_user_id: dimensions && minute === 5 ? 'user-1' : 'reader', is_mine: !!dimensions && minute === 5,
     created_at: new Date(created.getTime() + 60000 * minute).toISOString(),
     ...(view === 'failure' && minute === 5 ? { local_send_state: 'failed' as const, local_send_retryable: true } : {}),
     content: minute ? en ? 'See you at ten.' : '十点见。' : en ? 'The samples arrived.' : '样品到了。',
@@ -121,8 +122,8 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
   const onCloseApps = vi.fn()
   const receiptHandle = Popover.createHandle<string>()
   const panel = view === 'details' ? <ChatSettingsPanel activeChat={active} initialPage={members ? 'members' : undefined} messages={[]} mobile={mobile} currentUserId="user-1"
-    memberProfiles={roster.humans.map(person => ({ ...person, displayName: person.id === 'reader' ? 'Alex' : 'Kai', avatar: null, email: null }))}
-    groupCollabSnapshot={kind === 'dm' ? null : roster} onClose={noop} groupAgentStatuses={{}} onSetNotificationLevel={onSetNotificationLevel}
+    memberProfiles={shownRoster.humans.map(person => ({ ...person, displayName: person.id === 'reader' ? 'Alex' : 'Kai', avatar: null, email: null }))}
+    groupCollabSnapshot={kind === 'dm' ? null : shownRoster} onClose={noop} groupAgentStatuses={{}} onSetNotificationLevel={onSetNotificationLevel}
     onTogglePinned={onTogglePinned} onReloadGroupCollab={done} onLeaveGroup={done} onDissolveGroup={done} />
     : view === 'apps' ? <ChatAppsPicker chatId={active.id} mobile={mobile} onOpen={onOpenApp} onClose={onCloseApps} anchor={createRef<HTMLButtonElement>()} />
     : view === 'invite' ? <AddGroupMembers chatId={active.id} snapshot={roster} settings={settings.settings}
@@ -166,7 +167,10 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
     ] } : {},
     chat: { conversations: { ...state.conversations, read: () => settled },
       activeChat: active, activeChatId: active.id, chats: listedChats(active, group, source),
-      identitiesById: { 'user-1': displayIdentity('user-1', { display_name: 'Kai' }), reader: displayIdentity('reader', { display_name: 'Alex' }) } },
+      identitiesById: { 'user-1': displayIdentity('user-1', { display_name: 'Kai' }), reader: displayIdentity('reader', { display_name: 'Alex' }),
+        ...(shownRoster === profileRoster ? { 'profile-fixture-agent': displayIdentity('profile-fixture-agent', {
+          display_name: '布局验收智能体', type: 'agent', owner_user_id: 'reader',
+        }) } : {}) } },
   })
   if (view === 'messages' || view === 'failure') await until('both messages laid out', () => !!host.querySelector('[data-msg-id="text-5"][data-laid-out]'))
   await document.fonts.ready
@@ -282,6 +286,10 @@ it.each(['dm', 'topic', 'group'] as const)('shows Find and separates only visibl
 })
 
 const laneBViewport = { width: 348, height: 694 }
+const profileRoster: GroupCollabSnapshot = {
+  humans: [{ id: 'user-1', role: 'owner', type: 'human', account_status: null }, { id: 'reader', role: 'member', type: 'human', account_status: null }],
+  agents: [{ id: 'profile-fixture-agent', role: 'member', type: 'agent', account_status: null, listen_mode: 'active' }],
+}
 const receiptMembers = (count: number, after = 0) => Array.from({ length: count }, (_, i) => ({
   id: `person-${i + after + 1}`, displayName: `样例成员 ${i + after + 1}`, avatar: null, isAgent: false,
 }))
@@ -471,4 +479,33 @@ it('Lane B F43: fits the image controls and opens the existing gallery', async (
   await captureLaneB('F43')
   await gallery.click()
   expect(document.querySelectorAll('.gg-image-viewer__gallery button')).toHaveLength(2)
+})
+
+it('Lane B F24/F25: shows the active-agent menu and opens its mobile profile separately', async () => {
+  settings.settings = groupPolicy
+  const { host } = await mount('group', 'details', true, 'zh-CN', 'light', true, undefined, laneBViewport)
+  const row = host.querySelector<HTMLElement>('[data-member-row="profile-fixture-agent"]')!
+  expect(row).toBeTruthy()
+  await userEvent.click(row.querySelector<HTMLElement>('[data-slot="dropdown-menu-trigger"]')!)
+  const menu = page.getByRole('menu', { name: i18n.t('messaging:group.memberList.manage', { name: '布局验收智能体' }) })
+  await expect.element(menu.getByRole('menuitem', { name: i18n.t('messaging:group.memberList.setPassive') })).toBeVisible()
+  await captureLaneB('F24')
+  await userEvent.keyboard('{Escape}')
+  await expect.element(menu).not.toBeInTheDocument()
+  await userEvent.click(row.querySelector<HTMLElement>('[data-member-name="profile-fixture-agent"]')!)
+  const profile = page.getByTestId('group-member-profile-menu')
+  await expect.element(profile.getByText('布局验收智能体', { exact: true })).toBeVisible()
+  await captureLaneB('F25')
+  await profile.getByRole('button', { name: i18n.t('contacts:common.close') }).click()
+  await expect.element(profile).not.toBeInTheDocument()
+})
+
+it('Lane B F30: the browser fallback selects message words, not the whole conversation', async () => {
+  const { host } = await mountLaneB('group', 'messages')
+  const words = host.querySelector<HTMLElement>('[data-msg-id="text-0"] .gg-md')!
+  await userEvent.click(words, { button: 'right', position: { x: 12, y: 8 } })
+  await page.getByTestId('message-action-selectText').click()
+  await until('message text selection', () => Boolean(window.getSelection()?.toString()))
+  const selection = window.getSelection()!
+  expect(words.contains(selection.anchorNode) && words.contains(selection.focusNode)).toBe(true)
 })
