@@ -99,7 +99,6 @@ interface BubbleProps {
   showReadReceipt?: boolean
 }
 
-const NOTHING_PICKED: PressedSelection = { text: undefined, at: null }
 const ABOUT_MESSAGE: MessageMenuTarget = { kind: 'message' }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -144,7 +143,7 @@ export const MessageBubble = memo(function MessageBubble({
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const { bubbleRef, fitPhoneText } = usePhoneTextBubble(compactMobile, msg)
   // @@@menu-target: what the press was on and what was selected before it; the menu that opens is about one of them.
-  const press = useRef<{ target: EventTarget | null; before: PressedSelection }>({ target: null, before: NOTHING_PICKED })
+  const press = useRef<{ target: EventTarget | null; before: PressedSelection } | null>(null)
   const [menuTarget, setMenuTarget] = useState<MessageMenuTarget>(ABOUT_MESSAGE)
   const commentOn = (at: Range | DOMRect, text: string) => {
     const bubble = bubbleRef.current!
@@ -176,13 +175,14 @@ export const MessageBubble = memo(function MessageBubble({
   const messageActions = (close: () => void, target: MessageMenuTarget) => {
     const { about: fileAbout, copyAttachment, ...fileActions } = mediaAttachment && target.kind === 'file'
       ? messageFileActions(chatMenuFile(album ?? [msg], target.file, streaming), { hasWords, mobile: compactMobile, close, ...fileHandlers }) : {}
-    const about = target.kind === 'file' ? fileAbout ?? 'message' : target.kind
+    // A phone's picked words are copied only: its menu stays the message's (its own selection has its own bar).
+    const about = target.kind === 'file' ? fileAbout ?? 'message' : compactMobile && target.kind === 'selection' ? 'message' : target.kind
     const words = target.kind === 'selection' ? target.text : ''
     return {
       isRetracted: !!msg.retracted_at, content: copyText, hasHoverBar: !compactMobile, about, onClose: close,
       onReply: () => { onQuote(msg); close() },
       onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
-      ...(target.kind === 'selection' && hasWords ? selectionActions(words, target.at, () => onQuote({ ...msg, content: words }, { originalContent: msg.content }), commentOn, close) : {}),
+      ...(target.kind === 'selection' && !compactMobile && hasWords ? selectionActions(words, target.at, () => onQuote({ ...msg, content: words }, { originalContent: msg.content }), commentOn, close) : {}),
       onCopy: about === 'image' || about === 'image-only' ? copyAttachment : (content = words || undefined) => { void handleCopyText(content); close() },
       onSelectText: compactMobile && hasWords && phone.source ? () => { phone.setSelecting(true); close() } : undefined,
       ...messageLinkActions(target.kind === 'link' ? target.link : null, () => senderFilePlace(msg.sender_user_id), (text) => void handleCopyText(text), closingAfter(close)),
@@ -196,9 +196,10 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   const openMenuAt = (x: number, y: number) => {
-    const bubble = bubbleRef.current!
-    // A phone has no picked words here (its own selection keeps its own menu): a press is the link, file or message.
-    const target = messageMenuTarget(press.current.target, compactMobile ? NOTHING_PICKED : press.current.before) ?? ABOUT_MESSAGE
+    // A menu with no press before it (the keyboard's) is about what is selected now.
+    const bubble = bubbleRef.current!, pressed = press.current ?? { target: null, before: pressedSelection(bubble) }
+    press.current = null
+    const target = messageMenuTarget(pressed.target, pressed.before) ?? ABOUT_MESSAGE
     if (compactMobile) phone.captureAt(bubble, x, y)
     else dropPressSelection(bubble, target)
     setMenuTarget(target)

@@ -156,18 +156,15 @@ describe('MessageBubble touch menu', () => {
     await longPress(messageBubble().querySelector('.gg-md')!)
     expect(document.querySelector('[data-testid="message-action-menu"]')).not.toBeNull()
   })
-  it.each(['before https://example.com/path after', 'https://example.com/path'])('opens phone link actions without inventing a native selection: %s', async content => {
+  it.each(['before https://example.com/path after', 'https://example.com/path'])('opens the phone link menu, the link\'s rows only, without inventing a native selection: %s', async content => {
     await renderMessage(undefined, true, vi.fn(), { content })
     const link = messageBubble().querySelector('a')!
     await longPress(link)
     expect(window.getSelection()?.toString()).toBe('')
     expect(document.querySelector('[data-testid="message-action-menu"]')).not.toBeNull()
-    for (const action of ['reply', 'forward', 'openLink', 'copyLink', 'more']) {
-      expect(document.querySelector(`[data-testid="message-action-${action}"]`), action).not.toBeNull()
-    }
-    // The link's rows take cells, so the folded ones (delete) wait behind 更多.
-    await clickElement(document.querySelector('[data-testid="message-action-more"]')!)
-    expect(document.querySelector('[data-testid="message-action-delete"]')).not.toBeNull()
+    // @@@menu-target: a pressed link is the link; its tap opens it, so the menu has no Open.
+    for (const action of ['openLinkSystem', 'copyLink']) expect(document.querySelector(`[data-testid="message-action-${action}"]`), action).not.toBeNull()
+    for (const action of ['reply', 'forward', 'openLink']) expect(document.querySelector(`[data-testid="message-action-${action}"]`), action).toBeNull()
   })
   it('answers the system long-press on phone message text with the message menu, not the native one', async () => {
     await renderMessage()
@@ -275,7 +272,7 @@ describe('MessageBubble touch menu', () => {
     const toast = vi.fn()
     await renderMessage(toast, true, vi.fn(), { content: 'before https://example.com/path?copy=1025 after' })
     await longPress(messageBubble().querySelector('a')!)
-    expect(document.querySelector('[data-testid="message-action-openLink"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="message-action-openLinkSystem"]')).not.toBeNull()
     expect(document.querySelector('[data-testid="message-action-copy-resource-url"]')).toBeNull()
     expect(document.querySelector('[data-testid="message-action-send-resource-url"]')).toBeNull()
     await clickElement(document.querySelector('[data-testid="message-action-copyLink"]')!)
@@ -301,14 +298,6 @@ describe('MessageBubble touch menu', () => {
     }
     expect(actionKeys()).toContain('download')
     expect(actionKeys().filter((key) => key.startsWith('keep'))).toEqual([])
-  })
-  it('opens a link through its existing anchor action', async () => {
-    await renderMessage(undefined, true, vi.fn(), { content: 'before https://example.com/path after' })
-    const link = messageBubble().querySelector('a')!
-    const open = vi.spyOn(link, 'click').mockImplementation(() => {})
-    await longPress(link)
-    await clickElement(document.querySelector('[data-testid="message-action-openLink"]')!)
-    expect(open).toHaveBeenCalledOnce()
   })
   it('does not offer link actions for an ordinary message press', async () => {
     await renderMessage()
@@ -351,7 +340,7 @@ describe('MessageBubble touch menu', () => {
     await clickElement(menuItem('复制'))
     expect(writeText).toHaveBeenCalledWith('hello')
   })
-  it('keeps only selection and existing link actions when the selected text is a link', async () => {
+  it('treats words picked over a link as the selection: its rows only', async () => {
     const writeText = vi.fn(async (_text: string) => {})
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     await renderMessage(undefined, false, vi.fn(), { content: 'before https://example.com/path after' })
@@ -359,9 +348,9 @@ describe('MessageBubble touch menu', () => {
     selectTextIn(link, 'https://example.com/path')
     await act(() => { link.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 2 })) })
     await contextMenu()
-    expect(actionKeys()).toEqual(['copy', 'quoteSelection', 'comment', 'openLink', 'openLinkSystem', 'copyLink'])
+    expect(actionKeys()).toEqual(['copy', 'quoteSelection', 'comment'])
     window.getSelection()!.removeAllRanges()
-    await clickElement(document.querySelector('[data-testid="message-action-copyLink"]')!)
+    await clickElement(menuItem('复制'))
     expect(writeText).toHaveBeenCalledWith('https://example.com/path')
   })
   it('offers 复制 · 引用 · 评论 on a desktop selection: 评论 quotes nothing, 引用 quotes only the words picked', async () => {
