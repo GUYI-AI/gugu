@@ -78,7 +78,7 @@ afterEach(() => {
 async function capture(id: string) {
   if (!import.meta.env.VITE_PHONE_2694_D_CAPTURE) return
   await document.fonts.ready
-  console.info('phone-2694-D', { id, innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio })
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
   await page.screenshot({ path: `__screenshots__/phone-2694-D/${id}.png`, animations: 'disabled' })
 }
 

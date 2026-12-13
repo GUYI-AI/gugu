@@ -77,7 +77,7 @@ it('shows an expired personal login at the F69 viewport and keeps the team login
   expect(rootPage.element().querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
   if (import.meta.env.VITE_PHONE_2694_D_CAPTURE) {
     await document.fonts.ready
-    console.info('phone-2694-D', { id: 'F69', innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio })
+    expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
     await page.screenshot({ path: '__screenshots__/phone-2694-D/F69.png', animations: 'disabled' })
   }
   await page.getByRole('button', { name: i18n.t('loginEntry', { ns: 'team' }) }).click()
