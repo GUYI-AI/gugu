@@ -64,6 +64,14 @@ it('finds a shortcut by its name, or by its key as the keycaps write it', async 
   expect(rowIds(container)).toEqual(['session.browserFocusUrl', 'session.browserOpenExternal', 'session.browserCopyUrl']);
   await userEvent.fill(search, formatHotkeyText('Mod+L'));
   expect(rowIds(container)).toEqual(['session.browserFocusUrl']);
+  // The parts of a key in any order: as the keycaps write them, reversed, and as text.
+  await userEvent.fill(search, [...formatHotkeyText('Mod+Shift+N')].reverse().join(''));
+  expect(rowIds(container)).toEqual(['app.newGroupChat']);
+  await userEvent.fill(search, 'shift+mod+n');
+  expect(rowIds(container)).toEqual(['app.newGroupChat']);
+  // A lone "+" is no key: it finds only text that has one ("Open the + menu of the focused pane").
+  await userEvent.fill(search, '+');
+  expect(rowIds(container)).toEqual(['session.openAddMenu']);
   await userEvent.fill(search, 'no such shortcut');
   expect(rowIds(container)).toEqual([]);
   expect(container.textContent).toContain('no such shortcut');
@@ -76,4 +84,13 @@ it('the Changed filter keeps only the shortcuts changed from their defaults', as
   await userEvent.click(changed);
   expect(changed.getAttribute('aria-pressed')).toBe('true');
   expect(rowIds(container)).toEqual(['app.library']);
+});
+
+it('a shortcut recorded again as its own default is not counted as changed', async () => {
+  host.keyboard = { 'session.browserFocusUrl': 'Mod+L' };
+  const container = await renderKeyboard();
+  const changed = [...container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((button) => /^Changed/.test(button.textContent!))!;
+  expect(changed.textContent).toBe('Changed');
+  await userEvent.click(changed);
+  expect(rowIds(container)).toEqual([]);
 });

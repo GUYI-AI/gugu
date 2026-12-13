@@ -766,7 +766,10 @@ export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown
   await desktop.openIn({ app: args.app, path: target }).catch((error: unknown) => {
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));
   });
-  await desktop.rememberOpenIn(args.app);
+  // The program is open: failing to remember it is not failing to open (the App would offer to open it again).
+  await desktop.rememberOpenIn(args.app).catch((error: unknown) => {
+    log.warn('[app-files] could not remember the program last opened', { app: args.app, error: error instanceof Error ? error.message : String(error) });
+  });
 }
 
 /** A file's next content (G1): a chat's stored file gets new content in place; a working copy's file is written over. */

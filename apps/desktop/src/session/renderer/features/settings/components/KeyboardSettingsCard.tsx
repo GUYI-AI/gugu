@@ -6,7 +6,7 @@ import { commandCategoryLabel, commandDescription, commandLabel } from '@rendere
 import { useAppSettingsKey, type AppSettingsKeyApi } from '@renderer/features/settings/use-app-settings-key';
 import type { AppSettings } from '@shared/core/app-settings';
 import { SHORTCUTS_BY_CATEGORY } from '@shared/commands';
-import { defaultShortcutOwner, isVimCommand, shortcutConflict } from '@shared/effective-hotkey';
+import { defaultShortcutOwner, isVimCommand, sameShortcut, shortcutConflict } from '@shared/effective-hotkey';
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { Switch } from '@/components/ui/Switch';
 import { vimNavigationHint } from './vim-navigation-hint';
@@ -26,6 +26,26 @@ import { terminalShown, useTerminalEnabled } from '../use-terminal-enabled';
 
 /** 只对终端起作用的快捷键:「终端」开关关着时不列(终端整个不出现,它们也就无事可做)。 */
 const TERMINAL_SHORTCUTS: ReadonlySet<CommandId> = new Set<CommandId>(['session.newTerminal']);
+
+const NO_OVERRIDES: AppSettings['keyboard'] = {};
+
+/**
+ * A key typed into the search, in any order of its parts: as the keycaps write it (⌘⇧N finds ⇧⌘N) or as text
+ * (shift+mod+n). Only the key's own parts count: a lone "+" or space finds nothing.
+ */
+function keyMatches(hotkey: Hotkey, needle: string): boolean {
+  const parts = needle.toLowerCase().split(/[\s+]+/).filter(Boolean);
+  if (parts.length === 0) return false;
+  const words = hotkey.toLowerCase().split('+');
+  if (parts.every((part) => words.includes(part))) return true;
+  const caps = [...formatHotkeyText(hotkey).toLowerCase()];
+  return [...parts.join('')].every((char) => {
+    const at = caps.indexOf(char);
+    if (at < 0) return false;
+    caps.splice(at, 1);
+    return true;
+  });
+}
 
 const KeyboardSettingsCard: React.FC = () => {
   const api = useAppSettingsKey('keyboard');
@@ -107,15 +127,19 @@ const KeyboardSettingsForm: React.FC<{ keyboard: AppSettings['keyboard']; api: A
   };
 
   const visible = (key: CommandId) => (terminalEnabled || !TERMINAL_SHORTCUTS.has(key)) && (keyboard.vimNavigation || !isVimCommand(key));
-  const changed = (key: CommandId) => keyboard[key] !== undefined;
+  // Changed = bound to something other than its default (a key recorded again as its own default is not a change).
+  const changed = (key: CommandId) => {
+    const now = getEffectiveHotkey(key, keyboard);
+    const factory = getEffectiveHotkey(key, NO_OVERRIDES);
+    return now === null ? factory !== null : !sameShortcut(now, factory);
+  };
   const needle = query.trim().toLowerCase();
-  // 搜名字、说明、分组名,也搜按键本身:键帽上的写法(⌘L)、文字写法(Mod+L)都算,空格和 + 不计。
-  const keyText = (text: string) => text.toLowerCase().replace(/[\s+]/g, '');
+  // 搜名字、说明、分组名,也搜按键本身(keyMatches)。
   const matches = (key: CommandId, category: string) => {
     if (!needle) return true;
-    const hotkey = getEffectiveHotkey(key, keyboard);
     if ([commandLabel(key), commandDescription(key), category].some((text) => text.toLowerCase().includes(needle))) return true;
-    return !!hotkey && [hotkey, formatHotkeyText(hotkey)].some((text) => keyText(text).includes(keyText(needle)));
+    const hotkey = getEffectiveHotkey(key, keyboard);
+    return hotkey !== null && keyMatches(hotkey, needle);
   };
   const changedCount = [...SHORTCUTS_BY_CATEGORY.values()].flat().filter(([key]) => visible(key) && changed(key)).length;
   const groups = [...SHORTCUTS_BY_CATEGORY]

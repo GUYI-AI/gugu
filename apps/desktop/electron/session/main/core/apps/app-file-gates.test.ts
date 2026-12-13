@@ -515,6 +515,10 @@ describe('reveal and Open in, to a program of this computer', () => {
     f.openIn.mockRejectedValueOnce(new Error('no such program'));
     await expect(openAppFileIn(page(), { ref: { workspace, id: '.' }, app: 'xcode' })).rejects.toMatchObject({ code: 'failed' });
     expect(f.rememberOpenIn).not.toHaveBeenCalled();
+    // Opened, but not remembered: still opened (no second launch offered), the miss only logged.
+    f.rememberOpenIn.mockRejectedValueOnce(new Error('settings store unavailable'));
+    await expect(openAppFileIn(page(), { ref: { workspace, id: '.' }, app: 'xcode' })).resolves.toBeUndefined();
+    expect(f.openIn).toHaveBeenLastCalledWith({ app: 'xcode', path: f.root });
     await expect(revealAppFile(page(), { ref: { workspace, id: '.' } })).rejects.toThrow(/No file/);
     expect(f.shown).toEqual([]);
   });
