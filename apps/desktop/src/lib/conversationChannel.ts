@@ -106,7 +106,7 @@ type ConversationPorts = {
 export type ConversationConnection = Pick<Channels, 'listen' | 'stands' | 'onSettled'> & { link: Pick<Link, 'onLook' | 'breaks'>; clock: Clock }
 
 type Attached = {
-  held: () => number | null; isCurrent: () => boolean; opened: Promise<void>
+  held: () => number | null; isCurrent: () => boolean; opened: Promise<void>; roster: () => number | null
   reopen: () => Promise<boolean> | undefined; refused: (error: unknown) => void
 }
 /** Each attached conversation, by viewer and chat. */
@@ -114,6 +114,8 @@ const attached = new Map<string, Attached>()
 const entryOf = (viewerId: string, chatId: string) => attached.get(`${viewerId}:${chatId}`)
 /** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
 export const heldConversationEv = (viewerId: string, chatId: string): number | null => entryOf(viewerId, chatId)?.held() ?? null
+/** The roster version its members and reads are as of (what came while an open is out waits unapplied); null: none yet. */
+export const conversationRoster = (viewerId: string, chatId: string): number | null => entryOf(viewerId, chatId)?.roster() ?? null
 /** @@@current - it was read since its channel last stood, and the channel stands: what is stored of it is all there is. */
 export const isConversationCurrent = (viewerId: string, chatId: string): boolean => entryOf(viewerId, chatId)?.isCurrent() ?? false
 /** Settles when an attached conversation's first open has answered (or failed, or it was stopped); at once if not attached. */
@@ -147,11 +149,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   /** The newest roster version heard and not applied (a skipped one, or one dropped past the bound). */
   let lacking = -1
   /** What came is dropped unread: the rosters among it are owed by the next answer, and said so the account keeps that. */
-  const drop = (said: typeof early) => {
-    const before = lacking
-    for (const one of said) if ('room' in one && one.room === 'roster') lacking = Math.max(lacking, one.v)
-    if (lacking > before) ports.room('roster', lacking, undefined)
-  }
+  const drop = (said: typeof early) => { for (const one of said) if ('room' in one && one.room === 'roster') owe(one.v) }
   const keep = (said: (typeof early)[number]) => {
     if (early.length < EARLY_LIMIT) early.push(said)
     else { drop([...early, said]); early = []; overflowed = true }
@@ -175,6 +173,29 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     return work
   }
 
+  /**
+   * @@@caught-up - the one condition on which what came while an open was out is let go (reads, the line current): this
+   * answer and the seats that follow on from it in order reach every roster version known, the line's (heard and not
+   * applied, or kept since) and the account's (rosterVersion), as of now.
+   */
+  const caughtUp = (said: typeof early): 'yes' | 'older' | 'gap' => {
+    let reach = rooms!.roster, queued = -1
+    for (const one of said) {
+      if (!('room' in one) || one.room !== 'roster') continue
+      if (one.seats && one.v === reach + 1) reach = one.v
+      queued = Math.max(queued, one.v)
+    }
+    // Behind what was known apart from this open (heard before, or the account's): older, read again on the clock. Behind
+    // only a roster that came while it was out: a gap, read again now, as a gap met live is.
+    return reach < Math.max(lacking, ports.floor?.() ?? -1) ? 'older' : reach < queued ? 'gap' : 'yes'
+  }
+  /** A version said by what reads it (events_since) and not applied: owed by the next answer, and said to the account. */
+  const owe = (v: number) => {
+    if (v <= Math.max(rooms?.roster ?? -1, lacking)) return
+    lacking = v
+    ports.room('roster', v, undefined)
+  }
+
   const open = async () => {
     answering = true
     await ports.ready?.()
@@ -191,9 +212,15 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     const said = early
     early = []
     if (overflowed) { drop(said); overflowed = false; answering = true; void reopen() }
-    else for (const [i, one] of said.entries()) {
-      // A roster this answer cannot carry on from opens it again: the rest, reads too, waits for that answer in order.
-      if (answering) { early = said.slice(i); break }
+    else if (caughtUp(said) !== 'yes') {
+      // Not caught up: its rows and its own members and reads stand, what came stays kept, and it is read again.
+      early = said
+      answering = true
+      if (caughtUp(said) === 'older') throw new OlderAnswer(`${rooms.roster} behind what is known`)
+      for (const one of said) if ('room' in one && one.room === 'roster') owe(one.v)
+      void reopen()
+    } else for (const [i, one] of said.entries()) {
+      if (answering) { early = said.slice(i); break } // a roster it could not carry on from after all: the rest waits
       if ('read' in one) ports.read(...one.read)
       else if (one.room === 'roster' && one.v <= rooms.roster) { if (one.seats) ports.room('roster', one.v, one.seats, true) }
       else noteRoom(one.room, one.v, one.seats)
@@ -257,7 +284,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       if (filled) throw new Error(`conversation ${chatId} still has a gap after ${held} once events_since answered`)
       const since = await ports.eventsSince(held)
       if (stopped) return
-      if (since.truncated) { pending.clear(); held = null; await open(); return }
+      if (since.truncated) { if (since.room) owe(since.room.roster); pending.clear(); held = null; await open(); return }
       for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
       heardRooms(since.room)
       filled = true
@@ -302,7 +329,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     if (held === null) { await open(); return }
     const since = await ports.eventsSince(held)
     if (stopped || held === null) return
-    if (since.truncated) { pending.clear(); held = null; await open(); return }
+    if (since.truncated) { if (since.room) owe(since.room.roster); pending.clear(); held = null; await open(); return }
     heardRooms(since.room)
     for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
     await drain()
@@ -332,7 +359,8 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   // read: the number is dropped and the conversation is opened again on the clock.
   const refused = (error: unknown) => { void serial(() => Promise.reject(error)) }
   const key = `${viewerId}:${chatId}`
-  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused, reopen: () => at.stands(topic)
+  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused,
+    roster: () => rooms?.roster ?? null, reopen: () => at.stands(topic)
     ? opened.then(() => held === null ? read().then(() => true) : false) : undefined }
   attached.set(key, entry)
   const stops = [

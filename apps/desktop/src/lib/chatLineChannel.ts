@@ -15,7 +15,7 @@ import { link } from './connection/link'
 import { announceMessageGone } from './messageGone'
 import { attachConversationChannel, channelMessageWrite, type ConversationConnection, type NumberedEvent, type RoomKind } from './conversationChannel'
 import { rosterVersion } from './rosterChanges'
-import type { RosterSeat } from './sync/rosterSeats'
+import { moveSeats, type RosterSeat } from './sync/rosterSeats'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import { userChannel } from './chatChannelNames'
 import { announceRoomChange, lineShown } from './roomChanges'
@@ -62,15 +62,8 @@ function takeReads(line: ChatLine, opened: OpenedConversation): void {
  * seat taken again does not keep the read of the one before), one who left is gone.
  */
 function takeSeats(line: ChatLine, seats: readonly RosterSeat[], answer?: OpenedConversation): void {
-  const moved = (prev: Record<string, number>, value: (seat: RosterSeat) => number | null | undefined) => {
-    const next = { ...prev }
-    for (const seat of seats) {
-      const now = seat.user_id === line.userId || (seat.left && !answer) ? null : value(seat)
-      if (now === null || now === undefined) delete next[seat.user_id]
-      else next[seat.user_id] = now
-    }
-    return next
-  }
+  const moved = (prev: Record<string, number>, value: (seat: RosterSeat) => number | null | undefined) =>
+    moveSeats(prev, seats, line.userId, seat => seat.left && !answer ? null : value(seat))
   // Seats its answer covers are as the answer has them: what was said of them before (an older seat's read) is undone.
   if (answer) line.setMemberReadSeqs(prev => moved(prev, seat => answer.reads[seat.user_id]), prev => moved(prev, seat => answer.joins?.[seat.user_id]))
   else line.setMemberReadSeqs(prev => moved(prev, seat => seat.last_read_seq), prev => moved(prev, seat => seat.joined_seq))

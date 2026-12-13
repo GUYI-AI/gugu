@@ -152,7 +152,7 @@ describe('falling behind again while an answer replays (@@@roster-delta)', () =>
     expect(r.ports.read.mock.calls).toEqual([[A, 7]])
   })
 
-  it('two rosters without seats in a row: each read waits for the answer that covers where it came', async () => {
+  it('two rosters without seats in a row: what came waits until an answer reaches the newest known (@@@caught-up)', async () => {
     const { r, answer } = held()
     r.subscribed(); await settle()
     r.emit('room', { kind: 'roster', v: 4 })
@@ -161,7 +161,7 @@ describe('falling behind again while an answer replays (@@@roster-delta)', () =>
     r.emit('room', { kind: 'roster', v: 5 })
     r.emit('read', { user_id: A, last_read_seq: 8 })
     await answer(4)
-    expect(r.ports.read.mock.calls).toEqual([[A, 7]]) // came between v4 and v5: v4's answer carries on to it
+    expect(r.ports.read).not.toHaveBeenCalled() // v5 is known by then: v4's answer lets nothing go
     expect(r.ports.open).toHaveBeenCalledTimes(3)
     await answer(5)
     expect(r.ports.read.mock.calls).toEqual([[A, 7], [A, 8]])
@@ -210,6 +210,49 @@ describe('falling behind again while an answer replays (@@@roster-delta)', () =>
     await new Promise(resolve => setTimeout(resolve, 1_100))
     await answer(4)
     expect(r.ports.read.mock.calls).toEqual([[A, 8]])
+  })
+
+  // @@@caught-up (Q1317): what came is let go only once nothing newer is known than the answer and the seats after it.
+  it('the account learns a newer roster while the open is out: the answer stands, what came stays kept, read again', async () => {
+    const { r, answer } = held()
+    let account = 3
+    ;(r.ports as { floor?: () => number }).floor = () => account
+    r.subscribed(); await settle()
+    await answer(3)
+    r.reopen(); await settle()
+    account = 4 // the head channel said v4 while the open was out; the line's own event is late
+    r.emit('read', { user_id: A, last_read_seq: 8 })
+    await answer(3)
+    expect(r.ports.read).not.toHaveBeenCalled()
+    expect(r.ports.failed).not.toHaveBeenCalled()
+    await new Promise(resolve => setTimeout(resolve, 1_100))
+    await answer(4)
+    expect(r.ports.read.mock.calls).toEqual([[A, 8]])
+  })
+
+  it('an answer and the seats after it in order reach what is known: let go at once, with no read', async () => {
+    const { r, answer } = held()
+    r.subscribed(); await settle()
+    r.emit('room', { kind: 'roster', v: 4, seats: [came(A)] })
+    r.emit('read', { user_id: A, last_read_seq: 8 })
+    await answer(3)
+    expect(r.ports.read.mock.calls).toEqual([[A, 8]])
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+  })
+
+  it('a truncated events_since keeps the version it says: the reopen\'s older answer is not taken', async () => {
+    const since = vi.fn(async () => ({ events: [], truncated: true, room: { ...ROOM, roster: 6 } }))
+    const answers: Array<(roster: number) => void> = []
+    const r = rig(undefined, since)
+    r.ports.open.mockImplementation(() => new Promise(resolve => answers.push(roster => resolve({ ev: 5, room: { ...ROOM, roster } }))))
+    r.subscribed(); await settle()
+    answers.shift()!(3); await settle(); await settle()
+    r.wake(); await settle(); await settle()
+    expect(r.ports.room.mock.calls).toContainEqual(['roster', 6, undefined])
+    expect(r.ports.open.mock.calls.at(-1)).toEqual([6])
+    r.emit('read', { user_id: A, last_read_seq: 8 })
+    answers.shift()!(4); await settle(); await settle()
+    expect(r.ports.read).not.toHaveBeenCalled()
   })
 
   it('more than it keeps while an open is out: none of it is replayed, the conversation is read again', async () => {

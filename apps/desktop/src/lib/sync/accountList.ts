@@ -234,7 +234,6 @@ export function createAccountList(at: {
 
   const list = createListRead({
     viewerId, table, connection: channels, link, clock: requests, people, unnamed, announce, told, behind,
-    seated: (group, { v, seats }) => rosters.seated(group, v, seats),
     // A later list may already be read here (or be read by inView above). Preserve only the count for
     // the matching opening, never a live message, a second acknowledgement or a change to the read position.
     listed(rows) {

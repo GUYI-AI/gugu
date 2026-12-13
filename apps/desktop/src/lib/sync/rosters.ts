@@ -157,12 +157,16 @@ export function createRosters(at: {
 
   const stops = [
     table.subscribe((keys) => {
-      const unseen: RosterChange[] = []
+      const unseen: RosterChange[] = [], owing = new Map<string, Roster>()
       for (const key of keys) {
         if (!key.startsWith(PREFIX)) continue
         const chatId = key.slice(PREFIX.length)
+        // A version announced past what is held goes to disk with it (@@@roster-floor): a start does not lower the floor.
+        const held = get(chatId), owed = Number(table.owedVersion(key) ?? -1)
+        if (held && owed > held.v && owed > (held.owed ?? -1)) owing.set(chatId, { ...held, owed })
         if (!looked.has(chatId) && !table.factIsCurrent(key, 0) && !reading.has(chatId)) unseen.push({ chatId, memberId: null, left: false })
       }
+      if (owing.size) at.store(owing)
       if (unseen.length) at.moved(unseen)
       if (looked.size) later()
     }),
@@ -209,7 +213,7 @@ export function createRosters(at: {
      * The newest roster version this account has of the room: held (read, or applied from events) or announced since.
      * Every open of its conversation must answer at least this (@@@roster-delta); it moves with the window closed too.
      */
-    version: (id: string): number => Math.max(get(id)?.v ?? -1, Number(table.owedVersion(rosterKey(id)) ?? -1)),
+    version: (id: string): number => Math.max(get(id)?.v ?? -1, get(id)?.owed ?? -1, Number(table.owedVersion(rosterKey(id)) ?? -1)),
     /** Who sits in it as held, old or not; `null`: I have no seat in it; undefined: never read. */
     get,
     failed: (id: string) => looked.get(id)?.failed === true,

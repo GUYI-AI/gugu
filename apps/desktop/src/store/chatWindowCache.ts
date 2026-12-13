@@ -2,6 +2,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import { ChatHistoryWindow, type HistoryWindow } from './chatHistoryWindow'
 import { trimToMessageWindow } from './chatMessageWindow'
+import { moveSeats, type RosterSeat } from '../lib/sync/rosterSeats'
 
 export type ConversationSnapshot = {
   messageWindow: HistoryWindow
@@ -21,13 +22,27 @@ const NO_SEED = Object.freeze({ memberReadSeqs: Object.freeze({}), memberJoinSeq
 
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
 export class ChatWindowCache extends Map<string, MessageItem[]> {
-  constructor(private readonly accountId: string | null = null, private readonly isGroup: (id: string) => boolean = () => false) { super() }
+  /** `rosterOf`: the roster version a conversation's line has its reads as of (conversationRoster). */
+  constructor(private readonly accountId: string | null = null, private readonly isGroup: (id: string) => boolean = () => false,
+    private readonly rosterOf: (id: string) => number | null = () => null) { super() }
   // Display only. Never feed a prior opening's reads into the new opening's monotone merge.
   private readonly readSeeds = new Map<string, Pick<ConversationSnapshot, 'memberReadSeqs' | 'memberJoinSeqs'>>()
-  clearReadSeeds(): void { this.readSeeds.clear() }
-  /** Its roster moved: a conversation a line reads follows it by its events (@@@roster-delta), any other is unknown now. */
-  forgetReadSeed(chatId: string): void {
-    if (!this.histories.get(chatId)?.stopReading && this.readSeeds.delete(chatId)) this.publish(chatId)
+  /** The roster version a closed window's seed is as of: its line's when it closed. */
+  private readonly seedRosters = new Map<string, number>()
+  clearReadSeeds(): void { this.readSeeds.clear(); this.seedRosters.clear() }
+  /**
+   * A room's roster event (@@@roster-delta). A closed window's seed moves with its seats, so it opens again drawn with who
+   * sits there now (their reads as of the event, never more); one it cannot carry on from (no seats, a skipped version)
+   * leaves it unknown, and it goes. A conversation a line reads follows the event on its own.
+   */
+  rosterSaid(chatId: string, v: number, seats?: readonly RosterSeat[]): void {
+    const seed = this.readSeeds.get(chatId), at = this.seedRosters.get(chatId)
+    if (!seed || this.histories.get(chatId)?.stopReading || (at !== undefined && v <= at)) return
+    const moved = (prev: Record<string, number>, value: (seat: RosterSeat) => number | null) => moveSeats(prev, seats!, this.accountId, seat => seat.left ? null : value(seat))
+    if (seats && at === v - 1) this.readSeeds.set(chatId, { memberReadSeqs: moved(seed.memberReadSeqs, seat => seat.last_read_seq), memberJoinSeqs: moved(seed.memberJoinSeqs, seat => seat.joined_seq) })
+    else this.readSeeds.delete(chatId)
+    this.seedRosters.set(chatId, v)
+    this.publish(chatId)
   }
   private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; receipts: Set<string>; peopleRead: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()
@@ -61,7 +76,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     this.getHistory(chatId)?.reset(chatId)
     for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.reset(chatId)
     this.patchView(chatId, { activeThreadRootId: null, threadMessages: [], loadingThread: false, memberReadSeqs: {} })
-    this.readSeeds.delete(chatId)
+    this.readSeeds.delete(chatId); this.seedRosters.delete(chatId)
     const deleted = super.delete(chatId)
     if (deleted) this.publish(chatId)
     return deleted
@@ -151,9 +166,13 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
       if (listeners.size === 0) {
         this.listeners.delete(chatId)
         const history = this.histories.get(chatId)
+        // The seed keeps the version its reads are as of, to move with the room's roster events while closed: its line's, or
+        // the one it was kept with if this opening's line had not answered (nothing was written to it then).
+        const roster = this.rosterOf(chatId) ?? this.seedRosters.get(chatId) ?? null
         history?.stopReading?.(); history?.window.invalidate(); history?.stop(); this.histories.delete(chatId)
         const rows = this.get(chatId)
-        if (!rows?.length || !this.isGroup(chatId)) this.readSeeds.delete(chatId)
+        if (!rows?.length || !this.isGroup(chatId)) { this.readSeeds.delete(chatId); this.seedRosters.delete(chatId) }
+        else if (roster !== null) this.seedRosters.set(chatId, roster)
         if (rows) super.set(chatId, trimToMessageWindow(rows))
       }
     }

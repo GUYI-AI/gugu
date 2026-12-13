@@ -17,7 +17,8 @@ export type MyList = { rows: ListRow[]; people: Identity[]; unnamed: string[]; a
 
 /** `joined_at`: where the seat stands in the room's order (joined_at, user_id), where the server says it. */
 export type RosterSeat = { user_id: string; role: GroupMemberRole | null; type: string; listen_mode: string | null; joined_at?: string }
-export type Roster = { chat_id: string; v: number; seats: RosterSeat[] }
+/** `owed`: a newer version announced and not read yet, kept on disk so an open after a start still has to reach it. */
+export type Roster = { chat_id: string; v: number; seats: RosterSeat[]; owed?: number }
 /** Whether what is on disk is a roster this build wrote. */
 export const isStoredRoster = (value: unknown): value is Roster => {
   const room = value as Partial<Roster> | null

@@ -755,7 +755,7 @@ describe('打开会话的第一帧', () => {
 
   it.each(['user2', null])('forgets warm group reads on a roster change, window removal and switching account to %s', async id => {
     const { useChatWindowCache } = await import('../../../../apps/desktop/src/store/chatWindowPublication')
-    const { announceRosterChanges } = await import('../../../../apps/desktop/src/lib/rosterChanges')
+    const { announceRoomChange } = await import('../../../../apps/desktop/src/lib/roomChanges')
     const harness = createReactHarness()
     const groups = { current: [{ ...chatA, kind: 'group' as const }] }
     let owner!: ReturnType<typeof useChatWindowCache>['cache']
@@ -774,7 +774,8 @@ describe('打开会话的第一帧', () => {
         expect(before.view('chatA', {}).memberReadSeqs).toEqual({ a1: 3 })
       }
       close()
-      announceRosterChanges('user1', [{ chatId: 'chatA', memberId: null, left: false }])
+      // A roster event its seed cannot carry on from (no version kept here, no seats): unknown now, so it goes.
+      announceRoomChange('user1', 'chatA', 'roster', 1)
       expect(before.view('chatA', {}).memberReadSeqs).toEqual({})
       close()
       before.delete('chatA')
@@ -1334,6 +1335,41 @@ describe('roster deltas keep the rings current with no read', () => {
       await vi.waitFor(() => expect(sharedAccess.read(id).memberReadSeqs).toEqual({ a: 3, b: 3, c: 0 }), WAIT)
       for (const frame of framesOf(id)) expect(frame.memberReadSeqs).not.toEqual({ a: 3, b: 3 }) // the v0 answer never drawn
     } finally { store.resolve(); for (const one of answers) one.resolve({}); unbind(); harness.cleanup(); readSeqs.mockReset() }
+  })
+
+  // mac1: a join and a leave while the window was closed left the reopened window ringless for 2.2 s (its seed was dropped).
+  // Now the seed moves with the room's roster events while closed; only one it cannot carry on from drops it.
+  it.each(['a join and a leave', 'more than 32 seats'])('%s while the window is closed: the reopened window draws right at once, never full early', async mode => {
+    const { deriveReadReceipt, deriveMessageSendState } = await import('@gugu/core/shared/ui/messageState')
+    const { announceRoomChange } = await import('../../../../apps/desktop/src/lib/roomChanges')
+    const id = 'q-warm-seats-' + mode.split(' ')[0]
+    const g = await opened(id, [mine('m2', id, 2), mine('m3', id, 3)], { a: 2, b: 1 })
+    const answer = deferred<Record<string, number>>()
+    try {
+      await act(async () => { select(null) })
+      const seats = mode.startsWith('a join') ? [came('c', 0, 2), gone('b')] : undefined
+      await act(async () => { announceRoomChange('user1', id, 'roster', 1, seats as never) }) // as the head channel says it (listRead)
+      readSeqs.mockReset().mockImplementation(async chatId => chatId === id ? answer.promise : {})
+      joinSeqs.mockReset().mockImplementation((chatId): Record<string, number> => chatId === id ? { c: 2 } : {})
+      rosterV.current = 1
+      frames.length = 0
+      await act(async () => { select(id) })
+      const ring = (frame: Frame, messageId: string) => {
+        const row = frame.messages.find(m => m.id === messageId)
+        if (!row) return 'absent'
+        const facts = { agentIds: new Set<string>(), wakes: new Map(), joins: frame.memberJoinSeqs }
+        const receipt = deriveReadReceipt(row, frame.memberReadSeqs, facts)
+        return receipt?.totalRecipients ? `${receipt.readCount}/${receipt.totalRecipients}${deriveMessageSendState(row, frame.memberReadSeqs, facts) === 'read' ? ' read' : ''}` : 'none'
+      }
+      const before = framesOf(id).filter(frame => frame.messages.some(m => m.id === 'm3')).map(frame => ring(frame, 'm3'))
+      if (mode.startsWith('a join')) {
+        expect(new Set(before)).toEqual(new Set(['0/2'])) // a and c (b left), from the first frame
+        expect(framesOf(id)[0]!.memberReadSeqs).toEqual({ a: 2, c: 0 })
+      }
+      else expect(before.filter(r => r.endsWith('read'))).toEqual([]) // unknown: no ring, and never full
+      await act(async () => { answer.resolve({ a: 3, c: 3 }); await conversationOpened('user1', id) })
+      await vi.waitFor(() => expect(g.ring('m3')).toBe('2/2 read'), WAIT)
+    } finally { answer.resolve({}); g.harness.cleanup(); readSeqs.mockReset() }
   })
 
   it('a window opened again draws its last rings at once, newcomers still out of old messages', async () => {
