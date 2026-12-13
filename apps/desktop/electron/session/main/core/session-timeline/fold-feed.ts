@@ -21,6 +21,7 @@ type Link = { post(message: FoldMessage): void; call(feed: number, call: FeedCal
 export class FoldFeed implements TurnFeed {
   epoch = '';
   storedCount = 0;
+  lostCount = 0;
   agents: readonly AgentState[] = [];
   private ends: readonly (number | null)[] = [];
   private turns = new Map<string, TranscriptTurn>();
@@ -48,6 +49,7 @@ export class FoldFeed implements TurnFeed {
   private apply(push: FeedPush, whole: boolean): void {
     this.epoch = push.epoch;
     this.storedCount = push.storedCount;
+    this.lostCount = push.lostCount;
     this.ends = push.segmentEnds;
     const next = new Map<string, TranscriptTurn>();
     for (const turn of push.turns) next.set(turn.id, turn);

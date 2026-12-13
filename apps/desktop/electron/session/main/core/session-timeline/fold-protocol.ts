@@ -48,6 +48,7 @@ export type FeedPush = {
   change: FoldChange;
   epoch: string;
   storedCount: number;
+  lostCount: number;
   segmentEnds: readonly (number | null)[];
   order: readonly string[];
   turns: readonly TranscriptTurn[];

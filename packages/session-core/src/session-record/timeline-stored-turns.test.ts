@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
 import type { FoldCheckpoint, SessionRecordSource, SessionTimeline, TimelineSegment, TimelineTurnStore } from './index';
-import { createSessionTimeline } from './index';
+import { createSessionTimeline, TurnFold } from './index';
 import { createCodexJsonlSource } from './sources/codex-jsonl';
 import { createGuguJournalSource } from './sources/gugu-journal';
 
@@ -485,7 +485,7 @@ it('a journal turn not read back after a checkpoint leaves that checkpoint the l
 
 // Dot's review of #5519 (P2): a rejected write left its segment held in memory for good, and the segments after it were
 // read back whole all the same.
-it('a store write rejected once is written again; one that keeps failing ends the store, and every turn is still shown', async () => {
+it('a store write rejected once is written again; one that keeps failing ends the store, and the turns held are shown', async () => {
   const { root } = await stage(20);
   const journalRoot = await journalFile(400, (index) => START + 30_000 + index * 2_000);
   const { readCommitted: _whole, ...held } = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [journalRoot] });
@@ -514,11 +514,94 @@ it('a store write rejected once is written again; one that keeps failing ends th
   });
   disposers.push(() => failing.dispose());
   await failing.catchUp();
-  // The fold is read again without the store (`storeFailed`).
-  const fold = (failing as unknown as { feed: { storeFailed: boolean; restarting: unknown } }).feed;
-  await expect.poll(() => fold.storeFailed && fold.restarting === null).toBe(true);
+  // What went to the store is let go (`lostCount`); the turns after it are held, and readers are told the rest is missing.
+  const fold = (failing as unknown as { feed: { storeFailed: boolean; lostCount: number } }).feed;
+  await expect.poll(() => fold.storeFailed).toBe(true);
   expect(await failing.archive!()).toBeNull();
   expect(errors.some((error) => String(error).includes('disk gone'))).toBe(true);
   expect(writing(failing)).toBe(0);
-  expect(await allPages(failing)).toEqual(expected);
+  expect(fold.lostCount).toBeGreaterThan(0);
+  expect(await allPages(failing)).toEqual(expected.slice(fold.lostCount));
+  expect(await failing.getSnapshot({ limit: 5000 })).toMatchObject({ hasOlder: false, olderLost: true });
+});
+
+// A store that keeps failing must not leave the whole session in memory either: past `FAILED_STORE_TURNS` settled turns
+// the oldest are let go unwritten, and a reader reaching back is told that older turns are missing (`olderLost`).
+it('with the store failed, memory keeps the newest turns only, and a reader is told the older ones are missing', async () => {
+  const { root } = await stage(2000);
+  const expected = await allPages(await open(root, {}));
+  expect(expected).toHaveLength(2000);
+  const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+  // What memory holds after every drain (each batch a source sends), the first read included.
+  const drain = (TurnFold.prototype as unknown as { drain(): void }).drain;
+  let most = 0;
+  (TurnFold.prototype as unknown as { drain(): void }).drain = function (this: TurnFold) {
+    drain.call(this);
+    if ((this as unknown as { storeFailed: boolean }).storeFailed) most = Math.max(most, this.tail().length);
+  };
+  disposers.push(() => { (TurnFold.prototype as unknown as { drain(): void }).drain = drain; });
+  const timeline = await createSessionTimeline(source(), {
+    sessionId: 'long', newEpoch: () => 'e', turnStore: { ...memoryStore(), async write() { throw new Error('disk gone'); } },
+    onError: () => {}, reopen: () => ({ source: source(), journal: null }),
+  });
+  disposers.push(() => timeline.dispose());
+  const fold = (timeline as unknown as { feed: { storeFailed: boolean; lostCount: number; tail(): readonly TranscriptTurn[] } }).feed;
+  await expect.poll(() => fold.storeFailed).toBe(true);
+  await timeline.catchUp();
+  // Every turn has settled (the record's last ended): memory holds exactly `FAILED_STORE_TURNS` of them. While the record
+  // was read, never more than those and the record's turn in progress.
+  expect(fold.tail()).toHaveLength(512);
+  expect(most).toBe(512 + 1);
+  expect(fold.lostCount).toBe(2000 - 512);
+
+  // The newest page says more is above; reaching back as far as memory goes says the rest is missing, not absent.
+  const snapshot = await timeline.getSnapshot();
+  expect(snapshot).toMatchObject({ hasOlder: true });
+  expect(snapshot.olderLost).toBeUndefined();
+  const held = await scrolledBack(timeline, 100);
+  expect(held).toEqual(expected.slice(fold.lostCount));
+  const top = await timeline.getOlder({ beforeTurnId: held[0]!.id });
+  expect(top).toEqual({ epoch: 'e', turns: [], hasOlder: false, olderLost: true });
+  expect(await timeline.getSnapshot({ limit: 5000 })).toMatchObject({ hasOlder: false, olderLost: true });
+  expect(await allPages(timeline)).toEqual(expected.slice(fold.lostCount));
+});
+
+// Dot's review of #5519 (P2, second round): a read waiting on segments queued for the store when it failed rejected
+// (`SegmentDropped`, or ENOENT from the store). It ends as any read past them does: the turns held, and `olderLost`.
+it('a read waiting on queued segments when the store fails ends with the turns held and the rest reported missing', async () => {
+  const { root, file } = await stage(100);
+  const store = memoryStore();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let failing = false;
+  const flaky: TimelineTurnStore = { ...store, async write(generation, segment, data) {
+    if (!failing) return store.write(generation, segment, data);
+    await gate;
+    throw new Error('disk gone');
+  } };
+  const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+  const timeline = await createSessionTimeline(source(), {
+    sessionId: 'long', newEpoch: () => 'e', turnStore: flaky, onError: () => {}, reopen: () => ({ source: source(), journal: null }),
+  });
+  disposers.push(() => timeline.dispose());
+  await allPages(timeline);
+  failing = true;
+  await appendFile(file, turnLines(100, 300));
+  await timeline.catchUp();
+  const fold = (timeline as unknown as { feed: { storeFailed: boolean; lostCount: number; writing: Map<number, unknown> } }).feed;
+  expect(fold.writing.size).toBeGreaterThan(1);
+  // Read the queued segments, then let the store fail under the read.
+  const reading = timeline.getSnapshot({ limit: 1000 });
+  const paging = allPages(timeline);
+  release();
+  const snapshot = await reading;
+  await expect(paging).resolves.toBeDefined();
+  expect(fold.storeFailed).toBe(true);
+  const expected = await allPages(await open(root, {}));
+  // Every turn the read returns is the timeline's own, in place; what it could not return it says is missing.
+  const shown = snapshot.turns.map((turn) => turn.id);
+  expect(expected.map((turn) => turn.id).filter((id) => shown.includes(id))).toEqual(shown);
+  const again = await timeline.getSnapshot({ limit: 1000 });
+  expect(again).toMatchObject({ hasOlder: false, olderLost: true });
+  expect(again.turns).toEqual(expected.slice(fold.lostCount));
 });

@@ -427,6 +427,12 @@ export type TimelineSnapshot = {
   turns: TranscriptTurn[];
   settlements: Settlement[];
   hasOlder: boolean;
+  /**
+   * Older turns exist but cannot be read now: the session's store failed and they were let go (`TurnFeed.lostCount`).
+   * With `hasOlder` false, a reader says the history before is missing, not that the session starts here; reopening
+   * the session reads them again.
+   */
+  olderLost?: true;
   /** Shared, name-only action projection used by desktop and mobile surfaces. */
   recentActions?: string[];
   /** Newest known tool-action timestamp, including actions outside the window. */
@@ -521,6 +527,8 @@ export type TimelineOlderResult = {
   turns: TranscriptTurn[];
   /** 这一批之前还有没有更早的。 */
   hasOlder: boolean;
+  /** As `TimelineSnapshot.olderLost`. */
+  olderLost?: true;
 };
 
 /**

@@ -56,6 +56,8 @@ export interface TurnFeed {
   readonly epoch: string;
   /** Merged turns in the store; the tail's first turn has this `seq`. */
   readonly storedCount: number;
+  /** The turns before this `seq` were let go unwritten, the store having failed: they cannot be read. */
+  readonly lostCount: number;
   readonly agents: readonly AgentState[];
   tail(): readonly TranscriptTurn[];
   segment(index: number): Promise<TimelineSegment>;
@@ -405,23 +407,25 @@ class RecordTimeline implements SessionTimeline {
       const stored = this.feed.storedCount;
       let older: TranscriptTurn[] = [];
       let segment = Math.ceil(stored / TIMELINE_SEGMENT_TURNS) - 1;
-      while (this.currentTurns().length + older.length < limit && segment >= 0) {
+      while (this.currentTurns().length + older.length < limit && segment >= this.firstReadable) {
         older = [...await this.storedPage(segment), ...older];
         segment -= 1;
       }
       if (this.epochValue !== epoch || this.feed.storedCount !== stored) continue;
-      return this.snapshotOf([...older, ...this.currentTurns()], limit, segment >= 0);
+      return this.snapshotOf([...older, ...this.currentTurns()], limit, segment >= this.firstReadable);
     }
   }
 
   /** A snapshot of the newest `limit` of `all`, the turns from some stored one on; `storedBefore`: stored turns precede them. */
   private snapshotOf(all: readonly TranscriptTurn[], limit: number, storedBefore: boolean): TimelineSnapshot {
     const turns = limit >= all.length ? [...all] : all.slice(all.length - limit);
+    const hasOlder = turns.length < all.length || storedBefore;
     return {
       cursor: { epoch: this.epochValue, seq: this.seq },
       turns,
       settlements: [...this.settlements.values()],
-      hasOlder: turns.length < all.length || storedBefore,
+      hasOlder,
+      ...this.olderLost(hasOlder),
       ...this.recentActionsSnapshot(),
       queuedPrompts: [...this.queued],
       liveReply: this.liveReply,
@@ -471,11 +475,11 @@ class RecordTimeline implements SessionTimeline {
     let segment = Math.ceil(stored / TIMELINE_SEGMENT_TURNS) - 1;
     if (before < stored) {
       segment = segmentOf(before);
-      turns = (await this.storedPage(segment)).filter((turn) => turn.seq < before);
+      turns = segment >= this.firstReadable ? (await this.storedPage(segment)).filter((turn) => turn.seq < before) : [];
       segment -= 1;
     }
     let found = until === undefined ? -1 : turns.findLastIndex(reached);
-    while (found < 0 && turns.length < limit && segment >= 0) {
+    while (found < 0 && turns.length < limit && segment >= this.firstReadable) {
       const read = await this.storedPage(segment);
       if (until !== undefined) found = read.findLastIndex(reached);
       turns = [...read, ...turns];
@@ -486,14 +490,25 @@ class RecordTimeline implements SessionTimeline {
     turns = turns.filter((turn) => !this.hiddenInsert(turn));
     const page = turns.slice(found >= 0 ? found : Math.max(0, turns.length - limit));
     for (const turn of page) if (turn.seq < this.feed.storedCount) this.knowSeq(turn.id, turn.seq);
-    return { epoch, turns: page, hasOlder: turns.length > page.length || segment >= 0 };
+    const hasOlder = turns.length > page.length || segment >= this.firstReadable;
+    return { epoch, turns: page, hasOlder, ...this.olderLost(hasOlder) };
+  }
+
+  /** The first stored segment that can be read: those before it held only turns let go unwritten (`TurnFeed.lostCount`). */
+  private get firstReadable(): number {
+    return Math.ceil(this.feed.lostCount / TIMELINE_SEGMENT_TURNS);
+  }
+
+  /** Reaching back as far as there is, a reader is told when turns before were let go: the session did not start there. */
+  private olderLost(hasOlder: boolean): { olderLost?: true } {
+    return !hasOlder && this.feed.lostCount > 0 ? { olderLost: true } : {};
   }
 
   /** Every turn, oldest first: the stored ones a segment at a time, then the tail as drawn now. */
   async *pages(options: { slim?: boolean } = {}): AsyncIterable<TranscriptTurn[]> {
     await this.echoesRead;
     const epoch = this.epochValue;
-    for (let segment = 0; segment * TIMELINE_SEGMENT_TURNS < this.feed.storedCount; segment += 1) {
+    for (let segment = this.firstReadable; segment * TIMELINE_SEGMENT_TURNS < this.feed.storedCount; segment += 1) {
       const turns = await this.storedPage(segment, options.slim === true);
       if (this.epochValue !== epoch) throw new Error('The session record was replaced while its turns were read');
       yield turns.filter((turn) => !this.hiddenInsert(turn));
@@ -523,7 +538,7 @@ class RecordTimeline implements SessionTimeline {
     const ends = this.feed.segmentEnds();
     const first = Math.min(...this.undelivered.map((input) => this.placeholderSegment(input, ends) ?? Infinity));
     try {
-      for (let segment = Math.ceil(this.feed.storedCount / TIMELINE_SEGMENT_TURNS) - 1; segment >= first; segment -= 1) await this.storedPage(segment);
+      for (let segment = Math.ceil(this.feed.storedCount / TIMELINE_SEGMENT_TURNS) - 1; segment >= Math.max(first, this.firstReadable); segment -= 1) await this.storedPage(segment);
     } catch (error) { this.deps.onError?.(error); }
   }
 
@@ -536,7 +551,7 @@ class RecordTimeline implements SessionTimeline {
 
   /** The seq of a stored turn found by id, the newest segment first; undefined when no turn has that id. */
   private async storedSeqOf(turnId: string): Promise<number | undefined> {
-    for (let segment = Math.ceil(this.feed.storedCount / TIMELINE_SEGMENT_TURNS) - 1; segment >= 0; segment -= 1) {
+    for (let segment = Math.ceil(this.feed.storedCount / TIMELINE_SEGMENT_TURNS) - 1; segment >= this.firstReadable; segment -= 1) {
       const turn = (await this.storedPage(segment)).find((one) => one.id === turnId);
       if (turn) return turn.seq;
     }

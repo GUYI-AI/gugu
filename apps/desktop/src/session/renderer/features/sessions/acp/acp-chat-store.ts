@@ -167,6 +167,8 @@ export class AcpChatStore {
    * no feed (a runtime view). The bands above the composer read these instead of following the timeline a second time.
    */
   hostSettlements: Readonly<Record<string, Settlement>> | null = null;
+  /** The host let go turns before the oldest held, its store having failed (`TimelineSnapshot.olderLost`). */
+  historyLost = false;
   /**
    * 一轮讲完后的对账撞上断线:那一轮原样留在屏上,等线回来再对一次账(`_refreshHistory`)。true 时消息列表末尾说
    * 「连接断了,连上后补全这一轮」。
@@ -344,6 +346,8 @@ export class AcpChatStore {
       this._seedFromTimeline();
       const settlements = this._history!.state.settlements;
       if (settlements !== this.hostSettlements) runInAction(() => { this.hostSettlements = settlements; });
+      const lost = this._history!.olderLost;
+      if (lost !== this.historyLost) runInAction(() => { this.historyLost = lost; });
     };
     const historyFailed = (error: unknown) => this._toastError('acpFailure.refreshHistory', error);
     this._history = runtimeView ? null : new TimelineFeed(sessionId, machineRegistry.machineOf(sessionId) ?? null, historyChanged, historyFailed);
@@ -366,6 +370,7 @@ export class AcpChatStore {
       modelSettingError: observable,
       historyLoading: observable,
       hostSettlements: observable.ref,
+      historyLost: observable,
       reconcileAwaitingLink: observable,
       _loadError: observable.ref,
       _lifeRetriedVersion: observable,

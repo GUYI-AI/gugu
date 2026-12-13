@@ -129,6 +129,12 @@ const PARKED_TURNS = 16;
 const WRITE_TRIES = 3;
 const READ_BACK_TRIES = 2;
 /**
+ * Settled turns held at most once the store failed (`storeFailed`): past it the oldest are let go unwritten (`lost`),
+ * and readers are told that older turns are missing, not that the session starts there. Memory holds these and the
+ * turns not settled yet (the turn in progress, a last turn the other source may still fill in).
+ */
+const FAILED_STORE_TURNS = 512;
+/**
  * Record entry keys remembered (`seenKeys`), the newest: a source sends an entry again only near where it reads (a row
  * updated at its watermark, a tail read again), never one far behind it.
  */
@@ -188,8 +194,10 @@ export class TurnFold {
   private segments = new Map<number, TimelineSegment>();
   /** A generation a journal turn went into as its skeleton, not read back (`readBack`): no checkpoint names it. */
   private unread: string | null = null;
-  /** The store failed a write for good (`writeSegment`): the fold is read again and holds its turns, as without one. */
+  /** The store failed a write for good (`writeSegment`): what went to it is let go, and few turns are held (`letGoUnwritten`). */
   private storeFailed = false;
+  /** Turns let go unwritten once the store failed (`FAILED_STORE_TURNS`): every turn before this `seq` is gone. */
+  private lost = 0;
   /** Folded without the record its agent has not written yet (`journalPrimary`); `looking`: looking for it again. */
   private recordAbsent = false;
   private looking: Promise<void> | null = null;
@@ -299,6 +307,7 @@ export class TurnFold {
       const record = this.record = fresh.source;
       this.clearRecord();
       this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
+      this.lost = 0;
       this.epochValue = this.stored.generation;
       this.merged = null;
       this.reading = true;
@@ -332,6 +341,9 @@ export class TurnFold {
   /** How many merged turns are in the store: the tail's first turn has this `seq`. */
   get storedCount(): number { return this.stored.count; }
 
+  /** The turns before this `seq` were let go unwritten (`FAILED_STORE_TURNS`): none of them can be read. */
+  get lostCount(): number { return this.lost; }
+
   /** When the turns of each stored segment had last begun (`StoredTurns.ends`). */
   segmentEnds(): readonly (number | null)[] { return this.stored.ends; }
 
@@ -364,6 +376,22 @@ export class TurnFold {
 
   /** Stored segment `index`: still being written, read lately, or read from the store. */
   async segment(index: number): Promise<TimelineSegment> {
+    try {
+      return await this.segmentOrThrow(index);
+    } catch (error) {
+      // The store failed while it was read (`failStore`): what it held is let go, and a read of it ends empty.
+      if (this.lostSegment(index)) return { turns: [], images: [] };
+      throw error;
+    }
+  }
+
+  /** Segment `index` holds no turn that can be read: the store failed, and every turn before `lost` was let go. */
+  private lostSegment(index: number): boolean {
+    return this.storeFailed && index * TIMELINE_SEGMENT_TURNS < this.lost;
+  }
+
+  private async segmentOrThrow(index: number): Promise<TimelineSegment> {
+    if (this.lostSegment(index)) return { turns: [], images: [] };
     const held = this.writing.get(index) ?? this.segments.get(index);
     if (held) return await held;
     const generation = this.stored.generation;
@@ -685,6 +713,7 @@ export class TurnFold {
     if (which === 'record') {
       this.clearRecord();
       this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
+      this.lost = 0;
       this.epochValue = this.stored.generation;
       this.writing = new Map();
       this.segments = new Map();
@@ -744,6 +773,7 @@ export class TurnFold {
       this.journalRevision += 1;
       this.cover = [];
       this.stored = { generation: this.newGeneration(), count: 0, records: 0, ends: [] };
+      this.lost = 0;
       this.epochValue = this.stored.generation;
       this.writing = new Map();
       this.segments = new Map();
@@ -849,7 +879,8 @@ export class TurnFold {
    */
   private drain(): void {
     const store = this.deps.turnStore;
-    if (!store || this.storeFailed || (this.suspended && !this.reading)) return;
+    if (!store || (this.suspended && !this.reading)) return;
+    if (this.storeFailed) { this.letGoUnwritten(); return; }
     this.writeParked(store);
     const { value, tail, lines } = this.fold();
     const start = this.stored.count;
@@ -887,17 +918,7 @@ export class TurnFold {
       ends[index] = parts.reduce<number | null>((latest, { turn }) => { const from = ranFrom(turn); return from === undefined || (latest !== null && latest >= from) ? latest : from; }, ends[index] ?? null);
       first = until;
     }
-    const rows = new Set(leaving.flatMap(({ rows: one }) => one));
-    const stays = new Set(parking.flatMap(({ rows: ids }) => ids));
-    // Record turns a stored journal turn covered (`coveredByStored`) leave with the turns after them.
-    const last = Math.max(-1, ...rows);
-    const left = committed.filter((turn, row) => !stays.has(turn.id) && (rows.has(row) || (row < last && this.coveredByStored(turn))));
-    const leftLines = this.leavingLines(leaving, lines);
-    this.journal = this.journal.filter((one) => !leftLines.has(one));
-    for (const one of leftLines) this.journalKeys.delete(one.key);
-    this.journalRevision += 1;
-    this.cover = [...this.cover, ...[...leftLines].map(({ turn }) => ({ ids: [`turn:${turn.id}`, ...ownIds(turn)], from: ranFrom(turn) ?? null,
-      until: turn.endedAt ?? null }))].slice(-COVER_TURNS);
+    const left = this.leave(leaving, lines, new Set(parking.flatMap(({ rows: ids }) => ids)));
     this.stored = { generation, count: start + cut, records: this.stored.records + left.length, ends };
     this.forgetRecordTurns(left);
     this.park(parking);
@@ -905,8 +926,47 @@ export class TurnFold {
     this.merged = null;
   }
 
-  /** How many merged turns leave now: those settled, and while the record is first read only whole segments of them. */
-  private settled(value: readonly FoldedTurn[], start: number): number {
+  /**
+   * The journal turns and the record's turns that go with `leaving` (but those that `stay`) leave memory; the record's
+   * turns are returned, for the reducer to let go of once the count they go after is set.
+   */
+  private leave(leaving: readonly FoldedTurn[], lines: readonly JournalTurn[], stay: ReadonlySet<string>): TranscriptTurn[] {
+    const committed = this.parser.history;
+    const rows = new Set(leaving.flatMap(({ rows: one }) => one));
+    // Record turns a stored journal turn covered (`coveredByStored`) leave with the turns after them.
+    const last = Math.max(-1, ...rows);
+    const left = committed.filter((turn, row) => !stay.has(turn.id) && (rows.has(row) || (row < last && this.coveredByStored(turn))));
+    const leftLines = this.leavingLines(leaving, lines);
+    this.journal = this.journal.filter((one) => !leftLines.has(one));
+    for (const one of leftLines) this.journalKeys.delete(one.key);
+    this.journalRevision += 1;
+    this.cover = [...this.cover, ...[...leftLines].map(({ turn }) => ({ ids: [`turn:${turn.id}`, ...ownIds(turn)], from: ranFrom(turn) ?? null,
+      until: turn.endedAt ?? null }))].slice(-COVER_TURNS);
+    return left;
+  }
+
+  /**
+   * With the store failed (`storeFailed`), memory holds at most `FAILED_STORE_TURNS` settled turns: the oldest past it
+   * are let go unwritten, and every turn before them is `lost` to readers.
+   */
+  private letGoUnwritten(): void {
+    const { value, lines } = this.fold();
+    const start = this.stored.count;
+    const cut = this.settled(value, start, false) - FAILED_STORE_TURNS;
+    if (cut <= 0) return;
+    const left = this.leave(value.slice(0, cut), lines, new Set());
+    this.sent.forget(left);
+    this.stored = { ...this.stored, count: start + cut, records: this.stored.records + left.length };
+    this.lost = this.stored.count;
+    this.forgetRecordTurns(left);
+    this.merged = null;
+  }
+
+  /**
+   * How many merged turns leave now: those settled, and while the record is first read only whole segments of them
+   * (`whole`: they are written, one write a segment).
+   */
+  private settled(value: readonly FoldedTurn[], start: number, whole = true): number {
     const history = this.parser.history.length;
     let cut = 0;
     while (cut < value.length) {
@@ -916,7 +976,7 @@ export class TurnFold {
       if (cut === value.length - 1 && !this.complete(rows.length > 0, line !== null)) break;
       cut += 1;
     }
-    return this.reading ? Math.floor((start + cut) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS - start : cut;
+    return whole && this.reading ? Math.floor((start + cut) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS - start : cut;
   }
 
   /** The journal turns that leave with `leaving`: those drawn in them, and a copy that stepped aside before the last. */
@@ -1019,8 +1079,8 @@ export class TurnFold {
   /**
    * A segment to the store once it is built, after the writes before it; read from `writing` until it is on disk. A write
    * that fails is tried again; one that still fails ends the store for this fold (`storeFailed`): held, its segments
-   * would stay in memory for good, and a checkpoint could not name them. The fold is read again, its turns held as
-   * without a store, and the last good checkpoint stays.
+   * would stay in memory for good, and a checkpoint could not name them. What went to the store is let go (`lost`), at
+   * most `FAILED_STORE_TURNS` settled turns are held from then on, and the last good checkpoint stays for a reopen.
    */
   private writeSegment(store: TimelineTurnStore, generation: string, index: number, built: Promise<TimelineSegment>, written: () => void): void {
     this.segments.delete(index);
@@ -1039,8 +1099,12 @@ export class TurnFold {
     this.deps.onError?.(error);
     if (this.storeFailed || this.disposed || this.stored.generation !== generation) return;
     this.storeFailed = true;
-    if (this.restarting) this.again = true;
-    else this.restarting = this.refold('source_unreadable');
+    this.lost = this.stored.count;
+    this.writing = new Map();
+    this.segments = new Map();
+    for (const one of this.parked) this.unpark(one);
+    this.parked = [];
+    this.changed({});
   }
 
   /**

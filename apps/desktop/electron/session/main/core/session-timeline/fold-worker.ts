@@ -182,6 +182,7 @@ function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): F
     change: change.left ? { ...change, left: change.left.map((turn) => transportable(turn, fold)) } : change,
     epoch: fold.epoch,
     storedCount: fold.storedCount,
+    lostCount: fold.lostCount,
     segmentEnds: fold.segmentEnds(),
     order,
     turns,
