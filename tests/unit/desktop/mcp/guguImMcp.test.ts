@@ -2786,8 +2786,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
   })
 
-  // A replacement keeps its name, so its type is that name's: deck.pdf put back from a path without a suffix stays a PDF.
-  test('file_put with file: the type is the replaced file\'s name, not the path\'s', async () => {
+  // A replacement keeps its name: deck.pdf put back from a path without a suffix stays a PDF.
+  test('file_put with file: a path without a suffix takes the type of the name the replaced file keeps', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-type-'))
     const export_ = join(dir, 'export')
@@ -3382,9 +3382,9 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(content).toContain('[Kind] image')
     await client.close()
   })
-  // A file's type is its stored name's: a path without the suffix, named clip.mp4 by file_name, is a video, or the
-  // preview cannot play it ("File unavailable right now").
-  test('message_send file_path → file_name 的后缀定类型，不看路径', async () => {
+  // A path without a suffix says nothing of its type: the name it is stored under does. Named 演示.mp4 it is a video, or
+  // the preview cannot play it ("File unavailable right now").
+  test('message_send file_path → 盘上文件名不说类型时，按 file_name 的后缀定', async () => {
     const h = harness(['agent-1'])
     const client = await connect(h.deps)
     const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001',
