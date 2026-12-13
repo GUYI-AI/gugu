@@ -18,7 +18,7 @@ export interface WorkspaceSurfaceWorkspace {
   readonly gitRepository: GitRepositoryStore | null;
 }
 
-export type WorkspacePaneLayout = ReturnType<typeof sessionTabView.createPaneLayoutStore>;
+type WorkspacePaneLayout = ReturnType<typeof sessionTabView.createPaneLayoutStore>;
 
 export interface WorkspaceSurface {
   readonly projectId: string;

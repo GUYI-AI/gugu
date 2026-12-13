@@ -4,14 +4,14 @@ import type { PromptLibraryPrompt } from '@shared/prompt-library';
 
 export { buildIssueContextText } from '@shared/core/issues/issue-context';
 
-export interface IssueContextAction {
+interface IssueContextAction {
   id: string;
   kind: 'linked-issue';
   provider: LinkedIssue['provider'];
   issue: LinkedIssue;
 }
 
-export interface PromptContextAction {
+interface PromptContextAction {
   id: string;
   kind: 'prompt';
   prompt: PromptLibraryPrompt;
