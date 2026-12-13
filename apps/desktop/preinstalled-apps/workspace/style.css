@@ -454,6 +454,7 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
 .search-field > button { flex: none; width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; background: none; display: inline-flex; align-items: center; justify-content: center; color: inherit; }
 .search-field > button[hidden] { display: none; }
 @media (hover: none) and (pointer: coarse) {
+  .sel-bar { inset: auto auto 0 50%; transform: translateX(-50%); }
   .files-toolbar { position: relative; }
   .files-toolbar button, .pick-bar button { min-height: 44px; font-size: var(--em-font-body); }
   .files-toolbar > :is(#search-toggle, #new-doc) { min-height: 44px; }
@@ -474,6 +475,12 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
 /* One row by priority: the way back, the name, Read/Edit and ⋯ keep their room (the name shrinks to an ellipsis, the
    actions never below their own width); who and when give theirs up first, and go when there is no room for them to
    read (their line is also the name's tooltip). */
+/* Keep selection tools in the reader header, not on the phone's native handles. */
+#doc-selection:not([hidden]) ~ :is(.doc-path, .doc-title),
+#doc-selection:not([hidden]) ~ .doc-actions > :not(#more) { display: none; }
+#doc-selection { flex: 1; min-width: 0; }
+#doc-selection .gugu-selection-menu { position: static; width: auto; flex-wrap: nowrap; overflow-x: auto; justify-content: safe center; padding: 0; box-shadow: none; }
+#doc-selection .gugu-selection-menu > button { padding-inline: var(--em-spacing-sm); }
 .doc-head { container: doc-head / inline-size; height: 41px; box-sizing: border-box; flex-wrap: nowrap; padding: 2px 8px; gap: 6px; }
 .doc-actions { flex: 0 1 auto; min-width: auto; flex-wrap: nowrap; gap: 4px; }
 .doc-actions > :not(.doc-info, .status, .peers) { flex: none; }
