@@ -2,6 +2,14 @@ import type { McpServerOwner } from '../../../mcp/session-toggle';
 import type { GuguPermissionMode } from '../../../acp/models/permissions';
 import type { CustomModelEntry, PiCustomModelProvider } from '../../../models/custom-model';
 
+/**
+ * Where a platform session's harness sends its model requests and how it authenticates there.
+ * `credential-proxy`: `baseUrl` is the host's loopback relay and `apiKey` the host secret.
+ * `credential-helper`: `baseUrl` is the gateway, `apiKey` is empty and `apiKeyCommand` prints a fresh ticket
+ * (`{"access_token","expires_in"}`) — the harness runs it before a request once the previous one is due.
+ */
+export type PlatformProvider = { baseUrl: string; apiKey: string; apiKeyCommand?: string };
+
 export type SessionMcpServer =
   | {
       name: string;
@@ -85,7 +93,7 @@ export interface SessionModelCapability {
    * OPENAI_API_KEY, and treating that as a platform token would bill the wrong party
    * and leak a user key into a Gugu-authored provider block.
    */
-  platformProvider?: { baseUrl: string; apiKey: string }
+  platformProvider?: PlatformProvider
   /**
    * Who provides the model, in the name the harness's own UI shows for the provider block Gugu writes.
    *

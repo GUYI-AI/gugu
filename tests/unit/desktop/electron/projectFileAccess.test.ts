@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 const fsHooks = vi.hoisted(() => ({} as {
   link?: (from: string, to: string) => Promise<void>
   rename?: (from: string, to: string) => Promise<void>
+  rm?: typeof import('node:fs/promises').rm
+  platform?: NodeJS.Platform
   listing?: { dir: string; sampled?: Promise<unknown>; release: () => Promise<void> }
 }))
 vi.mock('node:fs/promises', async importOriginal => {
@@ -24,16 +26,22 @@ vi.mock('node:fs/promises', async importOriginal => {
       }
       return entries
     },
-    __actualRename: fs.rename }
+    rm: (...args: Parameters<typeof fs.rm>) => (fsHooks.rm ?? fs.rm)(...args),
+    __actualRename: fs.rename, __actualLink: fs.link, __actualRm: fs.rm }
 })
-import { chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, open, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+vi.mock('node:os', async importOriginal => {
+  const os = await importOriginal<typeof import('node:os')>()
+  return { ...os, platform: () => fsHooks.platform ?? os.platform() }
+})
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFileResolver, FileIntegrityError, FileReadRevokedError, isFileReadRefusal, MissingFileObjectError, type FileMetadata, type FileProviders, type FileRevision } from '../../../../packages/core/src/shared/fileResolver'
 import { copyVerifiedFile } from '../../../../packages/core/src/shared/fileDigest'
 import { createFileChunkCache, createFileSink } from '../../../../apps/desktop/electron/fileSnapshot'
-import { createFileCache, createNodeFileResolver, recordFileOrigin, saveFileHandle, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
+import { createFileCache, createNodeFileResolver, fileOriginPath, localCopy, recordFileOrigin, saveFileHandle, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
+import { acquireStateLock } from '@gugu/core/local/state/fileLocks'
 import { createProjectFileReader, localProjectFileProvider, openProjectFileSource } from '../../../../apps/desktop/electron/projectFileHost'
 import { ownSshFileProvider } from '../../../../apps/desktop/electron/projectFileSsh'
 import { createDesktopFileAccess } from '../../../../apps/desktop/electron/desktopFileAccess'
@@ -41,7 +49,7 @@ import { deviceFile, writeDeviceIdCache } from '@gugu/core/cloud/deviceRuntime'
 import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { findProjectFileByName, readProjectFile, rememberProjectFile } from '../../../../apps/desktop/electron/heldFileRecords'
 
-const { __actualRename: actualRename } = await import('node:fs/promises') as unknown as { __actualRename: (from: string, to: string) => Promise<void> }
+const { __actualRename: actualRename, __actualLink: actualLink, __actualRm: actualRm } = await import('node:fs/promises') as unknown as { __actualLink: typeof import('node:fs/promises').link; __actualRm: typeof rm; __actualRename: (from: string, to: string) => Promise<void> }
 let home: string, root: string, tempRoot: string, env: NodeJS.ProcessEnv
 let accountId: string, revision: FileRevision
 const bytes = Buffer.alloc(700_001, 83)
@@ -430,8 +438,8 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
   })
 })
 beforeEach(async () => {
-  delete fsHooks.link; delete fsHooks.rename; delete fsHooks.listing
-  home = await mkdtemp(join(tmpdir(), 'gugu-project-file-access-'))
+  delete fsHooks.link; delete fsHooks.rename; delete fsHooks.platform; delete fsHooks.rm; delete fsHooks.listing
+  home = await mkdtemp(join(await realpath(tmpdir()), 'gugu-project-file-access-'))
   root = join(home, 'project'); tempRoot = join(home, 'snapshots')
   env = { GUGU_HOME: home }; accountId = 'owner'
   await mkdir(root); await writeFile(join(root, 'file.bin'), bytes)
@@ -441,7 +449,7 @@ beforeEach(async () => {
 afterEach(async () => {
   const path = home
   console.log('Removing own project file fixture:', path)
-  if (!path.startsWith(join(tmpdir(), 'gugu-project-file-access-'))) throw Error('Unexpected fixture path')
+  if (!path.startsWith(join(await realpath(tmpdir()), 'gugu-project-file-access-'))) throw Error('Unexpected fixture path')
   await rm(path, { recursive: true, force: true })
 })
 
@@ -652,7 +660,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(digest(await readFile(again))).toBe(sha)
     expect(network.mock.calls.length).toBe(asks)
   })
-  it('opens a file in its system app as the person\'s own copy in Downloads: reopened as it is, a new revision beside it, never written over', async () => {
+  it('opens a file in its system app as the person\'s own copy in Downloads: reopened as it is, a new revision beside an edited one', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const content = Buffer.alloc(600_001, 3), next = Buffer.alloc(600_001, 4)
     const { access, revisions, reads, read } = cloud({ remote: content, newer: next }), sha = revisions.remote!.sha256!
@@ -680,6 +688,404 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(await readFile(opened.path, 'utf8')).toBe('edited')
     expect((await readdir(dirname(opened.path))).sort()).toEqual(['shown (2).bin', 'shown.bin'])
   })
+  async function reportFixture() {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const older = Buffer.from('original'), newer = Buffer.from('revision'), third = Buffer.from('another')
+    const { access, network } = cloud({ older, newer, third })
+    const folder = join(home, 'Downloads', '咕咕', 'Team')
+    await mkdir(folder, { recursive: true })
+    const nth = (n: number) => join(folder, n === 1 ? 'notes.bin' : 'notes (' + n + ').bin')
+    const browse = (item_id: string) => access.openWith({ item_id }, actor, 'notes.bin', null, 'Team')
+    return { access, browse, older, newer, third, network, nth, target: nth(1) }
+  }
+  it.each(['sent edit', 'identical personal file', 'legacy record', 'different inode'])(
+    'does not treat a %s as permission to overwrite', async scenario => {
+      const { browse, older, target, nth } = await reportFixture()
+      if (scenario === 'identical personal file' || scenario === 'legacy record') await writeFile(target, older)
+      if (scenario === 'legacy record') await recordFileOrigin(home, digest(older), target)
+      expect(await browse('older')).toMatchObject({ path: target })
+      const kept = scenario === 'sent edit' ? Buffer.from('my changes') : older
+      if (scenario === 'sent edit') {
+        await writeFile(target, kept)
+        // Upload records this before it knows whether the upload will succeed.
+        await recordFileOrigin(home, digest(kept), target)
+      }
+      if (scenario === 'different inode') {
+        await writeFile(nth(3), older)
+        await actualRename(nth(3), target)
+      }
+      expect(await browse('newer')).toMatchObject({ path: nth(2) })
+      expect(await readFile(target)).toEqual(kept)
+    },
+  )
+  it('keeps a save to the destination during a download', async () => {
+    const { browse, target, nth, network } = await reportFixture()
+    await browse('older')
+    const fetch = network.getMockImplementation()!
+    network.mockImplementation(async (url, init) => {
+      if (String(url) === 'https://objects.invalid/newer') await writeFile(target, 'saved while downloading')
+      return fetch(url, init)
+    })
+    expect(await browse('newer')).toMatchObject({ path: nth(2) })
+    expect(await readFile(target, 'utf8')).toBe('saved while downloading')
+  })
+  it('cannot replace a numbered file created just before publication', async () => {
+    const { browse, target, nth } = await reportFixture()
+    await writeFile(target, 'mine')
+    const arrive = async (to: string) => { if (to === nth(2)) await writeFile(to, 'arrived') }
+    fsHooks.rename = async (from, to) => { await arrive(to); await actualRename(from, to) }
+    fsHooks.link = async (from, to) => { await arrive(to); await actualLink(from, to) }
+    expect(await browse('newer')).toMatchObject({ path: nth(3) })
+    expect(await readFile(nth(2), 'utf8')).toBe('arrived')
+  })
+  it.each([false, true])('checks what was actually moved and protects a new arrival on restore (%s)', async arrived => {
+    const { browse, target, nth, older, newer } = await reportFixture()
+    await browse('older')
+    fsHooks.rename = async (from, to) => {
+      if (from === target) await writeFile(target, 'last save')
+      await actualRename(from, to)
+      if (from === target && arrived) await writeFile(target, 'arrived')
+    }
+    expect(await browse('newer')).toMatchObject({ path: nth(arrived ? 3 : 2) })
+    expect(await readFile(target, 'utf8')).toBe(arrived ? 'arrived' : 'last save')
+    expect(await readFile(nth(arrived ? 2 : 1), 'utf8')).toBe('last save')
+    expect(await readFile(nth(arrived ? 3 : 2))).toEqual(newer)
+    if (arrived) expect(await fileOriginPath(home, digest(older))).toBeNull()
+    else expect(await browse('older')).toMatchObject({ path: target, saved: false })
+  })
+  it('does not overwrite a different file that takes the old name during publication', async () => {
+    const { browse, target, nth, older, newer } = await reportFixture()
+    await browse('older')
+    fsHooks.rename = async (from, to) => {
+      await actualRename(from, to)
+      if (from === target) await writeFile(target, 'arrived')
+    }
+    expect(await browse('newer')).toMatchObject({ path: nth(3) })
+    expect(await readFile(target, 'utf8')).toBe('arrived')
+    expect(await readFile(nth(2))).toEqual(older)
+    expect(await readFile(nth(3))).toEqual(newer)
+  })
+  it('reports the retained original if both publication and restoration fail', async () => {
+    const { browse, target, older } = await reportFixture()
+    await browse('older')
+    let moved = ''
+    fsHooks.rename = async (from, to) => {
+      await actualRename(from, to)
+      if (from === target) moved = to
+    }
+    fsHooks.link = async (from, to) => {
+      if (to === target) throw new Error('folder unavailable')
+      await actualLink(from, to)
+    }
+    await expect(browse('newer')).rejects.toThrow('previous file preserved at')
+    expect(await readFile(moved)).toEqual(older)
+  })
+  it('dispatches each revision before staged cleanup can admit a second open', async () => {
+    const { access, target } = await reportFixture()
+    const seen: string[] = []
+    const launch = async (item_id: string) => {
+      const handoff = vi.fn(async (path: string) => { seen.push(await readFile(path, 'utf8')) })
+      const result = await access.openWith({ item_id }, actor, 'notes.bin', null, 'Team', undefined, handoff)
+      if ('status' in result) throw new Error(result.status)
+      // Older hosts handed off only after openWith returned and staging was removed.
+      if (!handoff.mock.calls.length) await handoff(result.path)
+    }
+    let overlap = false
+    fsHooks.rm = async (path, options) => {
+      if (!overlap && typeof path === 'string' && dirname(path) === dirname(target) && path.endsWith('.part')) {
+        overlap = true
+        await launch('newer')
+      }
+      await actualRm(path, options)
+    }
+    await launch('older')
+    expect(overlap).toBe(true)
+    expect(seen).toEqual(['original', 'revision'])
+  })
+  it.each([false, true])('awaits system handoff inside the publication lock (reopen: %s)', async reopen => {
+    const { access, browse, target } = await reportFixture()
+    if (reopen) await browse('older')
+    const launch = vi.fn(async (path: string) => {
+      expect(path).toBe(target)
+      let acquired = false
+      void acquireStateLock(dirname(dirname(path)), 'observe handoff').then(release => { acquired = true; return release() })
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(acquired).toBe(false)
+      throw new Error('application declined')
+    })
+    await expect(access.openWith({ item_id: 'older' }, actor, 'notes.bin', null, 'Team', undefined, launch)).rejects.toThrow('application declined')
+    expect(launch).toHaveBeenCalledExactlyOnceWith(target)
+    expect(await browse('newer')).toMatchObject({ path: target })
+  })
+  it('keeps the old inode reachable if its last writer saves during escrow cleanup', async () => {
+    const { browse, target, newer } = await reportFixture()
+    await browse('older')
+    const editor = await open(target, 'r+')
+    let edited = false
+    try {
+      fsHooks.rm = async (path, options) => {
+        if (typeof path === 'string' && path.includes('.open-') && path.endsWith('original')) {
+          await editor.writeFile('saved after check')
+          edited = true
+        }
+        await actualRm(path, options)
+      }
+      expect(await browse('newer')).toMatchObject({ path: target })
+    } finally { await editor.close() }
+    expect(edited).toBe(true)
+    expect(await readFile(target)).toEqual(newer)
+    expect(await readFile(join(dirname(dirname(target)), 'Previous versions', 'notes.bin'), 'utf8')).toBe('saved after check')
+  })
+  it('retains both an occupied recovery name and writes through the old handle after handoff', async () => {
+    const { browse, target, newer } = await reportFixture()
+    const recovery = join(dirname(dirname(target)), 'Previous versions')
+    await mkdir(recovery)
+    await writeFile(join(recovery, 'notes.bin'), 'mine')
+    await browse('older')
+    const editor = await open(target, 'r+')
+    try {
+      expect(await browse('newer')).toMatchObject({ path: target })
+      await editor.writeFile('after handoff')
+    } finally { await editor.close() }
+    expect(await readFile(join(recovery, 'notes.bin'), 'utf8')).toBe('mine')
+    expect(await readFile(join(recovery, 'notes (2).bin'), 'utf8')).toBe('after handoff')
+    expect(await readFile(target)).toEqual(newer)
+  })
+  it.each([true, false])('reserves the actual recovery name before replacing a revision (access denied: %s)', async denied => {
+    const { access, browse, target, older, newer, nth } = await reportFixture()
+    const recovery = join(dirname(dirname(target)), 'Previous versions')
+    await mkdir(recovery)
+    await writeFile(join(recovery, 'notes.bin'), 'mine')
+    await browse('older')
+    const inode = (await stat(target)).ino
+    const backup = join(recovery, 'notes (2).bin')
+    const events: string[] = []
+    fsHooks.link = async (from, to) => {
+      if (to === backup) {
+        events.push('reserve')
+        if (denied) throw Object.assign(new Error('read-only recovery'), { code: 'EACCES' })
+      }
+      await actualLink(from, to)
+    }
+    fsHooks.rename = async (from, to) => {
+      if (from === target) events.push('move')
+      await actualRename(from, to)
+    }
+    const launch = vi.fn(async (path: string) => { expect(await readFile(path)).toEqual(newer) })
+    const dest = denied ? nth(2) : target
+    expect(await access.openWith({ item_id: 'newer' }, actor, 'notes.bin', null, 'Team', undefined, launch)).toMatchObject({ path: dest, saved: true })
+    expect(launch).toHaveBeenCalledExactlyOnceWith(dest)
+    expect(events).toEqual(denied ? ['reserve'] : ['reserve', 'move'])
+    const kept = denied ? target : backup
+    expect((await stat(kept)).ino).toBe(inode)
+    expect(await readFile(kept)).toEqual(older)
+    expect(await readFile(join(recovery, 'notes.bin'), 'utf8')).toBe('mine')
+    const pair = ['notes (2).bin', 'notes.bin']
+    expect((await readdir(recovery)).sort()).toEqual(denied ? ['notes.bin'] : pair)
+    expect((await readdir(dirname(target))).sort()).toEqual(denied ? pair : ['notes.bin'])
+    if (denied) expect(await browse('older')).toMatchObject({ path: target, saved: false })
+    expect(await browse('newer')).toMatchObject({ path: dest, saved: false })
+  })
+  it.each(['free', 'reclaimed', 'locked'])('keeps a concurrent save at the recovery name after a failed move (%s)', async scenario => {
+    const { access, browse, target, older, newer, nth } = await reportFixture()
+    await browse('older')
+    const original = (await stat(target)).ino
+    const recovery = join(dirname(dirname(target)), 'Previous versions')
+    const reserved = join(recovery, 'notes.bin'), incoming = join(home, 'pending-save')
+    await writeFile(incoming, 'other editor')
+    const saved = (await stat(incoming)).ino
+    const busy = Object.assign(new Error('busy'), { code: 'EBUSY' })
+    // Save at the last instant before either form of cleanup touches the public name.
+    fsHooks.rm = async (path, options) => {
+      if (path === reserved) await actualRename(incoming, reserved)
+      await actualRm(path, options)
+    }
+    fsHooks.rename = async (from, to) => {
+      if (from === target) throw busy
+      if (from === reserved) {
+        await actualRename(incoming, reserved)
+        if (scenario === 'locked') throw busy
+      }
+      await actualRename(from, to)
+      if (from === reserved && scenario === 'reclaimed') await writeFile(reserved, 'second save', { flag: 'wx' })
+    }
+    const launch = vi.fn(async (path: string) => { expect(await readFile(path)).toEqual(newer) })
+    expect(await access.openWith({ item_id: 'newer' }, actor, 'notes.bin', null, 'Team', undefined, launch)).toMatchObject({ path: nth(2), saved: true })
+    expect(launch).toHaveBeenCalledExactlyOnceWith(nth(2))
+    expect((await stat(target)).ino).toBe(original)
+    expect(await readFile(target)).toEqual(older)
+    expect((await readdir(dirname(target))).sort()).toEqual(['notes (2).bin', 'notes.bin'])
+    const kept = scenario === 'reclaimed' ? join(recovery, 'notes (2).bin') : reserved
+    expect(await readFile(kept, 'utf8')).toBe('other editor')
+    expect((await stat(kept)).ino).toBe(saved)
+    if (scenario === 'reclaimed') expect(await readFile(reserved, 'utf8')).toBe('second save')
+  })
+  it('saves alongside when the recovery location is occupied by a file', async () => {
+    const { browse, target, older, newer, nth } = await reportFixture()
+    const obstacle = join(dirname(dirname(target)), 'Previous versions')
+    await writeFile(obstacle, 'mine')
+    await browse('older')
+    expect(await browse('newer')).toMatchObject({ path: nth(2) })
+    expect(await readFile(target)).toEqual(older)
+    expect(await readFile(nth(2))).toEqual(newer)
+    expect(await readFile(obstacle, 'utf8')).toBe('mine')
+  })
+  it('does not lose another upload of the same bytes during origin removal', async () => {
+    const { browse, older, target } = await reportFixture()
+    const sha = digest(older), upload = join(home, 'other.bin')
+    await browse('older')
+    await writeFile(upload, older)
+    let rebound = false
+    fsHooks.rm = async (path, options) => {
+      if (path === join(home, 'file-origins', sha) || path === join(home, 'file-opened-paths', sha)) {
+        await recordFileOrigin(home, sha, upload)
+        rebound = true
+      }
+      await actualRm(path, options)
+    }
+    expect(await browse('newer')).toMatchObject({ path: target })
+    expect(rebound).toBe(true)
+    expect(await fileOriginPath(home, sha)).toBe(upload)
+    expect((await localCopy(home, sha, true))?.path).toBe(upload)
+  })
+  it('preserves an edit through an outstanding handle during bookkeeping', async () => {
+    const { browse, target, newer, nth } = await reportFixture()
+    await browse('older')
+    const editor = await open(target, 'r+')
+    try {
+      fsHooks.rename = async (from, to) => {
+        if (to === join(home, 'file-opened-paths', digest(newer))) await editor.writeFile('late edit')
+        await actualRename(from, to)
+      }
+      expect(await browse('newer')).toMatchObject({ path: target })
+      expect(await readFile(target)).toEqual(newer)
+      expect(await readFile(nth(2), 'utf8')).toBe('late edit')
+    } finally { await editor.close() }
+  })
+  it.each(['new origin', 'old origin', 'write receipt'])('does not reopen the wrong revision on failure of %s', async fault => {
+    const { browse, target, older, newer } = await reportFixture()
+    await browse('older')
+    const failure = new Error('registry unavailable')
+    fsHooks.rename = async (from, to) => {
+      if (fault === 'new origin' && to === join(home, 'file-opened-paths', digest(newer))) throw failure
+      if (fault === 'write receipt' && dirname(to) === join(home, 'file-opened')) throw failure
+      await actualRename(from, to)
+    }
+    fsHooks.rm = async (path, options) => {
+      if (fault === 'old origin' && path === join(home, 'file-opened-paths', digest(older))) throw failure
+      await actualRm(path, options)
+    }
+    await expect(browse('newer')).rejects.toThrow('registry unavailable')
+    delete fsHooks.rename; delete fsHooks.rm
+    const files = await readdir(dirname(target))
+    expect(await Promise.all(files.map(name => readFile(join(dirname(target), name), 'utf8')))).toContain('original')
+    const reopened = await browse('older')
+    if ('status' in reopened) throw new Error(reopened.status)
+    expect(await readFile(reopened.path)).toEqual(older)
+  })
+  it('keeps just the winning revision at a shared path across concurrent opens', async () => {
+    const { browse, target, older, newer, third } = await reportFixture()
+    await browse('older')
+    await Promise.all([browse('newer'), browse('third')])
+    const final = digest(await readFile(target))
+    expect([digest(newer), digest(third)]).toContain(final)
+    for (const sha of [older, newer, third].map(digest)) {
+      expect(await fileOriginPath(home, sha)).toBe(final === sha ? target : null)
+    }
+  })
+  it('uses a separate exclusive save on a volume without hard links', async () => {
+    const { browse, target, older, newer, nth } = await reportFixture()
+    await browse('older')
+    fsHooks.platform = 'win32'
+    fsHooks.link = async (from, to) => {
+      if (dirname(to).startsWith(dirname(target))) throw Object.assign(new Error('unsupported'), { code: 'ENOTSUP' })
+      await actualLink(from, to)
+    }
+    expect(await browse('newer')).toMatchObject({ path: nth(2) })
+    expect(await readFile(target)).toEqual(older)
+    expect(await readFile(nth(2))).toEqual(newer)
+  })
+  it('replaces an unedited copy with the revision opened; an edited copy or a file of the person\'s own keeps its name', async () => {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const { access, revisions } = cloud({ remote: Buffer.alloc(1000, 3), newer: Buffer.alloc(1000, 4), fresh: Buffer.alloc(1000, 5) })
+    const at = async (item: string) => {
+      const opened = await access.openWith({ item_id: item }, actor, 'report.bin', null, 'Team')
+      if ('status' in opened) throw new Error(opened.status)
+      return opened.path
+    }
+    const folder = join(home, 'Downloads', '咕咕', 'Team'), report = join(folder, 'report.bin')
+    // Not edited: a newer revision is written over it, in the same place; the earlier one opened again comes back there.
+    expect(await at('remote')).toBe(report)
+    expect(await at('newer')).toBe(report)
+    expect(digest(await readFile(report))).toBe(revisions.newer!.sha256)
+    expect(await at('remote')).toBe(report)
+    expect(digest(await readFile(report))).toBe(revisions.remote!.sha256)
+    expect(await readdir(folder)).toEqual(['report.bin'])
+    // Edited: kept as it is; the other revision goes beside it.
+    await writeFile(report, 'edited')
+    expect(await at('newer')).toBe(join(folder, 'report (2).bin'))
+    expect(await readFile(report, 'utf8')).toBe('edited')
+    expect(await at('remote')).toBe(report)
+    expect(await readFile(report, 'utf8')).toBe('edited')
+    // A file of the person's own under that name (no open wrote it) is never written over.
+    const own = join(folder, 'notes.bin')
+    await writeFile(own, 'mine')
+    const opened = await access.openWith({ item_id: 'fresh' }, actor, 'notes.bin', null, 'Team')
+    if ('status' in opened) throw new Error(opened.status)
+    expect(opened.path).toBe(join(folder, 'notes (2).bin'))
+    expect(await readFile(own, 'utf8')).toBe('mine')
+  })
+  it.each(['EBUSY', 'EPERM', 'EACCES'])('opens a new revision beside an unchanged copy whose replacement returns %s on Windows', async code => {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const older = Buffer.alloc(1000, 3), newer = Buffer.alloc(1000, 4)
+    const { access } = cloud({ older, newer })
+    const browse = (item_id: string) => access.openWith({ item_id }, actor, 'report.docx', null, 'Team')
+    const folder = join(home, 'Downloads', '咕咕', 'Team')
+    const target = join(folder, 'report.docx'), occupied = join(folder, 'report (2).docx'), alternate = join(folder, 'report (3).docx')
+    expect(await browse('older')).toMatchObject({ saved: true, path: target })
+    await writeFile(occupied, 'unrelated file')
+
+    // Reads remain possible; only replacing the old destination is denied, as with a handle without delete sharing.
+    fsHooks.platform = 'win32'
+    const attempted = vi.fn(async (path: string, dest: string) => {
+      expect(path).toBe(target)
+      expect(await readFile(path)).toEqual(older)
+      throw Object.assign(new Error('rename denied'), { code, syscall: 'rename', path, dest })
+    })
+    fsHooks.rename = (from, to) => from === target ? attempted(from, to) : actualRename(from, to)
+    expect(await browse('newer')).toMatchObject({ saved: true, path: alternate })
+    expect(attempted).toHaveBeenCalledTimes(1)
+    expect(await readdir(join(dirname(folder), 'Previous versions'))).toEqual([])
+    expect(await readFile(target)).toEqual(older)
+    expect(await readFile(occupied, 'utf8')).toBe('unrelated file')
+    expect(await readFile(alternate)).toEqual(newer)
+    expect((await readdir(folder)).sort()).toEqual(['report (2).docx', 'report (3).docx', 'report.docx'])
+    expect(await browse('older')).toMatchObject({ saved: false, path: target })
+    expect(await browse('newer')).toMatchObject({ saved: false, path: alternate })
+  })
+  it.each([['ENOSPC', true], ['EACCES', false], ['EACCES', true]] as const)(
+    'leaves %s as the original error without making a numbered copy (existing destination: %s)', async (code, hasOld) => {
+      await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+      const older = Buffer.alloc(1000, 3), newer = Buffer.alloc(1000, 4)
+      const { access } = cloud({ older, newer })
+      const browse = (item_id: string) => access.openWith({ item_id }, actor, 'report.docx', null, 'Team')
+      const folder = join(home, 'Downloads', '咕咕', 'Team'), target = join(folder, 'report.docx')
+      if (hasOld) expect(await browse('older')).toMatchObject({ saved: true, path: target })
+      else await mkdir(folder, { recursive: true })
+      fsHooks.platform = 'win32'
+      const original = Object.assign(new Error('rename denied'), { code, syscall: 'rename', dest: target })
+      const denied = vi.fn(async (path: string) => {
+        if (path === target) throw original
+        throw new Error('folder refused a new name too')
+      })
+      fsHooks.rename = (from, to) => from === target ? denied(from) : actualRename(from, to)
+      fsHooks.link = (from, to) => dirname(to) === folder ? denied(to) : actualLink(from, to)
+      await expect(browse('newer')).rejects.toBe(original)
+      if (code === 'ENOSPC' || !hasOld) expect(denied).toHaveBeenCalledTimes(1)
+      expect(await readdir(folder)).toEqual(hasOld ? ['report.docx'] : [])
+      if (hasOld) expect(await readFile(target)).toEqual(older)
+    },
+  )
   it('opens a file this machine sent as a copy, leaving the original as the person keeps it', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const content = Buffer.alloc(1000, 6), original = join(home, 'mine.bin')

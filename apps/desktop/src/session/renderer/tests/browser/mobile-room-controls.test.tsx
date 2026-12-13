@@ -67,9 +67,9 @@ it('marks a topic that calls you in red and other unread with the grey dot, then
  const panel=sheet()!
  const button=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')!
  await waitForEntranceSettled(panel)
- // The shared menu, from its button: 300 wide, 6 px above it, no title, close button or search for two topics.
+ // The shared menu, from its button: 300 wide, 8 px above it, no title, close button or search for two topics.
  expect(panel.getBoundingClientRect().width).toBe(300)
- expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
+ expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(8,0)
  expect(panel.getBoundingClientRect().left).toBeCloseTo(button.getBoundingClientRect().left,0)
  expect(panel.querySelector('h2, input, [aria-label="关闭"]')).toBeNull()
  expect(panel.textContent).not.toContain('›')
@@ -90,7 +90,7 @@ it('opens the existing profile card for another person’s Agent without enterin
  const button=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-agents"]')!
  await waitForEntranceSettled(panel, { subtree: true })
  expect(panel.getBoundingClientRect().width).toBe(300)
- expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(6,0)
+ expect(button.getBoundingClientRect().top-panel.getBoundingClientRect().bottom).toBeCloseTo(8,0)
  expect(panel.querySelector('[data-testid="phone-room-agent"]')!.lastElementChild!.tagName.toLowerCase()).not.toBe('svg')
  await page.getByTestId('phone-room-agent').click()
  await until('existing profile card',()=>!!document.querySelector('[data-profile-member-id="peer-agent"]'))
@@ -98,7 +98,7 @@ it('opens the existing profile card for another person’s Agent without enterin
 })
 
 it('keeps the short Topics trigger and does not toggle the current topic closed when selected again',async()=>{
- await mount('dark','ready',topics[0]);await expect.element(page.getByTestId('phone-room-topics')).toHaveTextContent('话题')
+ await mount('dark','ready',topics[0]);await expect.element(page.getByTestId('phone-room-topics')).toHaveAccessibleName('话题')
  await page.getByTestId('phone-room-topics').click();await until('rows',()=>!!topicRow('topic-0'));await userEvent.click(topicRow('topic-0'))
  expect(onPick).not.toHaveBeenCalled();await until('sheet closes',()=>sheet()===null)
  // Inside a topic the menu starts with the way back to the group.
@@ -131,7 +131,7 @@ it('closes a retained room sheet when the host switches to another topic',async(
  showTopicExternally?.(topics[1]!)
  await until('external topic is active',()=>document.querySelector('[data-testid="phone-room-topics"]')?.getAttribute('data-active')==='true')
  await until('sheet closes',()=>sheet()===null)
- await expect.element(page.getByTestId('phone-room-topics')).toHaveTextContent('话题')
+ await expect.element(page.getByTestId('phone-room-topics')).toHaveAccessibleName('话题')
  await page.getByTestId('phone-room-topics').click();await until('rows',()=>!!topicRow('topic-1'))
  expect(topicRow('topic-1').getAttribute('aria-checked')).toBe('true')
 })
@@ -139,10 +139,12 @@ it('closes a retained room sheet when the host switches to another topic',async(
 it.each([['zh-CN','话题','智能体'],['en-US','Topics','Agents']] as const)('%s: a long topic name is cut inside the menu and does not widen the trigger',async(locale,label,agents)=>{
  await mount('dark','ready',topics[1],locale)
  const trigger=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')!
- expect(trigger.textContent).toBe(label)
+ // The trigger is its icon; its name is the label.
+ expect(trigger.textContent).toBe('')
+ expect(trigger.getAttribute('aria-label')).toBe(label)
  expect(trigger.getAttribute('aria-haspopup')).toBe('menu')
  expect(trigger.getAttribute('aria-expanded')).toBe('false')
- expect(trigger.querySelectorAll('svg')).toHaveLength(1)
+ expect(trigger.querySelectorAll('svg')).toHaveLength(2)
  await expect.element(page.getByRole('button',{name:agents,exact:true})).toBeVisible()
  const box=trigger.getBoundingClientRect(),icon=trigger.querySelector('svg')!.getBoundingClientRect()
  await page.elementLocator(trigger).click({position:{x:icon.left+icon.width/2-box.left,y:icon.top+icon.height/2-box.top}})

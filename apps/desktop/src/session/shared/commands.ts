@@ -47,11 +47,11 @@ function defineCommands<const T extends Record<string, Omit<CommandDef, 'id'>>>(
 
 export const COMMANDS = defineCommands({
   'app.focusNextPane': {
-    label: 'Focus Next Pane', description: 'Move forward through messages, topics, agents and open panes',
+    label: 'Focus Next Pane', description: 'Move right through the conversation list, My agents, topics and open panes',
     category: 'View', defaultHotkey: 'Mod+]', aliases: ['F6'], hideFromPalette: true, ignoreInputs: false,
   },
   'app.focusPreviousPane': {
-    label: 'Focus Previous Pane', description: 'Move backward through messages, topics, agents and open panes',
+    label: 'Focus Previous Pane', description: 'Move left through open panes, topics, My agents and the conversation list',
     category: 'View', defaultHotkey: 'Mod+[', aliases: ['Shift+F6'], hideFromPalette: true, ignoreInputs: false,
   },
   'app.settings': {

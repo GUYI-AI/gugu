@@ -163,6 +163,8 @@ it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right whil
   files.set(incomingSticker.id, staticImage)
   if (width < 500) harness.container.setAttribute('data-phone-shell', '')
   await renderWithAppProviders(harness, <>
+    <div id="sent-fluent"><MessageBubble msg={message({ id: 'own-fluent', is_mine: true, content: '😀' })} {...props} /></div>
+    <div id="sent-text"><MessageBubble msg={message({ id: 'own-text', is_mine: true, content: 'Good morning' })} {...props} /></div>
     <div id="sent-emoji"><MessageBubble msg={ownEmoji} sendState="sending" {...props} /></div>
     <div id="sent-sticker"><MessageBubble msg={ownSticker} showReadReceipt readReceiptRead={1} readReceiptTotal={2} {...props} /></div>
     <div id="received-emoji"><MessageBubble msg={{ ...ownEmoji, id: 'incoming-emoji', is_mine: false, sender_user_id: 'peer' }} {...props} /></div>
@@ -184,6 +186,13 @@ it.each([1100, 390])('aligns sent emoji and sticker timestamps on the right whil
   const sticker = geometry('sent-sticker')
   const emojiContent = harness.container.querySelector('#sent-emoji .gg-message-single-emoji')!
   const stickerContent = harness.container.querySelector('#sent-sticker ' + image)!
+  const fluent = harness.container.querySelector('#sent-fluent [data-fluent-size="large"]')!
+  await until('the standalone emoji is ready', () => !!fluent.querySelector('img[data-ready]'))
+  expect(Math.abs(geometry('sent-fluent').text.right - fluent.getBoundingClientRect().right)).toBeLessThanOrEqual(1)
+  const words = harness.container.querySelector<HTMLElement>('#sent-text ' + bubble)!
+  const inline = words.querySelector('[data-message-time][data-inline]')!
+  const contentRight = words.getBoundingClientRect().right - parseFloat(getComputedStyle(words).paddingRight)
+  expect(Math.abs(inline.getBoundingClientRect().right - contentRight)).toBeLessThanOrEqual(1)
   expect(Math.abs(emoji.text.right - emojiContent.getBoundingClientRect().right)).toBeLessThanOrEqual(1)
   expect(Math.abs(sticker.text.right - stickerContent.getBoundingClientRect().right)).toBeLessThanOrEqual(1)
   for (const row of ['received-emoji', 'received-sticker']) {

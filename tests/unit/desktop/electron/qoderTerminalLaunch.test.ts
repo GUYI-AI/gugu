@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createEmdashPtySessionpageHook, createSessionpagePtyHook } from '../../../../apps/desktop/electron/sessionpage-pty-start'
 import { applyPlatformToPtyLaunch, createSessionpagePlatformHooks } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-hooks'
-import { heldPlatformModelForSession, releasePlatformModelForSession, sweepStalePlatformSettingsFiles } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model'
+import { heldPlatformModelForSession, releasePlatformModelForSession, resetPlatformRelayPersistenceForTest, sweepStalePlatformSettingsFiles } from '../../../../apps/desktop/electron/sessionpage/sessionpage-platform-model'
 import { writeCapabilityLoadReport } from '../../../../apps/desktop/electron/capability-report-store'
 
 const sessionId = 'qoder-test'
@@ -39,6 +39,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await releasePlatformModelForSession(sessionId)
+  resetPlatformRelayPersistenceForTest()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
   await rm(home, { recursive: true, force: true })
@@ -62,6 +63,20 @@ function settingsPath(args: string[] | undefined) {
   expect(args?.filter(arg => arg === '--settings').length).toBe(1)
   return args![args!.indexOf('--settings') + 1]!
 }
+async function checkRelayDocument(file: string, launch: unknown) {
+  const document = JSON.parse(await readFile(file, 'utf8'))
+  expect(Object.keys(document)).toEqual(['modelConfigs'])
+  const { apiKey, ...entry } = document.modelConfigs.customModels[0]
+  const relay = heldPlatformModelForSession(sessionId)!.platformProvider!
+  expect(/^http:\/\/127\.0\.0\.1:\d+\/gugu-platform-relay\/[a-f0-9-]+\/v1$/.test(relay.baseUrl)).toBe(true)
+  expect(Boolean(apiKey) && apiKey !== ticket && apiKey === relay.apiKey).toBe(true)
+  expect(JSON.stringify(document).includes(ticket)).toBe(false)
+  expect(JSON.stringify(launch).includes(apiKey)).toBe(false)
+  expect(entry).toEqual({
+    key: 'gugu/test-model', displayName: 'test-model', provider: 'gugu', model: 'test-model',
+    baseURL: relay.baseUrl, format: 'openai', maxInputTokens: 65_536,
+  })
+}
 it('Qoder desktop: keeps the selector but not the relay credential through both host merges', async () => {
   const launch = await fixture().desktop()
   expect(launch?.env?.QODER_MODEL).toBe('gugu/test-model')
@@ -70,16 +85,10 @@ it('Qoder desktop: keeps the selector but not the relay credential through both 
 })
 it('Qoder desktop: removes the actual private settings document on normal release', async () => {
   const { desktop, hooks } = fixture()
-  const file = settingsPath((await desktop())?.args)
+  const launch = await desktop()
+  const file = settingsPath(launch?.args)
   if (process.platform !== 'win32') expect((await stat(file)).mode & 0o777).toBe(0o600)
-  const document = JSON.parse(await readFile(file, 'utf8'))
-  expect(Object.keys(document)).toEqual(['modelConfigs'])
-  const { apiKey, ...entry } = document.modelConfigs.customModels[0]
-  expect(apiKey === ticket).toBe(true)
-  expect(entry).toEqual({
-    key: 'gugu/test-model', displayName: 'test-model', provider: 'gugu', model: 'test-model',
-    baseURL: 'https://relay.invalid/v1', format: 'openai', maxInputTokens: 65_536,
-  })
+  await checkRelayDocument(file, launch)
   await hooks.release(sessionId)
   await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
 })
@@ -121,7 +130,7 @@ it('Qoder headless: carries the same owned document, selector and unmodified use
   expect(launch?.args[0]).toBe('--resume')
   expect(launch?.env.QODER_MODEL).toBe('gugu/test-model')
   expect(JSON.stringify(launch).includes(ticket)).toBe(false)
-  expect(JSON.parse(await readFile(file, 'utf8')).modelConfigs.customModels[0].apiKey === ticket).toBe(true)
+  await checkRelayDocument(file, launch)
   await hooks.release(sessionId)
   await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
 })

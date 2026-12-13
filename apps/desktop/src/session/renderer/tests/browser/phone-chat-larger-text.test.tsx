@@ -43,7 +43,7 @@ it.each([1, 1.25, 1.5, 2])('at %sx system text nothing in the phone chat is cut 
     {HOOKS.map(name => <MessageBubble key={name} msg={message({ id: name, is_mine: false, sender_user_id: null as unknown as string, content: 'Done.', via_webhook: 'hook', via_webhook_name: name })}
       compactMobile isGroup onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />)}
     <ChatBottomDock reserve={false} running above={<RunningTokenBar previewChatId={null} tokens={[{ id: 'lead', name: LEAD, avatarUrl: null, avatarSeed: 'lead', stateKey: 'running', toolCount: 0, lastActiveAt: null }]} />}>
-      <ChatMessageComposer chatId={`text-${scale}`} currentUserId="owner" signedPhoneGroup isGroupChat groupMembers={[{ id: 'lead', name: LEAD, type: 'agent' }]} groupAgents={[]} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+      <ChatMessageComposer chatId={`text-${scale}`} currentUserId="owner" isGroupChat groupMembers={[{ id: 'lead', name: LEAD, type: 'agent' }]} groupAgents={[]} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
     </ChatBottomDock>
   </LocalizationProvider></ThemeProvider>)
   await until('the composer', () => !!harness.container.querySelector('[contenteditable]'))
@@ -79,7 +79,7 @@ it.each([1, 1.25])('at %sx a long name stays on the screen: in the @ list, in th
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
     <SystemMessageNotice onOpenTopic={() => {}} message={message({ id: 'topic', content_type: 'system', client_message_id: 'topic-opened:t', content: `Alex 开了话题:${LONG}` })} />
     <ChatBottomDock reserve={false}>
-      <ChatMessageComposer chatId={`long-${scale}`} currentUserId="owner" signedPhoneGroup isGroupChat groupMembers={[{ id: 'lead', name: LONG, type: 'agent', ownerDisplayName: 'Sam' }, { id: 'kim', name: 'Kim', type: 'human' }]} groupAgents={[]} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+      <ChatMessageComposer chatId={`long-${scale}`} currentUserId="owner" isGroupChat groupMembers={[{ id: 'lead', name: LONG, type: 'agent', ownerDisplayName: 'Sam' }, { id: 'kim', name: 'Kim', type: 'human' }]} groupAgents={[]} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
     </ChatBottomDock>
   </LocalizationProvider></ThemeProvider>)
   await until('the composer', () => !!harness.container.querySelector('[contenteditable]'))
@@ -137,7 +137,7 @@ it.each([
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end'
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
     <ChatBottomDock reserve={false} running above={<RunningTokenBar previewChatId={null} tokens={[{ id: 'queue', name: queued, avatarUrl: null, avatarSeed: 'queue', stateKey: 'running', toolCount: 0, lastActiveAt: null }]} />}>
-      <ChatMessageComposer chatId={label} currentUserId="owner" signedPhoneGroup={width === 375} isGroupChat groupMembers={[{ id: 'lead', name, type: 'agent', ownerDisplayName: owner }]} groupAgents={[]} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
+      <ChatMessageComposer chatId={label} currentUserId="owner" isGroupChat groupMembers={[{ id: 'lead', name, type: 'agent', ownerDisplayName: owner }]} groupAgents={[]} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
     </ChatBottomDock>
   </LocalizationProvider></ThemeProvider>)
   const editor = harness.container.querySelector<HTMLElement>('[contenteditable]')!

@@ -2228,12 +2228,12 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
   // Owner 11-16 (msg:db712725): a reply in a group addresses the replied message's author, as in a DM; `to_user_ids: []`
   // addresses no one and is stored as {}, apart from "not given" (NULL); a reply to the agent's own message never
   // addresses the agent itself.
-  const groupReply = async (sourceSender: string, extra: Record<string, unknown> = {}) => {
+  const groupReply = async (sourceSender: string, extra: Record<string, unknown> = {}, kind: 'group' | 'topic' = 'group') => {
     const h = harness(['agent-1', 'owner-1'])
     replyHistory(h, [{ id: 'source-message', sender_user_id: sourceSender, is_whisper: false }])
     const restRpc = h.deps.restRpc
     h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => (
-      name === 'chat_facts' ? [{ id: '00000000-0000-4000-8000-000000000001', kind: 'group', source_chat_id: null, group_prompt: null }] : restRpc(name, body, profile)
+      name === 'chat_facts' ? [{ id: '00000000-0000-4000-8000-000000000001', kind, source_chat_id: kind === 'topic' ? 'source-group' : null, group_prompt: null }] : restRpc(name, body, profile)
     )
     const client = await connect(h.deps)
     const result = await client.callTool({
@@ -2243,6 +2243,17 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await client.close()
     return { result, inserts: h.calls.inserts }
   }
+  test.each([
+    { label: 'omitted', sender: 'owner-1', args: {}, expected: ['owner-1'] },
+    { label: 'explicitly empty', sender: 'owner-1', args: { to_user_ids: [] }, expected: [] },
+    { label: 'named other', sender: 'peer-1', args: { to_user_ids: ['user:owner-1'] }, expected: ['owner-1'] },
+    { label: 'own post', sender: 'agent-1', args: {}, expected: null },
+  ])('topic reply: $label recipients', async ({ sender, args, expected }) => {
+    const { result, inserts } = await groupReply(sender, args, 'topic')
+    expect(result.isError).not.toBe(true)
+    expect(inserts).toHaveLength(1)
+    expect(inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: expected })
+  })
   test('group reply with only reply_to_message_id addresses the replied message\'s author', async () => {
     const { result, inserts } = await groupReply('owner-1')
     expect(result.isError).not.toBe(true)
@@ -4421,10 +4432,13 @@ describe('message_send whisper (#6835)', () => {
   })
 
   test.each([
-    { sender_user_id: 'alice', to_user_ids: ['agent-1'] },
-    { sender_user_id: 'agent-1', to_user_ids: ['alice'] },
-  ])('inherits the private pair for $sender_user_id → $to_user_ids without requiring recipients', async (pair) => {
+    { kind: 'group', sender_user_id: 'alice', to_user_ids: ['agent-1'] },
+    { kind: 'group', sender_user_id: 'agent-1', to_user_ids: ['alice'] },
+    { kind: 'topic', sender_user_id: 'alice', to_user_ids: ['agent-1'] },
+    { kind: 'topic', sender_user_id: 'agent-1', to_user_ids: ['alice'] },
+  ])('inherits the private pair for $sender_user_id → $to_user_ids in a $kind without requiring recipients', async ({ kind, ...pair }) => {
     const h = harness(['agent-1', 'alice', 'bob'])
+    asChat(h, kind)
     replyHistory(h, [{ id: 'm1', ...pair, is_whisper: true }])
     const restGet = vi.fn(h.deps.restGet)
     h.deps.restGet = restGet
@@ -4434,6 +4448,42 @@ describe('message_send whisper (#6835)', () => {
     expect(h.calls.rpcs).toContainEqual(['messages_by_id_as', expect.objectContaining({ p_as: 'agent-1', p_id: 'm1', p_chat_id: '00000000-0000-4000-8000-000000000001' })])
     expect(restGet.mock.calls.some(([path]) => path.startsWith('messages?id=eq.m1'))).toBe(false)
   })
+
+  test('switching a public topic reply to private does not invent a recipient', async () => {
+    const h = harness(['agent-1', 'alice'])
+    asChat(h, 'topic')
+    replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', is_whisper: false }])
+    const refusal = 'A whisper goes to exactly one person: to_user_ids holds 0 recipients'
+    const insert = h.deps.restInsert
+    h.deps.restInsert = async (table, row) => {
+      if (row.is_whisper && row.to_user_ids === null) throw new Error(`INSERT messages → 400 ${JSON.stringify({ code: '23514', message: refusal })}`)
+      return insert(table, row)
+    }
+    const result = await send(h, { reply_to_message_id: 'msg:m1', whisper: true })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain(refusal)
+    expect(h.calls.inserts).toEqual([])
+  })
+
+  test('publishing a private topic reply does not add a named call', async () => {
+    const h = harness(['agent-1', 'alice'])
+    asChat(h, 'topic')
+    replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: ['agent-1'], is_whisper: true }])
+    const result = await send(h, { reply_to_message_id: 'msg:m1', whisper: false })
+    expect(result.isError).not.toBe(true)
+    expect(h.calls.inserts[0][1]).toMatchObject({ reply_to_message_id: 'm1', to_user_ids: null })
+    expect(h.calls.inserts[0][1]).not.toHaveProperty('is_whisper')
+  })
+
+  test('publishing a private topic reply with a file does not add a named call', async () => {
+    const h = harness(['agent-1', 'alice'])
+    asChat(h, 'topic')
+    replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: ['agent-1'], is_whisper: true }])
+    const result = await send(h, { reply_to_message_id: 'msg:m1', whisper: false, file: `gugu-file://${W_FILE}` })
+    expect(result.isError).not.toBe(true)
+    expect(h.shareBodies).toMatchObject([{ reply_to_message_id: 'm1', to_user_ids: [] }])
+  })
+
   test('only whisper:false makes a reply to a whisper public', async () => {
     const h = harness(['agent-1', 'alice'])
     replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: ['agent-1'], is_whisper: true }])

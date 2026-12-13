@@ -108,7 +108,7 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
 
   // @@@4467 任务结束的**第二条腿**:PTY 会话归 SessionMount 自己 destroyAll,ACP 会话活在 ACP worker 里,
   // 只认它自己的 stopSession —— 而平台令牌的结清正挂在那个 stop 上(runtime 停记录 → 通知宿主 release →
-  // 删 0600 settings 文档 + 清续期定时器)。少这条腿,归档在用户眼里结束了,凭证还留在盘上。
+  // 删 0600 settings 文档 + 清在途请求的保活定时器)。少这条腿,归档在用户眼里结束了,凭证还留在盘上。
   // 由组合根接线(与 setEmdashPlatform* 那批同形):session-main 的中心件不该静态引 ACP host 的模块级 scope。
   // ⚠️ worker 没起就什么都不做:那意味着一条 ACP 会话都不存在,把它叫醒等于收尾自己制造出要收的东西。
   setSessionAcpSessionStopper(async ({ sessionId }, mode) => {

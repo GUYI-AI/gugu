@@ -139,8 +139,8 @@ export function TerminalModelMenu({
   const efforts = useMemo(() => effortsFor(selectedOptionId), [effortsFor, selectedOptionId]);
   // 档名走词表 —— 插件那份是硬编码中文,原样摆出来英文壳里就漏中文(见 effort-options.ts)。
   const effortOptions = useMemo(
-    () => localizeEffortOptions(efforts?.options ?? null, translate),
-    [efforts, translate]
+    () => localizeEffortOptions(efforts?.options ?? null, translate, providerId),
+    [efforts, translate, providerId]
   );
 
   const modelItems = useMemo<ComposerModelItem[]>(
@@ -278,7 +278,7 @@ export function TerminalModelMenu({
         selectedModel={selectedOptionId}
         modelUnknown={options === undefined || !platformCatalog.known}
         onModelChange={handleModelChange}
-        effortOptionsForModel={id => localizeEffortOptions(effortsFor(id)?.options ?? null, translate)}
+        effortOptionsForModel={id => localizeEffortOptions(effortsFor(id)?.options ?? null, translate, providerId)}
         registerOpenCommand={registerComposerModelCommand}
         openRequest={menuRequests - menuRequestsAtMount.current}
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
