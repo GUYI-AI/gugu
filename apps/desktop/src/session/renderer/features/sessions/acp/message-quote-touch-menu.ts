@@ -15,9 +15,9 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
     return isDom(target, 'Node') && !text.contains(target) && !held?.closest('a,button,input,textarea,[contenteditable],img');
   });
   const context = (event: MouseEvent) => {
-    // Android may deliver its contextmenu before our hold timer. Claim a padding or file
-    // hold once; a hold starting in the text still belongs to native selection.
-    if (!gesture.claim()) return;
+    // Android's own contextmenu for a padding or file hold (before or after our timer) is the hold's, once; a hold
+    // starting in the text still belongs to native selection, and a keyboard's menu is its own (any key ends the hold).
+    if (!gesture.claim(event.target)) return;
     event.preventDefault(); event.stopImmediatePropagation();
   };
   const hosts = files ? [bubble, files] : [bubble];
@@ -33,6 +33,7 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
     host.addEventListener('touchend', gesture.touchEnd, { passive: false });
   }
   bubble.ownerDocument.addEventListener('scroll', gesture.clear, true);
+  bubble.ownerDocument.addEventListener('keydown', gesture.cancel, true);
   return () => {
     gesture.clear();
     for (const host of hosts) {
@@ -46,5 +47,6 @@ export function bindMessageQuoteTouchMenu(bubble: HTMLElement, text: HTMLElement
       host.removeEventListener('touchend', gesture.touchEnd);
     }
     bubble.ownerDocument.removeEventListener('scroll', gesture.clear, true);
+    bubble.ownerDocument.removeEventListener('keydown', gesture.cancel, true);
   };
 }

@@ -1,3 +1,4 @@
+import { isDom } from '@shared/dom-realm'
 import { stillHolding } from '@/lib/held-touch'
 
 const LONG_PRESS_MS = 500
@@ -12,25 +13,35 @@ const LONG_PRESS_MOVE_CANCEL_PX = 10
  * One gesture for every long press: React rows take it through `useLongPress`, a task's message card (drawn outside
  * React) binds its listeners itself. `starts` says whether a press on this target is a long press at all.
  */
+/** The contextmenu was for what was held: Android aims its own at what the finger pressed (or inside it). */
+function onHeld(held: EventTarget | null, target: EventTarget | null): boolean {
+  return isDom(held, 'Node') && isDom(target, 'Node') && held.contains(target)
+}
+
 export function longPressGesture(onLongPress: (at: { x: number; y: number }) => void, starts: (target: EventTarget | null) => boolean = () => true) {
   let timer: ReturnType<typeof setTimeout> | null = null
   let start: { x: number; y: number; pointerId: number } | null = null
   let touchId: number | undefined
+  let held: EventTarget | null = null
+  // The lift after a hold makes no click.
   let fired = false
+  // @@@hold-claim: a hold that fired is owed Android's one contextmenu for it, before or after the lift. Only that one:
+  // on what was held, used once, and gone with the next press, a key (a keyboard's own menu) or a cancel.
+  let owed = false
   const clear = () => {
     if (timer !== null) clearTimeout(timer)
     timer = null
     start = null
   }
-  // @@@hold-claim: a hold that fired owns Android's contextmenu for it, whenever it comes (before or after the lift),
-  // until another press begins or the hold is cancelled; then nothing of it is left to claim.
   const end = () => {
     clear()
     fired = false
+    owed = false
   }
   const fire = (at: { x: number; y: number }) => {
     clear()
     fired = true
+    owed = true
     navigator.vibrate?.(10)
     onLongPress(at)
   }
@@ -38,6 +49,7 @@ export function longPressGesture(onLongPress: (at: { x: number; y: number }) => 
     down(event: Pick<PointerEvent, 'pointerType' | 'pointerId' | 'clientX' | 'clientY' | 'target'>) {
       end()
       touchId = undefined
+      held = event.target
       if (event.pointerType !== 'touch' || !starts(event.target)) return
       const at = { x: event.clientX, y: event.clientY }
       start = { ...at, pointerId: event.pointerId }
@@ -46,9 +58,9 @@ export function longPressGesture(onLongPress: (at: { x: number; y: number }) => 
     move(event: Pick<PointerEvent, 'clientX' | 'clientY'>) {
       if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= LONG_PRESS_MOVE_CANCEL_PX) end()
     },
-    /** The finger lifted or left: no hold to time any more (one that fired still owns its contextmenu). */
+    /** The finger lifted or left: no hold to time any more (one that fired is still owed its contextmenu). */
     clear,
-    /** The system took the touch back (pointercancel, touchcancel): the hold is gone. */
+    /** The system took the touch back, or a key was pressed: nothing of the hold is left. */
     cancel: end,
     click(event: Pick<MouseEvent, 'detail'> & Partial<Pick<PointerEvent, 'pointerId'>>) {
       if (event.detail > 0 && event.pointerId !== undefined && event.pointerId === start?.pointerId) clear()
@@ -57,13 +69,15 @@ export function longPressGesture(onLongPress: (at: { x: number; y: number }) => 
     touchEnd(event: TouchEvent) {
       if (stillHolding(event, touchId)) return
       clear()
-      if (fired) event.preventDefault()
+      if (fired) { fired = false; event.preventDefault() }
     },
-    /** Android's own contextmenu for this hold: before the timer, the hold fires now; after it, it was this hold's, once. */
-    claim(): boolean {
-      if (fired) return true
+    /** A contextmenu on `target`: Android's own for this hold — before the timer, the hold fires now; after it, once. */
+    claim(target: EventTarget | null): boolean {
+      if (!onHeld(held, target)) return false
+      if (owed) { owed = false; return true }
       if (!start) return false
       fire(start)
+      owed = false
       return true
     },
   }

@@ -64,7 +64,8 @@ for (const target of ['shared', 'padding']) {
       box.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [ending === 'second' ? b : a], targetTouches: active, touches: active }));
       vi.advanceTimersByTime(501);
       expect(open).toHaveBeenCalledTimes(expected);
-      if (expected) expect(open).toHaveBeenCalledWith({ x: 8, y: 0 });
+      // Where the hold began; the task card's binding is also told what was held.
+      if (expected) expect(open.mock.calls[0]![0]).toEqual({ x: 8, y: 0 });
     } finally {
       unbind?.();
       root.unmount();

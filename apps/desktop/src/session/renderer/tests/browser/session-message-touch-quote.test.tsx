@@ -218,6 +218,28 @@ it("opens a held upload once when Android sends its contextmenu after the lift",
   } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
 });
 
+it.each(['keyboard on the held file', 'any request elsewhere'] as const)('opens a later menu after a held upload was closed: %s', async later => {
+  const capture = vi.fn();
+  window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
+  try {
+    const { chip, menuEvent } = await heldUpload();
+    expect(capture).toHaveBeenCalledOnce();
+    touch(chip, 'pointerup');
+    chip.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true }));
+    if (later === 'keyboard on the held file') {
+      // Escape closes the menu; the menu key asks again, with no pointer.
+      chip.ownerDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      chip.ownerDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true }));
+      menuEvent();
+    } else {
+      // Nothing pressed in between (an assistive request): a menu for another target is its own.
+      const bubble = chip.ownerDocument.querySelector<HTMLElement>('[data-user-card="source"]')!;
+      bubble.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    }
+    expect(capture).toHaveBeenCalledTimes(2);
+  } finally { window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture); }
+});
+
 it('opens a right press after a held upload was cancelled', async () => {
   const capture = vi.fn();
   window.addEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);

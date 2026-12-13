@@ -35,12 +35,13 @@ it('is no long press for a mouse, a moved finger, or a target it does not start 
 it("claims Android's own contextmenu for the hold it is timing, once, and drops the lift's click", () => {
   const open = vi.fn()
   const gesture = longPressGesture(open)
-  expect(gesture.claim()).toBe(false)
+  expect(gesture.claim(document.body)).toBe(false)
   gesture.down(touch())
-  expect(gesture.claim()).toBe(true)
+  expect(gesture.claim(document.body)).toBe(true)
   expect(open).toHaveBeenCalledTimes(1)
   vi.advanceTimersByTime(600)
-  expect(gesture.claim()).toBe(true)
+  // That was the hold's one contextmenu: another is someone else's.
+  expect(gesture.claim(document.body)).toBe(false)
   expect(open).toHaveBeenCalledTimes(1)
   const lift = { changedTouches: [{ identifier: 1 }], targetTouches: [], preventDefault: vi.fn() } as unknown as TouchEvent
   gesture.touchStart({ changedTouches: [{ identifier: 1 }] } as unknown as TouchEvent)
@@ -48,16 +49,29 @@ it("claims Android's own contextmenu for the hold it is timing, once, and drops 
   expect(lift.preventDefault).toHaveBeenCalled()
 })
 
-// @@@hold-claim: a fired hold owns Android's contextmenu for it, before or after the lift, and nothing after it ends.
-it("keeps a fired hold's claim after the lift: Android's late contextmenu opens nothing more", () => {
+// @@@hold-claim: a fired hold is owed Android's one contextmenu for it, before or after the lift, on what was held.
+it("keeps a fired hold's claim after the lift: Android's late contextmenu opens nothing more, once", () => {
   const open = vi.fn()
   const gesture = longPressGesture(open)
   gesture.down(touch())
   vi.advanceTimersByTime(500)
   gesture.clear() // pointerup
   gesture.touchEnd({ changedTouches: [], targetTouches: [], preventDefault: vi.fn() } as unknown as TouchEvent)
-  expect(gesture.claim()).toBe(true)
+  expect(gesture.claim(document.body)).toBe(true)
+  expect(gesture.claim(document.body)).toBe(false)
   expect(open).toHaveBeenCalledTimes(1)
+})
+
+it('claims only a contextmenu on what was held', () => {
+  const held = document.body.appendChild(document.createElement('button'))
+  const inside = held.appendChild(document.createElement('span'))
+  const other = document.body.appendChild(document.createElement('a'))
+  const gesture = longPressGesture(vi.fn())
+  gesture.down(touch(10, 20, held))
+  vi.advanceTimersByTime(500)
+  expect(gesture.claim(other)).toBe(false)
+  expect(gesture.claim(inside)).toBe(true)
+  held.remove(); other.remove()
 })
 
 it('leaves nothing to claim once another press begins', () => {
@@ -66,7 +80,7 @@ it('leaves nothing to claim once another press begins', () => {
   gesture.down(touch())
   vi.advanceTimersByTime(500)
   gesture.down({ ...touch(), pointerType: 'mouse' }) // a right press of its own
-  expect(gesture.claim()).toBe(false)
+  expect(gesture.claim(document.body)).toBe(false)
   expect(open).toHaveBeenCalledTimes(1)
 })
 
@@ -75,6 +89,6 @@ it('leaves nothing to claim once a fired hold is cancelled', () => {
   const gesture = longPressGesture(open)
   gesture.down(touch())
   vi.advanceTimersByTime(500)
-  gesture.cancel()
-  expect(gesture.claim()).toBe(false)
+  gesture.cancel() // pointercancel, touchcancel, or a key
+  expect(gesture.claim(document.body)).toBe(false)
 })
