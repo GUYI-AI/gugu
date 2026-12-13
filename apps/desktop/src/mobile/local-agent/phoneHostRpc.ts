@@ -70,14 +70,17 @@ export async function invokePhoneHost<T>(deviceId: string, channel: string, args
 
 /**
  * This phone's own host, when `deviceId` is it: the device RPC that a session-host window and its calls take there, over
- * the native plugin (`host_call` into the phone runtime's session host, its pushes back as `hostFrame`), ❌ a round trip
- * through the cloud to itself. Null for any other device.
+ * the native plugin (a host call into its session host, the Android runtime's or the iOS host's, its pushes back as
+ * `hostFrame`), ❌ a round trip through the cloud to itself. Null for any other device.
  */
 export function localPhoneHostRoute(deviceId: string): Pick<DeviceRpcDeps, 'call' | 'subscribe' | 'waitForTunnel'> | null {
   const ownerId = getRendererSession()?.user.id
-  if (!ownerId || !phoneAgentAvailable() || thisPhoneDeviceId(ownerId) !== deviceId) return null
+  if (!ownerId) return null
+  // The iOS host's route when it is the host of `deviceId`; else the Android one when this phone is.
+  const ios = bindIOSLocalHostRoute(ownerId, deviceId)
+  if (!ios && (!phoneAgentAvailable() || thisPhoneDeviceId(ownerId) !== deviceId)) return null
   const call = (async (_deviceId: string, type: string, payload: unknown, options?: { timeoutMs?: number; signal?: AbortSignal }) =>
-    await localCall(ownerId, deviceId, crypto.randomUUID(), type, [payload], options?.timeoutMs, options?.signal)) as DeviceRpcDeps['call']
+    await localCall(ownerId, deviceId, crypto.randomUUID(), type, [payload], options?.timeoutMs, options?.signal, ...(ios ? [ios] : []))) as DeviceRpcDeps['call']
   const subscribe: DeviceRpcDeps['subscribe'] = (_deviceId, listener) => {
     const heard = (frame: { ownerId: string; payload: unknown }) => { if (frame.ownerId === ownerId) listener(frame.payload) }
     hostFrameListeners.add(heard)
