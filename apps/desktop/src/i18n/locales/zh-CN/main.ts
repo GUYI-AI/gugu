@@ -471,7 +471,7 @@ export default {
       "welcome": "在 {{machine}} 上新建智能体",
       "placeholder": "输入任务内容",
       "project": "文件夹",
-      "harness": "Harness",
+      "harness": "引擎",
       "model": "模型",
       "permission": {
         "plan": { "name": "只出方案", "desc": "仅生成方案，不执行工具" },
@@ -483,7 +483,7 @@ export default {
       },
       "effort": "推理档",
       "permissionLabel": "权限档",
-      "lastUsedDropped": "上次使用的{{items}}在此机器上不可用，已恢复默认。",
+      "lastUsedDropped": "所选设备无法使用上次的{{items}}，已恢复默认。",
       "lastUsedJoiner": "、",
       "modelDefault": "默认",
       "modelDefaultHint": "未指定时使用该 harness 的默认模型",
@@ -506,7 +506,7 @@ export default {
       },
       "blocked": {
         "loading": "正在读取此机器上的文件夹…",
-        "no_usable_harness": "此机器上没有可用的 harness。",
+        "no_usable_harness": "所选设备上没有可用的引擎。",
         "pick_harness": "请先选择可用的 harness。"
       },
       "creating": "正在该设备上创建智能体",
