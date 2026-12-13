@@ -135,6 +135,8 @@ describe('consumed first-unread entry', () => {
       const row = firstUnread()?.getBoundingClientRect(), bounds = view.scroller()?.getBoundingClientRect()
       return !!row && !!bounds && row.bottom > bounds.top && row.top < bounds.bottom
     })
+    // Seen is what was painted (@@@row-placement): let a frame draw it before later rows move it away.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     await act(async () => { view.history.update(rowsBetween(301, 360)) })
     await until('later rows have moved the already-seen target above the viewport', () => {
       const row = firstUnread()?.getBoundingClientRect(), bounds = view.scroller()?.getBoundingClientRect()

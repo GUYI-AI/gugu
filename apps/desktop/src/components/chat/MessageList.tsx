@@ -33,7 +33,7 @@ import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { TopicAnchorCard } from './TopicAnchorCard'
 import { shouldShowTimeDivider } from './messageRowTime'
 import { visibleReplyQuoteIds } from './replyQuoteVisibility'
-import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
+import { MESSAGE_SEEN_THRESHOLDS, messageSeen, observeSeenArea } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
 import { useLongPress } from '@/hooks/useLongPress'
 import { collapseSendGroups, albumMemberPosition, newestDelivered, sameAlbums } from './messageAlbum'
@@ -301,13 +301,14 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       report()
       return () => { seenRows.delete(id) }
     }
-    // Measured against the message scroller, so "fills the view" means the chat column, not the window.
-    const observer = new IntersectionObserver((entries) => {
+    // Measured against what the message scroller shows (@@@seen-inset), so "fills the view" means the chat column, not the
+    // window, and a row behind the composer is not read.
+    const observer = observeSeenArea(node.closest<HTMLElement>('[data-unread-stream-surface]'), (entries) => {
       if (entries.some(messageSeen)) {
         seenRows.set(id, report)
         report()
       } else seenRows.delete(id)
-    }, { root: node.closest<HTMLElement>('[data-unread-stream-surface]'), threshold: [...MESSAGE_SEEN_THRESHOLDS] })
+    }, [...MESSAGE_SEEN_THRESHOLDS])
     observer.observe(node)
     return () => { observer.disconnect(); seenRows.delete(id) }
   }, [handlers, id, reported, seenRows])
@@ -436,10 +437,12 @@ const UNREAD_ABOVE_PLACE: CSSProperties = { position: 'absolute', top: 'var(--sp
 
 /**
  * The 「↑ New messages」 pill (@@@6530) and its ×. While calls are left (`mentions`) it says how many and which way the
- * next is, and each press goes to the next; then it is the plain pill again, shown while the first unread is above.
+ * next is, and each press goes to the next; then it is the plain pill again, shown while the first unread is above. Until
+ * the server answers how many there are, neither.
  */
 function UnreadAbovePill({ unreadAbove, shown, mentions }: { unreadAbove: UnreadAbove | null | undefined; shown: boolean; mentions: MentionPill | null | undefined }) {
   const { t } = useTranslation('messaging')
+  if (mentions?.count === null) return null
   const pill = mentions
     ? { label: t(mentions.below ? 'chatArea.unreadMentionsBelow' : 'chatArea.unreadMentionsAbove', { count: mentions.count }), calls: 0,
         onJump: mentions.onJump, onDismiss: mentions.onDismiss, busy: mentions.busy }
@@ -524,9 +527,14 @@ export function MessageList({
     scrollerRef?.(element)
   }, [scrollerRef])
   const rowIds = useMemo(() => rows.map((row) => row.message.id), [rows])
-  // A list hidden while it waits for its landing is not on screen, though its rows still intersect the scroller.
+  // A list waiting for its landing is not landed: its rows report no reads, though they still intersect the scroller.
   const landedRef = useRef(false)
   landedRef.current = initialTopMostItemIndex !== null
+  // It waits hidden for its first landing (a saved place still loading, #6595). Once drawn, it stays drawn while a reveal
+  // waits for its message: the rows on screen stay until the window that holds it lands, with no blank frame between.
+  const drawnScopeRef = useRef<string | null>(null)
+  const hidden = initialTopMostItemIndex === null && drawnScopeRef.current !== scope
+  if (!hidden) drawnScopeRef.current = scope
   // Rows call the latest handlers through these stable ones: a parent's fresh closure must not re-render every row.
   const latest = useRef(rowProps)
   latest.current = rowProps
@@ -598,7 +606,7 @@ export function MessageList({
     } else if (rows.length > 0 && rows[0].message.seq > unreadAbove.messageSeq) unreadAt = -1
   }
   const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
-  const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex])
+  const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: hidden ? 'hidden' : undefined }), [style, hidden])
   return (
     <RowStoreContext.Provider value={rowStore}>
     <MessageAlbumContext.Provider value={albums}>

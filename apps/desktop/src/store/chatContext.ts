@@ -11,7 +11,7 @@ import type { AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import type { ThreadScope } from './threadScope'
 import type { AccountImRepository } from '../lib/imRepository'
 import type { Identity, Profile } from '../lib/displayIdentity'
-import type { CapturedUnreadEntry } from '../lib/chatUnreadLocator'
+import type { CapturedUnreadEntry, ConversationOpening } from '../lib/chatUnreadLocator'
 import type { AccountRevisionEvent } from '../lib/account/accountEvents'
 import type { Named } from '../lib/sync/accountList'
 import type { AccountRevisionListener, AccountRevisionResync } from '../lib/account/accountLog'
@@ -93,6 +93,8 @@ export interface ChatContextValue {
   chatsRead: boolean
   /** The opening read has settled. A cached message can already be painted while it is in flight. */
   messageWindowReady: boolean
+  /** An open of this conversation has answered (not only settled): see ConversationSnapshot.openCovered. */
+  messageWindowCovered: boolean
   loadingMessages: boolean
   // #7199 这条线这次没读出来(读库报错):消息列表据此说「读不到 + 重试」,❌ 空列表落成首次对话欢迎页。读成了 / 换线 = null。
   messagesError: Error | null
@@ -133,6 +135,8 @@ export interface ChatContextValue {
   // @@@6530 列表点开有未读的会话停在最新处;unreadEntry = 这次打开时的第一条未读(「↑ 新消息」),jumpToUnreadEntry 跳过去。
   openUnreadChat: (chatId: string, alreadyOpen?: boolean) => Promise<void>
   unreadEntry?: CapturedUnreadEntry | null
+  /** This opening: the read position the server's calls for its pill are asked after (@@@opening-calls). */
+  unreadOpening?: ConversationOpening | null
   jumpToUnreadEntry: (viewport?: HTMLElement | null) => Promise<void>
   setActiveChatId: (id: string | null) => void
   // @@@threads — threadRootId 非空时这条消息发进该话题（thread_root_id），不刷主时间线。
@@ -203,7 +207,7 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   loadingChats: false,
   chatsLoadFailed: false,
   chatsRead: false,
-  loadingMessages: false, messageWindowReady: false,
+  loadingMessages: false, messageWindowReady: false, messageWindowCovered: false,
   messagesError: null,
   hasMoreOlder: false,
   loadingOlder: false,
