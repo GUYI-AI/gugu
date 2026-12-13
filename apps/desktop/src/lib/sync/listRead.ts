@@ -120,7 +120,7 @@ export function createListRead(at: ListReadPorts) {
 
   function readWhole(): Promise<void> {
     at.whole('reading')
-    const since = at.connection.settled() ? at.link.breaks() : null
+    const since = at.connection.settled('first') ? at.link.breaks() : null
     // Sent after the first channels all answered: it answers for them (@@@first-whole).
     const answers = firstHeads && !firstHeads.left.size ? firstHeads : null
     const run = read(null).then(() => { done(WHOLE); if (answers && firstHeads === answers) firstHeads = null }, (error: unknown) => {
@@ -223,7 +223,7 @@ export function createListRead(at: ListReadPorts) {
       // which groups' channels to join; sent before it answers, this would be followed by a read by id for each of them as
       // its channel stood. Its answer, and the first answers of the channels it brought, come first.
       if (startedEmpty && !wholeTaken) return
-      if (whole?.since !== at.link.breaks() && !clock.waiting(WHOLE) && at.connection.settled()) tryWhole()
+      if (whole?.since !== at.link.breaks() && !clock.waiting(WHOLE) && at.connection.settled('first')) tryWhole()
       return
     }
     const ids = owed.filter(id => !reading.has(id) && !clock.waiting(`${WHOLE}:${id}`))
@@ -359,7 +359,7 @@ export function createListRead(at: ListReadPorts) {
 
   return {
     start(): void {
-      stops.push(table.subscribe(changed), at.link.onLook(look), at.connection.onSettled(pay))
+      stops.push(table.subscribe(changed), at.link.onLook(look), at.connection.onSettled(pay, pay))
       const channel = userChannel(viewerId)
       stops.push(at.connection.listen(channel, '*', (payload, event) => took(null, event, payload), (state) => {
         if (state === 'stood') table.write([{ kind: 'stood', channel }])

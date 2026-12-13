@@ -71,6 +71,8 @@ export function createChannels(at: {
   const queue = new Set<Topic>(), joining = new Set<Topic>()
   /** Topics whose answer the current wave waits for, and those it has. */
   const awaited = new Set<Topic>()
+  // Reconciliation waits for one answer per topic on this socket. Retries re-enter awaited, not first.
+  const first = new Set<Topic>(), firstListeners = new Set<() => void>()
   let answered: string[] = []
   const settledListeners = new Set<(topics: readonly string[]) => void>(), answeredListeners = new Set<() => void>()
 
@@ -136,7 +138,7 @@ export function createChannels(at: {
     clearTimeout(deadline)
     deadline = undefined
     lastBeat = Date.now()
-    for (const topic of topics.values()) { queue.add(topic); awaited.add(topic) }
+    for (const topic of topics.values()) { queue.add(topic); awaited.add(topic); first.add(topic) }
     link.socketOpened()
     joinNext()
   }
@@ -187,6 +189,7 @@ export function createChannels(at: {
     queue.clear()
     joining.clear()
     awaited.clear()
+    first.clear()
     answered = []
   }
 
@@ -299,10 +302,11 @@ export function createChannels(at: {
     if (counts) answered.push(topic.name)
     tell(topic, state, why)
     joinNext()
-    if (counts) settle()
+    if (counts) settle(topic)
   }
 
-  function settle(): void {
+  function settle(topic?: Topic): void {
+    if (topic && first.delete(topic) && !first.size && awaited.size) tellEach(firstListeners, listener => listener())
     if (awaited.size > 0 || answered.length === 0) return
     if (!stood) { stood = true; tryingSince = null; socketClock.done(SOCKET); log.info({ topics: answered.length }, 'channels answered') }
     if (link.writing()) return // what reads on this goes after what was written
@@ -332,7 +336,7 @@ export function createChannels(at: {
     topic.listeners.add(listener)
     if (!topics.has(name)) {
       topics.set(name, topic)
-      if (socket === 'open') { queue.add(topic); awaited.add(topic); joinNext() }
+      if (socket === 'open') { queue.add(topic); awaited.add(topic); first.add(topic); joinNext() }
       else if (!socketClock.waiting(SOCKET)) connect()
     } else if (topic.standing) queueMicrotask(() => { if (topic.standing && topic.listeners.has(listener)) onState?.('stood') })
     return () => {
@@ -345,7 +349,7 @@ export function createChannels(at: {
       drop(topic)
       if (topics.size === 0) { letGo(); socketClock.done(SOCKET); link.socketEnded(false, link.proofs()); return }
       joinNext()
-      settle()
+      settle(topic)
     }
   }
 
@@ -359,13 +363,14 @@ export function createChannels(at: {
     },
     stands: (name: string): boolean => topics.get(name)?.standing === true,
     /** Connected, no join is waited for, and what was written has gone. */
-    settled: (): boolean => socket === 'open' && awaited.size === 0 && !link.writing(),
+    settled: (scope?: 'first'): boolean => socket === 'open' && (scope === 'first' ? first : awaited).size === 0 && !link.writing(),
     /** A join is waited for, or the connection it goes out on. Not so while the socket waits for its clock. */
     answering: (): boolean => socket === 'waiting' || socket === 'probing' || socket === 'opening' || awaited.size > 0 || link.writing(),
-    /** No join is waited for any more; the topics that were answered since the last time. */
-    onSettled(listener: (topics: readonly string[]) => void): () => void {
+    /** The whole wave settled. Optionally wake the reconciliation clock earlier if only retries remain. */
+    onSettled(listener: (topics: readonly string[]) => void, onFirst?: () => void): () => void {
       settledListeners.add(listener)
-      return () => { settledListeners.delete(listener) }
+      if (onFirst) firstListeners.add(onFirst)
+      return () => { settledListeners.delete(listener); if (onFirst) firstListeners.delete(onFirst) }
     },
     /** `answering` is over: settled, or the connection ended instead. */
     onAnswered(listener: () => void): () => void {
