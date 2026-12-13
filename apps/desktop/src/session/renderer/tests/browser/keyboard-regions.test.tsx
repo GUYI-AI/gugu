@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { page, userEvent } from '@vitest/browser/context';
+import { commands } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppKeyboardShortcuts } from '@renderer/lib/components/app-keyboard-shortcuts';
 import { dispatchKey, KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
@@ -11,6 +12,13 @@ import { createChatView, createChatContext, createChatState, type TranscriptTurn
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/styles/tokens.css';
 
+declare module 'vitest/browser' {
+  interface BrowserCommands {
+    /** A real mouse press at (x, y), and its release at (x, y), each with a key pressed right after the press or just before the release (vitest.config.ts; this file runs with scrollbars drawn, @@@scrollbars-shown). */
+    pressMouse: (x: number, y: number, key?: string) => Promise<void>;
+    releaseMouse: (x: number, y: number, key?: string) => Promise<void>;
+  }
+}
 const saved = vi.hoisted(() => ({ keyboard: { vimNavigation: true } as import('@shared/effective-hotkey').ShortcutOverrides }));
 const mod = isMacHost() ? 'Meta' : 'Control';
 const prev = `{${mod}>}[[{/${mod}}`, next = `{${mod}>}]{/${mod}}`;
@@ -59,9 +67,21 @@ const at = () => {
 const J = '{Shift>}J{/Shift}', K = '{Shift>}K{/Shift}';
 const press = async (...keys: string[]) => { for (const key of keys) await userEvent.keyboard(key); };
 /**
- * A press on the agents list's scrollbar, beside its rows: it only scrolls that list. The app's themed bar is a classic
- * one that takes width where a mouse is; the test browser hides every scrollbar, so the list reports the client width
- * such a bar leaves, and the press lands in that strip.
+ * A real press on the middle of `list`'s scrollbar thumb, where its scroll puts it; `release` drags it `dy` and lets go.
+ * `key` comes right after the press, or with `release`, just before letting go.
+ */
+const onBar = async (list: HTMLElement, key?: string) => {
+  const box = list.getBoundingClientRect(), bar = box.width - list.clientWidth;
+  expect(bar).toBeGreaterThan(0);
+  const { clientHeight: seen, scrollHeight: whole, scrollTop: top } = list;
+  const thumb = seen * seen / whole, thumbTop = (top / (whole - seen)) * (seen - thumb);
+  const x = box.right - bar / 2, y = box.top + list.clientTop + thumbTop + thumb / 2;
+  await commands.pressMouse(x, y, key);
+  return { release: (dy: number, key?: string) => commands.releaseMouse(x, y + dy, key) };
+};
+/**
+ * A press on the agents list's scrollbar, beside its rows: it only scrolls that list. The press alone, dispatched in an
+ * 8px strip the list reports as its bar's; a real one on a drawn bar is `onBar`.
  */
 const onAgentScrollbar = (button: 'left' | 'right' = 'left', within: ParentNode = screen) => {
   const list = within.querySelector<HTMLElement>('[data-inner-sidebar-section="agents"]')!;
@@ -566,6 +586,102 @@ describe('back to the message box', () => {
     await press('{Shift>}{Escape}{/Shift}');
     expect(at()).toBe('prompt-editor');
     expect(screen.querySelector('.gg-region-edge')).toBeNull();
+  });
+
+  describe('a press that leaves focus on the lit message', () => {
+    /** A sidebar's resize handle: as PanelResizeHandle, its drag starts on pointerdown, which keeps focus where it was. */
+    const resizeHandle = () => {
+      const handle = $('[data-region="inner-sidebar"]').appendChild(document.createElement('div'));
+      handle.dataset.panelResizeHandle = '';
+      handle.tabIndex = 0;
+      handle.style.cssText = 'height:40px;width:4px';
+      handle.addEventListener('pointerdown', (event) => event.preventDefault());
+      return handle;
+    };
+
+    it.each([
+      ['on a sidebar\'s resize handle', async () => { await userEvent.click(resizeHandle()); }],
+      ['on another list\'s scrollbar', async () => onAgentScrollbar()],
+    ])('%s keeps its ring: k walks on and types nothing', async (_, pressIt) => {
+      composer().focus();
+      await press('{Escape}');
+      expect(at()).toBe('m8');
+      await pressIt();
+      await new Promise((done) => setTimeout(done, 50));
+      expect(at()).toBe('m8');
+      expect(screen.querySelector('[data-keyboard-row]')).not.toBeNull();
+      await press('k');
+      expect(at()).toBe('m7');
+      expect(composer().textContent).toBe('');
+    });
+
+    it.each([
+      ['the message list\'s own scrollbar, then the topics list\'s', true],
+      ['the topics list\'s scrollbar, then the message list\'s own', false],
+    ])('a real drag on %s keeps its ring: k walks on', async (_, ownFirst) => {
+      // As in the app, the surface round the lists takes focus (tabindex -1): a press on a bar gives it focus.
+      (screen.firstElementChild as HTMLElement).tabIndex = -1;
+      const topics = $('[data-inner-sidebar-section="topics"]');
+      topics.style.cssText += ';height:40px;overflow-y:auto';
+      const messages = $('[data-screen-block="b"] [data-pane-content]');
+      messages.style.cssText += ';height:120px;overflow-y:auto';
+      composer().focus();
+      await press('{Escape}');
+      expect(at()).toBe('m8');
+      for (const list of ownFirst ? [messages, topics] : [topics, messages]) {
+        const from = list.scrollTop;
+        await (await onBar(list)).release(from > 0 ? -20 : 20);
+        expect(list.scrollTop).not.toBe(from);
+      }
+      expect(screen.querySelector('[data-keyboard-row]')).not.toBeNull();
+      await press('k');
+      expect(at()).toBe('m7');
+      expect(composer().textContent).toBe('');
+    });
+
+    it.each([
+      ['right after the press', true],
+      ['after the drag', false],
+    ])('a Tab %s while a scrollbar is held keeps the focus it moved to, and the ring goes', async (_, early) => {
+      (screen.firstElementChild as HTMLElement).tabIndex = -1;
+      const topics = $('[data-inner-sidebar-section="topics"]');
+      topics.style.cssText += ';height:40px;overflow-y:auto';
+      composer().focus();
+      await press('{Escape}');
+      expect(at()).toBe('m8');
+      const held = await onBar(topics, early ? 'Tab' : undefined);
+      await held.release(20, early ? undefined : 'Tab');
+      expect(topics.scrollTop).toBeGreaterThan(0);
+      expect(at()).toBe('t0');
+      expect(screen.querySelector('[data-keyboard-row]')).toBeNull();
+    });
+
+    it('Tab away and Shift+Tab back to the held list keeps focus there, and the ring goes', async () => {
+      const topics = $('[data-inner-sidebar-section="topics"]');
+      topics.style.cssText += ';height:40px;overflow-y:auto';
+      topics.tabIndex = 0;
+      composer().focus();
+      await press('{Escape}');
+      expect(at()).toBe('m8');
+      const held = await onBar(topics, 'Tab');
+      expect(at()).toBe('t0');
+      await press('{Shift>}{Tab}{/Shift}');
+      expect(document.activeElement).toBe(topics);
+      await held.release(20);
+      expect(document.activeElement).toBe(topics);
+      expect(screen.querySelector('[data-keyboard-row]')).toBeNull();
+    });
+
+    it('a click back on the message the keyboard left gives typing back to the box', async () => {
+      composer().focus();
+      await press('{Escape}', 'k');
+      expect(at()).toBe('m7');
+      await userEvent.click($('[data-msg-id="m8"] [data-message-bubble]'));
+      await new Promise((done) => setTimeout(done, 50));
+      expect(screen.querySelector('[data-keyboard-row]')).toBeNull();
+      await press('xk');
+      expect(composer().textContent).toBe('xk');
+    });
   });
 
   it('Escape in it goes to the newest message', async () => {
