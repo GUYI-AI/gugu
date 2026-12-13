@@ -4,7 +4,7 @@ import type { imMessagesController } from '../../../electron/session/main/core/i
 import { createRPCClient } from '../../session/shared/lib/ipc/rpc'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { createLocalMessageStore } from './localMessageStore'
-import { acceptMessageWrites, clearMessageWindows, initializeMessageWindows, messageAccountClosed, messageWindow, messageWindowGeneration, setMessageWindow } from '../messageWindows'
+import { acceptMessageWrites, clearMessageWindows, initializeMessageWindows, messageAccountClosed, messageWindow, messageWindowGeneration, releaseHeld, setMessageWindow } from '../messageWindows'
 import { MAX_WINDOW } from '../../store/chatMessageWindow'
 const commits = new Map<string, Promise<unknown>>()
 /** One store per IndexedDB factory: the page has exactly one (unit tests hand each case a fresh one). */
@@ -73,7 +73,9 @@ async function commitMessages(accountId: string, batch: ImMessageBatch | 'clear'
   // Windows rebuilt since (the account opened again) were read from the store; they are not this write's to change.
   if (messageWindowGeneration(accountId) !== target.generation) return accepted
   const reads = acceptMessageWrites(accountId, accepted)
-  await publishWindows(accountId, reads.filter(read => !read.root).map(read => read.chatId), imMessages)
+  const streams = reads.filter(read => !read.root).map(read => read.chatId)
+  // What the batch deleted waits for its rows read back; if that read fails, it goes out anyway.
+  try { await publishWindows(accountId, streams, imMessages) } finally { releaseHeld(accountId, streams) }
   for (const { chatId, root } of reads) if (root) {
     const page = await imMessages.page(accountId, { chatId, threadRootId: root, limit: MAX_WINDOW })
     setMessageWindow(accountId, chatId, root, page.rows)

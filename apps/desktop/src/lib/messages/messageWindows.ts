@@ -33,7 +33,7 @@ export function publishMessageWindows(accountId: string, publish: Publish): void
 /** Opening an account starts its windows from the store (they are a mirror of it); prefetch publishes them again. */
 export function initializeMessageWindows(accountId: string): void {
   closed.delete(accountId)
-  refilling.delete(accountId)
+  releaseHeld(accountId)
   nextGeneration(accountId)
   accounts.set(accountId, new Map())
 }
@@ -62,6 +62,16 @@ export function setMessageWindow(accountId: string, chatId: string, root: string
 /** Null means the account is not open (logged out or not yet initialized). An empty window is still authoritative. */
 export function messageWindow(accountId: string, chatId: string, root: string | null = null): MessageItem[] | null {
   return accounts.has(accountId) ? accounts.get(accountId)!.get(key(chatId, root))?.rows ?? [] : null
+}
+
+/**
+ * What a batch held for its read-back and has not published, published now: the read-back failed, or the account's
+ * windows start over. A deletion is never dropped unshown (the cache would keep the rows).
+ */
+export function releaseHeld(accountId: string, chatIds?: readonly string[]): void {
+  const held = refilling.get(accountId)
+  if (!held) return
+  for (const [chatId, ids] of [...held]) if (!chatIds || chatIds.includes(chatId)) { held.delete(chatId); publishGone(accountId, chatId, ids) }
 }
 
 /** Rows that went (null: the whole conversation). */
@@ -111,7 +121,7 @@ export function acceptMessageWrites(accountId: string, writes: readonly ImMessag
   return [...reads.values()]
 }
 
-export function clearMessageWindows(accountId: string): void { accounts.delete(accountId); refilling.delete(accountId); closed.add(accountId); nextGeneration(accountId) }
+export function clearMessageWindows(accountId: string): void { releaseHeld(accountId); accounts.delete(accountId); closed.add(accountId); nextGeneration(accountId) }
 
 /** Logged out on this device since it last opened. An account not opened yet is not closed: its writes simply land. */
 export function messageAccountClosed(accountId: string): boolean { return closed.has(accountId) }
