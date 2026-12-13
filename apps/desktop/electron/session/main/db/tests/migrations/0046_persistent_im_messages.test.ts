@@ -206,6 +206,8 @@ describe('0046 network sources store before they return', () => {
         select: () => chain, eq: () => chain, is: () => chain, not: () => chain, or: () => chain,
         lt: () => chain, gt: () => chain, order: () => chain, in: () => chain,
         limit: async () => ({ data: data(), error: null }),
+        // A paged read (a message's wakes) gets its slice of the rows and how many there are in all.
+        range: async (from: number, to: number) => ({ data: data().slice(from, to + 1), error: null, count: data().length }),
         maybeSingle: async () => ({ data: table === 'chats' ? { kind: 'group' } : data()[0] ?? null, error: null }),
         then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: data(), error: null }).then(resolve),
       }
