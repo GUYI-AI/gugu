@@ -40,6 +40,17 @@ export type MentionPill = { count: number | null; below: boolean; busy: boolean;
 /** The cursor of each conversation's latest opening, kept while its panel is unmounted (@@@call-stop-cursor). */
 const openingCursors = new Map<string, CallStopCursor>()
 const noOpening: ConversationOpening = { chatId: '', generation: 0, readThrough: null }
+/** How many panels show each conversation. A call landing on a conversation shown is its panel's to take (it may land in
+ * view and be read there); one landing while none is mounted joins the kept cursor, so the panel back finds it. */
+const mountedChats = new Map<string, number>()
+let keepingUnmountedCalls = false
+function keepUnmountedCalls() {
+  if (keepingUnmountedCalls) return
+  keepingUnmountedCalls = true
+  watchLiveCalls((calls) => {
+    for (const [chatId, cursor] of openingCursors) if (!mountedChats.get(chatId)) openingCursors.set(chatId, withLiveCalls(cursor, calls))
+  })
+}
 
 /**
  * The calls of one opening of a conversation, stepped through from the 「↑ New messages」 pill (@@@call-stop-cursor): the
@@ -64,6 +75,7 @@ export function useMentionJump(input: Input) {
   // opening's cursor back (what was seen, the ×); entering again is a new generation and starts afresh.
   const { chatId: openingChat, generation, readThrough } = conversationOpening && conversationOpening.chatId === chatId ? conversationOpening : noOpening
   useEffect(() => { setCursor(chatId ? startCallStops(chatId, null) : null) }, [chatId])
+  useMountedChat(chatId)
   useEffect(() => {
     if (!openingChat) return
     const kept = openingCursors.get(openingChat)
@@ -84,6 +96,7 @@ export function useMentionJump(input: Input) {
   // × ends this opening's stops, not the opening: the cursor keeps its generation, so calls landing after it still count.
   const dismiss = useCallback(() => {
     setCursor(current => current && startCallStops(current.chatId, null, current.generation))
+    settleRef.current = null
     entry?.consume()
   }, [entry])
 
@@ -99,6 +112,10 @@ export function useMentionJump(input: Input) {
   const placedRef = useRef<{ opening: object | null; seqs: Set<number>; drawn: boolean }>({ opening: null, seqs: new Set(), drawn: false })
   if (placedRef.current.opening !== opening) placedRef.current = { opening, seqs: new Set(), drawn: false }
   const [, setPlacements] = useState(0)
+  // A press moves the list and then its rows report where they are, over a frame or more: the pill keeps the count it had
+  // until the press has landed and every stop left has reported since, then shows the new count at once (no 14, 13, 12).
+  const settleRef = useRef<Settle>(null)
+  const [settling, setSettling] = useState(0)
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller || !landed) return
@@ -109,16 +126,21 @@ export function useMentionJump(input: Input) {
     const stopped = [...stops].map(seq => observeRowPlacement(scroller, () => stopRow(scroller, messages, seq), () => stopAbsent(scroller, messages, seq), (where) => {
       if (seq === stop) setBelow(where !== 'above')
       if (watching && where === 'seen') setCursor(current => current && takeCallStop(current, seq))
-      if (!known.has(seq)) setPlacements(known.add(seq).size)
+      const since = settleRef.current?.since
+      const fresh = !known.has(seq) || (!!since && !since.has(seq))
+      known.add(seq)
+      since?.add(seq)
+      if (fresh) setPlacements(round => round + 1)
     }))
     return () => { for (const unobserve of stopped) unobserve() }
-  }, [scrollerRef, messages, stop, ahead, landed, presented, appActive, opening])
+  }, [scrollerRef, messages, stop, ahead, landed, presented, appActive, opening, settling])
 
   const jump = async () => {
     const viewport = scrollerRef.current
     const started = cursor
     if (!accountId || !chatId || !started || !stops?.length || !viewport || busy) return
     const current = () => cursorRef.current?.opening === started.opening
+    settleRef.current = { opening: started.opening, held: shownRef.current, since: null }
     setBusy(true)
     try {
       // One press reaches one stop; a stop whose message is gone (or hidden from me) is passed on the way.
@@ -132,15 +154,43 @@ export function useMentionJump(input: Input) {
     } catch (error) {
       if (current() && !(error instanceof DOMException && error.name === 'AbortError')) onError(error)
     } finally {
+      if (settleRef.current?.opening === started.opening) settleRef.current.since = new Set()
+      setSettling(round => round + 1)
       setBusy(false)
     }
   }
   const placement = placedRef.current
   const placedStops = stops?.filter(seq => placement.seqs.has(seq)).length
   if (stops?.length && placedStops === stops.length) placement.drawn = true
-  const count = !stops ? null : placement.drawn || placedStops === stops.length ? placedStops! : null
+  const placedCount = !stops ? null : placement.drawn || placedStops === stops.length ? placedStops! : null
+  const count = settledCount(settleRef, opening, busy, stops, placedCount)
+  const shownRef = useRef(count)
+  shownRef.current = count
   const mentions: MentionPill | null = presented && count !== 0 ? { count, below, busy, onJump: () => void jump(), onDismiss: dismiss } : null
   return { mentions, dismissUnread: dismiss }
+}
+
+function useMountedChat(chatId: string | null | undefined) {
+  useEffect(() => {
+    keepUnmountedCalls()
+    if (!chatId) return
+    mountedChats.set(chatId, (mountedChats.get(chatId) ?? 0) + 1)
+    return () => {
+      const left = mountedChats.get(chatId)! - 1
+      if (left) mountedChats.set(chatId, left)
+      else mountedChats.delete(chatId)
+    }
+  }, [chatId])
+}
+
+/** A press of `opening` under way: the count it showed, and the stops that have reported since it landed (null: not yet). */
+type Settle = { opening: object | null; held: number | null; since: Set<number> | null }
+
+/** The count to show: the one held through a press until it has landed and every stop left has reported since. */
+function settledCount(settle: RefObject<Settle | null>, opening: object | null, busy: boolean, stops: readonly number[] | null, placed: number | null): number | null {
+  const held = settle.current
+  if (held && (held.opening !== opening || (!busy && held.since && stops?.every(seq => held.since!.has(seq))))) settle.current = null
+  return settle.current ? settle.current.held : placed
 }
 
 /**

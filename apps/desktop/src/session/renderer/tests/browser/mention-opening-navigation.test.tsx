@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
 import { messageSeen } from '@/components/chat/messageSeen'
-import type { CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
+import { requestUnreadMessageReveal, type CapturedUnreadEntry } from '@/lib/chatUnreadLocator'
 import { chat, createReactHarness, message, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
@@ -185,7 +185,7 @@ it.each([1100,375])('a later count that includes the mention read at the bottom 
 
 // The × ends the opening's mentions, not the opening: mentions landing after it, off screen, still bring the pill back,
 // counting only them, and the panel mounted again in the same opening does not bring the dismissed ones back. Entering
-// again is another opening (juma4's P0 on #5453).
+// again is another opening (review of #5453).
 it.each([1100,375])('mentions landing after the × still show the pill, without the dismissed ones, at %i', async width=>{
   const {entry,show,list,nav}=await open(width,2,21)
   expect(pill()?.textContent).toContain('2 mentions')
@@ -221,6 +221,54 @@ it.each([1100,375])('mentions landing after the × still show the pill, without 
   await act(async()=>nav().beginChatOpen('group'))
   await show(nav().entryFor('group'))
   await until('the next opening counts its mentions',()=>!!pill()?.textContent?.includes('2 mentions'))
+})
+
+// @@@seen-inset: the composer floats over the end of the list. A mention behind it is inside the scroller and not on
+// screen: it stays a stop until it shows above the composer (review of #5453: the pill ended with one mention never seen).
+// At 375 the composer floats over the list here; this harness's desktop frame ends the list above it.
+it.each([375])('a mention behind the composer is not seen at %i', async width=>{
+  await open(width,2,21)
+  const cards=()=>harness.container.querySelector('[data-chat-bottom-dock]')!.lastElementChild!.getBoundingClientRect()
+  // Its bottom at the list's bottom: what shows of it is what is above the composer, less than the seen share.
+  await until('m21 behind the composer',()=>{
+    const row=rect(21)
+    if(!row){viewport().scrollTop-=200;return false}
+    const bottom=viewport().getBoundingClientRect().bottom-1
+    viewport().scrollTop+=row.bottom-bottom
+    return Math.abs(rect(21)!.bottom-bottom)<1
+  })
+  await settled();await settled()
+  const row=rect(21)!, list=viewport().getBoundingClientRect()
+  expect(row.bottom).toBeLessThanOrEqual(list.bottom)
+  expect(cards().top).toBeLessThan(list.bottom)
+  expect(Math.max(0,cards().top-row.top)/row.height).toBeLessThan(0.5)
+  expect(pill()?.textContent).toContain('2 mentions')
+  await until('m21 above the composer',()=>{viewport().scrollTop+=rect(21)!.bottom-(cards().top-4);return rect(21)!.bottom<=cards().top})
+  await settled()
+  expect(pill()?.textContent).toContain('1 mention')
+})
+
+// A mention landing while the panel is unmounted, in the same opening, is still one of its stops once the panel is back.
+it.each([1100,375])('a mention landing while the panel is unmounted is still reached at %i', async width=>{
+  const {entry,show,list}=await open(width,2,21)
+  // Away from the bottom, so the panel back keeps that place and the new mention lands out of view.
+  await until('scrolled to the top',()=>{viewport().scrollTop=0;return !sees(40)})
+  await settled()
+  await show()
+  announceLiveCalls([{chatId:'group',seq:41}])
+  await show(entry,[...list,message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who]})])
+  await until('the panel is back',()=>!!harness.container.querySelector('[data-unread-stream-surface="main"] [data-msg-id]'))
+  await settled()
+  expect(sees(41)).toBe(false)
+  const reached=new Set<number>()
+  for(let press=0;press<4&&pill();press++){
+    await page.getByRole('button',{name:/mention(s)? of you/}).click()
+    await until('the press lands',()=>!pill()?.hasAttribute('aria-busy'))
+    await settled()
+    for(const seq of [7,21,41]) if(sees(seq)) reached.add(seq)
+  }
+  expect(reached.has(41)).toBe(true)
+  expect(pill()).toBeNull()
 })
 
 // A whisper naming me in the group raises the row's calls but not the group's tail. Read as it lands, it is never shown,
@@ -524,13 +572,16 @@ async function openPagedMentions() {
 // @@@row-placement: a mention that has been on screen by the read-mark rule is read, so the pill counts and jumps to the
 // rest only. Shown is measured here with the same rule, from painted rects, after every move.
 const shownMentions = new Set<number>()
+// On screen is the list above the composer: the dock's cards float over the list's end and hide what is behind them.
 function noteShown(){
-  const view=viewport().getBoundingClientRect()
+  const list=viewport().getBoundingClientRect()
+  const cards=harness.container.querySelector('[data-chat-bottom-dock]')?.lastElementChild?.getBoundingClientRect()
+  const view={top:list.top,bottom:Math.min(list.bottom,cards?.top??list.bottom)}
   for(const seq of pagedMentions){
     const row=rect(seq)
     if(!row) continue
     const height=Math.max(0,Math.min(row.bottom,view.bottom)-Math.max(row.top,view.top))
-    const entry={isIntersecting:height>0,intersectionRatio:row.height?height/row.height:0,intersectionRect:{height},rootBounds:{height:view.height}}
+    const entry={isIntersecting:height>0,intersectionRatio:row.height?height/row.height:0,intersectionRect:{height},rootBounds:{height:view.bottom-view.top}}
     if(messageSeen(entry as never)) shownMentions.add(seq)
   }
   return pagedMentions.filter(seq=>!shownMentions.has(seq))
@@ -575,6 +626,22 @@ it('keeps all remaining mentions when the 40-row history window grows to 69 betw
   expect(shownMentions.has(pagedMentions[24]!)).toBe(true)
   await settled()
   expect(pill()).toBeNull()
+})
+
+// A reveal of a message outside the loaded window waits for its window: the rows on screen stay drawn meanwhile. Only a
+// list's first landing waits hidden (a jump to a mention not loaded blanked the list for 4–9 frames).
+it.each([1100,375])('keeps the list drawn while a reveal waits for its message at %i', async width=>{
+  await open(width,2,21)
+  const frames:string[]=[]
+  let sampling=true
+  const sample=()=>{if(!sampling)return;frames.push(getComputedStyle(viewport()).visibility);requestAnimationFrame(sample)}
+  requestAnimationFrame(sample)
+  const reveal=requestUnreadMessageReveal({chatId:'group',locator:{message_id:'m99',message_seq:99,first_call:null}},()=>true,viewport()).catch(()=>{})
+  await until('frames while the reveal waits',()=>frames.length>=20)
+  sampling=false
+  cleanups.push(()=>void reveal)
+  expect(frames.filter(frame=>frame!=='visible')).toEqual([])
+  expect(sees(40)).toBe(true)
 })
 
 // shuxue: a reply takes the list to the bottom, and the mentions above must still be there to step through. Only a
