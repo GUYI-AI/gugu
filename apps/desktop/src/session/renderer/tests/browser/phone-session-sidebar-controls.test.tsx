@@ -7,6 +7,8 @@ import { SessionConversation } from '@/components/session-watch/SessionConversat
 import { loadChatUi } from '@renderer/lib/chat/chat-transcript'
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
 import { AgentWatchScreen } from '@/components/session-watch/AgentWatchChrome'
+import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
+import { DeviceOfflineHelp } from '@/components/connection/DeviceOfflineHelp'
 import { followRendererSession } from '@/lib/replica'
 import '@/components/session-watch/agent-watch.css'
 import '@/components/session-watch/phone-conversation.css'
@@ -78,16 +80,19 @@ const sessions=[
 const Controls = observer((props: { sessionId: string; entry: string | null }) => <PhoneSessionSidebarControls sidebar={usePhoneSessionSidebar(props)} />)
 const Conversation = observer((props: {sessionId: string; entry: string | null}) => {
  const sidebar = usePhoneSessionSidebar(props)
- return <AgentWatchScreen title="验收任务" testId="existing-review" bodyFill><SessionConversation
+ return <AgentWatchScreen title="验收任务" testId="existing-review" bodyFill
+  subtitle={actions.offline && <ConnectionStatus state="device_offline" lastSeenAt={new Date(Date.now() - 2 * 60 * 60 * 1_000).toISOString()} testId="agent-watch-connection-status" />}>
+  {actions.offline && <DeviceOfflineHelp name="测试设备" />}
+  <SessionConversation
   timeline={emptyAgentWatchTimeline()} deviceId="qa-device" sessionId={props.sessionId} agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp" hostReachable={!actions.offline} draft={actions.sourceDraft}
   respondingItemId={null} onRespond={vi.fn()} onSend={actions.send} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
   composerControls={(modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} />}
  /></AgentWatchScreen>
 })
-async function mount(sessionId:string,entry:string|null,full=false,width=390,theme:'light'|'dark'='dark', topicMemberships: ChatItem[] = [], isolatedSlashRun = false){
+async function mount(sessionId:string,entry:string|null,full=false,width=390,theme:'light'|'dark'='dark', topicMemberships: ChatItem[] = [], isolatedSlashRun = false, height = 844){
  const account = isolatedSlashRun ? `q477:${crypto.randomUUID()}` : 'owner'
  followRendererSession('SIGNED_IN', account)
- await page.viewport(width,844);document.documentElement.dataset.theme=theme;document.documentElement.setAttribute('data-phone-shell','');setLocalePreference('zh-CN')
+ await page.viewport(width,height);document.documentElement.dataset.theme=theme;document.documentElement.setAttribute('data-phone-shell','');setLocalePreference('zh-CN')
  const chats=[chat({id:'room',kind:'group',name:'手机验收群'}),chat({id:'solo-chat',kind:'dm',peer_user_id:'solo-agent',name:'独立智能体'}), ...topicMemberships]
  publishChatSummaries(chats);dispose=installOwnedAgentEntry({open:()=>false,owns:()=>true})
  publishDirectoryDevices([device('qa-device',[],{is_online:!actions.offline})]);updateDeviceSessions('qa-device',{projects:[{id:'workspace',name:'Tasks',path:'',kind:'workspace'}],sessions,cached:false,loading:false,error:null})
@@ -226,6 +231,27 @@ it.each(['room-task', 'solo'])('%s: Work fixes the device and Agent while model 
  await page.getByTestId('agent-watch-create-options-drill').click()
  await page.getByRole('radio', {name:'咕咕 GPT-6 Luna',exact:true}).click()
  expect(actions.pickModel).toHaveBeenCalledWith('luna')
+})
+
+it.each([
+ { frame: 'F51', offline: true }, { frame: 'F53', offline: false },
+])('C $frame: production components in the measured phone viewport', async ({ frame, offline }) => {
+ actions.offline = offline
+ await mount('solo', null, true, 348, 'light', [], false, 694)
+ expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+ await expect.element(page.getByTestId('phone-session-sidebar-controls')).toBeVisible()
+ const capture = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE
+ if (offline) {
+  await expect.element(page.getByTestId('agent-watch-connection-status')).toHaveAttribute('data-state', 'device_offline')
+  await expect.element(page.getByTestId('device-offline-help')).toBeVisible()
+  expect(harness!.container.querySelector('[data-slot="composer-bar"]')).not.toBeNull()
+ } else {
+  await page.getByTestId('agent-watch-create-model-device').click()
+  const sheet = page.getByTestId('agent-watch-create-controls-sheet')
+  await expect.element(sheet).toBeVisible()
+  await waitForEntranceSettled(sheet.element())
+ }
+ if (capture) await page.screenshot({ path: `__screenshots__/phone-chat-actions/${capture}/C-${frame}-348x694.png` })
 })
 
 it.each(['room-task', 'solo'])('%s: the shared row stays visible below the draft during editing', async sessionId => {

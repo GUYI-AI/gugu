@@ -20,7 +20,7 @@ import { CreateSessionPage, GroupCreationPage } from '@/mobile/agent-watch/Creat
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft'
 import type { SessionpageSessionCreateRequest } from '@gugu/session-core/session-record/contract'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
 import { writeComposer } from '../../../../../../../tests/support/composerEditor'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerAgentsCatalog'
@@ -161,8 +161,8 @@ function render(theme: 'light' | 'dark', inGroup = false) {
     <span hidden data-creation-fixture-owner={fixture.owner} />
   </MessageProvider></SessionUiTheme></LocalizationProvider></ThemeProvider>)
 }
-async function mount(theme: 'light' | 'dark', inGroup = false, needsComposer = true, width = 390) {
-  await page.viewport(width, 844); setLocalePreference('zh-CN'); writeThemePreference(theme)
+async function mount(theme: 'light' | 'dark', inGroup = false, needsComposer = true, width = 390, height = 844) {
+  await page.viewport(width, height); setLocalePreference('zh-CN'); writeThemePreference(theme)
   followRendererSession('SIGNED_IN', fixture.owner)
   host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.dataset.taScope = ''
   // Match MainLayout's phone shell boundary and its root mark for sheets outside it; the production CreateSessionPage/ThreadComposer stay real.
@@ -308,6 +308,28 @@ it('New task opens expressions and attachments in the chat tray, not a sheet', a
   await until('the attachments in the tray', () => !!panel()?.querySelector('[data-testid="chat-composer-attach-panel"]'))
   expect(['photos', 'camera', 'file'].map(entry => !!panel()!.querySelector(`[data-testid="chat-composer-attach-${entry}"]`))).toEqual([true, true, true])
 })
+it('C F45–46: new-agent sheets use the measured phone viewport and existing choices', async () => {
+  await mount('light', false, true, 348, 694)
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+  const cases = [
+    ['agent-watch-create-folder', 'phone-task-folder-card', 'F45'],
+    ['agent-watch-create-model-device', 'agent-watch-create-controls-sheet', 'F46'],
+  ]
+  for (const [trigger, sheet, ref] of cases) {
+    await page.getByTestId(trigger).click()
+    const locator = page.getByTestId(sheet)
+    await expect.element(locator).toBeVisible()
+    const panel = locator.element()
+    await waitForEntranceSettled(panel)
+    const box = panel.getBoundingClientRect()
+    expect([box.left, window.innerWidth - box.right, window.innerHeight - box.bottom]).toEqual([8, 8, 8])
+    const stage = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE
+    if (stage) await page.screenshot({ path: `__screenshots__/phone-chat-actions/${stage}/C-${ref}-348x694.png` })
+    await page.getByTestId(sheet + '-close').click()
+    await expect.element(locator).not.toBeInTheDocument()
+  }
+})
+
 // Send and Expand stay exactly where they are on every frame while the editor expands and collapses again, on the page and on a group's sheet.
 it.each([false, true])('New agent (in a group: %s): Send and Expand do not move while the editor expands or collapses', async inGroup => {
   await mount('light', inGroup)

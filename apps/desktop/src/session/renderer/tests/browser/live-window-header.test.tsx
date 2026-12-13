@@ -25,10 +25,10 @@ const source = (kind: 'browser' | 'computer', activity: number, status: 'operati
   id: kind, kind, activity, status, deviceId: 'host', sessionId: 'task', agentId: 'agent', title: kind, size: { width: 1280, height: 900 },
 });
 
-async function mount(platform: 'desktop' | 'phone') {
-  await page.viewport(platform === 'phone' ? 390 : 1280, 844);
+async function mount(platform: 'desktop' | 'phone', width = platform === 'phone' ? 390 : 1280, height = 844) {
+  await page.viewport(width, height);
   const host = document.body.appendChild(document.createElement('div'));
-  host.className = 'gugu-skin'; host.style.cssText = `position:relative;display:flex;flex-direction:column;width:${platform === 'phone' ? 390 : 1000}px;height:700px`;
+  host.className = 'gugu-skin'; host.style.cssText = `position:relative;display:flex;flex-direction:column;width:${platform === 'phone' ? width : 1000}px;height:${Math.min(700, height)}px`;
   const root = createRoot(host), model = new LiveWindowModel(platform); model.activate(context);
   function View() {
     const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot);
@@ -121,4 +121,14 @@ it.each(['browser', 'computer'] as const)('keeps the phone %s toggle hittable be
   })).toBe(toggle);
   await page.elementLocator(toggle).click();
   expect(model.getSnapshot().visible).toBe(false);
+});
+
+it('C F52: a phone window shows the selected source at the measured viewport', async () => {
+  const { host, model } = await mount('phone', 348, 694);
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694]);
+  await act(async () => model.observe(context, [source('browser', 1), source('computer', 2)]));
+  expect(host.querySelector('[data-phone-watch-window]')).not.toBeNull();
+  expect(host.querySelector('[data-source="computer"]')).not.toBeNull();
+  const capture = import.meta.env.VITE_PHONE_CHAT_ACTIONS_CAPTURE;
+  if (capture) await page.screenshot({ path: `__screenshots__/phone-chat-actions/${capture}/C-F52-348x694.png` });
 });

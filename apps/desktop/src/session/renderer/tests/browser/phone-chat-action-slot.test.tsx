@@ -15,6 +15,8 @@ import { ThemeProvider } from '@/store/theme'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { writeExpressionPreferences } from '@/lib/stickers/expressionPreferences'
+import type { StickerLibraryItem, StickerPage } from '@/lib/stickers/stickerLibraryModels'
+import { pigeonPackItems } from '@/components/chat/sticker-library/pigeonPack'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { chatWindowStub } from '../../../../../../../tests/support/chatWindowStub'
 import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
@@ -34,14 +36,37 @@ vi.mock('@/lib/chat', async original => ({
   ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
 }))
 // With photos to show, the attachment tray takes the whole keyboard slot.
+const recentPhotos = vi.hoisted(() => ({ count: 1 }))
 vi.mock('@/mobile/phone-device/recentPhotos', () => ({
-  recentPhotosAvailable: () => true, askForRecentPhotosOnce: async () => {}, readRecentPhotoThumbnail: async () => null,
-  readRecentPhotos: async () => [{ id: '1', version: '1', name: 'photo-1.png', mime_type: 'image/png' }], readRecentPhotoFile: vi.fn(),
+  recentPhotosAvailable: () => true, askForRecentPhotosOnce: async () => {},
+  readRecentPhotoThumbnail: async (id: string) => recentPhotos.count === 1 ? null
+    : 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 64"><rect width="80" height="64" fill="hsl(${Number(id) * 31} 54% 75%)"/><path d="m0 56 27-30 23 19 16-13 14 18v14H0z" fill="#505c62"/></svg>`),
+  readRecentPhotos: async () => Array.from({ length: recentPhotos.count }, (_, index) => ({
+    id: String(index + 1), version: String(index + 1), name: 'photo-' + (index + 1) + '.png', mime_type: 'image/png',
+  })),
+  readRecentPhotoFile: vi.fn(),
 }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
   ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
 }))
+const stickerFixture = vi.hoisted(() => ({
+  items: [] as StickerLibraryItem[], offline: false,
+}))
+vi.mock('@/lib/stickers/stickerLibraryRepository', async original => ({
+  ...await original<object>(),
+  listStickerPage: async (_account: string, _filter: unknown, _cursor: unknown, signal?: AbortSignal): Promise<StickerPage> => {
+    if (stickerFixture.offline) await new Promise<void>((_, reject) => {
+      if (signal?.aborted) return reject(signal.reason)
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+    return { items: stickerFixture.items, next: null }
+  },
+}))
+vi.mock('@/hooks/useNetworkOnline', async original => {
+  const { useNetworkOnline } = await original<typeof import('@/hooks/useNetworkOnline')>()
+  return { useNetworkOnline: () => useNetworkOnline() && !stickerFixture.offline }
+})
 let permissionName = '完全访问'
 let permissionChange: (() => void) | undefined = () => {}
 vi.mock('@/components/chat/useConversationOptions', () => ({
@@ -75,6 +100,9 @@ const timeline = () => ({
 
 let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(() => {
+  stickerFixture.items = []
+  stickerFixture.offline = false
+  recentPhotos.count = 1
   harness?.cleanup()
   harness = undefined
   setLocalePreference(initialLocale)
@@ -90,12 +118,12 @@ function PhoneShell({ children }: { children: ReactNode }) {
 }
 
 async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: boolean, {
-  height = phone ? 704 : 670, width = phone ? 347 : 1000, queued = false,
+  height = phone ? 704 : 670, width = phone ? 347 : 1000, queued = false, account = 'user-1',
 } = {}) {
   await page.viewport(width, height)
   setLocalePreference('zh-CN')
   writeThemePreference(theme)
-  writeExpressionPreferences('user-1', { recent: [] })
+  writeExpressionPreferences(account, { recent: [] })
   harness = createReactHarness()
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg)'
   const active = chat({ id: 'wechat-fixture-group', kind: 'group', name })
@@ -112,7 +140,7 @@ async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: bo
     id: 'sample-' + index, chat_id: active.id, seq: index + 1, sender_user_id: id, content,
     created_at: '2026-12-10T11:' + minute + ':00.000+08:00',
   })))
-  if (phone && surface === 'agent') publishRendererSession('SIGNED_IN', { user: { id: 'user-1' } } as never)
+  if (phone) publishRendererSession('SIGNED_IN', { user: { id: account } } as never)
   const onAgentSend = vi.fn(async () => {})
   const onImSend = vi.fn(async (_text: string) => "fixture-sent-text")
   const onImFiles = vi.fn(async () => "fixture-sent-files")
@@ -134,7 +162,7 @@ async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: bo
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider>
     {phone ? <PhoneShell>{phonePage}</PhoneShell> : surface === 'im' ? im : agent}
   </LocalizationProvider></ThemeProvider>, {
-    auth: { id: 'user-1', avatarUrl: '' },
+    auth: { id: account, avatarUrl: '' },
     contacts: {}, chat: { ...state, conversations, activeChat: active, activeChatId: active.id, chats: [active], identitiesById },
   })
   const root = harness.container
@@ -206,7 +234,13 @@ const shownGlyph = (key: Element) => key.querySelector(`[data-phone-glyphs='alt'
 
 // These small captures use the actual composer and isolated sample state, not the HTML prototype.
 it('C F38–40: captures the draft and both real pickers at the 348 × 694 measured viewport', async () => {
-  const { root } = await mount('im', 'light', true, { width: 348, height: 694 })
+  recentPhotos.count = 12
+  stickerFixture.items = await Promise.all(pigeonPackItems.slice(0, 11).map(async (item): Promise<StickerLibraryItem> => ({
+    id: item.id, name: item.name, tags: [], collectionId: null, favorite: true,
+    thumbnail: await fetch(item.thumbnail).then(response => response.blob()),
+    revision: 1, addedAt: '2026-12-01T00:00:00Z', lastPickedAt: null,
+  })))
+  const { root } = await mount('im', 'light', true, { width: 348, height: 694, account: 'c-fixture-expressions' })
   expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
   const u = view(root)
   await setText(u.editor, '请核对键盘的发送键。<br>保持附件入口可用。')
@@ -224,6 +258,7 @@ it('C F38–40: captures the draft and both real pickers at the 348 × 694 measu
   for (const [index, name] of [[2, 'pack'], [1, 'favorites']] as const) {
     await page.elementLocator(tabs[index]).click()
     await until(name + ' is selected', () => tabs[index].getAttribute('aria-selected') === 'true')
+    if (name === 'favorites') await expect.element(page.getByTestId('sticker-window')).toBeVisible()
     await capture('C-F39-' + name + '-348x694')
   }
   await page.elementLocator(u.attach()).click()
@@ -231,7 +266,25 @@ it('C F38–40: captures the draft and both real pickers at the 348 × 694 measu
   await expect.element(panel).toBeVisible()
   await waitForEntranceSettled(page.getByTestId('chat-composer-phone-panel').element())
   for (const entry of ['photos', 'camera', 'file']) await expect.element(page.getByTestId('chat-composer-attach-' + entry)).toBeVisible()
+  const grid = panel.element().querySelector<HTMLElement>('.gg-phone-recent-grid')!
+  expect(getComputedStyle(grid).gridTemplateColumns.split(' ')).toHaveLength(4)
+  expect(grid.querySelectorAll('button')).toHaveLength(12)
   await capture('C-F40-348x694')
+})
+
+it('C S20: states that the unopened favorite shelf is waiting for network', async () => {
+  stickerFixture.offline = true
+  const { root } = await mount('im', 'light', true, { width: 348, height: 694, account: 'c-fixture-offline' })
+  expect([window.innerWidth, window.innerHeight]).toEqual([348, 694])
+  await page.elementLocator(view(root).expression()).click()
+  const tabs = page.getByRole('tablist')
+  await expect.element(tabs).toBeVisible()
+  await page.elementLocator(tabs.element().querySelectorAll<HTMLElement>('[role="tab"]')[1]).click()
+  const notice = page.getByTestId('awaiting-network')
+  await expect.element(notice).toBeVisible()
+  await expect.element(notice).not.toHaveTextContent('暂无')
+  await waitForEntranceSettled(page.getByTestId('chat-composer-phone-panel').element())
+  await capture('C-S20-348x694')
 })
 
 it('C F50: a queued prompt is distinct from the composer at the 348 × 694 measured viewport', async () => {
