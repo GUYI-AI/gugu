@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { db } from '@main/db/client';
+import { db, type AppDb } from '@main/db/client';
 import { kv } from '@main/db/schema';
 
 /**
@@ -9,11 +9,11 @@ import { kv } from '@main/db/schema';
  */
 export const TOMBSTONE_PREFIX = 'fork-capture-tombstone:';
 
-/** Called by the permanent delete before the session row goes. */
-export function tombstoneDeletedSession(providerSessionIds: Array<string | null | undefined>): void {
+/** Written by the permanent delete in the transaction that deletes the row: the tombstone exists exactly when the row is gone. */
+export function tombstoneDeletedSession(providerSessionIds: Array<string | null | undefined>, tx: Pick<AppDb, 'insert'> = db): void {
   const ids = [...new Set(providerSessionIds.filter((id): id is string => !!id))];
   if (!ids.length) return;
-  db.insert(kv).values(ids.map((id) => ({ key: `${TOMBSTONE_PREFIX}${id}`, value: '1', updatedAt: Date.now() })))
+  tx.insert(kv).values(ids.map((id) => ({ key: `${TOMBSTONE_PREFIX}${id}`, value: '1', updatedAt: Date.now() })))
     .onConflictDoNothing().run();
 }
 

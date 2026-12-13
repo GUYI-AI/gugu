@@ -185,10 +185,7 @@ async function deleteLocalSession(ref: ArchivedSessionRef): Promise<'deleted' | 
   for (const schedule of await listAgentSchedules(row.id)) {
     await automationsService.deleteAutomation(schedule.id);
   }
-  // Before the row goes: a leftover record (the user's own CLI file, a file rm could not remove) must not come back as an
-  // "external fork" — not even after a restart.
-  tombstoneDeletedSession([row.id, row.providerSessionId]);
-  deleteLocalSessionRows(row.id);
+  deleteLocalSessionRows(row.id, row.providerSessionId);
   // Lifecycle listener: the search index.
   sessionEvents._emit('session:deleted', row.id);
   await Promise.all([
@@ -209,9 +206,13 @@ async function deleteLocalSession(ref: ArchivedSessionRef): Promise<'deleted' | 
 }
 
 /** The only `.delete(sessions)` in the app (scripts/checks/check-permanent-removal.mts names this function). */
-function deleteLocalSessionRows(sessionId: string): void {
+function deleteLocalSessionRows(sessionId: string, providerSessionId: string | null): void {
   const refusalPrefix = `session-archival-refusal:${sessionId}:`;
   db.transaction((tx) => {
+    // With the row, in its transaction: a leftover record (the user's own CLI file, a file rm could not remove) must not come
+    // back as an "external fork", and nothing writes the session's journal or receipts again (`session-tombstones`) — not
+    // even after a restart. ❌ Before the transaction: a delete that fails would leave a live session closed for good.
+    tombstoneDeletedSession([sessionId, providerSessionId], tx);
     tx.delete(activityEvents).where(eq(activityEvents.sessionId, sessionId)).run();
     tx.delete(sessionModelSources).where(eq(sessionModelSources.sessionId, sessionId)).run();
     tx.delete(activitySessionProjects).where(eq(activitySessionProjects.sessionId, sessionId)).run();

@@ -297,6 +297,20 @@ describe('permanentlyDeleteSessions', () => {
     expect(await getAutomation(id)).toBeNull();
   });
 
+  it('a local delete that fails leaves no tombstone: the session keeps its journal and receipts, and a retry deletes it', async () => {
+    insertSession('stuck', { removed: 'agent-stuck', providerSessionId: 'provider-stuck' });
+    fixture.sqlite.exec(`CREATE TRIGGER refuse_delete BEFORE DELETE ON sessions WHEN OLD.id = 'stuck' BEGIN SELECT RAISE(ABORT, 'disk said no'); END;`);
+
+    const outcome = await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'stuck' }]);
+
+    expect(outcome.failed).toEqual([{ projectId: 'p1', sessionId: 'stuck', reason: 'failed' }]);
+    expect(exists('stuck')).toBe(true);
+    expect(kvKeys('fork-capture-tombstone:')).toEqual([]);
+    fixture.sqlite.exec('DROP TRIGGER refuse_delete');
+    expect((await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'stuck' }])).deleted).toHaveLength(1);
+    expect(kvKeys('fork-capture-tombstone:').sort()).toEqual(['fork-capture-tombstone:provider-stuck', 'fork-capture-tombstone:stuck']);
+  });
+
   it('reports restored, and keeps the row, when the session is restored between the cloud purge and the local delete', async () => {
     insertSession('back', { removed: 'agent-back' });
     identityHost.purgeHistory.mockImplementationOnce(async (ids: string[]) => {
