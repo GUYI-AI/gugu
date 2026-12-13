@@ -66,7 +66,7 @@ export interface NativeHealthDay {
   exercise_ms?: number | null
 }
 
-export type NativeSleepStage = 'awake' | 'sleeping' | 'out_of_bed' | 'light' | 'deep' | 'rem' | 'awake_in_bed' | 'unknown'
+type NativeSleepStage = 'awake' | 'sleeping' | 'out_of_bed' | 'light' | 'deep' | 'rem' | 'awake_in_bed' | 'unknown'
 
 export interface NativeSleepSession {
   start_ms: number
