@@ -71,6 +71,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     sweepStaleRendezvousSocksNow: async () => 0,
     getSessionpageLocalDelivery: noop, onSessionpageSessionLive: noop, createBootOwnerReader: () => noop,
     readAuth: noop, invokeRendererAuth: noop, createSessionMessageRouter: noop,
+    rendererAccountKnown: Promise.withResolvers<void>(),
     createSenderBinding: noop, createLocalSessionsOfAgents: noop, createRemoteCaller: noop, createResolvePrefixes: noop,
     createUnifiedSessionMessage: noop, setLocalSessionActionDispatcher: noop, createLocalSessionActionDispatcher: noop,
     crossMachine: noop, deviceActionCaller: noop, deviceActionsRuntime: noop, localSessionPeers: [],

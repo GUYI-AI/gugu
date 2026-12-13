@@ -7,6 +7,8 @@ import { MessageProvider } from '@gugu/session-ui/react/components';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 
 // #7092 免费号首启一条会员模型的任务,签票被拒。owner:「模型不能用，不能说任务不能启动吧」「只是个模型不能用」。
+const stop = vi.fn();
+vi.mock('./stores/session-life-views', () => ({ stopSessionLife: (id: string) => stop(id) }));
 const invoke = vi.fn();
 const openMembershipPage = vi.fn();
 vi.mock('@renderer/lib/ipc', () => ({
@@ -235,4 +237,21 @@ describe('SessionStartFailedView — the harness version is below the floor', ()
     expect(container!.querySelector('[data-testid="session-runtime-upgrade-open-installer"]')).not.toBeNull();
     expect(container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent).toContain('1.18.23');
   });
+});
+
+it('stops the previous terminal only on request, then waits for a separate retry', async () => {
+  const retry = vi.fn();
+  const failure = { sessionId: 'terminal-1', message: 'Error: gugu-models:previous-terminal', retrying: false, runtimeUpgrade: null };
+  await render(<SessionStartFailedView failure={failure} onRetry={retry} />);
+  expect(stop).not.toHaveBeenCalled();
+  expect(container!.textContent).toContain('previous terminal');
+  stop.mockRejectedValueOnce(new Error('host offline')).mockResolvedValueOnce(undefined);
+  await act(async () => button('session-start-stop').click());
+  expect(container!.textContent).toContain('Could not stop');
+  await act(async () => button('session-start-stop').click());
+  expect(stop.mock.calls).toEqual([['terminal-1'], ['terminal-1']]);
+  expect(container!.querySelector('[data-testid="session-start-stop"]')).toBeNull();
+  expect(retry).not.toHaveBeenCalled();
+  act(() => button('session-start-retry').click());
+  expect(retry).toHaveBeenCalledTimes(1);
 });

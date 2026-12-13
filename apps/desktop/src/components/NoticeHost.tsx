@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { Toaster } from 'sonner'
 import { useTranslation } from 'react-i18next'
@@ -90,11 +90,12 @@ export function NoticeHost({ closeLabel, embedded = false }: { closeLabel?: stri
 function NoticeStrip({ doc, toasterId, theme, closeLabel }: {
   doc: Document; toasterId?: string; theme: ReturnType<typeof readEffectiveHostTheme>; closeLabel?: string
 }) {
+  const endTouchRef = useRef<(() => void) | null>(null)
   const anchor = useNoticeComposerAnchor(doc)
   const offset = anchor && { bottom: anchor.bottom }
-  return <StripHover toasterId={toasterId}>
+  return <StripHover toasterId={toasterId} endTouchRef={endTouchRef}>
     <Toaster
-      id={toasterId}
+      id={toasterId} endTouchRef={endTouchRef}
       className={anchor ? 'gugu-notices gugu-notices-above-composer' : 'gugu-notices'}
       style={anchor && ({ '--gugu-notice-center': `${anchor.center}px` } as React.CSSProperties)}
       position="bottom-center" visibleToasts={1} closeButton offset={offset} mobileOffset={offset}

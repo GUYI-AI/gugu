@@ -27,7 +27,6 @@ vi.mock('../../../../apps/desktop/electron/model-access', async (importOriginal)
   revokePlatformModelAccess: async () => undefined,
   renewPlatformModelAccess: async () => ({ expiresAt: new Date(Date.now() + 60_000).toISOString() }),
   markPlatformAccessDetached: async () => undefined,
-  settleAdoptedPlatformAccessAtExit: async () => undefined,
 }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/getSessions', () => ({
   getSessions: async () => [],
@@ -252,10 +251,12 @@ describe('platform hooks: the connection only where the session is not on platfo
     expect(JSON.stringify(withConnection)).not.toContain(ENDPOINT)
     await releasePlatformModelForSession(SESSION)
 
-    // 同一份输入,宿主没装连接那一格:逐字相同(到期时刻是每次签发现算的,不比)。
+    // 同一份输入,宿主没装连接那一格:逐字相同(到期时刻与中转 route 是每次签发现取的,不比)。
     platformLaunch('pi', 'glm-5.3')
     const without = await hooks().acpPlatformModel(acpInfo({ modelId: 'glm-5.3' }))
-    expect({ ...withConnection, expiresAt: null }).toEqual({ ...without, expiresAt: null })
+    const comparable = (launch: object) => JSON.parse(JSON.stringify({ ...launch, expiresAt: null })
+      .replace(/\/gugu-platform-relay\/[a-f0-9-]+\//g, '/gugu-platform-relay/<route>/'))
+    expect(comparable(withConnection)).toEqual(comparable(without))
   })
 
   it('native connection selected (resolver returns null): exactly as without connections', async () => {
