@@ -8,12 +8,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../support/testHarness'
 import { link } from '@/lib/connection/link'
 
-const read = vi.hoisted(() => ({ error: new Error('unset') as unknown, calls: 0 }))
+const read = vi.hoisted(() => ({ error: new Error('unset') as unknown, calls: 0, hold: null as null | Promise<void> }))
 const t = vi.hoisted(() => (key: string) => key) // one function: the preview's read effect depends on it
 vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t }) }))
 vi.mock('@/lib/attachmentBytes', async (original) => ({
   ...await original<object>(),
-  attachmentBytes: vi.fn(async () => { read.calls++; throw read.error }),
+  attachmentBytes: vi.fn(async () => { read.calls++; const held = read.hold; read.hold = null; if (held) await held; throw read.error }),
 }))
 vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, unreadableHolder: async () => null }))
 vi.mock('@/components/preview/file-place', () => ({ useFilePlace: () => null }))
@@ -71,4 +71,16 @@ it('a file its opener hosts is still read again by itself: there is no transfer 
   const text = await open(null, hosted)
   expect(hostedReads).toBe(1)
   expect(text).toContain('chatArea.filePreview.retrying')
+})
+
+it('a chat file the line fails after the link already came back is read again at once', async () => {
+  // The transfer is still spending its retries when the link comes back; its last word arrives after that.
+  const last = Promise.withResolvers<void>()
+  read.hold = last.promise
+  await open(Object.assign(new Error('Attachment cdn failed (NETWORK_ERROR): fetch failed'), { code: 'NETWORK_ERROR' }))
+  expect(read.calls).toBe(1)
+  await act(async () => { link.os(false); link.os(true) })
+  await act(async () => { last.resolve() })
+  await settle()
+  expect(read.calls).toBe(2)
 })
