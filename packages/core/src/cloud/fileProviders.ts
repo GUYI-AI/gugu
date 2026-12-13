@@ -173,15 +173,21 @@ const textBytes = (bytes: Uint8Array): FileBytes => ({ size: bytes.byteLength, r
  */
 export async function requestFileUpload(endpoint: AttachmentsEndpoint, context: FileContext): Promise<FileUploadRequest> {
   // Over plain HTTP with the RPC named literally: the release contract gate reads the name and the argument keys from here.
-  const token = endpoint.getAccessToken ? await endpoint.getAccessToken() : endpoint.token
-  const response = await (endpoint.fetch ?? egress.fetch)(`${endpoint.supabaseUrl.replace(/\/+$/, '')}/rest/v1/rpc/file_upload_request`, {
-    method: 'POST', signal: context.signal, body: JSON.stringify({ p_ref: context.ref, p_as: context.actor.actorId }),
-    headers: { apikey: endpoint.anonKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Content-Profile': 'chat', 'Accept-Profile': 'chat' },
-  })
-  const answer = await response.json().catch(() => null) as { status?: unknown; host_label?: string | null; message?: string; code?: string; hint?: string | null } | null
-  // A refusal throws with the database's message and its code: the HINT the function raised it with (file_transfer_too_large), else PostgREST's.
-  const code = answer?.hint || answer?.code
-  if (!response.ok) throw Object.assign(new Error(answer?.message ?? `file_upload_request failed: HTTP ${response.status}`), { status: response.status, ...(code ? { code } : {}) })
+  const url = `${endpoint.supabaseUrl.replace(/\/+$/, '')}/rest/v1/rpc/file_upload_request`
+  // Under the file reads' one retry budget (retryFileDownload), as every other request of a read: a busy server or a
+  // dropped line is asked again there, not by the preview.
+  const answer = await retryFileDownload(() => ({ stage: 'metadata', url }), async () => {
+    const token = endpoint.getAccessToken ? await endpoint.getAccessToken() : endpoint.token
+    const response = await (endpoint.fetch ?? egress.fetch)(url, {
+      method: 'POST', signal: context.signal, body: JSON.stringify({ p_ref: context.ref, p_as: context.actor.actorId }),
+      headers: { apikey: endpoint.anonKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Content-Profile': 'chat', 'Accept-Profile': 'chat' },
+    })
+    const answer = await response.json().catch(() => null) as { status?: unknown; host_label?: string | null; message?: string; code?: string; hint?: string | null } | null
+    // A refusal throws with the database's message and its code: the HINT the function raised it with (file_transfer_too_large), else PostgREST's.
+    const code = answer?.hint || answer?.code
+    if (!response.ok) throw Object.assign(new Error(answer?.message ?? `file_upload_request failed: HTTP ${response.status}`), { status: response.status, ...(code ? { code } : {}) })
+    return answer
+  }, context.signal)
   if (answer?.status === 'requested') return { status: 'requested' }
   if (answer?.status === 'offline') return { status: 'offline', host_label: answer.host_label ?? null }
   return { status: 'answered', file: parseFileMetadata(answer, context.ref) }

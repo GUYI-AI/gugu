@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createDeviceRpcRequestEnvelope, parseDeviceRpcReply } from '@gugu/core/cloud/deviceRpcProtocol'
 import { requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FileRevision } from '@gugu/core/shared/fileResolver'
-import { retryFileDownload } from '@gugu/core/cloud/fileDownloadRetry'
+import { isTransientFileReadError, retryFileDownload } from '@gugu/core/cloud/fileDownloadRetry'
 import type { SharedSshLinks } from './device-rpc-requester'
 import { PROJECT_FILE_STREAM } from './projectFileHost'
 
@@ -157,7 +157,11 @@ function openLinkStream(line: StreamLine, type: string, request: (offset: number
     for (let attempt = 1; version === null || received < version.size; attempt++) {
       line.signal?.throwIfAborted()
       if (attempt > STREAM_ATTEMPTS) throw droppedLine('The connection to this machine kept dropping; the file could not be read. Read it again.')
-      if (attempt > 1) { stuck(); await new Promise(resolve => setTimeout(resolve, Math.min(16_000, 1_000 * 2 ** (attempt - 2)))); await openLink(line.links, line.deviceId) }
+      if (attempt > 1) {
+        stuck(); await new Promise(resolve => setTimeout(resolve, Math.min(16_000, 1_000 * 2 ** (attempt - 2))))
+        // A link not reachable for a moment while reopening is one more attempt, as a dropped stream is; anything else ends it.
+        try { await openLink(line.links, line.deviceId) } catch (error) { if (isTransientFileReadError(error)) continue; throw error }
+      }
       const stream = randomUUID().replace(/-/g, ''), requestId = randomUUID()
       const outcome = await new Promise<'done' | 'again'>((resolve, reject) => {
         let lastAt = Date.now(), ackedAt = received, rateFrom = { at: Date.now(), bytes: received }, window = MIN_WINDOW * 4, here: StreamVersion | null = null
