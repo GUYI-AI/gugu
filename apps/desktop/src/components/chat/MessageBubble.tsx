@@ -27,7 +27,7 @@ import type { MemberProfileOpener } from '../memberProfileModels'
 import { readReceiptLabel } from './chatPresentation'
 import { MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
-import { messageFileActions, useMessageFileHandlers } from './messageFileActions'
+import { chatMenuFile, messageFileActions, useMessageFileHandlers } from './messageFileActions'
 import { dropPressSelection, messageMenuTarget, pressedSelection, type MessageMenuTarget, type PressedSelection } from './messageMenuTarget'
 import { sendCaption } from './messageAlbum'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
@@ -175,7 +175,7 @@ export const MessageBubble = memo(function MessageBubble({
   const fileHandlers = useMessageFileHandlers()
   const messageActions = (close: () => void, target: MessageMenuTarget) => {
     const { about: fileAbout, copyAttachment, ...fileActions } = mediaAttachment && target.kind === 'file'
-      ? messageFileActions(album ?? [msg], { file: target.file, hasWords, mobile: compactMobile, streaming, close, ...fileHandlers }) : {}
+      ? messageFileActions(chatMenuFile(album ?? [msg], target.file, streaming), { hasWords, mobile: compactMobile, close, ...fileHandlers }) : {}
     const about = target.kind === 'file' ? fileAbout ?? 'message' : target.kind
     const words = target.kind === 'selection' ? target.text : ''
     return {

@@ -10,6 +10,8 @@ import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reaso
 import { useToast } from '../toastContext'
 import type { MessageMenuAbout } from './messageActionItems'
 import { downloadSendFiles } from './messageAlbumDownload'
+import { downloadBlob } from '@/lib/files/download'
+import type { MessageStickerSource } from './sticker-library/messageStickerAction'
 
 async function originalImage(source: AttachmentSource): Promise<Blob> {
   if (source.kind === 'url') {
@@ -42,23 +44,49 @@ export function useMessageFileHandlers() {
   }
 }
 
-export function messageFileActions(rows: readonly MessageItem[], { file, hasWords, mobile, streaming, failed, close, copy }: {
-  /** The file the menu is about (`messageMenuTarget`), by its row's id. */
-  file: string; hasWords: boolean; mobile: boolean; streaming: boolean;
+/**
+ * A file a menu is about, wherever it is drawn (@@@message-menu-file): its name and type, and where its bytes come from —
+ * a chat's file (`chatMenuFile`) or a task's own attachment. Absent `read`: it is gone, nothing reads it.
+ */
+export type MenuFile = {
+  fileName: string
+  mimeType?: string | null
+  read?: () => Promise<Blob>
+  /** How it downloads, when not as its bytes under its name (a chat's send of several files). */
+  download?: () => Promise<unknown>
+  /** Save as sticker copies the picture out of its chat: only a chat's file has one. */
+  sticker?: MessageStickerSource
+}
+
+/** One of a chat message's files (an album member, by its row's id), as a menu's file. */
+export function chatMenuFile(rows: readonly MessageItem[], id: string, streaming: boolean): MenuFile | null {
+  const row = rows.find(candidate => candidate.id === id)
+  const media = row ? parseAttachmentContent(row.content, row) : null
+  if (!row || !media) return null
+  const present = media.source.kind !== 'gone'
+  return {
+    fileName: media.fileName, mimeType: media.mimeType, sticker: { message: row, media, streaming },
+    ...(present ? { read: () => originalImage(media.source), download: () => downloadSendFiles([row]) } : {}),
+  }
+}
+
+/**
+ * The rows of a menu about a file, the same in a chat and a task: Download, and for a picture Copy and Save as sticker.
+ * Its click opens it, so there is no Open row. A press anywhere else, and the toolbar's menu, is the message's.
+ */
+export function messageFileActions(file: MenuFile | null, { hasWords, mobile, failed, close, copy }: {
+  hasWords: boolean; mobile: boolean;
   failed: (error: unknown) => void; close: () => void; copy: (read: () => Promise<Blob>) => void;
 }) {
-  // @@@message-menu-file - Download, Copy and Save as sticker belong to a file: only a press on one picture or file offers
-  // them, for that one, the same in a chat and a task (its click opens it). A press anywhere else, and the toolbar's menu, is the message's.
-  const first = rows.find(row => row.id === file)
-  const media = first ? parseAttachmentContent(first.content, first) : null
-  if (!first || !media) return {}
-  const image = isRenderableImage(media.fileName, media.mimeType)
+  if (!file) return {}
+  const { read, download } = file
+  const image = isRenderableImage(file.fileName, file.mimeType)
   // On phones, only an image with no words needs the extra message actions.
   const about: MessageMenuAbout = image ? mobile && !hasWords ? 'image-only' : 'image' : mobile ? 'message' : 'file'
   return {
     about,
-    copyAttachment: image && media.source.kind !== 'gone' ? () => copy(() => originalImage(media.source)) : undefined,
-    stickerSource: { message: first, media, streaming },
-    onDownload: media.source.kind === 'gone' ? undefined : () => { void downloadSendFiles([first]).catch(failed); close() },
+    copyAttachment: image && read ? () => copy(read) : undefined,
+    stickerSource: file.sticker,
+    onDownload: read ? () => { void (download ? download() : read().then(blob => downloadBlob(blob, file.fileName))).catch(failed); close() } : undefined,
   }
 }

@@ -75,7 +75,8 @@ function useUserMessageTextMount(
     // A ref outlives its element: the bubble drawn before the first measure leaves its text root behind once it goes.
     const strip = stripRoot(), drawn = hasBubble(), root = drawn ? textRoot() : strip, bubble = drawn ? menuRoot() : strip, mount = textMount(), itemId = textMessageId();
     if (!props.conversation || !root || !mount) return;
-    const cleanup = mount({ root, menuRoot: bubble, itemId, message: () => props.data, sender: () => props.sender?.() ?? null, commands });
+    // The attachment strip above a bubble is the message's too: a press on one of its files is about that file (@@@menu-target).
+    const cleanup = mount({ root, menuRoot: bubble, ...(drawn && strip ? { files: strip } : {}), itemId, message: () => props.data, sender: () => props.sender?.() ?? null, commands });
     if (cleanup) onCleanup(cleanup);
   });
   return { setTextRoot, setMenuRoot, setStripRoot };
@@ -475,6 +476,7 @@ function AttachmentChip(props: AttachmentChipProps) {
     <button
       type="button"
       data-attachment-chip
+      data-message-file={props.attachment.id}
       data-kind={isImage() ? 'image' : 'file'}
       data-fit={isImage() && !props.attachment.imageDimensions ? 'contain' : undefined}
       class="gg-file-row"

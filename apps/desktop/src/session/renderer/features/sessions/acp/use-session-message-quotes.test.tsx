@@ -185,3 +185,18 @@ it('offers Finder for a linked file only when its task runs on this computer', a
   expect(remote.onOpenLinkWithApp).toBeUndefined();
   machineRegistry.forgetMachine('device-elsewhere');
 });
+
+// @@@message-menu-file: a task's own attachment, on the strip above its bubble, has a chat file's rows (no Open: a click opens it).
+it("offers a task attachment's file rows from the strip above the bubble", async () => {
+  const strip = document.createElement('div');
+  const chip = document.createElement('button');
+  chip.dataset.messageFile = 'attachment-1';
+  strip.append(chip);
+  document.body.append(strip);
+  const withFile: ChatMessage = { ...message, attachments: [{ id: 'attachment-1', name: 'photo.png', kind: 'image' }] };
+  target = { ...target, files: strip, message: () => withFile, commands: () => ({ resolveAttachment: async () => 'data:image/png;base64,AA==' }) };
+  await mount(store('files'));
+  const menu = contextMenu(chip);
+  expect(menu).toMatchObject({ about: 'image', onDownload: expect.any(Function), onCopy: expect.any(Function) });
+  strip.remove();
+});

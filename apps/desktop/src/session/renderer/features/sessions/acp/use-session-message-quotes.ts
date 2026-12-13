@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { Capacitor } from '@capacitor/core';
-import type { ChatCommands, TranscriptTurn } from '@gugu/session-chat-ui';
+import type { ChatAttachment, ChatCommands, TranscriptTurn } from '@gugu/session-chat-ui';
+import { pathAttachmentTarget } from '@gugu/session-chat-ui/markdown-attachment-mentions';
 import type { PromptEditorRef } from '@gugu/session-ui/react/components';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
 import { showRendererContentMenu, showRendererMessageMenu } from '@/lib/contentContextMenu';
-import { messageFileActions, useMessageFileHandlers } from '@/components/chat/messageFileActions';
+import { chatMenuFile, messageFileActions, useMessageFileHandlers, type MenuFile } from '@/components/chat/messageFileActions';
 import { rendererLogger } from '@/lib/log';
 import { platform } from '@/platform';
 import { notifyCopied } from '@/lib/copyFeedback';
@@ -40,6 +41,21 @@ type SessionMessageActions = {
   onForkSession?: () => void;
   phone?: boolean;
 };
+
+/**
+ * A task's own attachment as a menu's file (@@@message-menu-file): its bytes are read where its thumbnail reads them
+ * (`resolveAttachment`). A path attachment is read only as a picture: a file there has nothing to read, so no Download.
+ */
+function attachmentMenuFile(attachment: ChatAttachment | undefined, commands: ChatCommands | undefined): MenuFile | null {
+  if (!attachment) return null;
+  const resolve = commands?.resolveAttachment;
+  const readable = resolve && (attachment.kind !== 'file' || !pathAttachmentTarget(attachment.id));
+  return { fileName: attachment.name, ...(readable ? { read: async () => {
+    const url = attachment.dataUrl ?? await resolve(attachment);
+    if (!url) throw new Error('The attachment cannot be read');
+    return (await fetch(url)).blob();
+  } } : {}) };
+}
 
 type TranscriptReader = { chatState: { transcript: { state: { committedTurns: readonly TranscriptTurn[]; activeTurnSnapshot?: TranscriptTurn | null } } } };
 
@@ -94,13 +110,14 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const message = target.message();
       const text = selection ?? message.text;
       const { carried, file, quotedFiles } = messageFiles(message, current.sessionId, clicked, selection);
-      // A sent file's rows are a chat file's rows (`messageFileActions`): the same in a chat and a task (@@@message-menu-file).
+      // A file's rows are a chat file's rows (`messageFileActions`): a file it sent, or one of its own attachments.
+      const commands = target.commands?.();
       const sent = (message.sentMessages ?? []).map(row => row.session_file ? { ...row, session_file: { ...row.session_file, session_id: current.sessionId } } : row);
-      const { about: fileAbout, copyAttachment, ...fileRows } = menu.kind === 'file' ? messageFileActions(sent, {
-        file: menu.file, hasWords: !!message.text.trim(), mobile: !!acts.phone, streaming: false, close: () => {}, ...latest.current.fileHandlers,
-      }) : {};
+      const { about: fileAbout, copyAttachment, ...fileRows } = menu.kind === 'file' ? messageFileActions(
+        chatMenuFile(sent, menu.file, false) ?? attachmentMenuFile(message.attachments?.find(one => one.id === menu.file), commands),
+        { hasWords: !!message.text.trim(), mobile: !!acts.phone, close: () => {}, ...latest.current.fileHandlers }) : {};
       const about = menu.kind === 'file' ? fileAbout ?? 'message' : menu.kind;
-      if (!text.trim() && !quotedFiles.length) return;
+      if (menu.kind !== 'file' && !text.trim() && !quotedFiles.length) return;
       const range = androidSelectionRange(root, selection !== undefined);
       // The range was let go after the press: the system keeps the event.
       if (range === null) return;
@@ -147,12 +164,13 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       };
       present();
     };
-    menuRoot.addEventListener('pointerdown', press, true);
-    menuRoot.addEventListener('contextmenu', open);
+    // The message's bubble, and the strip of its own files above it.
+    const roots = target.files ? [menuRoot, target.files] : [menuRoot];
+    for (const element of roots) { element.addEventListener('pointerdown', press, true); element.addEventListener('contextmenu', open); }
     const unbindTouch = bindMessageQuoteTouchMenu(menuRoot, root, ({ x, y }) => {
       open(new MouseEvent('contextmenu', { clientX: x, clientY: y }));
     });
-    return () => { menuRoot.removeEventListener('pointerdown', press, true); menuRoot.removeEventListener('contextmenu', open); unbindTouch(); };
+    return () => { for (const element of roots) { element.removeEventListener('pointerdown', press, true); element.removeEventListener('contextmenu', open); } unbindTouch(); };
   }, [editor]);
   return { onMessageTextMount, restorePrompt };
 }
