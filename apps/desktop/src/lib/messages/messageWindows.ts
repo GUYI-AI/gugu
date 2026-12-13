@@ -60,7 +60,9 @@ export function acceptMessageWrites(accountId: string, writes: readonly ImMessag
       publishers.get(accountId)?.(write.chatId, null)
     } else if (write.type === 'put') {
       const row = write.message, root = row.thread_root_id ?? null, id = key(row.chat_id, root)
-      if (!root || windows.has(id)) {
+      // A main-stream row is read back with its window (@@@contiguous-window): it may be history the window leaves out.
+      if (!root) reads.set(id, { chatId: row.chat_id, root })
+      else if (windows.has(id)) {
         reads.set(id, { chatId: row.chat_id, root })
         setMessageWindow(accountId, row.chat_id, root, [...windows.get(id)?.rows.filter(value => value.id !== row.id) ?? [], row])
       }
