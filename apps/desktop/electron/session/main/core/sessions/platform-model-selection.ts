@@ -16,9 +16,7 @@ import { getPlatformModelCatalogResolver } from '@main/core/agents/platform-mode
 export type SessionPlatformModel = { modelId: string; label?: string } | null;
 
 /** 包一层对象,是为了让「记过、选的是 harness(null)」和「压根没记过」在读回来时分得开。 */
-type PlatformModelRecord = { platformModel: SessionPlatformModel };
-
-const platformModelKV = new KV<Record<string, PlatformModelRecord>>('sessionpage-platform-model');
+const platformModelKV = new KV<Record<string, { platformModel: SessionPlatformModel }>>('sessionpage-platform-model');
 
 /**
  * 从创建会话的载荷里读出 composer 的选择。**三态**,三个都不一样:
