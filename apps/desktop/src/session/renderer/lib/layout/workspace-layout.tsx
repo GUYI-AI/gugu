@@ -78,8 +78,7 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
         <PanelResizeHandle
           ariaLabel={translate('session.resizeSidebar')}
           isSidebar
-          hitWidth={16}
-          across
+          hitWidth={8}
           anchor={`${edges}-list`}
           className="z-[var(--z-sidebar-resize)]"
           // A drag starts from where the edge is now (the rail, or mid-animation).
