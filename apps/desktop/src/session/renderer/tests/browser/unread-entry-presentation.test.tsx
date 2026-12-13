@@ -11,7 +11,8 @@ import '@/styles/tokens.css'
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
-// The server's calls of the opening: none for a plain unread entry, m7 for the opening with a mention.
+// The server's calls of the opening, as present() sets them from its entry: none for a plain unread entry, its first
+// call for an opening with a mention.
 const server = vi.hoisted(() => ({ calls: [] as number[] }))
 vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 99, readNextCalls: vi.fn(async (_chatId: string, after: number) => server.calls.filter(seq => seq > after)) }))
 
@@ -32,6 +33,7 @@ const pill = () => harness!.container.querySelector('[data-unread-above]')
 const settled = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)))
 
 async function present(entry: CapturedUnreadEntry, view: { hidden?: boolean; strict?: boolean; gone?: boolean; mobile?: boolean } = {}) {
+  server.calls = entry?.locator.first_call ? [entry.locator.first_call.seq] : []
   const panel = view.gone ? null : <div style={{ height: 600, display: 'flex', flexDirection: 'column' }}><ChatAreaPanel hidden={view.hidden} mobile={view.mobile} /></div>
   await renderWithAppProviders(harness!, view.strict ? <StrictMode>{panel}</StrictMode> : panel, { chat: {
     chats: [group], activeChat: group, activeChatId: 'group', messages, unreadEntry: entry, unreadOpening: entry ? { chatId: entry.chatId, generation: entry.generation, readThrough: entry.locator.message_seq - 1 } : null, jumpToUnreadEntry: vi.fn(async () => {}) } })
@@ -68,7 +70,6 @@ it.each([1100, 375])('points to an unmounted mention above, then clears its coun
   await page.viewport(width, 700)
   harness = createReactHarness()
   const call = { message_id: 'm7', seq: 7 }
-  server.calls = [7]
   const entry = { ...entryOf(vi.fn()), calls: 1, locator: { message_id: call.message_id, message_seq: call.seq, first_call: call } }
   await present(entry, { mobile: width === 375 })
   const viewport = harness.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
