@@ -68,7 +68,7 @@ function mockAudience(roster: GroupAgentItem[] | null) {
 }
 
 async function mount(roster: GroupAgentItem[] | null = agents, quote?: ChatMessageComposerProps['quoteContent'],
-  props?: Pick<ChatMessageComposerProps, 'chatId' | 'onSendAttachments' | 'groupMembers' | 'signedPhoneGroup'>) {
+  props?: Pick<ChatMessageComposerProps, 'chatId' | 'onSendAttachments' | 'groupMembers'>) {
   mockAudience(roster)
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider><ChatMessageComposer chatId="notification-room" currentUserId="user-1"
     isGroupChat groupMembers={members} groupAgents={roster} quoteContent={quote} onSend={send} {...props} /></LocalizationProvider></ThemeProvider>)
@@ -138,7 +138,7 @@ it.each([894, 480, 358])('uses five or three visible avatars without overflow at
 })
 it.each(['active', 'passive'] as const)('signed phone chat omits a normal %s recipient strip without changing delivery', async mode => {
   await page.viewport(390, 760)
-  await mount(agents.map(agent => ({ ...agent, listen_mode: mode })), undefined, { chatId: `signed-recipient-${mode}`, signedPhoneGroup: true })
+  await mount(agents.map(agent => ({ ...agent, listen_mode: mode })), undefined, { chatId: `signed-recipient-${mode}` })
   await type('你好')
   await until('recipient prediction has resolved', () => notificationAudience.peek(`signed-recipient-${mode}`, null, null).state === 'value')
   expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
@@ -149,7 +149,7 @@ it.each(['active', 'passive'] as const)('signed phone chat omits a normal %s rec
 
 it('signed phone chat draws no line while the recipients are being looked up', async () => {
   await page.viewport(347, 760)
-  await mount(agents, undefined, { chatId: 'signed-recipient-pending', signedPhoneGroup: true })
+  await mount(agents, undefined, { chatId: 'signed-recipient-pending' })
   audienceRpc.mockReturnValue(new Promise(() => {}))
   await type('你')
   await until('the recipients are being read', () => audienceRpc.mock.calls.some(call => call[0] === 'preview_message_notifications'))
@@ -160,7 +160,7 @@ it('signed phone chat draws no line while the recipients are being looked up', a
 
 it('keeps an actual phone recipient error not drawn in the signed chat', async () => {
   await page.viewport(347, 760)
-  await mount(agents, undefined, { chatId: 'signed-recipient-error', signedPhoneGroup: true })
+  await mount(agents, undefined, { chatId: 'signed-recipient-error' })
   audienceRpc.mockResolvedValue({ data: null, error: { code: '57014', message: 'Fixture preview unavailable' } })
   await type('需要检查')
   await until('real preview error exposed', () => notificationAudience.peek('signed-recipient-error', null, null).state !== 'unknown')
@@ -169,7 +169,7 @@ it('keeps an actual phone recipient error not drawn in the signed chat', async (
 
 it('keeps an explicit phone reply recipient preview not drawn in the signed chat', async () => {
   await page.viewport(347, 760)
-  await mount(agents, replyQuote, { chatId: 'signed-recipient-directed', signedPhoneGroup: true })
+  await mount(agents, replyQuote, { chatId: 'signed-recipient-directed' })
   await type('review please')
   await until('directed preview still shown', () => page.getByTestId('composer-notification').elements().length === 1)
   expect(label().textContent).toBe('只通知 Agent 2')

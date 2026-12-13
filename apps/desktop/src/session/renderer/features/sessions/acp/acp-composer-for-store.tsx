@@ -672,7 +672,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     const setting = providerCapabilities?.acp.liveSettings?.effort;
     if (plan.kind === 'hot' && (setting?.channel === 'unsupported' || setting?.reloadRequired)) return null;
     const resolved = targetEfforts(optionId);
-    return localizeEffortOptions(resolved?.options ?? null, translate);
+    return localizeEffortOptions(resolved?.options ?? null, translate, providerId);
   };
 
   // ⚠️ 这一整段必须在 `platformCatalog` / `sessionModelOptions` **之后**:下面的 handler 把
@@ -1201,7 +1201,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         modelCatalogRetry={modelCatalogRetry}
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
         {...modelFooter}
-        effortOptions={localizeEffortOptions(sessionEffortOptions, translate)}
+        effortOptions={localizeEffortOptions(sessionEffortOptions, translate, providerId)}
         selectedEffort={store.effort ?? undefined}
         defaultEffort={detachedDefaultEffort}
         pickedEffort={pickedEffort(store.sessionId)}
