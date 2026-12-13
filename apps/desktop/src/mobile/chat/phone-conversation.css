@@ -109,7 +109,9 @@
   height: 44px;
   min-width: 0;
   border-radius: 50%;
-  background: var(--card);
+  background: color-mix(in oklab, var(--card) 80%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
   color: var(--fg);
   box-shadow: var(--shadow-lift);
 }
@@ -119,3 +121,8 @@
   place-items: center;
 }
 .gg-phone-folder-head [data-testid='group-app-slot-more'] svg { width: 22px; height: 22px; }
+
+[data-phone-text-preview] [data-file-selection] pre {
+  font-size: .9375rem !important;
+  line-height: 1.25rem !important;
+}

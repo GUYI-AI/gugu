@@ -340,6 +340,9 @@ it('Lane B F22: shows editable phone group policy without removing accessible de
   await page.getByTestId('group-settings-manage').click()
   const policy = page.getByRole('combobox', { name: i18n.t('messaging:group.settings.joinMode'), exact: true })
   await expect.element(policy).toHaveValue('open')
+  const visibleValue = policy.element().parentElement!.querySelector('.gg-room-manage-policy-value')!
+  expect(visibleValue.textContent).toBe(i18n.t('messaging:group.settings.joinModeOptions.open'))
+  expect(visibleValue.querySelector('svg')).toBeTruthy()
   const description = policy.element().getAttribute('aria-describedby')
   expect(description && document.getElementById(description)?.textContent).toBeTruthy()
   await captureLaneB('F22')

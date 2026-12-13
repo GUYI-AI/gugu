@@ -473,7 +473,7 @@ function memberListSearch(
   query: string, setQuery: (query: string) => void, t: MemberListTranslate,
 ) {
   return snapshot && (!mobile || chatKind === 'group') ? (
-    <div style={MEMBER_LIST_SEARCH_STYLE}>
+    <div style={mobile ? { ...MEMBER_LIST_SEARCH_STYLE, paddingInline: 20 } : MEMBER_LIST_SEARCH_STYLE}>
       <SearchField
         className="flex-1"
         data-testid="member-list-search"

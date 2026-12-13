@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMobileShell } from '@/hooks/useMobileShell'
+import { ChevronRight } from '@/lib/icons'
 import type { GroupChatSettings, GroupJoinMode, UpdateGroupChatSettingsInput } from '@gugu/core/shared/types/chat'
 import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
 import { joinModeDescription } from './chatPresentation'
@@ -52,6 +53,11 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
     void onUpdate({ max_members: next }).then((ok) => { if (!ok) setMaxMembersDraft(String(settings.max_members)) })
   }
 
+  const joinModes = [
+    ['open', t('group.settings.joinModeOptions.open')],
+    ['approval', t('group.settings.joinModeOptions.approval')],
+    ['invite_only', t('group.settings.joinModeOptions.inviteOnly')],
+  ] as const
   const content = (
     <>
       <div className="gg-room-manage-section" style={firstSectionLabelStyle}>{t('group.settings.sectionJoin')}</div>
@@ -60,16 +66,18 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
           <div style={settingsRowTitleStyle}>{t('group.settings.joinMode')}</div>
           <div id={policyDescription} className={mobile ? 'sr-only' : undefined} style={settingsRowSubtitleStyle}>{joinModeDescription(settings.join_mode, t)}</div>
         </div>
+        {mobile && <span className="gg-room-manage-policy-value" aria-hidden="true">
+          {joinModes.find(([value]) => value === settings.join_mode)?.[1]}<ChevronRight size={16} />
+        </span>}
         <select
+          className={mobile ? 'gg-room-manage-policy-control' : undefined}
           value={settings.join_mode}
           onChange={(event) => { void onUpdate({ join_mode: event.target.value as GroupJoinMode }) }}
           aria-label={t('group.settings.joinMode')}
           aria-describedby={mobile ? policyDescription : undefined}
           style={settingsSelectStyle}
         >
-          <option value="open">{t('group.settings.joinModeOptions.open')}</option>
-          <option value="approval">{t('group.settings.joinModeOptions.approval')}</option>
-          <option value="invite_only">{t('group.settings.joinModeOptions.inviteOnly')}</option>
+          {joinModes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </div>
       <SettingsToggleRow
