@@ -5,12 +5,12 @@ import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { cn } from '@/lib/cn'
 
-type Owned = 'value' | 'onChange' | 'onBlur' | 'onKeyDown' | 'disabled' | 'maxLength' | 'placeholder'
+type Owned = 'value' | 'onChange' | 'onBlur' | 'onKeyDown' | 'disabled' | 'maxLength' | 'placeholder' | 'spellCheck'
 
 /**
  * The private alias field (#5645, WeChat-style) for a person, an agent or a group: type straight into it,
  * Enter or blur saves, Esc restores, 80 characters (the database limit), empty clears it. It reads as its row's value:
- * no border, the host's font, colour and alignment; hover tints it and editing underlines it, so nothing moves. A failed save stays
+ * no border, the host's font, colour and alignment; editing tints it, so nothing moves. A failed save stays
  * in it in the danger colour over a thin line, marked invalid with the reason as its title; typing again
  * clears the mark.
  * An external update replaces the text only when there is no unsaved edit. Typing back to the saved value counts as
@@ -58,14 +58,15 @@ export function AliasInput({ alias, onSave, className, ...input }: {
     <input
       {...input}
       value={draft}
+      spellCheck={false}
       disabled={saving}
       maxLength={80}
       placeholder={t('profile.addAlias')}
       aria-invalid={!!failed || undefined}
       title={failed || input.title}
-      className={cn('min-w-0 rounded-[var(--radius-document)] border-0 bg-transparent outline-none [font-family:inherit] placeholder:text-[var(--faint-fg)] hover:bg-[var(--bg-secondary)] focus:rounded-none focus:bg-transparent focus:text-[var(--fg)] focus-visible:shadow-[inset_0_-1px_0_var(--border-strong)]', className,
+      className={cn('min-w-0 rounded-[var(--radius-document)] border-0 bg-transparent outline-none [font-family:inherit] placeholder:text-[var(--faint-fg)] focus:bg-[var(--bg-secondary)] focus:text-[var(--fg)]', className,
         // Last, so it wins over the host's colour: the value's own look, in the danger colour over a thin line.
-        failed && 'rounded-none text-[var(--danger-fg)] shadow-[inset_0_-1px_0_var(--danger-fg)] focus:text-[var(--danger-fg)] focus-visible:shadow-[inset_0_-1px_0_var(--danger-fg)]')}
+        failed && 'rounded-none text-[var(--danger-fg)] shadow-[inset_0_-1px_0_var(--danger-fg)] focus:text-[var(--danger-fg)]')}
       onChange={(event) => { setDraft(event.target.value); setFailure(null) }}
       onBlur={() => void save()}
       onKeyDown={(event) => {
