@@ -770,6 +770,7 @@ export default {
       "general": "通用",
       "data-import": "导入",
       "interface": "界面",
+      "keyboard": "快捷键",
       "resource-monitor": "资源监视器",
       "model": "模型",
       "phone": "这台手机",

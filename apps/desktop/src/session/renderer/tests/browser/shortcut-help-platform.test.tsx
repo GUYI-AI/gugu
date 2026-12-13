@@ -54,3 +54,26 @@ it('records a chord for an in-app shortcut', async () => {
   expect(host.update).toHaveBeenCalledWith({ 'app.library': expect.stringContaining('F11') });
   expect(host.toast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ description: expect.stringContaining('F11') }));
 });
+
+const rowIds = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('[data-command-id]')].map((row) => row.dataset.commandId);
+
+it('finds a shortcut by its name, or by its key as the keycaps write it', async () => {
+  const container = await renderKeyboard();
+  const search = container.querySelector<HTMLInputElement>('input[type=search]')!;
+  await userEvent.fill(search, 'browser url');
+  expect(rowIds(container)).toEqual(['session.browserFocusUrl', 'session.browserOpenExternal', 'session.browserCopyUrl']);
+  await userEvent.fill(search, formatHotkeyText('Mod+L'));
+  expect(rowIds(container)).toEqual(['session.browserFocusUrl']);
+  await userEvent.fill(search, 'no such shortcut');
+  expect(rowIds(container)).toEqual([]);
+  expect(container.textContent).toContain('no such shortcut');
+});
+
+it('the Changed filter keeps only the shortcuts changed from their defaults', async () => {
+  host.keyboard = { 'app.library': 'Mod+Alt+H' };
+  const container = await renderKeyboard();
+  const changed = [...container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((button) => /1$/.test(button.textContent!))!;
+  await userEvent.click(changed);
+  expect(changed.getAttribute('aria-pressed')).toBe('true');
+  expect(rowIds(container)).toEqual(['app.library']);
+});

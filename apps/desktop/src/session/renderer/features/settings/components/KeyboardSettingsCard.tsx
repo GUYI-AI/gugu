@@ -7,7 +7,7 @@ import { useAppSettingsKey, type AppSettingsKeyApi } from '@renderer/features/se
 import type { AppSettings } from '@shared/core/app-settings';
 import { SHORTCUTS_BY_CATEGORY } from '@shared/commands';
 import { defaultShortcutOwner, isVimCommand, shortcutConflict } from '@shared/effective-hotkey';
-import { SettingsRow } from '@/components/settings/SettingsPrimitives';
+import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { Switch } from '@/components/ui/Switch';
 import { vimNavigationHint } from './vim-navigation-hint';
 import { SettingValue } from './SettingControls';
@@ -17,8 +17,9 @@ import {
   type CommandId,
 } from '@renderer/lib/hooks/useKeyboardShortcuts';
 import { Button } from '@renderer/lib/ui/button';
+import { SearchInput } from '@renderer/lib/ui/search-input';
 import { Shortcut } from '@renderer/lib/ui/shortcut';
-import { describeHotkey } from '@renderer/lib/ui/shortcut-format';
+import { describeHotkey, formatHotkeyText } from '@renderer/lib/ui/shortcut-format';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { terminalShown, useTerminalEnabled } from '../use-terminal-enabled';
@@ -41,6 +42,8 @@ const KeyboardSettingsForm: React.FC<{ keyboard: AppSettings['keyboard']; api: A
   const { translate } = useSessionMessages();
 
   const [editingKey, setEditingKey] = useState<CommandId | null>(null);
+  const [query, setQuery] = useState('');
+  const [onlyChanged, setOnlyChanged] = useState(false);
 
   const rejectConflict = (owner: CommandId) => {
     toast({
@@ -103,139 +106,159 @@ const KeyboardSettingsForm: React.FC<{ keyboard: AppSettings['keyboard']; api: A
     });
   };
 
+  const visible = (key: CommandId) => (terminalEnabled || !TERMINAL_SHORTCUTS.has(key)) && (keyboard.vimNavigation || !isVimCommand(key));
+  const changed = (key: CommandId) => keyboard[key] !== undefined;
+  const needle = query.trim().toLowerCase();
+  // 搜名字、说明、分组名,也搜按键本身:键帽上的写法(⌘L)、文字写法(Mod+L)都算,空格和 + 不计。
+  const keyText = (text: string) => text.toLowerCase().replace(/[\s+]/g, '');
+  const matches = (key: CommandId, category: string) => {
+    if (!needle) return true;
+    const hotkey = getEffectiveHotkey(key, keyboard);
+    if ([commandLabel(key), commandDescription(key), category].some((text) => text.toLowerCase().includes(needle))) return true;
+    return !!hotkey && [hotkey, formatHotkeyText(hotkey)].some((text) => keyText(text).includes(keyText(needle)));
+  };
+  const changedCount = [...SHORTCUTS_BY_CATEGORY.values()].flat().filter(([key]) => visible(key) && changed(key)).length;
+  const groups = [...SHORTCUTS_BY_CATEGORY]
+    .map(([category, shortcuts]) => [category, shortcuts.filter(([key]) =>
+      visible(key) && (!onlyChanged || changed(key)) && matches(key, commandCategoryLabel(category)))] as const)
+    .filter(([, shortcuts]) => shortcuts.length > 0);
+
+  // 一个快捷键一行:名字在左(说明悬停才出),键帽在右,点键帽录新键;改过的行名字后面有个点。
+  const row = (key: CommandId) => {
+    const effectiveHotkey = getEffectiveHotkey(key, keyboard);
+    const displacedBy = keyboard[key] === undefined && defaultShortcutOwner(key, keyboard);
+    const capturing = editingKey === key && recorder.isRecording;
+    const showClear = effectiveHotkey !== null;
+    const showReset = keyboard[key] !== undefined;
+    const showActions = showClear || showReset;
+    return (
+      <SettingsRow
+        key={key}
+        data-command-id={key}
+        className="group/shortcut"
+        title={
+          <span className="inline-flex items-center gap-2" title={commandDescription(key)}>
+            {commandLabel(key)}
+            {changed(key) ? <span aria-label={translate('keyboard.changedOnly')} className="h-1.5 w-1.5 rounded-full bg-primary-button-background" /> : null}
+          </span>
+        }
+        description={displacedBy ? translate('keyboard.defaultInUse', { label: commandLabel(displacedBy) }) : undefined}
+        control={
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {capturing ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-w-[80px] animate-pulse"
+                  onClick={() => recorder.cancelRecording()}
+                  disabled={saving}
+                >
+                  {translate('keyboard.pressKeys')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => recorder.cancelRecording()}
+                  disabled={saving}
+                >
+                  {translate('common.cancel')}
+                </Button>
+              </>
+            ) : (
+              <>
+                {showActions && (
+                  <div className="pointer-events-none flex items-center gap-1 opacity-0 transition-opacity group-hover/shortcut:pointer-events-auto group-hover/shortcut:opacity-100">
+                    <TooltipProvider delay={150}>
+                      {showReset && (
+                        <Tooltip>
+                          <TooltipTrigger render={<span className="inline-flex" />}>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="text-foreground-muted hover:text-foreground"
+                              onClick={() => handleReset(key)}
+                              disabled={saving}
+                              aria-label={translate('reset.toDefault')}
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">
+                            {translate('reset.toDefault')}
+                          </TooltipContent>
+                        </Tooltip>
+                      )}
+                      {showClear && (
+                        <Tooltip>
+                          <TooltipTrigger render={<span className="inline-flex" />}>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="text-foreground-muted hover:text-foreground"
+                              onClick={() => handleClear(key)}
+                              disabled={saving}
+                              aria-label={translate('keyboard.removeShortcut')}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="top">
+                            {translate('keyboard.removeShortcut')}
+                          </TooltipContent>
+                        </Tooltip>
+                      )}
+                    </TooltipProvider>
+                  </div>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="min-w-[80px] justify-end px-0 hover:bg-transparent dark:hover:bg-transparent"
+                  onClick={() => startCapture(key)}
+                  disabled={saving}
+                >
+                  {effectiveHotkey ? <Shortcut hotkey={effectiveHotkey} variant="keycaps" /> : translate('keyboard.unassignedValue')}
+                </Button>
+              </>
+            )}
+          </div>
+        }
+      />
+    );
+  };
+
   return (
-    <div className="gg-settings-surface p-4">
-      <div className="space-y-6">
+    <>
+      <SettingsGroup>
         <SettingsRow
-          className="!px-0"
           title={translate('keyboard.vimNavigation')}
           description={translate('keyboard.vimDescription', vimNavigationHint(keyboard, translate))}
           control={<Switch aria-label={translate('keyboard.vimNavigation')} checked={keyboard.vimNavigation === true}
             disabled={saving || api.unavailable} onCheckedChange={(vimNavigation) => update({ vimNavigation })} />}
         />
-        {[...SHORTCUTS_BY_CATEGORY]
-          .map(([category, shortcuts]) => [category, shortcuts.filter(([key]) =>
-            (terminalEnabled || !TERMINAL_SHORTCUTS.has(key)) && (keyboard.vimNavigation || !isVimCommand(key)))] as const)
-          .filter(([, shortcuts]) => shortcuts.length > 0)
-          .map(([category, shortcuts]) => (
-          <div key={category}>
-            <div className="text-foreground-muted mb-3 text-xs font-medium tracking-wide uppercase">
-              {commandCategoryLabel(category)}
-            </div>
-            <div className="space-y-3">
-              {shortcuts.map(([key]) => {
-                const effectiveHotkey = getEffectiveHotkey(key, keyboard);
-                const displacedBy = keyboard[key] === undefined && defaultShortcutOwner(key, keyboard);
-                const capturing = editingKey === key && recorder.isRecording;
-                const showClear = effectiveHotkey !== null;
-                const showReset = keyboard[key] !== undefined;
-                const showActions = showClear || showReset;
-
-                return (
-                  <div
-                    key={key}
-                    data-command-id={key}
-                    className="group/shortcut flex min-w-0 flex-wrap items-start justify-between gap-x-2 gap-y-2"
-                  >
-                    <div className="min-w-0 flex-1 basis-64 space-y-1">
-                      <div className="text-sm break-words">{commandLabel(key)}</div>
-                      <div className="text-foreground-muted text-xs break-words">
-                        {commandDescription(key)}
-                        {displacedBy && <p>{translate('keyboard.defaultInUse', { label: commandLabel(displacedBy) })}</p>}
-                      </div>
-                    </div>
-                    <div className="ml-auto flex shrink-0 items-center gap-2">
-                      {capturing ? (
-                        <>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="min-w-[80px] animate-pulse"
-                            onClick={() => recorder.cancelRecording()}
-                            disabled={saving}
-                          >
-                            {translate('keyboard.pressKeys')}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => recorder.cancelRecording()}
-                            disabled={saving}
-                          >
-                            {translate('common.cancel')}
-                          </Button>
-                        </>
-                      ) : (
-                        <>
-                          {showActions && (
-                            <div className="pointer-events-none flex items-center gap-1 opacity-0 transition-opacity group-hover/shortcut:pointer-events-auto group-hover/shortcut:opacity-100">
-                              <TooltipProvider delay={150}>
-                                {showReset && (
-                                  <Tooltip>
-                                    <TooltipTrigger render={<span className="inline-flex" />}>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        className="text-foreground-muted hover:text-foreground"
-                                        onClick={() => handleReset(key)}
-                                        disabled={saving}
-                                        aria-label={translate('reset.toDefault')}
-                                      >
-                                        <RotateCcw className="h-3.5 w-3.5" />
-                                      </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="top">
-                                      {translate('reset.toDefault')}
-                                    </TooltipContent>
-                                  </Tooltip>
-                                )}
-                                {showClear && (
-                                  <Tooltip>
-                                    <TooltipTrigger render={<span className="inline-flex" />}>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        className="text-foreground-muted hover:text-foreground"
-                                        onClick={() => handleClear(key)}
-                                        disabled={saving}
-                                        aria-label={translate('keyboard.removeShortcut')}
-                                      >
-                                        <X className="h-3.5 w-3.5" />
-                                      </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="top">
-                                      {translate('keyboard.removeShortcut')}
-                                    </TooltipContent>
-                                  </Tooltip>
-                                )}
-                              </TooltipProvider>
-                            </div>
-                          )}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="min-w-[80px] justify-end px-0 hover:bg-transparent dark:hover:bg-transparent"
-                            onClick={() => startCapture(key)}
-                            disabled={saving}
-                          >
-                            {effectiveHotkey ? <Shortcut hotkey={effectiveHotkey} variant="keycaps" /> : translate('keyboard.unassignedValue')}
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ))}
+      </SettingsGroup>
+      <div className="flex items-center gap-2">
+        <SearchInput type="search" value={query} onChange={(event) => setQuery(event.target.value)} containerClassName="min-w-0 flex-1"
+          placeholder={translate('keyboard.search')} aria-label={translate('keyboard.search')} />
+        <Button type="button" variant={onlyChanged ? 'secondary' : 'ghost'} size="sm" aria-pressed={onlyChanged}
+          onClick={() => setOnlyChanged((on) => !on)}>
+          {translate('keyboard.changedOnly')}{changedCount > 0 ? ` ${changedCount}` : ''}
+        </Button>
       </div>
-    </div>
+      {groups.length === 0 ? (
+        <SettingsNote>{onlyChanged && !needle ? translate('keyboard.noneChanged') : translate('keyboard.noMatch', { query: query.trim() })}</SettingsNote>
+      ) : groups.map(([category, shortcuts]) => (
+        <SettingsGroup key={category} title={commandCategoryLabel(category)}>
+          {shortcuts.map(([key]) => row(key))}
+        </SettingsGroup>
+      ))}
+    </>
   );
 };
 

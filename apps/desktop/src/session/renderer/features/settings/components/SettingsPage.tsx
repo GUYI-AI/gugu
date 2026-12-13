@@ -80,9 +80,16 @@ function InterfaceSettingsPage() {
       {terminalEnabled ? <TerminalSettingsCard /> : null}
       <SidebarMetadataSettingsCard />
       <InterfaceSettingsCard />
-      <SettingsGroup title={translate('settings.keyboardShortcuts')}>
-        <KeyboardSettingsCard />
-      </SettingsGroup>
+    </SettingsPage>
+  );
+}
+
+function KeyboardSettingsPage() {
+  const { translate } = useSessionMessages();
+  return (
+    <SettingsPage>
+      <PageHeader title={translate('settings.keyboardShortcuts')} />
+      <KeyboardSettingsCard />
     </SettingsPage>
   );
 }
@@ -104,7 +111,7 @@ function BrowserSettingsPage() {
 // ---------------------------------------------------------------------------
 
 /** 设置弹窗里由本页画的那几格(product spec);键与壳的 ActiveSection 同名。 */
-export type SessionSettingsSection = 'sessions' | 'prompts' | 'interface' | 'browser' | 'subscriptions' | 'connectors' | 'resource-monitor' | 'auxiliary-models';
+export type SessionSettingsSection = 'sessions' | 'prompts' | 'interface' | 'keyboard' | 'browser' | 'subscriptions' | 'connectors' | 'resource-monitor' | 'auxiliary-models';
 
 /** What a section needs the shell to tell it (connectors: the owner's route and device); other sections need nothing. */
 export type SessionSettingsContext = {
@@ -127,6 +134,7 @@ const SECTION_CONTENT: Record<SessionSettingsSection, (context: SessionSettingsC
   sessions: () => <GeneralSettingsPage />,
   prompts: () => <PromptLibraryView />,
   interface: () => <InterfaceSettingsPage />,
+  keyboard: () => <KeyboardSettingsPage />,
   'resource-monitor': () => <ResourceMonitorSettingsPage />,
   browser: () => <BrowserSettingsPage />,
   subscriptions: () => <SubscriptionsSettingsPage />,
