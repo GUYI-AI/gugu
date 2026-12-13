@@ -3,19 +3,23 @@ import { withBoundedOperation } from './boundedOperation'
 import { isTransientFileReadError } from './fileDownloadRetry'
 
 const CDN_IDLE_MS = 3_000
+// The last hop has no route to fall back to; a socket that died silently (a phone's line dropped mid-read) must still
+// end in a retry that reopens from the cached prefix, not hang forever.
+const OSS_IDLE_MS = 15_000
 const ORIGIN_COOLDOWN_MS = 10 * 60_000
 type ByteHop = { stage: 'cdn' | 'oss'; url: string }
 const parsedUrl = (url: string) => {
   try { return new URL(url) } catch { throw new Error('Invalid file download URL') }
 }
 
-/** A network preference, never an authorization or a cache of signed capabilities. `cdnIdleMs` bounds each CDN wait. */
-export function createFileDownloadSession({ cdnIdleMs = CDN_IDLE_MS }: { cdnIdleMs?: number } = {}) {
+/** A network preference, never an authorization or a cache of signed capabilities. `cdnIdleMs` / `ossIdleMs` bound each
+ * wait for bytes on that hop. */
+export function createFileDownloadSession({ cdnIdleMs = CDN_IDLE_MS, ossIdleMs = OSS_IDLE_MS }: { cdnIdleMs?: number; ossIdleMs?: number } = {}) {
   const unavailable = new Map<string, number>()
   const advertised = new Map<string, string>()
   const scopeKey = (url: string) => { const parsed = parsedUrl(url); return parsed.origin + parsed.pathname.replace(/\/+$/, '') }
   return {
-    cdnIdleMs,
+    cdnIdleMs, ossIdleMs,
     advertise(scope: string, url: string) { advertised.set(scopeKey(scope), parsedUrl(url).origin) },
     prefersOrigin(scope: string) {
       const route = advertised.get(scopeKey(scope))
@@ -43,7 +47,7 @@ async function fetchByteHop(fetch: typeof globalThis.fetch, hop: ByteHop, init: 
   }
   return response
 }
-/** Deadline each CDN network wait, not an actively progressing transfer's total duration. */
+/** Deadline each network wait on a hop, not an actively progressing transfer's total duration. */
 export function createFileDownloadTransport(target: () => ByteHop, fetcher: () => Promise<typeof globalThis.fetch>,
   session: FileDownloadSession, signal?: AbortSignal) {
   let connection: AbortController | undefined
@@ -64,13 +68,13 @@ export function createFileDownloadTransport(target: () => ByteHop, fetcher: () =
       })])
     }
     try {
-      return await (hop.stage === 'cdn' ? withBoundedOperation(session.cdnIdleMs,
-        () => Object.assign(new Error('CDN byte read timed out'), { code: 'ETIMEDOUT' }), deadline => {
+      return await withBoundedOperation(hop.stage === 'cdn' ? session.cdnIdleMs : session.ossIdleMs,
+        () => Object.assign(new Error(`${hop.stage === 'cdn' ? 'CDN' : 'Storage'} byte read timed out`), { code: 'ETIMEDOUT' }), deadline => {
           const abort = () => active?.abort(deadline.reason)
           deadline.addEventListener('abort', abort, { once: true })
           detachDeadline = () => deadline.removeEventListener('abort', abort)
           return run()
-        }) : run())
+        })
     } catch (error) { failed(hop, error); throw error }
     finally { detachDeadline?.(); detachAbort?.() }
   }

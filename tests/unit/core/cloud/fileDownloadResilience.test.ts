@@ -175,6 +175,18 @@ it('resumes only the incomplete chunk after a stalled CDN body even when its can
   expect(f.object.mock.calls.map(([url]) => new URL(String(url)).host)).toEqual(['cdn.invalid', 'oss.invalid'])
   expect(sha(Buffer.concat([await file.read(0, 524288), await file.read(524288, bytes.length - 524288)]))).toBe(revision.sha256)
 })
+it('ends a storage body that went silent (its line dropped mid-read) and resumes the incomplete chunk from storage', async () => {
+  const f = fixture({ origin: true }), started = Date.now()
+  f.object.mockRejectedValueOnce(network())
+  f.object.mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) {
+    controller.enqueue(bytes.slice(0, 524288 + 20))
+  } })))
+  const file = value(await finish(f.cloud.managed(revision, context)))
+  expect(Date.now() - started).toBeGreaterThanOrEqual(15_000)
+  expect(f.object.mock.calls.map(([url]) => new URL(String(url)).host)).toEqual(['cdn.invalid', 'oss.invalid', 'oss.invalid'])
+  expect(new Headers(f.object.mock.calls[2]?.[1]?.headers).get('Range')).toBe('bytes=524288-')
+  expect(sha(Buffer.concat([await file.read(0, 524288), await file.read(524288, bytes.length - 524288)]))).toBe(revision.sha256)
+})
 it('does not remember a caller cancellation as CDN failure', async () => {
   const f = fixture({ origin: true }), abort = new AbortController()
   f.object.mockImplementationOnce(() => new Promise(() => {}))
