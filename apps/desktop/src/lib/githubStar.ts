@@ -6,7 +6,7 @@ export const GUGU_REPO_URL = 'https://github.com/GUYI-AI/gugu'
  * 「在 GitHub 上点 Star」卡(owner 12-05):走完功能栏导览(点到最后一步的「完成」,❌ 跳过)那一刻出现,一个账号只出现一次。
  * 「稍后」/ ✕ 收进铃铛,不再另找时机提醒。记在账号上,换设备也算数。
  */
-export type GithubStarState = { shownAt: number }
+type GithubStarState = { shownAt: number }
 const KEY = 'githubStarPrompt'
 
 /** 没有 = 没出现过。格式坏了 throw:❌ 当成没出现过、再打扰一遍。 */
