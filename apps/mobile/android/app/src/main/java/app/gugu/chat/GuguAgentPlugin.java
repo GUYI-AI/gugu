@@ -37,6 +37,11 @@ public class GuguAgentPlugin extends Plugin {
         plugin.notifyListeners("webAction", request);
         return true;
     }
+    /** A session of the phone host whose timeline changed: the page reads on from its cursor (`phoneTimelineClient`). */
+    static void publishTimelineChanged(JSObject change) {
+        GuguAgentPlugin plugin = active.get();
+        if (plugin != null) plugin.notifyListeners("timelineChanged", change);
+    }
     private String owner(PluginCall call) { return UUID.fromString(call.getString("ownerId", "")).toString(); }
     @PluginMethod public void resumeAfterAccountClosure(PluginCall call) {
         try {

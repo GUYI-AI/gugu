@@ -207,6 +207,10 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, pro
         void peer.topic.then((topic) => send(topic, { type: DEVICE_RPC_ALIVE })).catch((error) => warn(error.message))
       }
     }, 60_000)
-    return { requester, close }
+    /** An event for every viewer attached to this host (`TIMELINE_CHANGED_EVENT`): each reads what it watches. */
+    const publish = (payload) => {
+      for (const peer of peers.values()) void peer.topic.then((topic) => send(topic, payload)).catch((error) => warn(error.message))
+    }
+    return { requester, close, publish }
   } catch (error) { await close(); throw error }
 }

@@ -101,7 +101,9 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   host.lastJob = lastJobOfAgent.bind(null, host)
   host.execution = readCurrentExecution.bind(null, host)
   const state = readPhoneHostState.bind(null, host)
-  host.publish = (patch = {}) => emit({ type: 'host_state', ...state(), ...patch })
+  host.timelineChanged = createTimelineChangeNotifier(host, emit)
+  // A job admitted, queued, started or settled changes its session's timeline too.
+  host.publish = (patch = {}) => { emit({ type: 'host_state', ...state(), ...patch }); for (const agent of host.agents?.() ?? []) host.timelineChanged(agent.sessionId) }
   host.warn = (message) => emit({ type: 'host_log', ownerId, level: 'warn', message })
   // A download interrupted and never asked for again leaves its chunks in the file cache: drop the stale ones, as the
   // desktop does at start (same function, same lifetime). A failure is reported, never a reason not to start.
@@ -202,9 +204,36 @@ function createPhoneCommandHandlers(host, createFromCommand) {
   }
 }
 
+/**
+ * The phone's timelines are pushed, not polled: a session whose timeline changed is named to this phone's page (through
+ * the native plugin) and to every viewer attached over device RPC, which then read on from their cursor. One name per
+ * session per beat: a streamed reply changes the timeline with every token.
+ */
+export const TIMELINE_CHANGED_EVENT = 'taskhost.timeline'
+const TIMELINE_BEAT_MS = 100
+
+function createTimelineChangeNotifier(host, emit) {
+  const due = new Set()
+  let timer = null
+  return (sessionId) => {
+    if (host.stopped || !sessionId) return
+    due.add(sessionId)
+    timer ??= setTimeout(() => {
+      timer = null
+      const sessions = [...due]
+      due.clear()
+      for (const id of sessions) {
+        emit({ type: 'timeline_changed', ownerId: host.ownerId, sessionId: id })
+        host.rpcHost?.publish?.({ type: TIMELINE_CHANGED_EVENT, sessionId: id })
+      }
+    }, TIMELINE_BEAT_MS)
+    timer.unref?.()
+  }
+}
+
 function createPhoneHostTimelines(host) {
   const { root, store } = host
-  return createPhoneTimelineRuntime({ root, store, confirmations: (agent) => host.actions?.settlements?.(agent) ?? [], authorize: async (agent) => {
+  return createPhoneTimelineRuntime({ root, store, changed: (sessionId) => host.timelineChanged(sessionId), confirmations: (agent) => host.actions?.settlements?.(agent) ?? [], authorize: async (agent) => {
     const proof = agent.dataProof ?? { groups: [], permissionRequirements: [] }
     const current = host.activeJob?.agentUserId === agent.agentUserId ? host.activeJob : null
     const inputs = Object.values(store.state.jobs).filter((job) => job.agentUserId === agent.agentUserId && (!job.contextEpoch || job.contextEpoch === agent.contextEpoch)).map((job) => job.inputDataProof).filter(Boolean)

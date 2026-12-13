@@ -14,6 +14,15 @@ export function installIOSLocalHostRoute(owner: Provider['owner'], client: IOSAg
   return () => { if (provider === installed) provider = null }
 }
 
+/** The iOS host's state pushes, when it is the host of `deviceId`: each says its tasks changed (`iosAgentClient.listen`). */
+export function listenIOSLocalHost(ownerId: string, deviceId: string, wake: () => void): Promise<() => Promise<void>> | null {
+  const current = provider
+  if (!current?.client.available()) return null
+  const publication = current.owner.getSnapshot()
+  if (publication.status !== 'ready' || !publication.binding || publication.binding.ownerId !== ownerId || publication.binding.deviceId !== deviceId) return null
+  return current.client.listen({ ...publication.binding }, wake)
+}
+
 export function bindIOSLocalHostRoute(ownerId: string, deviceId: string): ((input: PhoneAgentHostCall) => Promise<PhoneAgentHostReply>) | null {
   const current = provider
   if (!current?.client.available()) return null

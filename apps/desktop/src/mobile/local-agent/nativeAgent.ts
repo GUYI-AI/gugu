@@ -90,6 +90,7 @@ export const nativeAgent = registerPlugin<{
   stopHost(input: { ownerId: string; clearCredentials?: boolean }): Promise<void>
   resumeAfterAccountClosure(input: { ownerId: string }): Promise<{ resumed: true }>
   addListener(event: 'webAction', listener: (request: PhoneAgentWebAction) => void): Promise<PluginListenerHandle>
+  addListener(event: 'timelineChanged', listener: (change: { ownerId: string; sessionId: string }) => void): Promise<PluginListenerHandle>
   webActionResult(input: { ownerId: string; id: string; result: DeviceActionOutcome }): Promise<void>
   cancelSession(input: { ownerId: string; sessionId: string }): Promise<void>
   run(input: { ownerId: string; sessionId: string; prompt: string; baseUrl: string; apiKey: string; model: string }): Promise<{ accepted: boolean }>

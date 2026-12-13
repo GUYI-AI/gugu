@@ -1,9 +1,10 @@
-import { callDeviceRpc } from '@/lib/deviceRpc'
+import { callDeviceRpc, subscribeDeviceRpcEvents } from '@/lib/deviceRpc'
+import { unwrapPayload } from '@gugu/core/cloud/payload'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { getCurrentAuthUserId } from '@/lib/supabase'
 import { thisPhoneDeviceId } from '../phone-device/phoneDeviceSettings'
 import { nativeAgent, phoneAgentAvailable } from './nativeAgent'
-import { bindIOSLocalHostRoute } from '../ios-host/iosLocalHostRoute'
+import { bindIOSLocalHostRoute, listenIOSLocalHost } from '../ios-host/iosLocalHostRoute'
 import { sessionFlowText } from '@/components/session-watch/session-flow-catalog'
 
 const STARTUP_READS = new Set(['sessionTimeline.sessionCreateOptions', 'sessionTimeline.sessionCreateModels'])
@@ -64,4 +65,29 @@ export async function invokePhoneHost<T>(deviceId: string, channel: string, args
   if (reply.error) throw new SessionInputAdmissionError(reply.error.message, sessionInputAdmission(reply.error), reply.error.code)
   if (!reply.result || !('value' in reply.result)) throw new Error(sessionFlowText('errors.noResult'))
   return reply.result.value
+}
+
+/** The phone host's event naming a session whose timeline changed (`TIMELINE_CHANGED_EVENT` in the phone runtime). */
+const TIMELINE_CHANGED_EVENT = 'taskhost.timeline'
+
+/**
+ * A phone host's timeline pushes, over the same route `invokePhoneHost` takes: `changed(sessionId)` names a session
+ * whose timeline changed, `changed(null)` says any may have (the iOS host's state changed, or the line came back and
+ * pushes may have been missed meanwhile). Returns the stop.
+ */
+export async function watchPhoneHost(deviceId: string, changed: (sessionId: string | null) => void): Promise<() => void> {
+  const ownerId = await getCurrentAuthUserId()
+  const ios = listenIOSLocalHost(ownerId, deviceId, () => changed(null))
+  if (ios) {
+    const stop = await ios
+    return () => { void stop() }
+  }
+  if (phoneAgentAvailable() && thisPhoneDeviceId(ownerId) === deviceId) {
+    const handle = await nativeAgent.addListener('timelineChanged', (change) => { if (change.ownerId === ownerId) changed(change.sessionId) })
+    return () => { void handle.remove() }
+  }
+  return subscribeDeviceRpcEvents(deviceId, (payload) => {
+    const body = unwrapPayload(payload)
+    if (body.type === TIMELINE_CHANGED_EVENT && typeof body.sessionId === 'string') changed(body.sessionId)
+  }, { onChannelResubscribed: (rejoin) => { if (rejoin) changed(null) } })
 }

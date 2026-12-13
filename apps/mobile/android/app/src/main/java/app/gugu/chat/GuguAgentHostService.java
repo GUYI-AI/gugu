@@ -432,6 +432,8 @@ public class GuguAgentHostService extends Service {
                     GuguRecordingSync.report(GuguAgentHostService.this, owner, epoch, "", event.optString("recordingId"), event.optBoolean("frameComplete"), false, directory);
                     if (!directory) android.util.Log.i("GuguRecordingSync", "sent bytes=" + event.optInt("bytes") + " offset=" + event.optLong("offset"));
                 }
+            } else if ("timeline_changed".equals(type)) {
+                GuguAgentPlugin.publishTimelineChanged(new JSObject().put("ownerId", owner).put("sessionId", event.optString("sessionId")));
             } else if ("native_tool".equals(type)) {
                 if (event.optString("sessionId").isEmpty() || event.optString("id").isEmpty()) throw new SecurityException("手机工具缺少会话归属");
                 work.execute(() -> executeTool(event));
