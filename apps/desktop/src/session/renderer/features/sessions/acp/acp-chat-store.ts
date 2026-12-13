@@ -212,6 +212,8 @@ export class AcpChatStore {
    * 顶层条数不变 ⇒ `messageCount` 不动;后台列表的步数与悬停时间线跟它走就一直停在打开会话那一刻。
    */
   transcriptRevision = 0;
+  isSettledSeed?: (text: string) => boolean;
+  get hasPendingDraft(): boolean { return this._pendingDraftRev !== null; }
   draftText = '';
   queuedEditDraft: { id: string; text: string } | null = null;
   queueEditPending = false;
@@ -2209,7 +2211,7 @@ export class AcpChatStore {
   }
 
   private _applyDraftSnapshot(draft: PromptDraft | null | undefined, kind: 'seed' | 'update' = 'seed'): void {
-    if (draft === undefined) return;
+    if (draft === undefined || (draft && kind === 'seed' && this.isSettledSeed?.(draft.text))) return;
     if (this._pendingDraftRev !== null && this.session && !this.session.canSyncDraft()) return;
     if (draft === null) {
       // A new host starts empty. Only a live clear, not its initial snapshot, can discard the local text.

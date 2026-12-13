@@ -456,3 +456,92 @@ describe('saved ACP text', () => {
     }
   })
 })
+
+describe('one task draft across remounts and writers', () => {
+  const id = 'editor-focus', remote = 'draft-device'
+  const editor = () => page.getByTestId('prompt-editor')
+  const check = (text: string, device: string | null = null) => {
+    expect([editor().element().textContent, store!.draftText, readNativeOfflineDraft(device, id)]).toEqual([text, text, text])
+    if (device) expect(readNativeOfflineDraft(null, id)).toBe('')
+  }
+  function account() {
+    withDraftAccount()
+    onTestFinished(() => {
+      closeChat()
+      writeNativeOfflineDraft(remote, id, '')
+      machineRegistry.forgetMachine(remote)
+    })
+  }
+
+  it.each(['reopened', 'remounted', 'edited', 'rewritten', 'owner corrected', 'owner late', 'closed', 'hidden', 'late seed'])(
+    'projects the accepted version before and after reopening: %s', async action => {
+      account()
+      const device = action.startsWith('owner') ? remote : null
+      await mountChat(action === 'owner late' ? 'restoring-project' : 'project')
+      const first = store!
+      await workingComposer(first)
+      let finish: (() => void) | undefined
+      const send = vi.spyOn(first, 'submitPrompt').mockImplementationOnce((_text, _files, _id, _notes, _insert, accepted) =>
+        new Promise<void>(resolve => { finish = () => { accepted?.(); resolve() } }))
+      await editor().fill('first')
+      await userEvent.keyboard('{Enter}')
+      await until('waiting for outbox acceptance', () => !!finish)
+      if (device) {
+        machineRegistry.register(device, [id])
+        await until('the draft moved', () => readNativeOfflineDraft(device, id) === 'first')
+      } else if (action === 'remounted') {
+        flushSync(() => root!.render(null))
+        flushSync(() => renderChat(true))
+        await until('the new editor read the retained store', () => editor().query()?.textContent === 'first')
+        check('first')
+      } else if (action === 'hidden') flushSync(() => renderChat(false))
+      else if (action !== 'late seed') {
+        closeChat()
+        if (action !== 'closed') {
+          await mountChat()
+          await until('draft restored', () => editor().element().textContent === 'first')
+          check('first')
+          if (action === 'edited' || action === 'rewritten') await editor().fill('second')
+          if (action === 'rewritten') await editor().fill('first')
+        }
+      }
+      finish!()
+      await send.mock.results[0]!.value
+      if (action === 'closed') await mountChat()
+      if (action === 'late seed') {
+        closeChat()
+        await mountChat()
+        const live = store! as unknown as { _applyDraftSnapshot(value: { rev: number; text: string }, kind: 'seed' | 'update'): void }
+        runInAction(() => live._applyDraftSnapshot({ rev: 10, text: 'first' }, 'seed'))
+      }
+      const expected = action === 'edited' ? 'second' : action === 'rewritten' ? 'first' : ''
+      await frames(2)
+      check(expected, device)
+      flushSync(() => renderChat(false))
+      flushSync(() => renderChat(true))
+      await frames(2)
+      check(expected, device)
+      closeChat()
+      await mountChat()
+      await frames(2)
+      check(expected, device)
+      if (action === 'late seed') {
+        const live = store! as unknown as { _applyDraftSnapshot(value: { rev: number; text: string }): void }
+        runInAction(() => live._applyDraftSnapshot({ rev: 11, text: 'another host draft' }))
+        await frames(2)
+        check('another host draft')
+      }
+    })
+
+  it.each(['', 'first edited', 'first'])('projects an offline writer without re-appending on return (%j)', async text => {
+    account()
+    machineRegistry.register(remote, [id])
+    await mountChat()
+    await editor().fill('first')
+    flushSync(() => renderChat(false))
+    writeNativeOfflineDraft(remote, id, text)
+    flushSync(() => renderChat(true))
+    await frames(2)
+    check(text, remote)
+  })
+})

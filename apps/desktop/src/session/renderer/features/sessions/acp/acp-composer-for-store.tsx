@@ -334,8 +334,8 @@ export const ComposerForStore = observer(function ComposerForStore({
   });
 
   const composerShown = useContext(SurfaceShownContext);
-  useEffect(() => keepComposerDraft(store, draftMachine, inputAccount, composerShown),
-    [store, draftMachine, inputAccount, composerShown]);
+  useEffect(() => keepComposerDraft(store, draftMachine, inputAccount),
+    [store, draftMachine, inputAccount]);
   useEffect(() => {
     if (!composerShown) return;
     return registerNativeComposer(store.runtimeSessionId, async draft => {

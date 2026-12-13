@@ -1,3 +1,4 @@
+import { nativePromptDigest } from '@gugu/session-core/acp/native-prompt'
 import { state } from '../outbox/kinds/sessionInput'
 import { clearViewState, readViewState, writeViewState, type ViewPanel } from '../viewStateTable'
 import { i18n } from '@/i18n/runtime'
@@ -33,24 +34,34 @@ if (typeof localStorage !== 'undefined') {
 // The view-state cache replaces the entry on every write, including editing back to the same words.
 export function nativeDraftSnapshot(deviceId: string | null, sessionId: string) {
   const id = panel(deviceId, sessionId)
-  const saved = id && readViewState<{ text: string }>(id)
+  const saved = id && readViewState<{ text: string; version: string }>(id)
   return saved?.text ? saved : undefined
 }
 export function readNativeOfflineDraft(deviceId: string | null, sessionId: string): string {
   return nativeDraftSnapshot(deviceId, sessionId)?.text ?? ''
 }
-export function writeNativeOfflineDraft(deviceId: string | null, sessionId: string, text: string): void {
+// A cleared slot has no text on disk. While the renderer lives an old initial host snapshot must not refill it.
+export function settledNativeSeed(device: string | null, session: string) {
+  const id = panel(device, session)
+  const digest = id && readViewState<{ digest: string }>({ ...id, persist: false }).digest
+  return digest ? (text: string) => nativePromptDigest(text) === digest : undefined
+}
+export function writeNativeOfflineDraft(deviceId: string | null, sessionId: string, text: string, version: string = crypto.randomUUID()): void {
   const id = panel(deviceId, sessionId)
   if (!id) throw new Error(i18n.t('composer.sessionInput.accountNotReady', { ns: 'messaging' }))
-  if (text) writeViewState(id, { text })
+  if (settledNativeSeed(deviceId, sessionId)) clearViewState({ ...id, persist: false })
+  if (text) writeViewState(id, { text, version })
   else clearViewState(id)
   for (const listener of [...listeners]) listener()
 }
 
-// The acceptance belongs to the captured account, not the editor or account active when it arrives.
-export function clearCapturedNativeDraft(account: string, device: string | null, session: string, saved: object) {
+// Legacy rows have no version field. The cache keeps the original object until the next edit.
+export function clearCapturedNativeDraft(account: string, device: string | null, session: string, version: string | object) {
   const id = draftOf(account, device ?? 'local', session)
-  if (readViewState(id) !== saved) return
+  const current = readViewState<{ version: string; text: string }>(id)
+  if (!current.text || (current.version ?? current) !== version) return false
+  writeViewState({ ...id, persist: false }, { digest: nativePromptDigest(current.text) })
   clearViewState(id)
   for (const listener of [...listeners]) listener()
+  return true
 }
