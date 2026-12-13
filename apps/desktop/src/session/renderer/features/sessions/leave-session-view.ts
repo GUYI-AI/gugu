@@ -21,7 +21,11 @@ export function leaveSessionView(sessionId: string, fallback: 'screen' | 'new-se
   forgetSessionOnScreen(sessionId);
   const nav = appState.navigation;
   const current = nav.viewParamsStore['session'] as { sessionId?: string } | undefined;
-  if (nav.currentViewId !== 'session' || current?.sessionId !== sessionId) return;
+  if (current?.sessionId !== sessionId) return;
+  const viewing = nav.currentViewId === 'session';
+  // 「上次停在哪条会话」也不能再是它:屏空了要摆回上一条时(refillScreen)读的就是这一格,留着它就把一块空白摆回来。
+  nav.forgetViewParams('session');
+  if (!viewing) return;
   if (entryChat) showGroupOnScreen(entryChat);
   else nav.navigate(fallback);
 }

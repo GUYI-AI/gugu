@@ -161,6 +161,12 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     }
   }
 
+  /** 这个视图「上次停在哪」不再成立(它指的那条会话归档了):整格去掉,读的人照「没有」处理。 */
+  forgetViewParams(viewId: ViewId): void {
+    const { [viewId]: _gone, ...rest } = this.viewParamsStore;
+    this.viewParamsStore = rest;
+  }
+
   get snapshot(): NavigationSnapshot {
     return {
       currentViewId: this.currentViewId,
