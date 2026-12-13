@@ -55,14 +55,16 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, scroller
     // pushes the newest rows out of the window (MAX_WINDOW) would leave the reader in older history they never scrolled to.
     const underfilled = scroller.scrollHeight - scroller.clientHeight <= 80
     if (!underfilled && (edges === 'underfilled' || isRestoring())) return
-    // A list kept laid out but not drawn (a retained surface: another tab of the chat is up) is not being read; a page put
-    // above it could not keep the reader's row in place either (useHistoryPageAnchor reads rows that are not painted).
+    // A list kept laid out but not drawn (a retained surface, lib/platform/retainedSurface.ts) is not being read, and its
+    // size is not kept current while hidden: it is checked again when it comes back on screen (the IntersectionObserver below).
     if (underfilled && scroller.checkVisibility?.() === false) return
     const request = underfilled ? canLoadOlder && !window?.hasNewer && messages.length + OLDER_PAGE <= MAX_WINDOW ? loadOlder : undefined
       : canLoadOlder && scroller.scrollTop <= 120 ? loadOlder
       : canLoadNewer && scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 120 ? loadNewer : undefined
     if (request) {
-      capture()
+      // An underfilled list shows all it has and still follows the tail: there is no scrolled-to row to hold, and holding the
+      // old top row would fight tail following when the page makes the list overflow (the restore never settles, toasts).
+      if (!underfilled) capture()
       void request().catch((error: unknown) => { cancel(); if (onError) onError(error); else throw error })
     }
   }, [enabled, scroller, atBeginning, messages.length, loadOlder, loadNewer, window?.hasNewer, window?.loading, onError, capture, cancel, isRestoring])
